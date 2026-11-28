@@ -1,8 +1,8 @@
 # Current timing migration matrix
 
-The baseline scan covers Cockpit `c2432f5d`, device-gateway `dfd83084`,
+The 28 November scan covers Cockpit `31fb3a3b`, device-gateway `dfd83084`,
 device-template `c5457884` and firmware-common `64025cce`. The five tables
-record 473 current sites, including inline fixtures and declarations that
+record 489 current sites, including inline fixtures and declarations that
 the scanner finds in production files. Windows Assetto acquisition now
 has a dedicated high-resolution wait and keeps the portable fixture wait.
 

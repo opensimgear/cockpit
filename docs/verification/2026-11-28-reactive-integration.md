@@ -83,6 +83,12 @@ after the test. An independent final read confirmed a stopped profile
 with no owner, free vJoy slots 1–3, a disabled companion listener, zero
 active connections and no peers. The private database and WebView live
 under `.tmp/reactive-integration-20261128`.
+The private Cockpit was then closed with a standard window close request.
+Host-context inspection found zero remaining owned parent/child, fixture or
+private WebView processes and no listener on diagnostic port 9228. The
+preexisting Vite server still returned HTTP 200. The fixture restored its
+private game registry/provider settings; no host driver policy or Windows
+registry settings were changed by this run.
 
 | Artifact | SHA-256 |
 | --- | --- |

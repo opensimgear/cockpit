@@ -56,3 +56,13 @@
 | `src/lib/ProfileCanvas.svelte:248` | User debounce | Distinguish a single connection click from a double click. |
 | `src/lib/ProfileCanvas.svelte:398` | Presentation | Coalesce pointer movement to one frame while dragging or wiring. |
 | `src/lib/ProfileLibraryTools.svelte:17` | Resource cleanup | Revoke the downloaded profile's blob URL after its click. |
+
+## HID inspector and replay
+
+| Site | Category | Owner and trigger |
+| --- | --- | --- |
+| `src/lib/DebugHidInspector.svelte:37` | Opt-in diagnostic monitor | Read another display page after 250 ms only while the selected live session and monitor are active and the previous operation is idle. Native capture and recording continue independently. |
+| `src/lib/hid-inspector/HidOperations.svelte:14` | Replay presentation | Advance the playback cursor against elapsed time after 50 ms while the user is playing an open recording. Completion, pause or cleanup cancels scheduling. |
+| `src/lib/hid-inspector/HidOperations.svelte:26` | Resource cleanup | Revoke the downloaded recording URL after the export click. |
+| `src/lib/hid-inspector/VjoyDebug.svelte:50` | Resource cleanup | Revoke the downloaded vJoy packet archive URL after export. |
+| `src/lib/hid-inspector/VjoyDebug.svelte:63` | Opt-in diagnostic monitor | Schedule the next bounded page after 250 ms while the selected live vJoy view and monitor are active and idle. The SDK callback owns packet reception. |

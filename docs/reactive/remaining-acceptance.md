@@ -21,9 +21,9 @@ or approve its sampling behavior.
 
 For R2, the [input acquisition inventory](acquisition.md#r2-native-input-transport-gate)
 records the Windows Raw Input, USB CDC and CAN push paths. Ordinary
-Linux and macOS controller capture remains gated by #189. The VKB sweep,
-hotplug, physical USB/CAN and Linux/macOS controller qualification remain
-in #199.
+Linux and macOS controller capture remains gated by #189. The [Windows VKB axis sweep and held-unplug recovery](../verification/2026-11-13-controller-latency.md)
+passed on the recorded rig. Physical USB/CAN and Linux/macOS controller
+qualification remain in #199.
 
 For R5, the [source matrix](read-model-sources.md) accounts for committed
 producers, and the [running delivery checks](../verification/2026-11-08-r5-read-model-delivery.md)
@@ -32,7 +32,7 @@ Windows and browser-dev. Windows process-event consent and watcher lifetime
 and macOS LaunchAgent delivery remain in #199.
 
 The parent inventory criterion is verified. The committed scan reconciled
-all 473 current timing sites across Cockpit and the three sibling firmware
+all 489 current timing sites across Cockpit and the three sibling firmware
 repositories, all 247 historical dispositions and the frontend timer owners.
 The [timing matrix](current-timing/README.md#acquisition-and-publication-without-a-named-timer-call)
 also covers acquisition and publication inside owners that the scanner
@@ -746,8 +746,8 @@ sharing and delivery after the preview closed. The running app had no USB
 module endpoint. The real board, controller sweep, unplug and latency
 checks remain operator acceptance in #199.
 
-The 13 original criteria requiring physical devices, actual simulators, rig
-baseline/budgets or the combined 30-minute soak remain externally unqualified.
+The [integrated acceptance record](../verification/2026-11-28-reactive-integration.md)
+distinguishes verified rig scenarios from outstanding device, simulator and combined-soak checks.
 #199 groups these scenarios and must stay first in the Progress lane. Windows
 consent and helper-lifetime evidence are also recorded there. Moving an external
 step does not move its missing software prerequisite out of the original issue.

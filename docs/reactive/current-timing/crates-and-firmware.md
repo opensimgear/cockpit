@@ -112,3 +112,21 @@ See [acquisition](../acquisition.md) for broader ownership and migration context
 - The qualification-only visibility child launch retains the 10–20 ms checks listed above. The live Windows visibility worker uses report, inventory and policy wakes. Its shared 250 ms executable audit also reads driver policy when registry watch coverage is unavailable.
 - Virtual-controller refresh waits on the exact child process handle for completion and uses a separate wait after requested termination.
 - The scanner finds named wait primitives. The STM32 module's `last_sample` comparison, the gateway's VBUS check and the Pico Debug loop are documented separately as board-side acquisition or transport service. [Board owners](README.md#acquisition-and-publication-without-a-named-timer-call)
+
+## HID collectors and diagnostic helpers
+
+| Site | Category | Trigger, deadline, and disposition |
+| --- | --- | --- |
+| `crates/controller-input/src/hid.rs:210` | Explicit GET | The requester waits for the native result using the request's remaining deadline. |
+| `crates/controller-input/src/hid/session.rs:220` | Explicit GET | Bound the response wait by the original deadline. Revocation and terminal results fence the reply. |
+| `crates/controller-input/src/linux_hid/io.rs:331` | Explicit GET | Wait for the selected hidraw worker for the remaining request budget. The worker holds the device permit until the kernel call returns. |
+| `crates/controller-input/src/macos_hid/receiver/get_worker.rs:50` | Explicit GET | Await the IOHID read worker within its remaining deadline. |
+| `crates/controller-input/src/macos_hid/receiver/native.rs:235` | Native receive | Wait for the selected IOHID callback queue or the session timeout. |
+| `crates/controller-input/src/windows_receive/io.rs:70` | Native receive | Await the overlapped I/O event within the selected read or GET deadline. |
+| `crates/controller-input/src/vjoy_debug/sdk.rs:76,79` | Helper retirement | Closing stdin requests release. Check process exit every 5 ms for at most 500 ms, then terminate and reap an unresponsive diagnostic helper. |
+| `crates/controller-input/src/vjoy_debug/sdk.rs:102,205` | Helper admission | Bound the explicit SDK inspection result or acquisition acknowledgement to 12 seconds. |
+| `crates/controller-input/src/vjoy_debug/sdk.rs:321` | Active diagnostic ownership | Callbacks wake the receiver immediately. After 500 ms without a packet, the acquired helper checks driver and slot ownership. |
+
+A Windows HID session with no declared input reports parks on its command channel.
+An explicit GET or Stop wakes it. Streaming sessions retain their native input
+wait. The scanner does not count the blocking channel receive as a timing site.
