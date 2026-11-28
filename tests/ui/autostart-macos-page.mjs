@@ -1,4 +1,3 @@
-import {getName} from '@tauri-apps/api/app';
 import {invoke} from '@tauri-apps/api/core';
 
 const route = new URL(import.meta.url).searchParams.get('receipt');
@@ -30,7 +29,7 @@ async function qualify() {
     if (settings.enabled) throw Error('Expected disposable MCP configuration');
     credential = await invoke('mcp_credential_create', {name:'LaunchAgent acceptance',scope:'read',expectedSettingsRevision:settings.settingsRevision});
     const listener = await invoke('mcp_settings_update', {settings:{enabled:true,port:settings.port,expectedSettingsRevision:credential.status.settingsRevision}});
-    await step('open', {endpoint:listener.endpoint,token:credential.token,name:await getName()});
+    await step('open', {endpoint:listener.endpoint,token:credential.token});
     await step('create');
     await expect(true);
     await step('replace');

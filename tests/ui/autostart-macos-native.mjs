@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, realpath, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {homedir, tmpdir, release} from 'node:os';
 import {join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -42,7 +42,8 @@ async function action(data) {
   assert.equal(data.action,planned.shift());
   switch(data.action) {
     case 'open': {
-      assert.ok(['OpenSimGear Cockpit','osg-cockpit'].includes(data.name));
+      const {productName}=JSON.parse(await readFile('src-tauri/tauri.conf.json','utf8'));
+      assert.equal(productName,'OpenSimGear Cockpit');
       const endpoint=new URL(data.endpoint);
       assert.equal(endpoint.hostname,'127.0.0.1');
       assert.equal(endpoint.protocol,'http:');
@@ -57,7 +58,7 @@ async function action(data) {
       frames=createInterface({input:Readable.fromWeb(res.body)})[Symbol.asyncIterator]();
       const directory=join(homedir(),'Library','LaunchAgents');
       await mkdir(directory,{recursive:true});
-      file=join(directory,data.name+'.plist');
+      file=join(directory,productName+'.plist');
       await observe(false);
       break;
     }
