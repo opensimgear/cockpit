@@ -25,7 +25,7 @@ and joining its receiver while its source handle is still open. The recording
 store and live history reside in memory. Retained serialized bytes measure
 history payload; process RSS also includes indexes, queues and allocator overhead.
 
-## Windows x64 results
+## Timed-poll reader on Windows x64
 
 The workload used optimized Windows binaries built against committed `acd82162`
 with the qualification test added. Each row is one interface. Times are nearest-rank
@@ -44,7 +44,7 @@ sample for these four synthetic interfaces.
 | Stalled | 2 | 4096 | 4057630 | 536 | 892928 | 1881 |
 | Stalled | 3 | 4096 | 4057440 | 539 | 892928 | 5415 |
 
-## Ubuntu WSL results
+## Timed-poll reader on Ubuntu WSL
 
 | Mode | Interface | Reports read | Latency p99 (µs) | Arrival jitter p99 (µs) | History bytes | Stop (µs) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -68,6 +68,33 @@ producer's 1,024-packet channel before all inputs reached the native readers.
 The harness fails on that condition. The measurements above come from completed
 runs and do not establish lossless delivery under arbitrary host contention.
 
-The macOS HID workflow runs the same explicit workload on its hosted runner;
+On the [first hosted Mac run](https://github.com/opensimgear/cockpit/actions/runs/46176163193/job/141075238698),
+the first reader received 60,000 packets with 10,744 µs p99 latency, 7,493 µs
+p99 interval jitter and a 32,867 µs Stop. Its 1 ms polling sleep counted toward
+latency. The test exited on that miss before logging the other readers or running
+the stalled phase. The tables above use that same timed-poll reader.
+
+## Publication-notified fast reader
+
+The current test wakes the reader when the synthetic backend returns to its next
+poll after the real session has published a report. A buffered thread wake and a
+10 ms fallback cover an arrival between checking the page and parking. This
+measures a ready native consumer independently of timer scheduling. It does
+not add a notification API to Cockpit. Both phases now emit per-interface
+measurements before evaluating the latency budget. The fixed-rate producers,
+payload checks, retention and Stop bounds are the same.
+
+The macOS HID workflow runs the current workload on its hosted runner;
 its output lines begin with `H9_MEASUREMENT`. That environment can measure the
 native session implementation independently of physical IOHID acceptance.
+
+| Platform | Interface | Fast reports | Fast latency p99 (µs) | Fast jitter p99 (µs) | Stalled tail read | Stalled Stop (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| windows | 0 | 60000 | 38 | 542 | 4096 | 15163 |
+| windows | 1 | 60000 | 38 | 541 | 4096 | 15042 |
+| windows | 2 | 60000 | 38 | 541 | 4096 | 2852 |
+| windows | 3 | 60000 | 37 | 542 | 4096 | 1101 |
+| linux | 0 | 60000 | 62 | 57 | 4096 | 8129 |
+| linux | 1 | 60000 | 60 | 52 | 4096 | 8980 |
+| linux | 2 | 60000 | 60 | 59 | 4096 | 10201 |
+| linux | 3 | 60000 | 60 | 61 | 4096 | 649 |

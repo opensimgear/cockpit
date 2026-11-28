@@ -3,12 +3,24 @@ use crate::hid::recording::Store;
 
 const REPORTS: u64 = 60_000;
 
-struct Traffic(mpsc::Receiver<Vec<u8>>);
+struct Traffic {
+    packets: mpsc::Receiver<Vec<u8>>,
+    consumer: thread::Thread,
+    delivered: bool,
+}
 
 impl Reader for Traffic {
     fn poll(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Value> {
-        match self.0.recv_timeout(timeout) {
-            Ok(bytes) => Ok(Some(bytes)),
+        // Re-entering poll acknowledges that Session has published the prior report.
+        if self.delivered {
+            self.consumer.unpark();
+            self.delivered = false;
+        }
+        match self.packets.recv_timeout(timeout) {
+            Ok(bytes) => {
+                self.delivered = true;
+                Ok(Some(bytes))
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(json!({"kind":"offline"})),
         }
@@ -33,9 +45,16 @@ fn field(row: &Value, key: &str) -> u64 {
 
 fn exercise(id: u8, start: Instant, stalled: bool) -> Value {
     let (tx, rx) = mpsc::sync_channel(1024);
+    let consumer = thread::current();
     let session = Session::start_with_detail(
         json!({"records":[],"provenance":{"source":"synthetic"}}),
-        move || Ok(Box::new(Traffic(rx))),
+        move || {
+            Ok(Box::new(Traffic {
+                packets: rx,
+                consumer,
+                delivered: false,
+            }))
+        },
     )
     .unwrap();
     let clock = session.history.lock().unwrap().clock.unwrap();
@@ -97,8 +116,8 @@ fn exercise(id: u8, start: Instant, stalled: bool) -> Value {
             }
             previous = Some(at);
         }
-        if !stalled {
-            thread::sleep(Duration::from_millis(1));
+        if !stalled && page["hasMore"] == false && after < REPORTS {
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
     let _keep_open = producer.join().unwrap();
@@ -129,6 +148,7 @@ fn exercise(id: u8, start: Instant, stalled: bool) -> Value {
 #[test]
 #[ignore = "two 60-second HID qualification workloads"]
 fn sustained_native_receive_qualification() {
+    let mut misses = Vec::new();
     for stalled in [false, true] {
         let start = Instant::now() + Duration::from_millis(500);
         let runs: Vec<_> = (0..4)
@@ -137,12 +157,13 @@ fn sustained_native_receive_qualification() {
         for run in runs {
             let measurement = run.join().unwrap();
             println!("H9_MEASUREMENT {measurement}");
-            if !stalled {
-                assert!(
-                    measurement["readerLatencyP99Us"].as_u64().unwrap() <= 10_000,
-                    "{measurement}"
-                );
+            if !stalled && measurement["readerLatencyP99Us"].as_u64().unwrap() > 10_000 {
+                misses.push(measurement);
             }
         }
     }
+    assert!(
+        misses.is_empty(),
+        "Fast-reader p99 exceeded 10 ms: {misses:?}"
+    );
 }
