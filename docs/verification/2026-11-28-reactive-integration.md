@@ -142,15 +142,15 @@ and [iOS #56](https://github.com/opensimgear/cockpit/issues/56).
 ## macOS LaunchAgent delivery
 
 The [hosted macOS settings test](https://github.com/opensimgear/cockpit/actions/runs/46189723822/job/141117536430)
-passed on macOS 15.8.2 arm64 (Darwin 24.6.0), revision 2d34cd2. It opened
+passed on macOS 15.8.2 arm64 (Darwin 24.6.0), revision `b2d34cd2`. It opened
 General Settings in the native dev WebView and subscribed to
-settings.autostart over authenticated HTTP MCP with a read-only credential.
+`settings.autostart` over authenticated HTTP MCP with a read-only credential.
 Creating an inert registration, atomically replacing it, removing it, creating
 it while General was hidden, and removing it again produced the MCP sequence
-alse → true → false → true → false. Replacing a present plist preserves the
+`false → true → false → true → false`. Replacing a present plist preserves the
 enabled value. The visible switch matched each change and reopening General
 displayed the latest baseline. The component issued exactly two
-desktop_preferences requests, one per opening. The private registration was
+`desktop_preferences` requests, one per opening. The private registration was
 absent before and after the run, and the test revoked the credential and
 restored listener settings. This qualifies registration observation; no login
 or launch-on-login behavior was exercised.
