@@ -1,0 +1,20 @@
+name: macOS reactive settings qualification
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  launchagent:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml --bin osg-cockpit
+      - run: node tests/ui/autostart-macos-native.mjs
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
