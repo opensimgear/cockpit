@@ -28,8 +28,8 @@ qualification remain in #199.
 For R5, the [source matrix](read-model-sources.md) accounts for committed
 producers, and the [running delivery checks](../verification/2026-11-08-r5-read-model-delivery.md)
 cover discovery, process, filesystem, settings and Activity on native
-Windows and browser-dev. Windows process-event consent and watcher lifetime
-and macOS LaunchAgent delivery remain in #199.
+Windows and browser-dev. The [macOS LaunchAgent delivery check](../verification/2026-11-28-reactive-integration.md#macos-launchagent-delivery)
+passed on the hosted Mac. Windows process-event consent and watcher lifetime remain in #199.
 
 The parent inventory criterion is verified. The committed scan reconciled
 all 489 current timing sites across Cockpit and the three sibling firmware

@@ -24,7 +24,7 @@ physical and actual-simulator workload.
 | Windows process monitoring | Existing event-denial/fallback and authored integration evidence | Operator consent, granted event delivery, exact helper lifetime and access withdrawal/recovery on real X-Plane/Assetto remain open. |
 | Other simulators | Authored adapter tests and running-Cockpit fixtures | Actual Assetto Corsa/Competizione/EVO/Rally and X-Plane 11/12 transitions and timing remain open. |
 | Modules and companion boards | Host/firmware software evidence | Exact flashed-image physical USB/CAN/ESP32 reconnect, configuration, held input and touch scenarios remain open. Sunton is separately deferred by the recorded scope decision. |
-| Other native platforms and mobile | Existing platform/software evidence | Physical Linux/macOS controller qualification, macOS LaunchAgent delivery, and Android/iOS device qualification after #55/#56 remain open. |
+| Other native platforms and mobile | Existing platform/software evidence | Physical Linux/macOS controller qualification and Android/iOS device qualification after #55/#56 remain open. |
 
 The earlier [November 9 evidence index](2026-11-09-reactive-evidence-index.md)
 and [remaining-acceptance ledger](../reactive/remaining-acceptance.md) predate
@@ -117,3 +117,40 @@ held-unplug records were absent from this checkout:
 Their published trace hashes were not independently rechecked during this
 audit. The dated records remain historical evidence on their named builds,
 not new acceptance on the audited revision.
+
+## Windows HID worker and portable shell checks
+
+Windows HID sessions opened on collections without Input reports now park on
+the GET/Stop command channel. Revoke wakes a parked worker. An input-capable
+collection still uses native timed I/O. Tests control the reader to exercise
+expiry, queued and in-flight commands, busy rejection, retirement and Drop.
+The clean Windows suite passed 349 tests with one separately invoked load test
+ignored. All 80 production modules passed the 71% coverage gate, including
+81.14% for the native backend and 97.12% for session handling. The rebuilt
+Windows Cockpit also passed the physical T-Rudder Debug/MCP capture-generation
+fixture. That physical collection exercises the streaming path; the controlled
+reader exercises the GET-only path.
+
+The [private authenticated mobile builds](https://github.com/opensimgear/cockpit/actions/runs/46188920670)
+compiled the Android arm64 debug APK and arm64 iOS simulator application with
+`mobile-qualification` enabled at `05225a46`. No artifact was distributed.
+All 12 POSIX packaging and project-generation tests passed in Ubuntu WSL.
+Signed-device installation, protected storage, permissions, lifecycle and
+reconnect acceptance remain with [Android #55](https://github.com/opensimgear/cockpit/issues/55)
+and [iOS #56](https://github.com/opensimgear/cockpit/issues/56).
+
+## macOS LaunchAgent delivery
+
+The [hosted macOS settings test](https://github.com/opensimgear/cockpit/actions/runs/46189723822/job/141117536430)
+passed on macOS 15.8.2 arm64 (Darwin 24.6.0), revision 2d34cd2. It opened
+General Settings in the native dev WebView and subscribed to
+settings.autostart over authenticated HTTP MCP with a read-only credential.
+Creating an inert registration, atomically replacing it, removing it, creating
+it while General was hidden, and removing it again produced the MCP sequence
+alse → true → false → true → false. Replacing a present plist preserves the
+enabled value. The visible switch matched each change and reopening General
+displayed the latest baseline. The component issued exactly two
+desktop_preferences requests, one per opening. The private registration was
+absent before and after the run, and the test revoked the credential and
+restored listener settings. This qualifies registration observation; no login
+or launch-on-login behavior was exercised.
