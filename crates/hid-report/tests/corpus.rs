@@ -46,6 +46,11 @@ fn expected_usages(label: &str, field: &Json, element: usize, encoded: &str) -> 
     let usage = field["usage"].as_str().unwrap();
     let pair = if field["mode"] == "constant" {
         return vec![];
+    } else if let Some(page) = field["usagePage"].as_u64() {
+        (
+            u16::try_from(page).unwrap(),
+            u16::try_from(field["usageIds"][element].as_u64().unwrap()).unwrap(),
+        )
     } else if label == "metadata-preservation" && id == "vendor-byte" {
         return vec![
             Usage {
@@ -89,7 +94,7 @@ fn expected_usages(label: &str, field: &Json, element: usize, encoded: &str) -> 
 #[test]
 fn every_h0_descriptor_layout_and_exact_golden_sample() {
     let fixtures = corpus("authored");
-    assert_eq!(fixtures.len(), 7, "review new H0 fixtures explicitly");
+    assert_eq!(fixtures.len(), 10, "review new H0 fixtures explicitly");
     let mut layouts = 0;
     let mut reports = 0;
     for fixture in fixtures {
@@ -158,6 +163,9 @@ fn every_h0_descriptor_layout_and_exact_golden_sample() {
                         expected_field["max"].as_str().unwrap(),
                         "{label}"
                     );
+                    if let Some(flags) = expected_field["flagsRaw"].as_u64() {
+                        assert_eq!(u64::from(field.flags), flags, "{label}: exact Main flags");
+                    }
                     let constant = expected_field["mode"] == "constant";
                     assert_eq!(field.flags & 1 != 0, constant, "{label}");
                     if !constant {
@@ -335,7 +343,7 @@ fn every_h0_descriptor_layout_and_exact_golden_sample() {
             );
         }
     }
-    assert_eq!((layouts, reports), (11, 18));
+    assert_eq!((layouts, reports), (14, 24));
 }
 
 #[test]

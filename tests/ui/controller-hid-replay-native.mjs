@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 import {hidMcpSession} from './hid-mcp-session.mjs';
-import {verifyReplayTransfer} from './hid-recording-mcp.mjs';
+import {call,rejected,verifyReplayTransfer} from './hid-recording-mcp.mjs';
 
 const manifest=fileURLToPath(new URL('../../crates/hid-report/Cargo.toml',import.meta.url));
 const corpus=name=>JSON.parse(readFileSync(new URL(`../hid-contract/authored/${name}.json`,import.meta.url),'utf8'));
@@ -101,6 +101,10 @@ test('running Debug renders authored native HID domains through offline file rep
       }
       assert.ok(await page.evaluate(`document.querySelector('[aria-label="Decoded HID monitor"]').innerText.toLowerCase().includes(${JSON.stringify(value.records[0].wireHex)})`),
         `wire bytes for ${value.interfaceId}`);
+      // An imported observation is visible in Debug but grants no live capture identity.
+      const inventory=await call(mcp.reader,'controller_hid_list');
+      assert.ok(!inventory.interfaces.some(row=>row.interfaceId===value.interfaceId));
+      await rejected(mcp.reader,'controller_hid_state',{interfaceId:value.interfaceId,generation:value.generation});
       await click(page,'Close replay');
     }
   }finally {if(mcp)await mcp.close();page.close();}

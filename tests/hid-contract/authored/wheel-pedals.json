@@ -1,0 +1,83 @@
+{
+  "id": "wheel-pedals",
+  "provenance": "authored",
+  "description": "Authored driving controls: unsigned steering and independent accelerator/brake; steering wrap flag preserves range without inventing a wrapping policy.",
+  "descriptorHex": "05020902a10109c8150026ff0375109501810a09c409c5150026ff00750895028102c0",
+  "reports": [
+    {
+      "kind": "input",
+      "reportId": null,
+      "payloadBits": 32,
+      "fields": [
+        {
+          "id": "steering",
+          "offset": 0,
+          "width": 16,
+          "count": 1,
+          "signed": false,
+          "min": "0",
+          "max": "1023",
+          "mode": "variable",
+          "usage": "Simulation Steering",
+          "usagePage": 2,
+          "usageIds": [
+            200
+          ],
+          "flagsRaw": 10
+        },
+        {
+          "id": "pedals",
+          "offset": 16,
+          "width": 8,
+          "count": 2,
+          "signed": false,
+          "min": "0",
+          "max": "255",
+          "mode": "variable",
+          "usage": "Simulation Accelerator,Brake",
+          "usagePage": 2,
+          "usageIds": [
+            196,
+            197
+          ],
+          "flagsRaw": 2
+        }
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "name": "end-stop-brake",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "ff0300ff",
+      "values": {
+        "steering": [
+          "1023"
+        ],
+        "pedals": [
+          "0",
+          "255"
+        ]
+      }
+    },
+    {
+      "name": "outside-range-no-wrap",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "00040180",
+      "values": {
+        "steering": [
+          "1024"
+        ],
+        "pedals": [
+          "1",
+          "128"
+        ]
+      },
+      "outsideLogicalRange": [
+        "steering"
+      ]
+    }
+  ]
+}

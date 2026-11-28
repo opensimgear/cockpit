@@ -1,0 +1,76 @@
+{
+  "id": "consumer-controls",
+  "provenance": "authored",
+  "description": "Authored consumer volume increment/decrement variable bits with explicit constant padding; usages retain their consumer page rather than becoming controller buttons.",
+  "descriptorHex": "050c0901a10109e909ea15002501750195028102750695018101c0",
+  "reports": [
+    {
+      "kind": "input",
+      "reportId": null,
+      "payloadBits": 8,
+      "fields": [
+        {
+          "id": "volume",
+          "offset": 0,
+          "width": 1,
+          "count": 2,
+          "signed": false,
+          "min": "0",
+          "max": "1",
+          "mode": "variable",
+          "usage": "Consumer VolumeIncrement,VolumeDecrement",
+          "usagePage": 12,
+          "usageIds": [
+            233,
+            234
+          ],
+          "flagsRaw": 2
+        },
+        {
+          "id": "padding",
+          "offset": 2,
+          "width": 6,
+          "count": 1,
+          "signed": false,
+          "min": "0",
+          "max": "1",
+          "mode": "constant",
+          "usage": "padding",
+          "flagsRaw": 1
+        }
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "name": "increment",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "01",
+      "values": {
+        "volume": [
+          "1",
+          "0"
+        ],
+        "padding": [
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "decrement-nonzero-padding",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "fe",
+      "values": {
+        "volume": [
+          "0",
+          "1"
+        ],
+        "padding": [
+          "63"
+        ]
+      }
+    }
+  ]
+}

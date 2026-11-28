@@ -231,3 +231,23 @@ contains passive Windows Raw Input reports and separate Cockpit snapshots of OS-
 Neither capture showed a value transition. The captures establish real report bytes and current capability
 projections. Changes under actuation, original descriptor acquisition and other platforms require
 their own evidence.
+
+## Reading a HID inspection
+
+A live generation identifies one open interface. The report timeline orders observations
+within that generation. A sequence gap means some observations are unavailable to
+that reader. A continuous sequence can only account for reports delivered to Cockpit.
+
+Use the **provenance** on the report or descriptor when comparing devices. Original
+wire bytes, OS-supplied capabilities and OS-parsed element values support different
+claims. A decoded sample applies the declared bit layout, signedness and range to an
+observation. Unknown units, nulls and invalid samples retain their individual meanings.
+
+A recording captures a bounded interval. Check its terminal reason and gaps before
+exporting. Import and replay display the recorded generation, timing and samples.
+They do not supply live controls to a profile. Viewing Output or Feature declarations
+does not send a report. An explicit supported GET is a separate read. Routing HID
+samples, sending physical outputs and forwarding force feedback remain future work.
+
+See the [H9 qualification matrix](qualification/README.md) for measured limits,
+hardware evidence and reproduction commands.

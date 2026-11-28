@@ -465,3 +465,7 @@ mod tests;
 #[cfg(test)]
 #[path = "session_bounds_tests.rs"]
 mod bounds_tests;
+
+#[cfg(test)]
+#[path = "session_load_tests.rs"]
+mod load_tests;

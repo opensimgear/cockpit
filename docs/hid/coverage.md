@@ -1,6 +1,6 @@
 # HID coverage and evidence matrix
 
-This matrix defines the H0 requirements for #178. The current-support columns describe the
+For current results, see the [H9 qualification matrix](qualification/README.md). The tables below preserve the original H0 baseline for #178. The current-support columns describe the
 `crates/controller-input` implementation at commit `30af9948`. The [device corpus](../../tests/hid-device-captures/)
 records the observations from the Windows host.
 

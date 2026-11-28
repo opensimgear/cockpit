@@ -69,6 +69,12 @@ export function validateFixture(fixture) {
       const floor = field.signed ? -(1n << BigInt(field.width - 1)) : 0n;
       const ceiling = (1n << BigInt(field.width - (field.signed ? 1 : 0))) - 1n;
       assert.ok(min <= max && (field.mode === 'constant' || (min >= floor && max <= ceiling)), 'logical range exceeds field encoding');
+      if (field.flagsRaw !== undefined) bounded(field.flagsRaw,0,4294967295,'raw Main flag mask');
+      if (field.usagePage !== undefined) {
+        bounded(field.usagePage,0,65535,'usage page');
+        assert.ok(Array.isArray(field.usageIds) && field.usageIds.length === field.count,'one explicit usage per element');
+        for (const usage of field.usageIds) bounded(usage,0,65535,'usage ID');
+      }
       if (field.relative !== undefined) assert.equal(typeof field.relative, 'boolean', 'relative flag');
       if (field.neutral !== undefined) assert.equal(field.neutral,'unknown','authored asymmetric-axis neutral is explicitly unknown');
       if (field.hatDomain !== undefined) assert.ok(['4way','8way','continuous-angle'].includes(field.hatDomain),'hat domain');

@@ -8,7 +8,7 @@ node --test tests/hid-contract/conformance.test.mjs
 node --experimental-test-coverage --test-coverage-include=tests/hid-contract/conformance.mjs --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=90 --test tests/hid-contract/conformance.test.mjs
 ```
 
-The corpus has seven authored descriptors, eleven report declarations, eighteen golden
+The corpus has ten authored descriptors, fourteen report declarations, twenty-four golden
 reports, and one truncated descriptor case. Every declared input, output, and
 feature layout has a sample. No device is opened, read, configured, or written.
 Output and feature bytes are inert reference data. These authored examples are
@@ -23,6 +23,9 @@ not physical-device captures or operating-system qualification evidence.
 | vendor-wide | Raw unsigned/signed 64-bit values, exact values above 32 and 53 bits, feature report |
 | vendor-multikind | Same ID with independently addressed input/output/feature layouts and lengths |
 | metadata-preservation | Push/Pop, delimiter branch, strings/designators, nested collections, opaque long/reserved items |
+| wheel-pedals | Simulation steering with wrap flag, independent accelerator/brake, out-of-range raw steering retained |
+| consumer-controls | Consumer volume usages, separate variable bits, nonzero constant padding |
+| sensor-scalar | Sensor-page signed scalar extrema; physical units and application meaning remain undeclared |
 | malformed/truncated-usage | Literal truncated item prefix, offset, declared and available payload bytes |
 
 ## Representation
@@ -68,8 +71,12 @@ report declarations, and 256 samples per fixture. Every payload bit must have
 one declared field; overlap and holes fail. These are corpus admission bounds,
 not claims about production HID support or a complete HID grammar.
 
-Validation at creation: 13 tests passed; checker coverage was 100% lines
-and functions. Negative checks cover mutated golden bits,
+Current validation: 14 tests passed; checker coverage is 100% lines
+and functions, and 97.83% branches. Negative checks cover mutated golden bits,
 wide-value rounding, report-ID framing, report-kind collisions, metadata drift,
 null/overflow classification, fixture bounds, overlaps/holes, missing samples,
 and malformed integer/byte representations.
+
+Qualification expansion and reproducible parser/property checks are documented in
+[`corpus.md`](../../docs/hid/qualification/corpus.md). These vectors remain authored
+evidence, including every non-controller usage; they do not establish OS availability.

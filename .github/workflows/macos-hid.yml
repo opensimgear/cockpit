@@ -28,6 +28,8 @@ jobs:
           export OSG_TEST_IOHID_METADATA_PROBE="$RUNNER_TEMP/iohid-probe"
           xcrun swiftc tests/hid-device-captures/probe-macos-elements.swift -o "$OSG_TEST_IOHID_METADATA_PROBE"
           cargo test --locked --manifest-path crates/controller-input/Cargo.toml --lib generic_inventory_is_reachable -- --nocapture
+      - name: Measure sustained native receive and bounded stalled readers
+        run: cargo test --release --locked --manifest-path crates/controller-input/Cargo.toml --lib sustained_native_receive_qualification -- --ignored --nocapture
   package:
     runs-on: macos-15
     timeout-minutes: 60

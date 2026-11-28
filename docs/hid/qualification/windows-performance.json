@@ -1,0 +1,195 @@
+{
+  "kind": "physical Windows HID plus authenticated HTTP MCP",
+  "started": "2026-11-28T18:15:23.957Z",
+  "limitations": [
+    "One real interface; no synthetic injection.",
+    "MCP round-trip is not receive-to-native-reader latency; native and Node clocks lack calibrated origin.",
+    "Retained history bounds are observable; allocator/queue byte high-water and upstream device loss are not exposed.",
+    "UI duration measures browser click through rendered completion; no physical actuation was requested."
+  ],
+  "phases": [
+    {
+      "phase": "recording",
+      "startSequence": "4",
+      "endSequence": "754",
+      "received": 750,
+      "pages": 666,
+      "gaps": 0,
+      "maxPageRecords": 4,
+      "maxReplyBytes": 17926,
+      "mcpRoundTripMs": {
+        "count": 666,
+        "min": 33.695700000000215,
+        "p50": 52.497599999995145,
+        "p95": 58.36689999999726,
+        "p99": 71.21110000000044,
+        "max": 126.12059999999838
+      },
+      "uiReadMs": {
+        "count": 66,
+        "min": 28.5,
+        "p50": 81.70000004768372,
+        "p95": 94.89999985694885,
+        "p99": 101.79999995231628,
+        "max": 101.79999995231628
+      },
+      "durationMs": 60025.3039,
+      "latest": "754",
+      "oldest": "1",
+      "stalledReader": {
+        "gap": false,
+        "hasMore": true,
+        "latest": "755",
+        "next": "132",
+        "oldest": "1",
+        "terminal": null,
+        "returnedRecords": 128,
+        "firstSequence": "5",
+        "lastSequence": "132"
+      },
+      "stopMs": 42.596700000001874,
+      "finalRecording": {
+        "bytes": 1518906,
+        "lastSequence": "758",
+        "reason": {
+          "kind": "stopped"
+        },
+        "recordCount": 756,
+        "status": "stopped"
+      },
+      "recordingStatusSamples": {
+        "count": 66,
+        "maxBytes": 1500796,
+        "maxRecords": 746
+      }
+    },
+    {
+      "phase": "full-recorder",
+      "startSequence": "761",
+      "endSequence": "1323",
+      "received": 562,
+      "pages": 490,
+      "gaps": 0,
+      "maxPageRecords": 3,
+      "maxReplyBytes": 13664,
+      "mcpRoundTripMs": {
+        "count": 490,
+        "min": 34.8518999999942,
+        "p50": 52.27509999999893,
+        "p95": 58.83329999999842,
+        "p99": 66.23120000000927,
+        "max": 80.47580000000016
+      },
+      "uiReadMs": {
+        "count": 49,
+        "min": 74.29999995231628,
+        "p50": 83.80000019073486,
+        "p95": 93.89999985694885,
+        "p99": 101,
+        "max": 101
+      },
+      "durationMs": 45077.8036,
+      "latest": "1323",
+      "oldest": "1",
+      "stalledReader": {
+        "gap": false,
+        "hasMore": true,
+        "latest": "1325",
+        "next": "889",
+        "oldest": "1",
+        "terminal": null,
+        "returnedRecords": 128,
+        "firstSequence": "762",
+        "lastSequence": "889"
+      },
+      "stopMs": 35.56919999999809,
+      "finalRecording": {
+        "bytes": 68750,
+        "lastSequence": "791",
+        "reason": {
+          "kind": "capacity",
+          "message": "Recording limit reached; export or discard the retained prefix"
+        },
+        "recordCount": 32,
+        "status": "stopped"
+      },
+      "recordingStatusSamples": {
+        "count": 49,
+        "maxBytes": 68750,
+        "maxRecords": 32
+      }
+    }
+  ],
+  "device": {
+    "product": " VKBSim T-Rudder ",
+    "vendorId": 8989,
+    "productId": 287,
+    "usagePage": 1,
+    "usage": 4
+  },
+  "contract": {
+    "fingerprint": "5478f7b11f6473192cbf768094ad3eb0ed8ac113d2b847dff17fa0fdf1ae4817",
+    "reports": [
+      {
+        "kind": "input",
+        "reportIds": [
+          1
+        ],
+        "byteLength": 64
+      },
+      {
+        "kind": "output",
+        "reportIds": [
+          88
+        ],
+        "byteLength": 64
+      },
+      {
+        "kind": "feature",
+        "reportIds": [
+          89
+        ],
+        "byteLength": 129
+      }
+    ]
+  },
+  "completed": "2026-11-28T18:17:10.485Z",
+  "sqliteObservation": {
+    "started": "2026-11-28T18:21:13.565Z",
+    "completed": "2026-11-28T18:21:25.603Z",
+    "interfaceId": "dabe8edfbcde4ff023d7e8cb3c2720ccbb7019840b53375dfafbd185133db82a",
+    "generation": "d9f32448-7626-4b4c-82ba-e550f5f2f2cc",
+    "firstSequence": "2",
+    "lastSequence": "153",
+    "reports": 151,
+    "sqlite": {
+      "dataVersionBefore": 2,
+      "dataVersionAfter": 2,
+      "changedTables": [],
+      "tableCount": 17
+    },
+    "limitation": "Background application services may also commit. Changed table fingerprints identify table state changes, not individual SQL statements."
+  },
+  "host": {
+    "os": "Windows NT 10.0.26200.0",
+    "executableSha256": "EB402B6360653E1E5D586BECB5C1F8D7611B75939E92C5DC9A08921F8D738A45",
+    "executableBytes": 117917696,
+    "provenance": "Existing unbundled debug executable; compiled revision unverified; running Vite frontend from pre-existing changed workspace."
+  },
+  "existingLiveChecks": {
+    "controllerHidNative": {
+      "status": "passed",
+      "durationMs": 5405.441,
+      "harnessFix": "Exclude vJoy subtree from HID button lookup; enabled vJoy Open was incorrectly selected while HID selection was busy."
+    },
+    "controllerHidReplayNative": {
+      "status": "passed",
+      "durationMs": 79698.699
+    },
+    "vjoyDebugNative": {
+      "status": "passed",
+      "durationMs": 2505.4241,
+      "liveCallbackCapture": "unavailable: installed slot free but not FFB-capable"
+    }
+  }
+}

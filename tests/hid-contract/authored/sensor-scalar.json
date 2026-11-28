@@ -1,0 +1,55 @@
+{
+  "id": "sensor-scalar",
+  "provenance": "authored",
+  "description": "Authored Sensor usage page scalar with signed temperature usage identity; raw samples establish no physical unit or application mapping.",
+  "descriptorHex": "05200901a1010a340416008026ff7f751095018102c0",
+  "reports": [
+    {
+      "kind": "input",
+      "reportId": null,
+      "payloadBits": 16,
+      "fields": [
+        {
+          "id": "temperature-raw",
+          "offset": 0,
+          "width": 16,
+          "count": 1,
+          "signed": true,
+          "min": "-32768",
+          "max": "32767",
+          "mode": "variable",
+          "usage": "Sensor 0434",
+          "usagePage": 32,
+          "usageIds": [
+            1076
+          ],
+          "flagsRaw": 2
+        }
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "name": "negative-minimum",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "0080",
+      "values": {
+        "temperature-raw": [
+          "-32768"
+        ]
+      }
+    },
+    {
+      "name": "positive-maximum",
+      "kind": "input",
+      "reportId": null,
+      "wireHex": "ff7f",
+      "values": {
+        "temperature-raw": [
+          "32767"
+        ]
+      }
+    }
+  ]
+}

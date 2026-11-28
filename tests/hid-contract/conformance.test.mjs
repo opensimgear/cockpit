@@ -16,9 +16,9 @@ const rejects = (id, mutate, pattern) => {
 
 test('all authored golden reports and malformed byte framing conform without device access', () => {
   const results = checkCorpus();
-  assert.equal(results.length,7);
-  assert.equal(results.reduce((sum,row)=>sum+row.declarations,0),11);
-  assert.equal(results.reduce((sum,row)=>sum+row.samples,0),18);
+  assert.equal(results.length,10);
+  assert.equal(results.reduce((sum,row)=>sum+row.declarations,0),14);
+  assert.equal(results.reduce((sum,row)=>sum+row.samples,0),24);
   assert.equal(validateMalformed(malformed),'truncated-usage');
   assert.deepEqual(new Set(corpus.flatMap(fixture=>fixture.reports.map(report=>report.kind))),new Set(['input','output','feature']));
 });
@@ -120,4 +120,13 @@ test('corpus discovery rejects empty directories and duplicate authored identiti
     for (const name of ['first.json','second.json']) writeFileSync(join(directory,name),JSON.stringify(clone('relative-mouse')));
     assert.throws(()=>loadCorpus(directory),/duplicate fixture identity/);
   } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('explicit non-controller usage identities and raw Main masks stay bounded', () => {
+  rejects('wheel-pedals',fixture=>{fixture.reports[0].fields[0].flagsRaw=-1;},/flag mask/);
+  rejects('wheel-pedals',fixture=>{fixture.reports[0].fields[0].usagePage=65536;},/usage page/);
+  rejects('consumer-controls',fixture=>{fixture.reports[0].fields[0].usageIds=[233];},/one explicit usage/);
+  rejects('sensor-scalar',fixture=>{fixture.reports[0].fields[0].usageIds=[65536];},/usage ID/);
+  assert.equal(clone('wheel-pedals').reports[0].fields[0].flagsRaw,10);
+  assert.deepEqual(clone('wheel-pedals').samples[1].outsideLogicalRange,['steering']);
 });
