@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {homedir, tmpdir, release} from 'node:os';
 import {join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -11,7 +11,7 @@ import {createServer} from 'vite';
 assert.equal(process.platform,'darwin');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted','Use a disposable GitHub-hosted Mac');
 const key=randomUUID(), route='/__autostart_'+key;
-const scratch=await mkdtemp(join(tmpdir(),'cockpit-autostart-'));
+const scratch=await mkdtemp(join(await realpath(tmpdir()),'cockpit-autostart-'));
 const uri='cockpit://observations/settings.autostart';
 const origin='http://127.0.0.1:1420';
 const receipt=Promise.withResolvers();

@@ -52,4 +52,6 @@ async function qualify() {
   }
   await step('done', {reads:reads()});
 }
-qualify().catch(error => step('failed',{error:String(error)}));
+if (window.__TAURI_INTERNALS__?.metadata.currentWindow.label === 'main') {
+  qualify().catch(error => step('failed',{error:String(error)}));
+}
