@@ -120,7 +120,7 @@ fn run() -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
-    fn all_original_h0_vectors_use_the_same_offline_adapter() {
+    fn all_authored_vectors_use_the_same_offline_adapter() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/hid-contract/authored");
         let mut cases = 0;
@@ -142,7 +142,7 @@ mod tests {
                 cases += 1;
             }
         }
-        assert_eq!(cases, 18);
+        assert_eq!(cases, 24);
     }
     #[test]
     fn explicit_adapter_limits_and_unknown_request_fields_reject() {

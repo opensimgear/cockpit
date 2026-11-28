@@ -65,7 +65,7 @@ Run from the cockpit root:
 ```sh
 node tests/hid-contract/conformance.mjs
 node --experimental-test-coverage --test-coverage-include=tests/hid-contract/conformance.mjs --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=90 --test tests/hid-contract/conformance.test.mjs
-cargo test --locked --manifest-path crates/hid-report/Cargo.toml
+cargo test --locked --all-targets --manifest-path crates/hid-report/Cargo.toml
 python scripts/hid-report-coverage.py
 ```
 
@@ -74,13 +74,14 @@ Verified on Windows, 2026-11-28:
 - Fixture verification: 10 / 14 / 24 / 1 counts above, successful.
 - JavaScript: **14 passed**, coverage **100% lines, 97.83% branches,
   100% functions**; configured 90/80/90 gates passed.
-- Rust: **55 passed** (40 unit, 15 integration), no failures; zero doc tests.
+- Rust on Windows and Ubuntu WSL: **57 passed** on each platform (40 unit,
+  15 integration and 2 offline verifier example tests).
 - Instrumented Rust production coverage gate: passed for every module (71%
   minimum). Per-module lines: bits 33/33; physical 27/27; usages 133/135;
   decode 208/210; encoding 13/13; flags 12/12; model 3/3;
   parser locals 166/172; parser 289/292.
 
 The build emitted an incremental-cache hard-link fallback warning during the
-ordinary Rust test run; compilation and tests succeeded. No Linux/macOS run,
+ordinary Rust test run; compilation and tests succeeded. No physical macOS run,
 physical HID capture, receiver timing claim, live cockpit verification, or
 Output/Feature I/O qualification is established by these results.
