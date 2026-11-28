@@ -30,7 +30,6 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
   const inspectorTiming=process.env.OSG_DCS_INSPECTOR_PRESENTATION==='1';
   const feedbackIsolation=process.env.OSG_DCS_FEEDBACK_FAMILIES==='1';
   const checkLifecycle=process.env.OSG_DCS_TRANSPORT_LIFECYCLE==='1';
-  const extendedProbe=seconds||nativeRates||checkLifecycle;
   if(inspectorTiming)assert.ok(nativeRates&&extendedNativeRates&&!seconds,'Inspector timing requires the extended native dual-rate burst');
   if(feedbackIsolation)assert.ok(!browserUrl&&observeMcp&&!seconds,'Feedback family isolation requires a paired Windows fixture');
   const companion = async (command, params={}) =>
@@ -273,7 +272,8 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
   }
   async function startProbe() {
     probeStart=process.hrtime.bigint();
-    const args=extendedProbe?['--vjoy-buttons','15000']:['--vjoy-buttons'];
+    // Feedback expiry and inspector teardown also run in the default fixture.
+    const args=['--vjoy-buttons','15000'];
     probe=spawn(probeExecutable,args,{windowsHide:true});
     const lines=createInterface({input:probe.stdout});
     const started=once(lines,'line'), trace=[];
@@ -412,12 +412,9 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
     const hz=BigInt(raw.receiverTickHz), start=BigInt(raw.receiverStartedTicks);
     const qpcNs=ticks=>ticks*1_000_000_000n/hz;
     assert.ok(qpcNs(start)>=probeStart&&qpcNs(start)<=probeReady,'Raw Input and Node must share QPC');
-    let probeAfterStopMs;
-    if(extendedProbe){
-      assert.ok(raw.receiverEndedTicks,'Use a Raw Input probe with a capture end timestamp');
-      probeAfterStopMs=Number(qpcNs(BigInt(raw.receiverEndedTicks))-stopNs)/1e6;
-      assert.ok(probeAfterStopMs>0,`Raw Input must keep capturing through Stop (${probeAfterStopMs.toFixed(2)} ms)`);
-    }
+    assert.ok(raw.receiverEndedTicks,'Use a Raw Input probe with a capture end timestamp');
+    const probeAfterStopMs=Number(qpcNs(BigInt(raw.receiverEndedTicks))-stopNs)/1e6;
+    assert.ok(probeAfterStopMs>0,`Raw Input must keep capturing through Stop (${probeAfterStopMs.toFixed(2)} ms)`);
     if(browserUrl||nativeRates){
       const receiver=event=>Number(qpcNs(start+BigInt(event.receivedTicks))-probeStart)/1e6;
       const lanes=dualRateResults(dualSubmissions,events,raw.receiverTickHz,receiver,{low:0,high:0},Number(stopNs-probeStart)/1e6);
@@ -448,7 +445,7 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
       timing={submissionToRawInputMs,pendingFramesPeak};
     }
     return {slot:slot.slot,debugTransitions:expected.length,closedPreviewTransitions:closedPreviewEdges.length,
-      panelTransitions:1,stopReleaseMs,slotFree:true,...timing};
+      panelTransitions:1,stopReleaseMs,probeAfterStopMs,slotFree:true,...timing};
   }
   async function close() {
     probe?.kill();
