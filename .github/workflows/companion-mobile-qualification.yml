@@ -1,0 +1,57 @@
+name: Private authenticated mobile qualification builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mobile-qualification-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK and Rust target
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @opensimgear/companion tauri android init --ci
+      - name: Install the platform requested by the generated Tauri project
+        run: |
+          platform="$(python3 scripts/companion-mobile-build.py android-platform)"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$platform" "platforms;android-36"
+          test -f "$ANDROID_HOME/platforms/${platform#*;}/android.jar"
+      - name: Compile authenticated Android qualification APK
+        run: pnpm --filter @opensimgear/companion tauri android build --debug --apk --target aarch64 --ci --features mobile-qualification -- --locked
+
+  ios-simulator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: rustup target add aarch64-apple-ios-sim
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @opensimgear/companion tauri ios init --ci
+      - name: Use the installed CLI directly in the generated Xcode Rust hook
+        run: python3 scripts/companion-mobile-build.py ios-rust-hook
+      - name: Compile authenticated iOS simulator qualification app
+        run: pnpm --filter @opensimgear/companion tauri ios build --debug --target aarch64-sim --no-sign --ci --features mobile-qualification -- --locked
