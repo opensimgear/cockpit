@@ -13,6 +13,9 @@ use std::{
 };
 
 pub(super) trait Reader {
+    fn streams_input(&self) -> bool {
+        true
+    }
     fn poll(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Value>;
     fn project(&self, bytes: &[u8]) -> Value;
     fn provenance(&self) -> Option<Value> {
@@ -197,7 +200,10 @@ pub(super) fn hex(raw: &[u8]) -> String {
     text
 }
 type Response = Result<Value, Value>;
-type Command = (Get, mpsc::Sender<Response>);
+enum Command {
+    Get(Get, mpsc::Sender<Response>),
+    Stop,
+}
 pub(super) struct Reply {
     rx: mpsc::Receiver<Response>,
     expires: Instant,
@@ -277,7 +283,15 @@ impl Session {
                     return;
                 }
                 while !done.load(Ordering::Acquire) {
-                    if let Ok((get, reply)) = rx.try_recv() {
+                    let command = if reader.streams_input() {
+                        rx.try_recv().ok()
+                    } else {
+                        rx.recv().ok()
+                    };
+                    if done.load(Ordering::Acquire) || matches!(command, Some(Command::Stop)) {
+                        break;
+                    }
+                    if let Some(Command::Get(get, reply)) = command {
                         let remaining = get.expires.saturating_duration_since(Instant::now());
                         let value = if remaining.is_zero() {
                             Err(json!({"kind":"timeout"}))
@@ -315,6 +329,9 @@ impl Session {
                             break;
                         }
                         let _ = reply.send(value);
+                    }
+                    if !reader.streams_input() {
+                        continue;
                     }
                     match reader.poll(Duration::from_millis(10)) {
                         Ok(Some(raw)) => {
@@ -418,6 +435,8 @@ impl Session {
     pub fn revoke(&self, reason: Value) {
         self.stop.store(true, Ordering::Release);
         self.history.lock().unwrap().end(reason);
+        // A queued GET also wakes the worker, which checks stop before dispatch.
+        let _ = self.tx.try_send(Command::Stop);
     }
     pub fn submit(&self, get: Get) -> Result<Reply, String> {
         if self.stop.load(Ordering::Acquire) {
@@ -442,7 +461,7 @@ impl Session {
             token,
             bounded: get.bounded,
         };
-        if self.tx.try_send((get, tx)).is_err() {
+        if self.tx.try_send(Command::Get(get, tx)).is_err() {
             self.busy.store(false, Ordering::Release);
             return Err("Offline: HID generation has ended".into());
         }
@@ -469,3 +488,7 @@ mod bounds_tests;
 #[cfg(test)]
 #[path = "session_load_tests.rs"]
 mod load_tests;
+
+#[cfg(test)]
+#[path = "session/command_tests.rs"]
+mod command_tests;

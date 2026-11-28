@@ -263,9 +263,11 @@ fn delivery(received: Receive) -> Result<Option<Vec<u8>>, Value> {
     }
 }
 impl Reader for Device {
+    fn streams_input(&self) -> bool {
+        self.input
+    }
     fn poll(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Value> {
         if !self.input {
-            std::thread::sleep(timeout);
             return Ok(None);
         }
         delivery(self.receiver.poll(timeout))
