@@ -98,3 +98,13 @@ native session implementation independently of physical IOHID acceptance.
 | linux | 1 | 60000 | 60 | 52 | 4096 | 8980 |
 | linux | 2 | 60000 | 60 | 59 | 4096 | 10201 |
 | linux | 3 | 60000 | 60 | 61 | 4096 | 649 |
+| macOS hosted | 0 | 60000 | 519 | 7388 | 4096 | 79665 |
+| macOS hosted | 1 | 60000 | 479 | 7388 | 4096 | 14274 |
+| macOS hosted | 2 | 60000 | 521 | 7365 | 4096 | 88132 |
+| macOS hosted | 3 | 60000 | 524 | 7379 | 4096 | 68663 |
+
+The [macOS native job](https://github.com/opensimgear/cockpit/actions/runs/46177103185/job/141078176194)
+passed on `8aa0734f`. Its fast-reader latency met the 10 ms target. Arrival
+jitter reached 7,388 µs p99 on the hosted runner. The software source maintained
+its average rate and caught up after late wakes. It did not reproduce a uniformly
+spaced hardware interrupt stream.
