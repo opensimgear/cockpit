@@ -6,6 +6,26 @@ pub(super) fn priority(candidate: &Candidate) -> (bool, bool) {
 }
 
 pub(super) fn path_key(path: &str) -> String {
+    // Discovery may receive an NTFS short name while registration persists the
+    // long name. Expand only aliases; ordinary path comparisons stay lexical.
+    #[cfg(windows)]
+    let expanded = if path.contains('~') && !path.contains('\0') {
+        use windows::{core::HSTRING, Win32::Storage::FileSystem::GetLongPathNameW};
+        let input = HSTRING::from(path);
+        let size = unsafe { GetLongPathNameW(&input, None) };
+        let mut buffer = vec![0; size as usize];
+        if size > 0 {
+            let written = unsafe { GetLongPathNameW(&input, Some(&mut buffer)) };
+            (written > 0 && written < size)
+                .then(|| String::from_utf16_lossy(&buffer[..written as usize]))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    #[cfg(windows)]
+    let path = expanded.as_deref().unwrap_or(path);
     crate::game_discovery::normalized_path(path)
         .trim_end_matches('\\')
         .to_owned()

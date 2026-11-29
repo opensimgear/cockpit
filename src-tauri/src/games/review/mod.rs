@@ -69,7 +69,7 @@ pub(super) fn key(prefix:&str,value:&str)->String {
 pub(super) fn absent(path:&str)->bool {
     std::fs::metadata(path).is_err_and(|error|error.kind()==std::io::ErrorKind::NotFound)
 }
-fn path_key(path:&str)->String {crate::game_discovery::normalized_path(path).trim_end_matches('\\').to_owned()}
+use observations::path_key;
 pub(super) fn same_path(left:&str,right:&str)->bool {path_key(left)==path_key(right)}
 
 pub(super) fn apply(saved:&crate::game_installations::Settings,review:&Review,request:&Value)->Result<crate::game_installations::Settings,String> {
