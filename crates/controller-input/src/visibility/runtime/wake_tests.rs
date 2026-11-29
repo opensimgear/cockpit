@@ -78,8 +78,8 @@ fn unchanged_report_between_read_and_wait_arms_and_topology_loss_restores() {
     assert_eq!(worker.wake.observed(), before, "active capture must not wake on every report");
     registry.lock().unwrap().disconnect(&id);
     assert!(worker.wake.observed() > before);
-    assert!(worker.completion().wait(&status.job_id, true, Duration::from_secs(1)).unwrap());
-    assert!(worker.snapshot().unwrap().message.contains("complete current baseline"));
+    let restored = wait(&worker, |current| current.job_id == status.job_id && !current.active);
+    assert!(restored.message.contains("complete current baseline"), "{restored:?}");
     assert!(!state.lock().unwrap().active);
     assert!(journal::inspect(&path).unwrap().unwrap().clean);
 }
