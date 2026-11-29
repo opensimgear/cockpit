@@ -7,7 +7,7 @@ fn context() -> Context {
 
 #[test]
 fn matching_iterators_are_drained_and_every_observed_handle_is_released() {
-    let context = context(); let mut remaining = 3; let mut released = vec![];
+    let context = context(); let mut remaining: u32 = 3; let mut released = vec![];
     assert!(context.drain(7, |iterator| {
         assert_eq!(iterator, 7);
         let next = remaining; remaining = remaining.saturating_sub(1); next
