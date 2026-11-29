@@ -1275,7 +1275,7 @@ fn full_mixed_replay_routes_two_controllers_can_commands_and_typed_telemetry_wit
     let run = runtime.start_program(plan.program.clone()).unwrap();
     runtime.drain_effects();
     for frame in &replay.baselines {
-        runtime.accept_signal_for(&run, frame.clone()).unwrap();
+        runtime.accept_signal_for(&run, frame.clone(), Counter(frame.captured_us.0)).unwrap();
     }
     let baseline = runtime.drain_effects();
     setter(&baseline, Some(true));
@@ -1289,7 +1289,9 @@ fn full_mixed_replay_routes_two_controllers_can_commands_and_typed_telemetry_wit
     }
     assert_eq!(latest, replay.controllers);
     for step in replay.changes {
-        runtime.accept_signal_for(&run, step.frame).unwrap();
+        runtime
+            .accept_signal_for(&run, step.frame.clone(), Counter(step.frame.captured_us.0))
+            .unwrap();
         let effects = runtime.drain_effects();
         setter(&effects, step.setter);
         assert_eq!(
@@ -1315,14 +1317,14 @@ fn full_mixed_replay_routes_two_controllers_can_commands_and_typed_telemetry_wit
     );
     runtime.stop();
     assert!(runtime
-        .accept_signal_for(&run, replay.baselines[0].clone())
+        .accept_signal_for(&run, replay.baselines[0].clone(), Counter(replay.baselines[0].captured_us.0))
         .is_err());
     let next = runtime.start_program(plan.program).unwrap();
     assert_ne!(run, next);
     runtime.drain_effects();
     let mut event_baseline = replay.baselines.last().unwrap().clone();
     event_baseline.changes[0].sample = SignalSample::scalar(crate::PortValue::Boolean(true));
-    runtime.accept_signal_for(&next, event_baseline).unwrap();
+    runtime.accept_signal_for(&next, event_baseline.clone(), Counter(event_baseline.captured_us.0)).unwrap();
     assert!(!runtime
         .drain_effects()
         .iter()

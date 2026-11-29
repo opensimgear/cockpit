@@ -108,7 +108,7 @@ fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbac
     let mut runtime = Runtime::default();
     let run = runtime.start_program(program.clone()).unwrap();
     runtime
-        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false))
+        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false), Counter(1))
         .unwrap();
     callback(&mut worker, &mut runtime);
     assert!(!runtime.drain_effects().iter().any(|effect| matches!(
@@ -116,7 +116,7 @@ fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbac
         SignalSample::Known(SignalValue::ActionPack(_))
     )));
     runtime
-        .accept_signal_for(&run, frame(2, 10, Reason::Change, true))
+        .accept_signal_for(&run, frame(2, 10, Reason::Change, true), Counter(10))
         .unwrap();
     callback(&mut worker, &mut runtime);
     let effects = runtime.drain_effects();
@@ -141,13 +141,13 @@ fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbac
         SignalSample::Known(SignalValue::ActionPack(_))
     )));
     runtime
-        .accept_signal_for(&run, frame(3, 1020, Reason::Change, false))
+        .accept_signal_for(&run, frame(3, 1020, Reason::Change, false), Counter(1020))
         .unwrap();
     let late = request(&mut runtime);
     worker.submit(late).unwrap();
     assert!(worker.pending().is_some());
     runtime
-        .accept_signal_for(&run, frame(4, 1030, Reason::Disconnect, false))
+        .accept_signal_for(&run, frame(4, 1030, Reason::Disconnect, false), Counter(1030))
         .unwrap();
     let (ticket, reply) = result(&mut worker);
     assert!(runtime
@@ -161,7 +161,7 @@ fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbac
         SignalSample::Known(SignalValue::ActionPack(_))
     )));
     runtime
-        .accept_signal_for(&run, frame(5, 3000, Reason::Baseline, false))
+        .accept_signal_for(&run, frame(5, 3000, Reason::Baseline, false), Counter(3000))
         .unwrap();
     let late = request(&mut runtime);
     worker.submit(late).unwrap();
@@ -192,11 +192,11 @@ fn typed_helper_faults_do_not_retry_or_keep_a_worker_alive() {
         let mut runtime = Runtime::default();
         let run = runtime.start_program(program).unwrap();
         runtime
-            .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false))
+            .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false), Counter(1))
             .unwrap();
         callback(&mut worker, &mut runtime);
         runtime
-            .accept_signal_for(&run, frame(2, 10, Reason::Change, true))
+            .accept_signal_for(&run, frame(2, 10, Reason::Change, true), Counter(10))
             .unwrap();
         let request = request(&mut runtime);
         worker.submit(request.clone()).unwrap();
@@ -231,7 +231,7 @@ fn typed_process_rejects_injected_undeclared_input() {
     let mut runtime = Runtime::default();
     let run = runtime.start_program(program).unwrap();
     runtime
-        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false))
+        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false), Counter(1))
         .unwrap();
     let mut request = request(&mut runtime);
     request
@@ -298,7 +298,7 @@ fn typed_child_exits_on_eof_rejects_recompile_and_process_death_is_fatal() {
     let mut runtime = Runtime::default();
     let run = runtime.start_program(program).unwrap();
     runtime
-        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false))
+        .accept_signal_for(&run, frame(1, 1, Reason::Baseline, false), Counter(1))
         .unwrap();
     if worker.submit(request(&mut runtime)).is_ok() {
         assert!(result(&mut worker).1.is_err());

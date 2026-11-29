@@ -610,7 +610,7 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
         let run = runtime.start_program(program.clone()).unwrap();
         runtime.drain_effects();
         for frame in &replay.baselines {
-            runtime.accept_signal_for(&run, frame.clone()).unwrap();
+            runtime.accept_signal_for(&run, frame.clone(), Counter(frame.captured_us.0)).unwrap();
         }
         requests(
             &runtime.drain_effects(),
@@ -633,7 +633,7 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
             );
         }
         for step in &replay.changes {
-            runtime.accept_signal_for(&run, step.frame.clone()).unwrap();
+            runtime.accept_signal_for(&run, step.frame.clone(), Counter(step.frame.captured_us.0)).unwrap();
             requests(&runtime.drain_effects(), &step.requests, step.command_count);
         }
         // A queued one-shot cannot outlive loss of its exact source. A new
@@ -656,7 +656,7 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
                     reason: Reason::Disconnect,
                     changes: vec![],
                 },
-            ])
+            ], Counter(701))
             .unwrap();
         assert!(!loss.is_empty());
         assert!(runtime
@@ -666,14 +666,14 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
         command.sequence = Counter(5);
         command.captured_us = Counter(702);
         assert!(
-            runtime.accept_signal_for(&run, command.clone()).is_err(),
+            runtime.accept_signal_for(&run, command.clone(), Counter(command.captured_us.0)).is_err(),
             "a lost source must rebaseline"
         );
         command.reason = Reason::Baseline;
         command.generation = Counter(2);
         command.sequence = Counter(1);
         command.captured_us = Counter(703);
-        runtime.accept_signal_for(&run, command.clone()).unwrap();
+        runtime.accept_signal_for(&run, command.clone(), Counter(command.captured_us.0)).unwrap();
         assert!(runtime
             .drain_effects()
             .iter()
@@ -681,7 +681,7 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
         command.reason = Reason::Change;
         command.sequence = Counter(2);
         command.captured_us = Counter(704);
-        runtime.accept_signal_for(&run, command).unwrap();
+        runtime.accept_signal_for(&run, command.clone(), Counter(command.captured_us.0)).unwrap();
         requests(&runtime.drain_effects(), &[], 1);
         runtime.advance_for(&run, Counter(1_600_000)).unwrap();
         let stale = runtime.drain_effects();
@@ -710,14 +710,14 @@ fn complete_rig_replay_computes_controllers_conditional_text_and_requests_withou
             .all(|v| v.axes.iter().all(|a| *a == 0) && v.buttons.iter().all(|b| !b)));
         runtime.stop();
         assert!(runtime
-            .accept_signal_for(&run, replay.baselines[0].clone())
+            .accept_signal_for(&run, replay.baselines[0].clone(), Counter(replay.baselines[0].captured_us.0))
             .is_err());
         let next = runtime.start_program(program).unwrap();
         assert_ne!(run, next);
         runtime.drain_effects();
         let mut held = replay.baselines.last().unwrap().clone();
         held.changes[0].sample = SignalSample::scalar(PortValue::Boolean(true));
-        runtime.accept_signal_for(&next, held).unwrap();
+        runtime.accept_signal_for(&next, held.clone(), Counter(held.captured_us.0)).unwrap();
         assert!(runtime
             .drain_effects()
             .iter()
