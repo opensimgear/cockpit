@@ -53,11 +53,25 @@ def main():
     # incomplete LLVM profiles. Their coverage belongs to logic-coverage.py.
     # Select the successful host PID, never silently ignore corrupt host evidence.
     test_env = dict(env, LLVM_PROFILE_FILE=str(profiles / 'host-%m-%p.profraw'))
-    tests = subprocess.Popen([binaries[0], "--test-threads=1"], cwd=root, env=test_env, text=True, encoding='utf-8',
+    coverage_args = [binaries[0], '--test-threads=1']
+    if os.name == 'nt':
+        # These process-heavy tests assert production callback/heartbeat budgets
+        # against a real helper. Host-side LLVM counters can perturb those timings on
+        # Windows runners, so cover the other tests here and run the full suite
+        # normally below. Unix keeps the original complete instrumented suite.
+        timing_sensitive_tests = [
+            'service::live_tests::games::captured_script_uses_real_isolated_worker_and_feeder_after_gate_checks',
+            'service::live_tests::scripts::losing_either_declared_source_releases_script_and_cancels_its_timers',
+        ]
+        for test in timing_sensitive_tests:
+            coverage_args.extend(['--skip', test])
+    tests = subprocess.Popen(coverage_args, cwd=root, env=test_env, text=True, encoding='utf-8',
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     test_output, _ = tests.communicate()
-    (output / 'tests.log').write_text(test_output, encoding='utf-8')
+    if os.name == 'nt':
+        (output / 'coverage-tests.log').write_text(test_output, encoding='utf-8')
     if tests.returncode:
+        (output / 'tests.log').write_text(test_output, encoding='utf-8')
         print(test_output, flush=True)
         raise subprocess.CalledProcessError(tests.returncode, tests.args)
     host_profiles = list(profiles.glob(f'host-*-{tests.pid}.profraw'))
@@ -69,6 +83,24 @@ def main():
     llvm = sysroot / 'lib/rustlib' / host / 'bin'
     profile = output / 'coverage.profdata'
     run([llvm / f'llvm-profdata{suffix}', 'merge', '-sparse', *host_profiles, '-o', profile], root)
+
+    if os.name == 'nt':
+        # Reuse the already-plain helper target and environment; Cargo builds
+        # the non-instrumented host test binary there without another target.
+        plain_env = dict(helper_env, OSG_TEST_LOGIC_WORKER=env['OSG_TEST_LOGIC_WORKER'])
+        plain_tests = subprocess.Popen(
+            ['cargo', 'test', '--locked', '--lib', '--manifest-path',
+             str(root / 'crates/mapping-host/Cargo.toml'), '--', '--test-threads=1'],
+            cwd=root, env=plain_env, text=True, encoding='utf-8',
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        plain_output, _ = plain_tests.communicate()
+        (output / 'tests.log').write_text(plain_output, encoding='utf-8')
+        if plain_tests.returncode:
+            print(plain_output, flush=True)
+            raise subprocess.CalledProcessError(plain_tests.returncode, plain_tests.args)
+    else:
+        (output / 'tests.log').write_text(test_output, encoding='utf-8')
+
     sources = [root / f'crates/mapping-host/src/{module}.rs' for module in [
         'learn', 'router', 'service', 'settings', 'panels', 'game', 'companions',
         'companion_native', 'companion_native/scheduling', 'companion_runs', 'typed_sources', 'desktop',
