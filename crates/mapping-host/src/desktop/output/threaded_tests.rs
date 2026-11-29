@@ -108,13 +108,27 @@ fn renewal_requires_a_fresh_new_host_authorization_and_never_repeats_it() {
 
 #[test]
 fn heartbeat_failure_is_visible_and_prevents_new_data() {
-    let (mut channel, _, _) = channel();
+    let (mut channel, requests, _) = channel();
     channel.fail = Some("renew");
-    let output = threaded(channel);
-    std::thread::sleep(Duration::from_millis(105));
-    output.renew(run()).unwrap();
-    wait_until(|| output.snapshot().error.is_some());
-    assert!(output.dispatch(vec![held("key", 1)], 10, 0, output.child_scope().map(|receipt| receipt.admission)).is_err());
+    let (wake, wakes) = mpsc::channel();
+    let output = Output::threaded(
+        Coordinator::with_channel(Box::new(channel), || 10),
+        Arc::new(move || { let _ = wake.send(()); }),
+        BTreeMap::new(),
+    ).unwrap();
+    output.activate(run(), Scope::DesktopWide).unwrap();
+
+    // The owner asks its parent again if an authorization expires before use.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let fault = loop {
+        let remaining = deadline.checked_duration_since(Instant::now()).expect("heartbeat fault timed out");
+        wakes.recv_timeout(remaining).expect("expected a renewal request or fault notification");
+        if let Err(error) = output.renew(run()) { break error; }
+    };
+    assert!(fault.contains("recording channel failure"), "{fault}");
+    assert_eq!(output.snapshot().error.as_deref(), Some(fault.as_str()));
+    assert_eq!(requests.lock().unwrap().iter().filter(|request| kind(request) == "renew").count(), 1);
+    assert_eq!(output.dispatch(vec![held("key", 1)], 10, 0, output.child_scope().map(|receipt| receipt.admission)).unwrap_err(), fault);
 }
 
 #[test]
