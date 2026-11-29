@@ -14,7 +14,8 @@ from pathlib import Path
 
 COMPONENTS = ("cockpit", "esp32-companion", "mobile-companion")
 VERSION_PATTERN = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
-TAG_RE = re.compile(r"(" + "|".join(COMPONENTS) + r")-v(" + VERSION_PATTERN + r")\Z")
+TAG_RE = re.compile(r"(" + "|".join(COMPONENTS) + r")-v(" + VERSION_PATTERN
+                    + r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\Z")
 VERSION_RE = re.compile(VERSION_PATTERN + r"\Z")
 ENTRY_RE = re.compile(r"^## ([^\n]+)$", re.MULTILINE)
 CONFIG_PATH = "release/components.json"
@@ -38,6 +39,25 @@ def version_tuple(version: str) -> tuple[int, int, int]:
     return tuple(int(part) for part in version.split("."))
 
 
+def release_version_key(component: str, version: str) -> tuple:
+    if not isinstance(version, str):
+        raise ReleaseError("Release versions must be strings")
+    core, separator, prerelease = version.partition("-")
+    numeric = version_tuple(core)
+    identifiers = []
+    if separator:
+        if component != "cockpit":
+            raise ReleaseError("Only Cockpit supports prerelease versions")
+        for identifier in prerelease.split("."):
+            if (not re.fullmatch(r"[0-9A-Za-z-]+", identifier)
+                    or (identifier.isdigit() and len(identifier) > 1 and identifier.startswith("0"))):
+                raise ReleaseError(f"Invalid SemVer prerelease: {version!r}")
+            identifiers.append((0, int(identifier)) if identifier.isdigit() else (1, identifier))
+    # A stable version follows every prerelease of its core; numeric identifiers
+    # sort numerically and before textual identifiers, per SemVer precedence.
+    return (*numeric, not separator, tuple(identifiers))
+
+
 def bump_version(version: str, change: str) -> str:
     major, minor, patch = version_tuple(version)
     if change == "breaking":
@@ -52,7 +72,8 @@ def bump_version(version: str, change: str) -> str:
 def parse_tag(tag: str) -> tuple[str, str]:
     match = TAG_RE.fullmatch(tag)
     if not match:
-        raise ReleaseError("Invalid release tag; expected cockpit-vX.Y.Z, esp32-companion-vX.Y.Z, or mobile-companion-vX.Y.Z")
+        raise ReleaseError("Invalid release tag; expected a component-vX.Y.Z tag (Cockpit also supports prereleases)")
+    release_version_key(match.group(1), match.group(2))
     return match.group(1), match.group(2)
 
 
@@ -68,7 +89,7 @@ def load_config(root: Path) -> dict:
     if config.get("schemaVersion") != 1 or set(config.get("components", {})) != set(COMPONENTS):
         raise ReleaseError("Unsupported release configuration")
     for component, data in config["components"].items():
-        version_tuple(data["version"])
+        release_version_key(component, data["version"])
         if data["tagPrefix"] != f"{component}-v":
             raise ReleaseError(f"Unexpected tag prefix for {component}")
         for path in [data["changelog"], *data["sourcePaths"], *data["sharedPaths"],
@@ -254,11 +275,15 @@ def prepare(root: Path, plans: dict, dry_run: bool = False) -> dict:
                             "baseline": evidence["baseline"], "baseline_kind": evidence["baseline_kind"]})
             continue
         version = plan["version"]
-        version_tuple(version)
+        proposed = release_version_key(component, version)
         released = evidence["released_version"]
-        if released and version_tuple(version) <= version_tuple(released):
+        if released and proposed <= release_version_key(component, released):
             raise ReleaseError(f"{component} version must be newer than published {released}")
-        if version_tuple(version) < version_tuple(data["version"]):
+        # Configured stable metadata can be an unpublished target. Its own
+        # Cockpit prerelease is allowed, but published versions still fence it.
+        previews_configured = (component == "cockpit" and "-" in version
+                               and version.partition("-")[0] == data["version"])
+        if proposed < release_version_key(component, data["version"]) and not previews_configured:
             raise ReleaseError(f"{component} version cannot go backwards from configured {data['version']}")
         if not evidence["changed_files"]:
             raise ReleaseError(f"No changes in {component}'s release scope since its baseline")

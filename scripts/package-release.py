@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+from release import release_version_key
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARDS = {"waveshare-lcd7-s3": ("esp32s3", "0x0"), "sunton-3248s035r": ("esp32", "0x1000")}
@@ -16,8 +17,12 @@ SEGMENTS = ("bootloader.bin", "partition-table.bin", "application.bin")
 
 
 def version_value(value):
-    if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", value):
-        raise ValueError("Expected a semantic release version")
+    # Artifact names accept Cockpit's syntax; component publication policy is
+    # enforced by release preparation, rather than a second divergent regex.
+    try:
+        release_version_key("cockpit", value)
+    except ValueError as error:
+        raise ValueError("Expected a semantic release version") from error
     return value
 
 

@@ -33,6 +33,10 @@ class RepositoryTest(unittest.TestCase):
         self.git("config", "user.name", "Release Tests")
         self.git("config", "user.email", "release-tests@example.invalid")
         self.config = json.loads((Path(__file__).resolve().parents[1] / release.CONFIG_PATH).read_text(encoding="utf-8"))
+        # Fixture history and manifests are synthetic, independent of the
+        # production versions being prepared or validated by a tag workflow.
+        for data in self.config["components"].values():
+            data["version"] = "0.1.0"
         self.write(release.CONFIG_PATH, json.dumps(self.config, indent=2) + "\n")
         for component, data in self.config["components"].items():
             self.write(data["changelog"], f"# {data['name']} changelog\n")
@@ -116,6 +120,58 @@ class RepositoryTest(unittest.TestCase):
         for item in result["releases"]:
             release.validate(self.root, item["tag"])
         self.assertIn('OSG_FIRMWARE_VERSION "0.1.3"', (self.root / "apps/companion-esp32/network/firmware.h").read_text())
+
+    def test_first_cockpit_alpha_prepares_and_validates_without_changing_companions(self):
+        self.git("tag", "-d", "cockpit-v0.1.0")
+        untouched = [self.root / path for component, data in self.config["components"].items()
+                     if component != "cockpit" for path in
+                     [data["changelog"], *(binding["path"] for binding in data["versionFiles"])]]
+        before = {path: path.read_bytes() for path in untouched}
+        version = "0.1.0-alpha"
+        with patch.object(release, "latest_release", return_value=None):
+            dry_run = release.prepare(self.root, self.plan(version=version), dry_run=True)
+            self.assertEqual(self.git("status", "--porcelain"), "")
+            result = release.prepare(self.root, self.plan(version=version))
+        self.assertEqual(dry_run["tags"], ["cockpit-v0.1.0-alpha"])
+        self.assertEqual(result["tags"], dry_run["tags"])
+        output = self.root / ".research/alpha-notes.md"
+        self.assertEqual(release.validate(self.root, result["tags"][0], output)["version"], version)
+        self.assertEqual(output.read_text(), notes(version))
+        self.assertEqual(before, {path: path.read_bytes() for path in untouched})
+        self.assertNotIn("cockpit-v0.1.0-alpha", self.git("tag").splitlines())
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Fix reconnect")
+
+    def test_cockpit_prereleases_advance_numerically_and_can_promote_to_stable(self):
+        self.git("tag", "-d", "cockpit-v0.1.0")
+        self.git("tag", "cockpit-v0.1.0-alpha.9", self.baseline)
+        published = {"tag_name": "cockpit-v0.1.0-alpha.9", "published_at": "2026-10-19T12:00:00Z"}
+        for version in ("0.1.0-alpha.10", "0.1.0-beta", "0.1.0"):
+            with self.subTest(version=version), patch.object(release, "latest_release", return_value=published):
+                result = release.prepare(self.root, self.plan(version=version), dry_run=True)
+                self.assertEqual(result["tags"], ["cockpit-v" + version])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_cockpit_prerelease_cannot_repeat_or_go_backwards_from_published_release(self):
+        for previous, version in (("0.1.0", "0.1.0-alpha"),
+                                  ("0.1.0-alpha.2", "0.1.0-alpha.2"),
+                                  ("0.1.0-alpha.10", "0.1.0-alpha.2"),
+                                  ("0.1.0-beta", "0.1.0-alpha.99")):
+            if previous != "0.1.0":
+                self.git("tag", "cockpit-v" + previous, self.baseline)
+            published = {"tag_name": "cockpit-v" + previous, "published_at": "2026-10-19T12:00:00Z"}
+            with self.subTest(previous=previous), patch.object(release, "latest_release", return_value=published):
+                with self.assertRaisesRegex(release.ReleaseError, "newer than published"):
+                    release.prepare(self.root, self.plan(version=version))
+            self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_prerelease_exception_does_not_allow_older_core_or_companion_prereleases(self):
+        for component, version in (("cockpit", "0.0.9-alpha"),
+                                   ("esp32-companion", "0.1.1-alpha"),
+                                   ("mobile-companion", "0.1.1-alpha")):
+            with self.subTest(component=component), patch.object(release, "latest_release", return_value=None):
+                with self.assertRaises(release.ReleaseError):
+                    release.prepare(self.root, self.plan(component, version))
+            self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_all_prepares_changed_components_and_atomically_skips_unchanged_mobile(self):
         mobile = self.config["components"]["mobile-companion"]
@@ -262,6 +318,11 @@ class RepositoryTest(unittest.TestCase):
 
 
 class ContractTest(unittest.TestCase):
+    def test_release_plan_versions_require_strings(self):
+        for value in (None, True, 123):
+            with self.subTest(value=value), self.assertRaises(release.ReleaseError):
+                release.release_version_key("cockpit", value)
+
     def test_latest_published_release_is_component_specific_and_uses_publish_date(self):
         releases = [[
             {"tag_name": "cockpit-v0.4.0", "published_at": "2026-10-18T12:00:00Z", "draft": False},
@@ -277,15 +338,26 @@ class ContractTest(unittest.TestCase):
     def test_tags_are_strict_and_component_specific(self):
         for component in release.COMPONENTS:
             self.assertEqual(release.parse_tag(f"{component}-v1.2.3"), (component, "1.2.3"))
-        for tag in ("v1.2.3", "all-v1.2.3", "cockpit-v01.2.3", "cockpit-v1.2", "cockpit-v1.2.3-beta.1", "cockpit-v1.2.3\n", "cockpit-v1.2.3-extra"):
+        for version in ("1.2.3-alpha", "1.2.3-beta.1", "1.2.3-extra", "1.2.3-x-2.0"):
+            self.assertEqual(release.parse_tag("cockpit-v" + version), ("cockpit", version))
+        for tag in ("v1.2.3", "all-v1.2.3", "cockpit-v01.2.3", "cockpit-v1.2", "cockpit-v1.2.3\n",
+                    "cockpit-v1.2.3-", "cockpit-v1.2.3-alpha..1", "cockpit-v1.2.3-alpha.01",
+                    "cockpit-v1.2.3-alpha+build", "esp32-companion-v1.2.3-alpha", "mobile-companion-v1.2.3-alpha"):
             with self.subTest(tag=tag), self.assertRaises(release.ReleaseError):
                 release.parse_tag(tag)
+
+    def test_published_cockpit_prerelease_is_a_release_baseline(self):
+        published = {"tag_name": "cockpit-v0.1.0-alpha", "published_at": "2026-10-20T12:00:00Z", "draft": False}
+        with patch.object(release, "run", return_value=json.dumps([[published]])):
+            self.assertEqual(release.latest_release(Path("."), "cockpit"), published)
 
     def test_bump_semver_including_pre_one_breaking_changes(self):
         self.assertEqual(release.bump_version("0.4.9", "breaking"), "0.5.0")
         self.assertEqual(release.bump_version("1.4.9", "breaking"), "2.0.0")
         self.assertEqual(release.bump_version("0.4.9", "feature"), "0.5.0")
         self.assertEqual(release.bump_version("0.4.9", "fix"), "0.4.10")
+        with self.assertRaises(release.ReleaseError):
+            release.bump_version("0.4.9-alpha", "fix")
 
     def test_notes_allow_removed_and_reject_missing_empty_duplicate_and_malformed_entries(self):
         self.assertIn("### Removed", release.entry_text(notes(removed=True), "0.1.1"))

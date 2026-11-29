@@ -117,13 +117,22 @@ class ReleasePackages(unittest.TestCase):
             release.finalize("mobile-companion", self.version, self.source, self.output)
 
     def test_rejects_invalid_version_and_empty_assets(self):
-        for value in ("01.2.3", "1.2", "../1.2.3", "1.2.3\nanything"):
+        for value in ("01.2.3", "1.2", "../1.2.3", "1.2.3\nanything",
+                      "1.2.3-alpha.01", "1.2.3-alpha+build"):
             with self.assertRaises(ValueError):
                 release.version_value(value)
         empty = self.source / "empty.apk"
         empty.touch()
         with self.assertRaisesRegex(ValueError, "Empty"):
             release.copy_asset(empty, self.output, empty.name)
+
+    def test_package_versions_accept_the_same_cockpit_prerelease_identifiers_as_tags(self):
+        from release import parse_tag
+        for version in ("0.1.0-alpha", "0.1.0-beta.1", "0.1.0-alpha--1",
+                        "0.1.0--alpha", "0.1.0-alpha-", "0.1.0-alpha.-"):
+            with self.subTest(version=version):
+                self.assertEqual(parse_tag("cockpit-v" + version), ("cockpit", version))
+                self.assertEqual(release.version_value(version), version)
 
 
 if __name__ == "__main__":
