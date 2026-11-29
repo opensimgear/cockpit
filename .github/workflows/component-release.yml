@@ -163,7 +163,12 @@ jobs:
         env:
           RUST_TARGET: ${{ matrix.target }}
         run: |
-          app="src-tauri/target/$RUST_TARGET/release/bundle/macos/OpenSimGear Cockpit.app"
+          images=(src-tauri/target/"$RUST_TARGET"/release/bundle/dmg/*.dmg)
+          test "${#images[@]}" -eq 1 && test -f "${images[0]}" || exit 1
+          mount_point=$(mktemp -d "$RUNNER_TEMP/cockpit-dmg.XXXXXX")
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "${images[0]}"
+          trap 'hdiutil detach "$mount_point"' EXIT
+          app="$mount_point/OpenSimGear Cockpit.app"
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           for binary in "src-tauri/target/$RUST_TARGET/release/osg-cockpit" "$app/Contents/MacOS/$executable"; do
             if ! otool -l "$binary" | awk '/cmd LC_RPATH/{found=1; next} found && /path \/usr\/lib\/swift /{ok=1; found=0} END{exit !ok}'; then
