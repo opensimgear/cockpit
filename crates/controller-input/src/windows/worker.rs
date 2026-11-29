@@ -121,7 +121,10 @@ pub(super) fn run(shared: Shared, stop: Arc<AtomicBool>, wake: Arc<Wake>) -> Res
             .unwrap_or_else(|p| p.into_inner())
             .set_backend_status("ready");
         if let Err(error) = enumerate(&api, &mut devices, &shared) {
-            shared.lock().unwrap_or_else(|p| p.into_inner()).set_diagnostic(error);
+            shared
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set_diagnostic(error);
         }
         let mut result = Ok(());
         while !stop.load(Ordering::Acquire) {
@@ -133,57 +136,66 @@ pub(super) fn run(shared: Shared, stop: Arc<AtomicBool>, wake: Arc<Wake>) -> Res
                     break;
                 }
             }
-            let mut rescan = false;
-            let mut message = MSG::default();
-            for _ in 0..256 {
-                if PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) == 0 {
-                    break;
-                }
-                if message.message == WM_INPUT {
-                    // Arrival is a descriptor boundary. Install it before the
-                    // next report, including a device that only emits changes.
-                    if rescan {
-                        if let Err(error) = enumerate(&api, &mut devices, &shared) {
-                            shared.lock().unwrap_or_else(|p| p.into_inner()).set_diagnostic(error);
-                        }
-                        rescan = false;
-                    }
-                    if let Err(error) = input(&api, message.lParam as HRAWINPUT, &devices, &shared)
-                    {
-                        let mut registry = shared.lock().unwrap_or_else(|p| p.into_inner());
-                        let ids: Vec<_> = devices
-                            .values()
-                            .filter_map(|d| registry.id_for_path(&d.path))
-                            .collect();
-                        for id in ids {
-                            registry.fault(&id, &error);
-                        }
-                    }
-                } else if is_device_change(message.message) {
-                    if message.wParam == GIDC_REMOVAL as usize {
-                        if let Some(device) = devices.remove(&(message.lParam as usize)) {
-                            let mut registry = shared.lock().unwrap_or_else(|p| p.into_inner());
-                            if let Some(id) = registry.id_for_path(&device.path) {
-                                registry.disconnect(&id);
-                            }
-                        }
-                    }
-                    rescan = true;
-                }
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            if rescan {
-                if let Err(error) = enumerate(&api, &mut devices, &shared) {
-                    shared.lock().unwrap_or_else(|p| p.into_inner()).set_diagnostic(error);
-                }
-            }
+            drain_messages(&api, &mut devices, &shared);
         }
         let cleanup = cleanup_window(window, &class, instance, true);
         match (result, cleanup) {
             (Err(error), cleanup) => Err(append_cleanup(error, cleanup)),
             (Ok(()), Some(error)) => Err(error),
             (Ok(()), None) => Ok(()),
+        }
+    }
+}
+
+unsafe fn drain_messages(api: &Api, devices: &mut BTreeMap<usize, Device>, shared: &Shared) {
+    let mut rescan = false;
+    let mut message = MSG::default();
+    for _ in 0..256 {
+        if PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) == 0 {
+            break;
+        }
+        if message.message == WM_INPUT {
+            // Arrival is a descriptor boundary. Install it before the
+            // next report, including a device that only emits changes.
+            if rescan {
+                if let Err(error) = enumerate(api, devices, shared) {
+                    shared
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .set_diagnostic(error);
+                }
+                rescan = false;
+            }
+            if let Err(error) = input(api, message.lParam as HRAWINPUT, devices, shared) {
+                let mut registry = shared.lock().unwrap_or_else(|p| p.into_inner());
+                let ids: Vec<_> = devices
+                    .values()
+                    .filter_map(|d| registry.id_for_path(&d.path))
+                    .collect();
+                for id in ids {
+                    registry.fault(&id, &error);
+                }
+            }
+        } else if is_device_change(message.message) {
+            if message.wParam == GIDC_REMOVAL as usize {
+                if let Some(device) = devices.remove(&(message.lParam as usize)) {
+                    let mut registry = shared.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(id) = registry.id_for_path(&device.path) {
+                        registry.disconnect(&id);
+                    }
+                }
+            }
+            rescan = true;
+        }
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if rescan {
+        if let Err(error) = enumerate(api, devices, shared) {
+            shared
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set_diagnostic(error);
         }
     }
 }

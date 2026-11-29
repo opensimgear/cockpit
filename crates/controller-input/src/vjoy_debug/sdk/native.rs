@@ -7,6 +7,7 @@ use std::{
     os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
 };
+use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
@@ -74,38 +75,52 @@ impl Api {
         if !cfg!(target_arch = "x86_64") {
             return Err("vJoy inspection requires the qualified Windows x64 SDK.".into());
         }
-        let path = Path::new(r"C:\Program Files\vJoy\x64\vJoyInterface.dll");
-        let files = vec![
-            pinned(path, DLL_HASH)?,
-            pinned(
+        unsafe {
+            Self::open_with(
+                Path::new(r"C:\Program Files\vJoy\x64\vJoyInterface.dll"),
                 Path::new(r"C:\Windows\System32\drivers\vjoy.sys"),
-                DRIVER_HASH,
-            )?,
-        ];
+                (DLL_HASH, DRIVER_HASH),
+                |path| {
+                    LoadLibraryExW(
+                        path,
+                        std::ptr::null_mut(),
+                        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+                    )
+                },
+                |module, name| {
+                    GetProcAddress(module, name.as_ptr())
+                        .map(|f| f as *const c_void)
+                        .ok_or_else(|| {
+                            format!(
+                                "Qualified vJoy SDK is missing {}.",
+                                String::from_utf8_lossy(&name[..name.len() - 1])
+                            )
+                        })
+                },
+            )
+        }
+    }
+
+    // The injected loader/resolver must satisfy the same ABI and lifetime
+    // contract as from_symbols. Production always supplies the pinned paths.
+    unsafe fn open_with(
+        path: &Path,
+        driver: &Path,
+        hashes: (&str, &str),
+        load: impl FnOnce(*const u16) -> HMODULE,
+        symbol: impl Fn(HMODULE, &[u8]) -> Result<*const c_void, String>,
+    ) -> Result<Self, String> {
+        let files = vec![pinned(path, hashes.0)?, pinned(driver, hashes.1)?];
         let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         unsafe {
-            let module = LoadLibraryExW(
-                wide.as_ptr(),
-                std::ptr::null_mut(),
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-            );
+            let module = load(wide.as_ptr());
             if module.is_null() {
                 return Err(format!(
                     "Cannot load qualified vJoy DLL: {}",
                     std::io::Error::last_os_error()
                 ));
             }
-            let symbol = |name: &[u8]| {
-                GetProcAddress(module, name.as_ptr())
-                    .map(|f| f as *const c_void)
-                    .ok_or_else(|| {
-                        format!(
-                            "Qualified vJoy SDK is missing {}.",
-                            String::from_utf8_lossy(&name[..name.len() - 1])
-                        )
-                    })
-            };
-            let api = Self::from_symbols(symbol, files)?;
+            let api = Self::from_symbols(|name| symbol(module, name), files)?;
             api.check()?;
             Ok(api)
         }
@@ -200,3 +215,7 @@ mod tests {
         assert_eq!(error, "missing export");
     }
 }
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod loader_tests;

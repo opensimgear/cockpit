@@ -62,37 +62,31 @@ unsafe extern "C" fn maximum_axis(_: u32, _: u32, value: *mut i32) -> i32 {
 unsafe extern "C" fn release(_: u32) {}
 unsafe extern "C" fn register(_: Option<Callback>, _: *mut c_void) {}
 
-pub(super) fn api() -> Api {
-    unsafe {
-        Api::from_symbols(
-            |name| {
-                let name = std::str::from_utf8(&name[..name.len() - 1]).unwrap();
-                Ok(match name {
-                    "vJoyEnabled" => yes as *const (),
-                    "GetvJoyVersion" => version as *const (),
-                    "DriverMatch" => matches as *const (),
-                    "vJoyFfbCap" | "GetNumberExistingVJD" => out as *const (),
-                    "GetvJoyMaxDevices" => maximum as *const (),
-                    "GetVJDStatus" => status as *const (),
-                    "GetOwnerPid" => owner as *const (),
-                    "isVJDExists" => exists as *const (),
-                    "GetVJDButtonNumber" | "GetVJDDiscPovNumber" | "GetVJDContPovNumber" => {
-                        count as *const ()
-                    }
-                    "IsDeviceFfb" | "AcquireVJD" => query as *const (),
-                    "IsDeviceFfbEffect" | "GetVJDAxisExist" => axis as *const (),
-                    "GetVJDAxisMin" => minimum as *const (),
-                    "GetVJDAxisMax" => maximum_axis as *const (),
-                    "RelinquishVJD" => release as *const (),
-                    "FfbRegisterGenCB" => register as *const (),
-                    name => panic!("Unexpected SDK export {name}"),
-                }
-                .cast())
-            },
-            vec![],
-        )
-        .unwrap()
+pub(super) fn symbol(name: &[u8]) -> Result<*const c_void, String> {
+    let name = std::str::from_utf8(&name[..name.len() - 1]).unwrap();
+    Ok(match name {
+        "vJoyEnabled" => yes as *const (),
+        "GetvJoyVersion" => version as *const (),
+        "DriverMatch" => matches as *const (),
+        "vJoyFfbCap" | "GetNumberExistingVJD" => out as *const (),
+        "GetvJoyMaxDevices" => maximum as *const (),
+        "GetVJDStatus" => status as *const (),
+        "GetOwnerPid" => owner as *const (),
+        "isVJDExists" => exists as *const (),
+        "GetVJDButtonNumber" | "GetVJDDiscPovNumber" | "GetVJDContPovNumber" => count as *const (),
+        "IsDeviceFfb" | "AcquireVJD" => query as *const (),
+        "IsDeviceFfbEffect" | "GetVJDAxisExist" => axis as *const (),
+        "GetVJDAxisMin" => minimum as *const (),
+        "GetVJDAxisMax" => maximum_axis as *const (),
+        "RelinquishVJD" => release as *const (),
+        "FfbRegisterGenCB" => register as *const (),
+        name => panic!("Unexpected SDK export {name}"),
     }
+    .cast())
+}
+
+pub(super) fn api() -> Api {
+    unsafe { Api::from_symbols(|name| symbol(name), vec![]).unwrap() }
 }
 
 #[test]

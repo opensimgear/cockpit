@@ -89,7 +89,7 @@ impl Default for Fixture {
     }
 }
 thread_local! {static FIXTURE:RefCell<Fixture>=RefCell::new(Fixture::default());}
-fn reset(mode: &'static str) {
+pub(super) fn reset(mode: &'static str) {
     FIXTURE.with(|f| {
         *f.borrow_mut() = Fixture::default();
         f.borrow_mut().mode = mode;
@@ -354,7 +354,7 @@ unsafe extern "system" fn close(_file: HANDLE) -> i32 {
     FIXTURE.with(|f| f.borrow_mut().closed += 1);
     1
 }
-fn api() -> Api {
+pub(super) fn api() -> Api {
     Api {
         info,
         list,
