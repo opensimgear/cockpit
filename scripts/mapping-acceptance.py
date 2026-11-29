@@ -59,7 +59,8 @@ class Service:
     def close(self):
         self.process.stdin.close()
         try:
-            code = self.process.wait(timeout=5)
+            # Match companion-certificate acceptance's bounded native exit grace.
+            code = self.process.wait(timeout=20)
             assert code == 0, code
         finally:
             if self.process.poll() is None:

@@ -250,8 +250,10 @@ def selected_resource(service,instance,require_current=True):
         detail=mapping.state(service,'profile_resources_inspect','profileResources',resourceId=resource['id'],offset=0,limit=128)
         if any(item==dict(kind='companion-instance',value=instance) for item in detail['evidence']):
             assert detail['total']<=128,'Acceptance publication unexpectedly exceeds selected descriptor budget'
-            if require_current:
-                assert all(port['current'] for port in detail['ports']),detail
+            # Retained descriptors can precede the collector's live baseline.
+            # Let the caller's bounded wait admit only the complete current set.
+            if require_current and not all(port['current'] for port in detail['ports']):
+                return None
             return detail
     return None
 
@@ -262,7 +264,11 @@ def native_route(detail, instance):
         return None
     assert len(connections) == 1, 'Expected one exact native companion route'
     route = connections[0]['route']
-    assert route['id'] == f'companion:{instance}' and route['transport'] == 'network', route
+    assert route['id'] == f'companion:{instance}', route
+    if (route['transport'] == 'integration' and route.get('attributes', {}).get('preparationOnly') == 'paired-companion'
+            and route['baselineReady'] is False and route['writable'] is False):
+        return None
+    assert route['transport'] == 'network', route
     generation = route['providerGeneration']
     assert isinstance(generation, str) and generation.isdecimal() and str(int(generation)) == generation and int(generation) > 0, route
     return route
@@ -362,6 +368,16 @@ def expected(publication):
     return {next(control['kind'] for control in json.loads(publication['canonicalDocument'])['ui']['controls'] if control['id']==change['controlId']):(axis_value(change['value']) if isinstance(change['value'],float) else change['value']) for change in sample(publication)}
 
 
+def expected_baseline(publication):
+    controls = {control['id']: control for control in json.loads(publication['canonicalDocument'])['ui']['controls']}
+    result = {}
+    for change in sample(publication):
+        control = controls[change['controlId']]
+        value = False if control['kind'] == 'button' else control.get('fallback', -1)
+        result[control['kind']] = axis_value(value) if control['kind'] == 'axis' else value
+    return result
+
+
 def exact_readings(service,owner,model,values):
     return all(reading(service,owner,model['nodes'][kind])==dict(status='known',value=dict(kind='scalar',value=value)) for kind,value in values.items())
 
@@ -391,17 +407,23 @@ def main():
             for peer,(_,publication) in zip(peers,configurations):peer.input(sample(publication))
             for instance,publication in configurations:wait_for(lambda:exact_readings(service,owner,models[instance],expected(publication)),f'Actual native typed values for {instance} did not arrive')
             evidence['checks'].append('one real applied profile receives three isolated compiled-panel WSS sources and exact native button/axis values through observed contract/hash pins')
+            before_disconnect=companion_checkpoint(service,configurations[:1],peers[:1])
             peers[0].end()
             wait_for(lambda:reading(service,owner,models['flight-left']['nodes']['button'])['status']!='known','Closed optional peer retained a Known graph input')
             assert exact_readings(service,owner,models['flight-right'],expected(flight))
             assert exact_readings(service,owner,models['racing-peer'],expected(racing))
             peers[0].open('flight-left',flight)
-            time.sleep(.2)
-            assert reading(service,owner,models['flight-left']['nodes']['button'])['status']!='known','Reconnect silently reacquired a lost profile input'
+            wait_native_companions(service,configurations[:1],peers[:1],before_disconnect)
+            wait_for(lambda:exact_readings(service,owner,models['flight-left'],expected_baseline(flight)),'Reconnected peer did not supply a fresh neutral baseline under the same owner')
+            assert mapping.inspect(service,owner)['owner']==owner
+            peers[0].input(sample(flight))
+            wait_for(lambda:exact_readings(service,owner,models['flight-left'],expected(flight)),'New peer input after neutral reconnect did not reach the existing owner')
+            assert exact_readings(service,owner,models['flight-right'],expected(flight))
+            assert exact_readings(service,owner,models['racing-peer'],expected(racing))
             stop_and_wait_native_companions(service,configurations,peers,owner)
             fresh=mapping.apply(service,saved);assert fresh!=owner
             peers[0].input(sample(flight));wait_for(lambda:exact_readings(service,fresh,models['flight-left'],expected(flight)),'Fresh explicit Apply did not acquire a new baseline')
-            evidence['checks'].append('optional source close preserves independent branches; reconnect stays disarmed until explicit new Apply; old owner cannot inspect')
+            evidence['checks'].append('optional source close preserves independent branches; same-owner reconnect requires a fresh neutral baseline and new input without replay; explicit Stop/new Apply fences the old owner')
             service.profiles('profile_stop')
             mapping.retired_boundaries(service)
             operator(service,'companion_revoke',companionId='flight-left')

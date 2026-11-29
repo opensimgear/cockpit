@@ -184,6 +184,55 @@ class AcceptanceTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 socket_for(b"".join(server_frame(item) for item in [start, bad, end])).request({})
 
+    def test_initial_profile_waits_until_every_native_port_is_current(self):
+        publication = json.loads((acceptance.ROOT/'crates/companion-service/tests/fixtures/c1-flight-publication.json').read_text())
+        configurations = [('peer-a', publication)]
+        service = FixtureService(configurations)
+        detail = service.details[0]
+        observations = []
+        def controlled_wait(predicate, message):
+            # A peer's acknowledged baseline and the asynchronous native
+            # inventory collector do not become current in the same turn.
+            for current_count in range(len(detail['ports']) + 1):
+                for index, port in enumerate(detail['ports']):
+                    port['current'] = index < current_count
+                observed = predicate()
+                observations.append(observed is not None)
+                if current_count < len(detail['ports']):
+                    self.assertIsNone(observed)
+                else:
+                    self.assertIs(observed, detail)
+                    return observed
+            self.fail(message)
+        with patch.object(acceptance, 'wait_for', side_effect=controlled_wait):
+            document, assignments, _ = acceptance.companion_profile(service, configurations)
+        self.assertEqual(observations, [False] * len(detail['ports']) + [True])
+        self.assertEqual(len(document['bindings']), 3)
+        self.assertEqual(assignments[0]['sourceId'], detail['resource']['id'])
+
+    def test_paired_preparation_route_waits_without_accepting_foreign_live_transport(self):
+        fixture = ReapplyFixture()
+        detail = fixture.service.details[0]
+        route = detail['resource']['connections'][0]['route']
+        route.update(transport='integration', providerGeneration='sha256:'+'a'*64,
+                     attributes={'preparationOnly': 'paired-companion'}, baselineReady=False, writable=False)
+        self.assertIsNone(acceptance.native_route(detail, 'peer-a'))
+        route['writable'] = True
+        with self.assertRaises(AssertionError):
+            acceptance.native_route(detail, 'peer-a')
+
+    def test_reconnect_baseline_is_neutral_and_differs_from_prior_pressed_samples(self):
+        publication = json.loads((acceptance.ROOT/'crates/companion-service/tests/fixtures/c1-flight-publication.json').read_text())
+        self.assertEqual(acceptance.expected_baseline(publication), {'button': False, 'axis': 0, 'hat': -1})
+        self.assertEqual(acceptance.expected(publication), {'button': True, 'axis': 24575, 'hat': 7})
+
+    def test_initial_profile_preserves_descriptor_budget_errors(self):
+        publication = json.loads((acceptance.ROOT/'crates/companion-service/tests/fixtures/c1-flight-publication.json').read_text())
+        service = FixtureService([('peer-a', publication)])
+        service.details[0]['total'] = 129
+        with self.assertRaisesRegex(AssertionError, 'descriptor budget'):
+            acceptance.selected_resource(service, 'peer-a')
+
     def test_profile_uses_only_native_observed_ports_and_exact_contract_hash_pins(self):
         publication=json.loads((acceptance.ROOT/'crates/companion-service/tests/fixtures/c1-flight-publication.json').read_text())
         service=FixtureService([('peer-a',publication),('peer-b',publication)])
