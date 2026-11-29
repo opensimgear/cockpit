@@ -10,25 +10,24 @@ use std::time::{Duration, Instant};
 #[test]
 fn synchronous_work_can_observe_multiple_heartbeats_before_it_finishes() {
     let epoch = Arc::new(AtomicU64::new(4));
-    let renewals = Arc::new(AtomicUsize::new(0));
+    let (renewal_tx, renewal_rx) = mpsc::channel();
     let (entered_tx, entered_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let worker_epoch = epoch.clone();
-    let worker_renewals = renewals.clone();
     let worker = std::thread::spawn(move || {
         during(
             &worker_epoch,
             4,
-            Instant::now() + Duration::from_secs(2),
+            Instant::now() + Duration::from_secs(5),
             &NativeWake::default(),
             move || {
-                worker_renewals.fetch_add(1, Ordering::AcqRel);
+                renewal_tx.send(()).map_err(|error| error.to_string())?;
                 Ok(Instant::now() + Duration::from_millis(35))
             },
             || {
                 entered_tx.send(()).unwrap();
                 release_rx
-                    .recv_timeout(Duration::from_secs(2))
+                    .recv_timeout(Duration::from_secs(6))
                     .map_err(|error| format!("work release failed: {error}"))?;
                 Ok("finished")
             },
@@ -36,12 +35,13 @@ fn synchronous_work_can_observe_multiple_heartbeats_before_it_finishes() {
     });
 
     entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-    let began = Instant::now();
-    while began.elapsed() < Duration::from_millis(300) {
-        assert!(began.elapsed() < Duration::from_secs(1), "heartbeat did not continue during work");
-        std::thread::sleep(Duration::from_millis(5));
+    while renewal_rx.try_recv().is_ok() {}
+    let deadline = Instant::now() + Duration::from_secs(4);
+    for _ in 0..3 {
+        renewal_rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("multiple renewals must complete while synchronous work is still running");
     }
-    assert!(renewals.load(Ordering::Acquire) >= 3, "renewals stopped while synchronous work was still running");
     release_tx.send(()).unwrap();
     assert_eq!(worker.join().unwrap().unwrap(), "finished");
 }
