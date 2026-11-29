@@ -33,3 +33,25 @@ fn completed_events_coalesce_one_batch_and_receive_loss_is_explicit() {
         || Err(io::Error::from_raw_os_error(105))).unwrap_err();
     assert!(error.contains("lost"));
 }
+
+#[test]
+fn serial_owner_reports_real_udev_availability_and_shuts_down_cleanly() {
+    match Serial::start(Arc::new(NativeWake::default())) {
+        Ok(mut serial) => {
+            assert!(serial.error().is_none());
+            serial.shutdown().unwrap();
+            assert!(serial.error().is_none());
+        }
+        Err(error) => assert!(error.contains("udev"), "unexpected startup error: {error}"),
+    }
+}
+
+#[test]
+fn serial_owner_can_use_an_isolated_cancellable_monitor() {
+    let mut serial = Serial::start_with(Arc::new(NativeWake::default()), || {
+        Ok(Monitor { context: std::ptr::null_mut(), monitor: std::ptr::null_mut(), fd: -1 })
+    }).unwrap();
+    assert!(serial.error().is_none());
+    serial.shutdown().unwrap();
+    assert!(serial.error().is_none());
+}

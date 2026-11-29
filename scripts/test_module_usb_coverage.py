@@ -63,6 +63,17 @@ class RepositorySourceTests(unittest.TestCase):
         self.assertIn(root / "src-tauri/src/profile_resources/companion_catalogue_tests.rs", paths)
         self.assertIn(root / "src-tauri/src/profile_session/companion_offline_tests.rs", paths)
         self.assertIn("profile_resources::companion_catalogue::tests", coverage.TEST_FILTERS)
+        self.assertIn(root / "src-tauri/src/pico/workspace.rs", paths)
+        self.assertIn("pico::workspace::tests::workspace_facade", coverage.TEST_FILTERS)
+        self.assertNotIn(root / "src-tauri/src/pico/workspace_tests.rs", paths)
+        self.assertIn(root / "src-tauri/src/transport/duplex/sockets.rs", paths)
+        self.assertIn(root / "src-tauri/src/transport/duplex/tests.rs", paths)
+        self.assertEqual(coverage.MODULE_TEST_SOURCES["transport/duplex/sockets"],
+                         ["transport/duplex/tests"])
+        if os.name == "nt":
+            self.assertIn(root / "src-tauri/src/transport/duplex/windows_sockets.rs", paths)
+        else:
+            self.assertNotIn(root / "src-tauri/src/transport/duplex/unix.rs", paths)
         for path in paths:
             with self.subTest(path=str(path.relative_to(root))):
                 self.assertTrue(path.is_file(), "Coverage must pin the current production/test source")

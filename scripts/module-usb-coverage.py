@@ -16,7 +16,7 @@ from native_coverage_sources import expand_includes, measure_module, source_stam
 
 MODULES = ["profile_companion_retention", "profile_retired_recovery", "profile_game_orchestration_runtime", "profile_game_orchestration", "profile_session_launch_host", "profile_session_action_host", "profile_session_topology", "profile_session_launch", "profile_session_actions", "profile_session_visibility_host", "profile_companion_authoring", "profile_session_action_lease", "profile_automatic", "profile_game_launch", "profile_session_companion_host", "output_leases", "module_console", "module_usb", "module_usb_fleet", "module_configuration_routes",
            "profile_resources", "profile_resources_game", "profile_session_panels_io", "profile_session_panels_inputs", "profile_session_inspection", "profile_resource_sources", "profile_resource_ports", "profile_compilation", "profile_input_learning", "profile_session_companions", "profile_session_visibility", "profile_session_overrides", "game_activation", "game_activation_runtime", "profile_automatic_store"]
-TEST_FILTERS = ["gateways::companion_retention::tests", "profile_retired_recovery::tests", "gateways::automatic::launch::runtime::tests", "gateways::automatic::launch::tests", "profile_session_host::launch::tests", "profile_session_host::action::tests", "profile_session::topology", "profile_session::launch", "profile_session_actions::tests", "profile_session_host::visibility::tests", "companion_host::authoring", "gateways::companion_authoring", "profile_session_action_lease::tests", "gateways::automatic::tests", "games::launch::tests", "input_learning", "output_leases", "module_", "profile_resource", "profile_compilation", "stm32::tests::events_", "stm32::tests::guarded_restoration", "stm32::tests::atomic_current_claim", "stm32::tests::endpoint_lease", "pico::tests::cached_endpoint_activity", "profile_panels_io", "profile_session_panels_inputs", "profile_session::inspection", "gateways::tests::applied_port_inspection_reads_only_the_exact_native_run_without_loading_a_newer_draft", "gateways::tests::native_profile_and_browser_claims_use_the_same_configuration_gate", "profile_session_companions::tests", "profile_session_host::companion::tests", "profile_session_visibility::tests", "profile_session_overrides::tests", "game_activation", "profile_automatic_store"]
+TEST_FILTERS = ["gateways::companion_retention::tests", "profile_retired_recovery::tests", "gateways::automatic::launch::runtime::tests", "gateways::automatic::launch::tests", "profile_session_host::launch::tests", "profile_session_host::action::tests", "profile_session::topology", "profile_session::launch", "profile_session_actions::tests", "profile_session_host::visibility::tests", "companion_host::authoring", "gateways::companion_authoring", "profile_session_action_lease::tests", "gateways::automatic::tests", "games::launch::tests", "input_learning", "output_leases", "module_", "profile_resource", "profile_compilation", "stm32::tests::events_", "stm32::tests::guarded_restoration", "stm32::tests::atomic_current_claim", "stm32::tests::endpoint_lease", "pico::workspace::tests::workspace_facade", "profile_panels_io", "profile_session_panels_inputs", "profile_session::inspection", "gateways::tests::applied_port_inspection_reads_only_the_exact_native_run_without_loading_a_newer_draft", "gateways::tests::native_profile_and_browser_claims_use_the_same_configuration_gate", "profile_session_companions::tests", "profile_session_host::companion::tests", "profile_session_visibility::tests", "profile_session_overrides::tests", "game_activation", "profile_automatic_store"]
 
 
 MODULES.append("stm32_publication")
@@ -97,7 +97,7 @@ MODULE_TEST_SOURCES["gateways/workspace/mod"] = [
     "gateways/workspace/tests", "gateways/workspace/command_tests", "gateways/workspace/lifecycle_tests",
     "gateways/workspace/renewal_tests"]
 MODULE_TEST_SOURCES["stm32/workspace"] = ["stm32/workspace/tests", "stm32/workspace_tests"]
-MODULE_TEST_SOURCES["pico/workspace"] = ["pico/workspace_tests"]
+MODULE_TEST_SOURCES["pico/workspace"] = []
 MODULE_TEST_SOURCES["transport/notifications/directory"] = ["transport/notifications/directory/tests"]
 for platform in ["windows", "macos", "linux"]:
     if f"transport/notifications/{platform}" in WORKSPACE_MODULES:
@@ -113,8 +113,7 @@ USB_STREAM_MODULES = ["module_console/actor", "module_console/push", "module_usb
     "profile_session_panels_inputs/source", "profile_session_panels_inputs/target",
     "profile_session_panels_inputs/usb", "profile_session_panels_inputs/usb_source",
     "transport/duplex/mod", "transport/duplex/sockets"]
-USB_STREAM_MODULES.extend(["transport/duplex/windows", "transport/duplex/windows_sockets"]
-    if os.name == "nt" else ["transport/duplex/unix"])
+USB_STREAM_MODULES.extend(["transport/duplex/windows_sockets"] if os.name == "nt" else [])
 MODULES.extend(USB_STREAM_MODULES)
 for module in USB_STREAM_MODULES:
     MODULE_TEST_SOURCES[module] = []
@@ -126,8 +125,9 @@ MODULE_TEST_SOURCES["module_usb/stream/mod"] = ["module_usb/stream/tests", "modu
 MODULE_TEST_SOURCES["profile_session_panels_inputs/usb"] = ["profile_session_panels_inputs/usb_tests",
     "profile_session_panels_inputs/usb_clock_tests", "profile_session_panels_inputs/can_tests", "profile_session_panels_inputs/test_support"]
 MODULE_TEST_SOURCES["transport/duplex/mod"] = ["transport/duplex/tests"]
+MODULE_TEST_SOURCES["transport/duplex/sockets"] = ["transport/duplex/tests"]
 if os.name == "nt":
-    MODULE_TEST_SOURCES["transport/duplex/windows"] = ["transport/duplex/windows_tests"]
+    MODULE_TEST_SOURCES["transport/duplex/windows_sockets"] = ["transport/duplex/tests"]
 TEST_FILTERS.append("transport::duplex::")
 TEST_FILTERS.append("observations::")
 

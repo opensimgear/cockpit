@@ -20,3 +20,38 @@ impl PicoService {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_facade_validates_and_delegates() {
+        let service = PicoService::with_factory(Box::new(NativeFactory));
+        service.watch_workspace(Arc::new(osg_streams::NativeWake::default()));
+        let (state, owners) = service.workspace_snapshot();
+        assert_eq!(state["backend"], "pico");
+        assert!(owners.is_empty());
+        service.set_workspace_owned(false);
+        service.set_workspace_owned(true);
+
+        let client = "pico-workspace-client-0001";
+        assert!(service.renew_workspace_client("short").is_err());
+        assert_eq!(service.renew_workspace_client(client).unwrap(), Vec::<String>::new());
+        {
+            let _selected = service.selected.lock().unwrap_or_else(|p| p.into_inner());
+            assert!(service.renew_workspace_client(client).unwrap_err().contains("busy"));
+        }
+
+        let selected = crate::stm32::Stm32Service::pico_debug_with_workspace(
+            Box::new(NativeFactory),
+            service.endpoint_activity.clone(),
+            service.workspace.clone(),
+        );
+        *service.selected.lock().unwrap_or_else(|p| p.into_inner()) = Some(selected);
+        assert_eq!(service.renew_workspace_client(client).unwrap(), Vec::<String>::new());
+
+        service.shutdown();
+        assert!(service.renew_workspace_client(client).is_err());
+    }
+}

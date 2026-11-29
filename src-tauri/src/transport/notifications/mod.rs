@@ -70,3 +70,28 @@ mod tests {
         drop(source);
     }
 }
+
+#[cfg(test)] #[cfg(target_os = "linux")]
+mod linux_tests {
+    use super::*;
+
+    #[test]
+    fn port_notification_status_and_shutdown_forward_to_serial_owner() {
+        let mut notifications = PortNotifications { serial: linux::test_serial(), directory: None };
+        assert!(notifications.error().is_none());
+        notifications.shutdown().unwrap();
+        assert!(notifications.error().is_none());
+        notifications.shutdown().unwrap();
+    }
+
+    #[test]
+    fn port_notification_start_reports_udev_availability() {
+        match PortNotifications::start(Arc::new(NativeWake::default())) {
+            Ok(mut notifications) => {
+                assert!(notifications.error().is_none());
+                notifications.shutdown().unwrap();
+            }
+            Err(error) => assert!(error.contains("udev"), "unexpected startup error: {error}"),
+        }
+    }
+}

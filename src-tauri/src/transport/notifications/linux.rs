@@ -67,13 +67,19 @@ pub(super) struct Serial {
 }
 impl Serial {
     pub(super) fn start(wake: Arc<NativeWake>) -> Result<Self, String> {
+        Self::start_with(wake, Monitor::open)
+    }
+    fn start_with(
+        wake: Arc<NativeWake>,
+        open_monitor: impl FnOnce() -> Result<Monitor, String> + Send + 'static,
+    ) -> Result<Self, String> {
         let (cancel, stopped) = UnixStream::pair().map_err(|_| "Cannot create port notification cancellation sockets.")?;
         cancel.set_nonblocking(true).map_err(|_| "Cannot configure port notification cancellation.")?;
         let closed = Arc::new(AtomicBool::new(false)); let shutdown = closed.clone();
         let error = Arc::new(Mutex::new(None)); let failure = error.clone();
         let (ready, started) = std::sync::mpsc::sync_channel(1);
         let worker = thread::Builder::new().name("serial-port-events".into()).spawn(move || {
-            let monitor = match Monitor::open() {
+            let monitor = match open_monitor() {
                 Ok(monitor) => { let _ = ready.send(Ok(())); monitor },
                 Err(error) => { let _ = ready.send(Err(error)); return; },
             };
@@ -98,6 +104,13 @@ impl Serial {
     }
 }
 impl Drop for Serial { fn drop(&mut self) { let _ = self.shutdown(); } }
+
+#[cfg(test)]
+pub(super) fn test_serial() -> Serial {
+    Serial::start_with(Arc::new(NativeWake::default()), || {
+        Ok(Monitor { context: std::ptr::null_mut(), monitor: std::ptr::null_mut(), fd: -1 })
+    }).unwrap()
+}
 
 fn run(fd: RawFd, cancel: RawFd, closed: &AtomicBool, wake: &NativeWake, mut receive: impl FnMut() -> io::Result<bool>) -> Result<(), String> {
     while !closed.load(Ordering::Acquire) {
