@@ -7,7 +7,15 @@ mod ffi;
 use ffi::*;
 const MAX_MATCHES: usize = 1024;
 
-struct Context { wake: Arc<NativeWake>, closed: Arc<AtomicBool>, lost: AtomicBool, run_loop: Pointer }
+struct Context {
+    wake: Arc<NativeWake>,
+    closed: Arc<AtomicBool>,
+    lost: AtomicBool,
+    run_loop: Pointer,
+    next: unsafe extern "C" fn(u32) -> u32,
+    release: unsafe extern "C" fn(u32) -> i32,
+    stop: unsafe extern "C" fn(Pointer),
+}
 impl Context {
     fn drain(&self, iterator: u32, mut next: impl FnMut(u32) -> u32, mut release: impl FnMut(u32)) -> bool {
         let mut changed = false;
@@ -24,13 +32,13 @@ extern "C" fn matched(context: Pointer, iterator: u32) {
     // IOKit invokes this only on the owning run loop; Native's teardown removes
     // its source/registrations before the stable boxed context is released.
     let context = unsafe { &*context.cast::<Context>() };
-    let changed = context.drain(iterator, |iterator| unsafe { IOIteratorNext(iterator) }, |service| { unsafe { IOObjectRelease(service); } });
+    let changed = context.drain(iterator, |iterator| unsafe { (context.next)(iterator) }, |service| { unsafe { (context.release)(service); } });
     if !context.closed.load(Ordering::Acquire) && changed { context.wake.notify(); }
-    if context.lost.load(Ordering::Acquire) { unsafe { CFRunLoopStop(context.run_loop); } }
+    if context.lost.load(Ordering::Acquire) { unsafe { (context.stop)(context.run_loop); } }
 }
 extern "C" fn cancel(context: *const c_void) {
     let context = unsafe { &*context.cast::<Context>() };
-    if context.closed.load(Ordering::Acquire) { unsafe { CFRunLoopStop(context.run_loop); } }
+    if context.closed.load(Ordering::Acquire) { unsafe { (context.stop)(context.run_loop); } }
 }
 
 /// Cross-thread signaling handles are independently retained until after join.
@@ -43,12 +51,16 @@ impl Control {
 struct Native { port: Pointer, source: Pointer, cancel: Pointer, run_loop: Pointer, iterators: Vec<u32>, context: Box<Context> }
 impl Native {
     fn open(wake: Arc<NativeWake>, closed: Arc<AtomicBool>) -> Result<Self, String> {
+        let port = unsafe { IONotificationPortCreate(0) };
+        Self::open_with_port(wake, closed, port)
+    }
+    fn open_with_port(wake: Arc<NativeWake>, closed: Arc<AtomicBool>, port: Pointer) -> Result<Self, String> {
         unsafe {
             let run_loop = CFRunLoopGetCurrent();
-            let port = IONotificationPortCreate(0);
             if port.is_null() { return Err("Cannot create the IOKit serial notification port.".into()); }
             let mut native = Self { port, source: std::ptr::null_mut(), cancel: std::ptr::null_mut(), run_loop,
-                iterators: vec![], context: Box::new(Context { wake, closed, lost: AtomicBool::new(false), run_loop }) };
+                iterators: vec![], context: Box::new(Context { wake, closed, lost: AtomicBool::new(false), run_loop,
+                    next: IOIteratorNext, release: IOObjectRelease, stop: CFRunLoopStop }) };
             native.source = IONotificationPortGetRunLoopSource(port);
             if native.source.is_null() { return Err("IOKit serial notifications have no run-loop source.".into()); }
             let context = (&mut *native.context as *mut Context).cast();

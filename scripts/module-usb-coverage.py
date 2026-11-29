@@ -16,7 +16,7 @@ from native_coverage_sources import expand_includes, measure_module, source_stam
 
 MODULES = ["profile_companion_retention", "profile_retired_recovery", "profile_game_orchestration_runtime", "profile_game_orchestration", "profile_session_launch_host", "profile_session_action_host", "profile_session_topology", "profile_session_launch", "profile_session_actions", "profile_session_visibility_host", "profile_companion_authoring", "profile_session_action_lease", "profile_automatic", "profile_game_launch", "profile_session_companion_host", "output_leases", "module_console", "module_usb", "module_usb_fleet", "module_configuration_routes",
            "profile_resources", "profile_resources_game", "profile_session_panels_io", "profile_session_panels_inputs", "profile_session_inspection", "profile_resource_sources", "profile_resource_ports", "profile_compilation", "profile_input_learning", "profile_session_companions", "profile_session_visibility", "profile_session_overrides", "game_activation", "game_activation_runtime", "profile_automatic_store"]
-TEST_FILTERS = ["gateways::companion_retention::tests", "profile_retired_recovery::tests", "gateways::automatic::launch::runtime::tests", "gateways::automatic::launch::tests", "profile_session_host::launch::tests", "profile_session_host::action::tests", "profile_session::topology", "profile_session::launch", "profile_session_actions::tests", "profile_session_host::visibility::tests", "companion_host::authoring", "gateways::companion_authoring", "profile_session_action_lease::tests", "gateways::automatic::tests", "games::launch::tests", "input_learning", "output_leases", "module_", "profile_resource", "profile_compilation", "stm32::tests::events_", "stm32::tests::guarded_restoration", "stm32::tests::atomic_current_claim", "stm32::tests::endpoint_lease", "pico::workspace::tests::workspace_facade", "profile_panels_io", "profile_session_panels_inputs", "profile_session::inspection", "gateways::tests::applied_port_inspection_reads_only_the_exact_native_run_without_loading_a_newer_draft", "gateways::tests::native_profile_and_browser_claims_use_the_same_configuration_gate", "profile_session_companions::tests", "profile_session_host::companion::tests", "profile_session_visibility::tests", "profile_session_overrides::tests", "game_activation", "profile_automatic_store"]
+TEST_FILTERS = ["gateways::companion_retention::tests", "profile_retired_recovery::tests", "gateways::automatic::launch::runtime::tests", "gateways::automatic::launch::tests", "profile_session_host::launch::tests", "profile_session_host::action::tests", "profile_session::topology", "profile_session::launch", "profile_session_actions::tests", "profile_session_host::visibility::tests", "companion_host::authoring", "gateways::companion_authoring", "profile_session_action_lease::tests", "gateways::automatic::tests", "games::launch::tests", "input_learning", "output_leases", "module_", "profile_resource", "profile_compilation", "stm32::tests::events_", "stm32::tests::guarded_restoration", "stm32::tests::atomic_current_claim", "stm32::tests::endpoint_lease", "pico::workspace::tests::workspace_facade", "profile_panels_io", "profile_session_panels_inputs", "profile_session::inspection", "gateways::tests::applied_port_inspection_rejects_retired_owner_after_editor_save_updates_the_run", "gateways::tests::native_profile_and_browser_claims_use_the_same_configuration_gate", "profile_session_companions::tests", "profile_session_host::companion::tests", "profile_session_visibility::tests", "profile_session_overrides::tests", "game_activation", "profile_automatic_store"]
 
 
 MODULES.append("stm32_publication")
@@ -53,6 +53,18 @@ MODULE_TEST_SOURCES = {
 }
 MODULES.extend(["system_inventory", "system_inventory_associations"])
 TEST_FILTERS.append("system_inventory")
+
+
+def notification_modules(os_name, platform):
+    if os_name == "nt":
+        return ["transport/notifications/windows"]
+    if platform == "darwin":
+        # ffi.rs is extern declarations only; LLVM has no executable lines to
+        # measure there. macos.rs exercises the declarations through its owner.
+        return ["transport/notifications/macos"]
+    return ["transport/notifications/linux"]
+
+
 MODULES.append("companion/storage/panels")
 TEST_FILTERS.append("companion_panels::tests")
 MODULES.append("window_persistence")
@@ -84,12 +96,7 @@ WORKSPACE_MODULES = ["gateways/workspace/mod", "gateways/workspace/policy",
                      "gateways/workspace/publisher", "gateways/workspace/worker",
                      "stm32/workspace", "pico/workspace", "transport/notifications/mod",
                      "transport/notifications/directory"]
-if os.name == "nt":
-    WORKSPACE_MODULES.append("transport/notifications/windows")
-elif sys.platform == "darwin":
-    WORKSPACE_MODULES.extend(["transport/notifications/macos", "transport/notifications/macos/ffi"])
-else:
-    WORKSPACE_MODULES.append("transport/notifications/linux")
+WORKSPACE_MODULES.extend(notification_modules(os.name, sys.platform))
 MODULES.extend(WORKSPACE_MODULES)
 for module in WORKSPACE_MODULES:
     MODULE_TEST_SOURCES[module] = []
@@ -192,6 +199,8 @@ def run_test_filters(binary, filters, root, env, profiles, output, timeout_secon
         if tests.returncode:
             print(tests.stdout, file=sys.stderr, end="")
             tests.check_returncode()
+        if re.search(r"(?m)^running 0 tests\r?$", tests.stdout):
+            raise RuntimeError(f"USB test filter {test_filter!r} selected no native tests.")
         files = sorted(directory.glob("test-*.profraw"))
         if not files or any(not path.is_file() or path.is_symlink() or path.stat().st_size == 0
                             for path in files):
@@ -218,6 +227,10 @@ def tracked_source_paths(root, measured, focused):
                    ["profile_session_overrides", "profile_session_overrides_tests"])
     tracked.extend([root / "src-tauri/src/lib.rs", root / "src-tauri/src/profile_session_host.rs", root / "src-tauri/src/companion/host/mod.rs", root / "src-tauri/src/companion/host/commands.rs", root / "src-tauri/src/companion/host/presentation.rs", root / "src-tauri/src/companion/storage/host_settings.rs", root / "src-tauri/src/stm32.rs", root / "src-tauri/src/pico.rs", root / "src-tauri/src/games.rs", root / "src-tauri/src/game_discovery.rs", root / "src-tauri/src/game_context.rs", root / "src-tauri/src/game_context_runtime.rs", root / "src-tauri/src/profile_session.rs", root / "src-tauri/src/profile_session_stage.rs", root / "src-tauri/src/profile_session_journal.rs", root / "src-tauri/Cargo.toml", root / "src-tauri/Cargo.lock"])
     tracked.extend([Path(__file__).resolve(), root / "scripts/test_module_usb_coverage.py"])
+    if sys.platform == "darwin":
+        # Keep the ABI contract in source-change evidence without assigning
+        # line coverage to declarations that have no executable instructions.
+        tracked.append(root / "src-tauri/src/transport/notifications/macos/ffi.rs")
     tracked.extend(root / f"src-tauri/src/{name}.rs" for name in
                    ["profile_session_games", "dcs_profile", "games/profiles/session_read",
                     "games/profiles/session_prepare", "games/profiles/session_delivery",

@@ -95,3 +95,19 @@ mod linux_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn port_notification_owner_reports_status_and_shuts_down_without_serial_hardware() {
+        let mut notifications = PortNotifications::start(Arc::new(NativeWake::default()))
+            .expect("IOKit and directory monitors should start without a serial device");
+        assert!(notifications.error().is_none());
+        notifications.shutdown().unwrap();
+        notifications.shutdown().unwrap();
+        assert!(notifications.error().is_none());
+    }
+}

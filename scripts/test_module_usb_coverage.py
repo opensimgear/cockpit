@@ -18,6 +18,17 @@ SPEC.loader.exec_module(coverage)
 
 
 class RepositorySourceTests(unittest.TestCase):
+    def test_notification_coverage_measures_native_implementation_not_abi_declarations(self):
+        self.assertEqual(coverage.notification_modules("posix", "darwin"),
+                         ["transport/notifications/macos"])
+        self.assertNotIn("transport/notifications/macos/ffi",
+                         coverage.notification_modules("posix", "darwin"))
+        if sys.platform == "darwin":
+            root = Path(__file__).resolve().parents[1]
+            tracked = coverage.tracked_source_paths(root, coverage.MODULES, False)
+            self.assertIn(root / "src-tauri/src/transport/notifications/macos.rs", tracked)
+            self.assertIn(root / "src-tauri/src/transport/notifications/macos/ffi.rs", tracked)
+
     def test_default_gate_tracks_only_existing_current_sources(self):
         root = Path(__file__).resolve().parents[1]
         paths = coverage.tracked_source_paths(root, coverage.MODULES, False)
@@ -136,6 +147,16 @@ class InvocationEvidenceTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, "passed\n")
 
         with self.assertRaisesRegex(RuntimeError, "'first'.*missing or empty"):
+            self.run_filters(execute)
+
+    def test_zero_matching_tests_are_rejected_even_with_profile_evidence(self):
+        def execute(args, **kwargs):
+            self.profile(kwargs)
+            return subprocess.CompletedProcess(args, 0,
+                "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; "
+                "0 measured; 2500 filtered out; finished in 0.00s\n")
+
+        with self.assertRaisesRegex(RuntimeError, "'first'.*selected no native tests"):
             self.run_filters(execute)
 
     def test_failed_process_preserves_output_and_exit_status(self):
