@@ -246,9 +246,9 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
-    # Windows also builds desktop/service binaries and runs companion acceptance
-    # after coverage; a cold runner exhausted 35 minutes during the final build.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 60 || 35 }}
+    # Both desktop runners compile the full application twice (plain and instrumented).
+    # Allow time for native acceptance after those cold builds.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 35 || 60 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Resolve macOS temporary directory aliases
