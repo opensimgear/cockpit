@@ -150,8 +150,11 @@ fn shared_inventory_loss_and_blocked_assetto_preserve_independent_dcs_and_xplane
     let (assetto_wake, dcs_address, close_dcs_watch, send_xplane) = inner.update_vehicles(|vehicles| {
         vehicles.watch_capture_lanes(inner.changes.vehicle_capture_wakes.clone());
         let assetto_wake = vehicles.seed_capture_reader(&assetto, &assetto_setup, Box::new(source));
-        let (address, close_watch) = vehicles.seed_dcs_capture_reader(&dcs, &dcs_setup);
-        let send_xplane = vehicles.seed_xplane_capture_reader(&xplane, &xplane_setup);
+        // Keep both samples fresh across the bounded packet waits. Expiry is a
+        // legitimate publication and would confound this lane-isolation check.
+        let freshness_ms = 10_000;
+        let (address, close_watch) = vehicles.seed_dcs_capture_reader(&dcs, &dcs_setup, freshness_ms);
+        let send_xplane = vehicles.seed_xplane_capture_reader(&xplane, &xplane_setup, freshness_ms);
         (assetto_wake, address, close_watch, send_xplane)
     });
     let sender = UdpSocket::bind("127.0.0.1:0").unwrap();

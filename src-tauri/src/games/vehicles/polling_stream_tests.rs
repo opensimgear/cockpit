@@ -282,15 +282,16 @@ impl Tracker {
         &mut self,
         game: &Value,
         setup_revision: &str,
+        freshness_ms: u64,
     ) -> (std::net::SocketAddr, impl FnOnce()) {
         let catalogue_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/dcs-bios");
         let module = "A-10C";
         let connection = json!({"cataloguePath":catalogue_path,"commandHost":"127.0.0.1","commandPort":7778,
             "listenAddress":"127.0.0.1","listenPort":5010,"multicastGroup":"","multicastInterface":"0.0.0.0",
-            "freshnessMs":1500});
+            "freshnessMs":freshness_ms});
         let mut network = dcs_bios::Network::parse(&connection).unwrap();
         network.listen_port = 0;
-        let (decoder, guard, catalogue) = dcs_profile::passive_telemetry_sources(&catalogue_path, module, 1500).unwrap();
+        let (decoder, guard, catalogue) = dcs_profile::passive_telemetry_sources(&catalogue_path, module, freshness_ms).unwrap();
         let source = dcs_bios::decoded::Source::open(&network, decoder.decode_spec().unwrap()).unwrap();
         let address = source.local_addr().unwrap();
         let watch = self.seed_watched_test_reader(game, setup_revision, Reader::Dcs {
@@ -314,8 +315,9 @@ impl Tracker {
         &mut self,
         game: &Value,
         setup_revision: &str,
+        freshness_ms: u64,
     ) -> impl Fn(f32, f32) {
-        let (source, send) = crate::xplane::Source::vehicle_capture_fixture();
+        let (source, send) = crate::xplane::Source::vehicle_capture_fixture(freshness_ms);
         let watch = self.seed_watched_test_reader(game, setup_revision, Reader::Xplane(source));
         move |clock, speed| {
             let _keep_watch = &watch;

@@ -93,8 +93,8 @@ fn send_to(
 }
 
 impl Source {
-    pub(crate) fn vehicle_capture_fixture() -> (Self, impl Fn(f32, f32)) {
-        let (server, source) = fixture_with_freshness(1500);
+    pub(crate) fn vehicle_capture_fixture(freshness_ms: u64) -> (Self, impl Fn(f32, f32)) {
+        let (server, source) = fixture_with_freshness(freshness_ms);
         let indices = requests(&server, GUARDS.len() + PATH_BYTES + 1);
         let address = source.address_test();
         (source, move |clock, speed| send_to(&server, address, &indices, clock, speed))
