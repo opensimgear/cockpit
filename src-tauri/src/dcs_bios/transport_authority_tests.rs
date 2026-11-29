@@ -1,5 +1,29 @@
 use super::*;
 
+#[cfg(target_os = "macos")]
+fn assigned_ipv4() -> Ipv4Addr {
+    // UDP connect selects the route's local address without sending a packet.
+    let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    probe
+        .connect((Ipv4Addr::new(192, 0, 2, 1), 9))
+        .expect("host needs an IPv4 route for the local-address socket test");
+    let address = match probe.local_addr().unwrap().ip() {
+        std::net::IpAddr::V4(address) => address,
+        address => panic!("Expected an IPv4 route address, got {address}"),
+    };
+    assert!(
+        !address.is_loopback() && !address.is_unspecified(),
+        "Route probe did not select a usable non-loopback IPv4 address: {address}"
+    );
+    drop(UdpSocket::bind((address, 0)).expect("route-selected address must be bindable locally"));
+    address
+}
+
+#[cfg(not(target_os = "macos"))]
+fn assigned_ipv4() -> Ipv4Addr {
+    Ipv4Addr::new(127, 0, 0, 2)
+}
+
 #[test]
 fn loss_revokes_command_authority_before_reader_polls_but_healthy_sibling_can_send() {
     let destination = peer();
@@ -109,7 +133,7 @@ fn overlapping_live_policies_are_rejected_and_terminal_conflicts_are_released() 
     wildcard.listen_address = Ipv4Addr::UNSPECIFIED;
     let original = Transport::open_network(&wildcard).unwrap();
     let mut concrete = network(port);
-    concrete.command_host = Ipv4Addr::new(127, 0, 0, 2);
+    concrete.command_host = assigned_ipv4();
     let rejected = Transport::open_network(&concrete);
     assert!(rejected
         .err()
@@ -124,10 +148,16 @@ fn overlapping_live_policies_are_rejected_and_terminal_conflicts_are_released() 
         .unwrap()
         .contains("different acquisition policy"));
     original.receiver.shared.fail("retire wildcard".into());
+    if cfg!(target_os = "macos") {
+        // Receive and send on the same assigned interface; macOS rejects the
+        // historical 127.0.0.2 command source when that alias is not configured.
+        concrete.listen_address = concrete.command_host;
+    }
+    let bind_address = concrete.listen_address;
     let fresh = Transport::open_network(&concrete).unwrap();
     assert_eq!(
         fresh.local_addr().unwrap(),
-        SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+        SocketAddr::V4(SocketAddrV4::new(bind_address, port))
     );
     assert!(original.receiver.worker.lock().unwrap().is_none());
     assert_ne!(
@@ -152,17 +182,28 @@ fn overlapping_live_policies_are_rejected_and_terminal_conflicts_are_released() 
 
 #[test]
 fn disjoint_concrete_bind_addresses_can_acquire_independently_on_same_port() {
+    let other_address = assigned_ipv4();
     let reserve = peer();
     let port = reserve.local_addr().unwrap().port();
     drop(reserve);
     let first = Transport::open_network(&network(port)).unwrap();
     let mut other = network(port);
-    other.listen_address = Ipv4Addr::new(127, 0, 0, 2);
+    other.listen_address = other_address;
+    if cfg!(target_os = "macos") {
+        other.command_host = other_address;
+    }
     let second = Transport::open_network(&other).unwrap();
     assert!(!Arc::ptr_eq(&first.receiver, &second.receiver));
     let export = peer();
-    export.send_to(b"one", first.local_addr().unwrap()).unwrap();
     export
+        .send_to(b"one", first.local_addr().unwrap())
+        .unwrap();
+    let second_export = if cfg!(target_os = "macos") {
+        UdpSocket::bind((other_address, 0)).unwrap()
+    } else {
+        export
+    };
+    second_export
         .send_to(b"two", second.local_addr().unwrap())
         .unwrap();
     assert_eq!(

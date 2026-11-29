@@ -164,8 +164,14 @@ fn malformed_unknown_sources_withdraw_without_renewing_native_evidence() {
     assert!(!error.value.fresh);
     assert!(error.value.values.is_empty());
     assert!(error.value.age_ms.unwrap() >= before.age_ms.unwrap());
+    let oversized = vec![b'x'; MAX_PACKET + 1];
+    assert!(super::parser::parse(&oversized, &std::collections::BTreeMap::new()).is_err());
+    #[cfg(target_os = "macos")]
+    socket2::SockRef::from(&sender)
+        .set_send_buffer_size(64 * 1024)
+        .unwrap();
     sender
-        .send_to(&vec![b'x'; MAX_PACKET + 1], source.local_addr())
+        .send_to(&oversized, source.local_addr())
         .unwrap();
     let Delivery::Event(error) = delivery(&mut reader) else {
         panic!("oversize withdrawal")
