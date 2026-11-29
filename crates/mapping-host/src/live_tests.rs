@@ -1,200 +1,39 @@
-use super::*;
-use osg_mapping::profile::Profile;
-use osg_virtual_controller::{
-    feeder::{Feeder, Message},
-    session::{Channel, Factory},
-    vjoy::{Axis, Binding, Driver, Position, Slot, Status},
-};
-use std::time::Instant;
+include!("live_tests/fixture.rs");
 #[path = "live_game_tests.rs"]
 mod games;
 #[path = "live_script_tests.rs"]
 mod scripts;
-#[derive(Default)]
-struct State {
-    calls: Vec<String>,
-    dead: bool,
-    busy: bool,
-    blocked_recovery: bool,
-    failed_stop: bool,
-    delay_stop_once: Option<Duration>,
-    fixed_clock: Option<u64>,
-    stop_failures: Vec<String>,
-    spawns: usize,
-}
-struct Backend {
-    shared: Arc<Mutex<State>>,
-    bindings: Vec<Binding>,
-}
-impl Driver for Backend {
-    fn check(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-    fn inspect(&mut self, id: u8) -> Result<Slot, String> {
-        let b = self
-            .bindings
-            .iter()
-            .find(|b| b.slot == id)
-            .ok_or("Missing slot")?;
-        Ok(Slot {
-            id,
-            status: if self.shared.lock().unwrap().busy {
-                Status::Busy
-            } else {
-                Status::Free
-            },
-            owner_pid: None,
-            buttons: b.layout.buttons,
-            axes: b
-                .axes
-                .iter()
-                .map(|u| Axis {
-                    usage: *u,
-                    min: 0,
-                    max: 32767,
-                })
-                .collect(),
-            continuous_hats: b.layout.hats,
-            discrete_hats: 0,
-            force_feedback: false,
-        })
-    }
-    fn acquire(&mut self, id: u8) -> Result<(), String> {
-        self.shared
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("acquire:{id}"));
-        Ok(())
-    }
-    fn submit(&mut self, id: u8, p: &Position) -> Result<(), String> {
-        self.shared
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("submit:{id}:{}", p.words[18]));
-        Ok(())
-    }
-    fn release(&mut self, id: u8) {
-        self.shared
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("release:{id}"));
-    }
-}
-struct Child {
-    feeder: Feeder<Backend>,
-    shared: Arc<Mutex<State>>,
-    clock: Instant,
-    terminated: bool,
-}
-impl Channel for Child {
-    fn request(&mut self, request: &Message) -> Result<(), String> {
-        if matches!(request, Message::Recover { .. })
-            && self.shared.lock().unwrap().blocked_recovery
-        {
-            return Err("External owner prevents recovery".into());
-        }
-        let stopping = matches!(request, Message::Stop { .. });
-        if stopping {
-            let delay = self.shared.lock().unwrap().delay_stop_once.take();
-            if let Some(delay) = delay {
-                std::thread::sleep(delay);
-            }
-        }
-        let now=self.shared.lock().unwrap().fixed_clock.unwrap_or_else(||self.clock.elapsed().as_micros() as u64+1);
-        let result = if stopping && self.shared.lock().unwrap().failed_stop {
-            Err("Stop acknowledgement lost".into())
-        } else {
-            self.feeder
-                .receive(request.clone(), now)
-        };
-        if stopping {
-            if let Err(error) = &result {
-                self.shared
-                    .lock()
-                    .unwrap()
-                    .stop_failures
-                    .push(error.clone());
-            }
-        }
-        result
-    }
-    fn alive(&mut self) -> bool {
-        !self.terminated && !self.shared.lock().unwrap().dead
-    }
-    fn terminate(&mut self) {
-        self.terminated = true;
-        self.feeder.stop();
-    }
-}
-fn setup() -> (
-    Service,
-    tempfile::TempDir,
-    Profile,
-    Vec<Assignment>,
-    Arc<Mutex<State>>,
-) {
-    let (old, root, profile, assignments, _) = super::tests::setup();
-    old.shutdown();
-    drop(old);
-    Store::new(root.path().into())
-        .save_assignments(&profile.id, &assignments)
-        .unwrap();
-    let bindings: Vec<_> = profile
-        .targets
-        .iter()
-        .enumerate()
-        .map(|(i, t)| Binding {
-            target: t.id.clone(),
-            slot: i as u8 + 1,
-            axes: (0..t.layout.axes.len()).map(|n| 0x30 + n as u32).collect(),
-            layout: t.layout.clone(),
-        })
-        .collect();
-    let state = Arc::new(Mutex::new(State::default()));
-    let child_state = state.clone();
-    let child_bindings = bindings.clone();
-    let factory: Factory = Arc::new(move || {
-        child_state.lock().unwrap().spawns += 1;
-        Ok(Box::new(Child {
-            feeder: Feeder::new(Backend {
-                shared: child_state.clone(),
-                bindings: child_bindings.clone(),
-            }),
-            shared: child_state.clone(),
-            clock: Instant::now(),
-            terminated: false,
-        }))
-    });
-    let service = Service::with_output(
-        Arc::new(ControllerService::new(None, false)),
-        Some(root.path().into()),
-        Arc::new(|| Ok(vec![])),
-        factory,
-        true,
-    );
+
+#[test]
+fn fixture_setup_pause_does_not_consume_the_test_owned_feeder_lease() {
+    let (service, _root, profile, _, state) = setup();
     service
-        .request(
-            &json!({"command":"mapping_targets_save","profileId":profile.id,"bindings":bindings}),
-        )
+        .request(&json!({"command":"mapping_virtual_enable","enabled":true}))
         .unwrap();
-    (service, root, profile, assignments, state)
-}
-fn wait_for(service: &Service, predicate: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let status = service
-            .request(&json!({"command":"mapping_status"}))
-            .unwrap();
-        if predicate(&status) {
-            return status;
-        }
-        assert!(Instant::now() < deadline, "Status: {status}");
-        std::thread::sleep(Duration::from_millis(5));
+    service
+        .request(&json!({"command":"mapping_virtual_start","profileId":profile.id}))
+        .unwrap();
+    {
+        // Process bootstrap, durable setup and taskkill may hold up the host
+        // longer than a lease. Those unrelated waits do not advance fixture time.
+        let mut router = service.router.lock().unwrap();
+        std::thread::sleep(Duration::from_micros(
+            osg_virtual_controller::feeder::LEASE_US + 50_000,
+        ));
+        router
+            .stop_result()
+            .expect("Test setup scheduling must not expire its controlled feeder lease");
     }
+    assert!(state.lock().unwrap().stop_failures.is_empty());
+    assert!(state
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .any(|call| call == "release:1"));
+    service.shutdown();
 }
+
 #[test]
 fn qualified_fixture_requires_opt_in_and_delivers_edges_without_ui_polling() {
     let (service, _root, profile, assignments, state) = setup();
@@ -223,8 +62,36 @@ fn qualified_fixture_requires_opt_in_and_delivers_edges_without_ui_polling() {
         service.request(&json!({"command":"mapping_simulate","token":run["token"],"source":assignments[0].source,
             "changes":[{"control":"trigger","value":{"kind":"button","value":pressed}}]})).unwrap();
     }
-    // The lease lasts 250 ms. No UI/status calls occur during this interval.
+    // This one host-level cadence check advances feeder time independently of
+    // Renew, after all bootstrap/edge setup. No UI call may keep the lease alive.
+    {
+        let _router = service.router.lock().unwrap();
+        let mut state = state.lock().unwrap();
+        state.renewals.clear();
+        state.cadence_clock = Some(Instant::now());
+    }
     std::thread::sleep(Duration::from_millis(330));
+    {
+        let router = service.router.lock().unwrap();
+        let mut state = state.lock().unwrap();
+        let elapsed = state.cadence_clock.take().unwrap().elapsed().as_micros() as u64;
+        let end = state.now_us + elapsed;
+        let mut checkpoints = vec![state.now_us];
+        checkpoints.extend(state.renewals.iter().copied());
+        checkpoints.push(end);
+        assert!(
+            checkpoints.len() > 2,
+            "No native lease renewal without UI polling"
+        );
+        for gap in checkpoints.windows(2) {
+            assert!(
+                gap[1] - gap[0] < osg_virtual_controller::feeder::LEASE_US,
+                "Native idle renewal missed the 250 ms lease: {checkpoints:?}"
+            );
+        }
+        assert_eq!(router.status()["mode"], BACKEND);
+        state.now_us = end;
+    }
     assert_eq!(
         service
             .request(&json!({"command":"mapping_status"}))
@@ -261,8 +128,6 @@ fn qualified_fixture_requires_opt_in_and_delivers_edges_without_ui_polling() {
 #[test]
 fn child_death_stops_mapping_and_preserves_explicit_recovery_failure() {
     let (service, _root, profile, _assignments, state) = setup();
-    // This test injects child death, independently of filesystem/CI scheduling.
-    state.lock().unwrap().fixed_clock=Some(1);
     service
         .request(&json!({"command":"mapping_virtual_enable","enabled":true}))
         .unwrap();
@@ -421,7 +286,8 @@ fn restart_status_recovery_and_ambiguous_acknowledgement_never_resume_mapping() 
         .calls
         .iter()
         .any(|c| c == "submit:1:0"));
-    osg_persistence::test_support::write_evidence(&path,"recovery-output",Some(b"corrupt")).unwrap();
+    osg_persistence::test_support::write_evidence(&path, "recovery-output", Some(b"corrupt"))
+        .unwrap();
     assert!(service
         .request(&json!({"command":"mapping_status"}))
         .unwrap()["outputRecovery"]["error"]
