@@ -100,7 +100,13 @@ test('unified physical Setter uses exact native pins, captured baseline and owne
     };
     const reconnect=async()=>{
       const current=await wait(()=>ok('ports'),state=>state.ports.some(port=>port.serialNumber===uid),'same gateway rediscovery');
-      await ok('connect',{gatewayId,port:current.ports.find(port=>port.serialNumber===uid).path});
+      // Workspace restoration may already have reopened the exact saved transport.
+      // Recovery permits opening a disconnected transport, never replacing a live one.
+      const existing=await ok('status',{gatewayId});
+      if(existing.connected!==true){
+        assert.equal(existing.connected,false,'Native transport state must be known before reconnecting');
+        await ok('connect',{gatewayId,port:current.ports.find(port=>port.serialNumber===uid).path});
+      }
       return wait(()=>ok('status',{gatewayId}),state=>state.modules.some(module=>module.id===moduleId&&module.online)&&!state.layoutPending,'same output module after service restart');
     };
     const connected=await reconnect(),crashRoute=routeOf(connected),publication=publicationOf(connected);
