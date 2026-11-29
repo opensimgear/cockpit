@@ -13,6 +13,20 @@ fn install(desktop: &Desktop) {
 }
 
 #[test]
+fn unavailable_observer_faults_a_started_route_and_releases_held_input() {
+    let (mut desktop, mut phase, _, _) = fixture(Action::KeyHold { key: Key(4) }, false);
+    let pressed = frame(&mut phase, 2, 2, Reason::Change, true);
+    desktop.poll_focused(&pressed, &phase, true).unwrap();
+    assert!(!desktop.output.snapshot().held.is_empty());
+
+    let error = desktop.poll_scope(&[], &phase).unwrap_err();
+    assert!(error.contains("observer is unavailable"));
+    assert_eq!(desktop.status()["error"], error);
+    assert!(!desktop.notification_driven());
+    assert!(desktop.output.snapshot().held.is_empty());
+}
+
+#[test]
 fn initial_neutral_prepares_exact_native_owner_without_submitting_input() {
     let (mut desktop, mut phase, _, events) = fixture(Action::KeyHold { key: Key(4) }, false);
     let initial = desktop.output.snapshot();

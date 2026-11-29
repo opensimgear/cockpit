@@ -3,10 +3,14 @@
 use super::*;
 
 pub(super) fn hold_uses_notifications(host: &NativeProfileHost, state: &NativeRun) -> bool {
+    cfg!(windows) && hold_ready(host, state)
+}
+
+fn hold_ready(host: &NativeProfileHost, state: &NativeRun) -> bool {
     // Native HID reports and catalogue revocation wake the host. A neutral
     // virtual feeder wakes on failure and renews at its retained deadline.
     // Desktop registration starts only after the reducer is installed.
-    cfg!(windows) && host.native && host.native_wake.is_some() && host.input_wake.is_some()
+    host.native && host.native_wake.is_some() && host.input_wake.is_some()
         && state.reducer.is_none() && !state.launch_context_installed
         && state.inputs.as_ref().is_some_and(|inputs| inputs.notification_driven())
         && state.panels.notification_driven() && state.companions.notification_driven()
@@ -24,6 +28,10 @@ fn document_supported(document: &osg_profiles::ProfileDocument, watched_game: bo
 }
 
 pub(super) fn capture_driven(host: &NativeProfileHost, state: &NativeRun, run: &OwnedRun) -> bool {
+    cfg!(windows) && capture_ready(host, state, run)
+}
+
+fn capture_ready(host: &NativeProfileHost, state: &NativeRun, run: &OwnedRun) -> bool {
     let game = match state.child_game_owner.as_ref() {
         Some(child) if state.launch_context_installed && run.owner.game_id.is_none()
             && game_child_matches_run(child, &run.owner) => child.game_id.as_deref(),
@@ -37,7 +45,7 @@ pub(super) fn capture_driven(host: &NativeProfileHost, state: &NativeRun, run: &
     // DCS command completion and failure wake the same host as telemetry.
     let watched_dcs = watched_game && state.game_preparation.as_ref()
         .is_some_and(|prepared| prepared.integration_key == "dcs");
-    cfg!(windows) && host.native && host.native_wake.is_some() && host.input_wake.is_some()
+    host.native && host.native_wake.is_some() && host.input_wake.is_some()
         && state.owner == run.owner && !state.vehicle_paused
         && state.reducer.as_ref().is_some_and(|reducer| reducer.active() && reducer.fault().is_none())
         && document_supported(&state.source_document, watched_game) && document_supported(&state.document, watched_game)

@@ -48,6 +48,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     state.delivery = Some(prepared.plan.clone());
     assert!(!hold_uses_notifications(&host, &host.prepared[&key(&owner)]));
     host.native = true;
+    assert!(hold_ready(&host, &host.prepared[&key(&owner)]));
     assert_eq!(hold_uses_notifications(&host, &host.prepared[&key(&owner)]), cfg!(windows));
     let token = osg_mapping::engine::RunToken {
         session: owner.session.clone(), generation: Counter(owner.generation),
@@ -67,7 +68,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     host.native = false;
     let state = host.run(&owner).unwrap();
     state.reducer = Some(Phase::new(prepared.plan.program.clone(), Counter(1), owner.session.clone()).unwrap());
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run), "Non-native hosts keep service");
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run), "Non-native hosts keep service");
     host.native = true; // No native adapter is opened by this scheduling-policy test.
     assert!(!host.hold_uses_notifications(&run), "A run with a reducer cannot qualify as a hold");
     let supported = || capture_driven(&host, &host.prepared[&key(&owner)], &run);
@@ -75,7 +76,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     host.run(&owner).unwrap().document.overrides.push(osg_profiles::RuntimeOverride {
         resource_id: "fixture-module".into(), enabled: false,
     });
-    assert_eq!(capture_driven(&host, &host.prepared[&key(&owner)], &run), cfg!(windows));
+    assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.run(&owner).unwrap().document.overrides.clear();
     {
         use crate::profile_session_visibility::{tests::{plan, snapshot, Fake}, Visibility};
@@ -89,7 +90,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
             resource_id: "fixture-controller".into(), mode: osg_profiles::VisibilityMode::HiddenWhileActive,
         });
         let original = std::mem::replace(&mut state.visibility, visibility);
-        assert_eq!(capture_driven(&host, &host.prepared[&key(&owner)], &run), cfg!(windows));
+        assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
         let before = host.run(&owner).unwrap().reducer.as_ref().unwrap().at_us();
         let owned = io.owned.lock().unwrap().replace(uuid::Uuid::new_v4().to_string());
         host.authority = Some(owner.clone());
@@ -113,7 +114,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
         },
         token: None, preparation: None, route: None, readiness: PlanReadiness::Ready,
     });
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.run(&owner).unwrap().delivery.as_mut().unwrap().sinks.clear();
     let state = host.run(&owner).unwrap();
     state.document.desktop_outputs = serde_json::from_value(serde_json::json!([{
@@ -122,10 +123,10 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     }])).unwrap();
     assert!(document_supported(&state.document, false), "Desktop documents can qualify with retained native scope wakes");
     assert!(!desktop_notifications(state), "A declared desktop adapter without a live subscription cannot opt out of service");
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.run(&owner).unwrap().document.desktop_outputs.clear();
     host.input_wake.take();
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     let state = host.run(&owner).unwrap();
     state.document.eligibility.game_ids.push("dcs".into());
     assert!(!document_supported(&state.document, false));
@@ -153,16 +154,16 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
         vehicle_id: "fixture".into(), vehicle_name: "Fixture".into(), node_ids: vec![],
     });
     assert!(!document_supported(&state.source_document, false));
-    assert_eq!(capture_driven(&host, &host.prepared[&key(&owner)], &run), cfg!(windows));
+    assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.prepared.get_mut(&key(&owner)).unwrap().vehicle_paused = true;
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.prepared.get_mut(&key(&owner)).unwrap().vehicle_paused = false;
     host.prepared.get_mut(&key(&owner)).unwrap().source_document.vehicle_tabs.clear();
     host.prepared.get_mut(&key(&owner)).unwrap().game_publication.deferred = true;
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     host.prepared.get_mut(&key(&owner)).unwrap().game_publication.deferred = false;
     close();
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     let wake = host.native_wake.clone().unwrap();
     let (game, proof, publish) = crate::profile_session_games::watched_xplane_scheduling_fixture(
         &prepared.plan, &games, wake.clone(),
@@ -172,12 +173,12 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     state.owner.game_id = run.owner.game_id.clone();
     state.game_preparation = Some(proof);
     state.game = game;
-    assert_eq!(capture_driven(&host, &host.prepared[&key(&owner)], &run), cfg!(windows));
+    assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
     let observed = wake.observed();
     publish(42);
     assert!(wake.observed() > observed, "A native X-Plane commit must wake the profile host");
     host.prepared.get_mut(&key(&owner)).unwrap().game.stop();
-    assert!(!capture_driven(&host, &host.prepared[&key(&owner)], &run));
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run));
     let (game, proof, _catalogue) = crate::profile_session_games::watched_dcs_scheduling_fixture(
         &games, host.native_wake.clone().unwrap(),
     );
@@ -186,7 +187,7 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
     state.owner.game_id = run.owner.game_id.clone();
     state.game_preparation = Some(proof);
     state.game = game;
-    assert_eq!(capture_driven(&host, &host.prepared[&key(&owner)], &run), cfg!(windows));
+    assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
     let state = host.prepared.get_mut(&key(&owner)).unwrap();
     state.delivery.as_mut().unwrap().sinks.push(osg_profiles::compiler_models::SinkPlan {
         endpoint: osg_profiles::Endpoint { node_id: "game".into(), port_id: "command".into() },
@@ -214,11 +215,12 @@ fn capture_service_requires_retained_wakes_and_rejects_external_adapter_document
         game_id: run.owner.game_id.take(),
     });
     state.owner.game_id = None;
-    assert!(host.service_interval(&run).is_some(), "A child must finish installing its launch context");
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run), "A child must finish installing its launch context");
     host.prepared.get_mut(&key(&owner)).unwrap().launch_context_installed = true;
+    assert!(capture_ready(&host, &host.prepared[&key(&owner)], &run));
     assert_eq!(host.service_interval(&run).is_none(), cfg!(windows));
     host.prepared.get_mut(&key(&owner)).unwrap().child_game_owner.as_mut().unwrap().run_generation += 1;
-    assert!(host.service_interval(&run).is_some(), "A different run cannot qualify the child wake");
+    assert!(!capture_ready(&host, &host.prepared[&key(&owner)], &run), "A different run cannot qualify the child wake");
     let state = host.prepared.get_mut(&key(&owner)).unwrap();
     let child = state.child_game_owner.as_mut().unwrap();
     child.run_generation = run.owner.generation;
