@@ -251,6 +251,10 @@ jobs:
     timeout-minutes: ${{ matrix.os == 'windows-2022' && 60 || 35 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Resolve macOS temporary directory aliases
+        if: runner.os == 'macOS'
+        run: |
+          echo "TMPDIR=$(cd "$TMPDIR" && pwd -P)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
