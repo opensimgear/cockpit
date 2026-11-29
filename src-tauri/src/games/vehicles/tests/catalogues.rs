@@ -220,7 +220,28 @@ fn dcs_no_aircraft_aliases_are_valid_but_never_listed_or_promoted_to_fresh_aircr
     assert!(vehicles
         .iter()
         .all(|vehicle| vehicle["id"] != "NONE" && vehicle["id"] != ""));
-    let mut reader = Reader::open("dcs", &connection, &process()).unwrap();
+    let network = dcs_bios::Network::parse(&connection).unwrap();
+    let (decoder, guard, catalogue) = dcs_profile::passive_telemetry_sources(
+        scratch.path(),
+        "A-10C",
+        network.freshness_ms,
+    )
+    .unwrap();
+    let source = dcs_bios::decoded::Source::open(&network, decoder.decode_spec().unwrap()).unwrap();
+    let mut reader = Reader::Dcs {
+        source,
+        process_exit: None,
+        decoder,
+        guard: crate::dcs_profile::passive_watch::PassiveCatalogueGuard::without_watch(guard),
+        connection,
+        module: "A-10C".into(),
+        resolved_aircraft: None,
+        bios_channels: bios_channel_ids(&catalogue),
+        physics: None,
+        physics_retry: Instant::now() + Duration::from_secs(60),
+        physics_error: None,
+        capture_dirty: false,
+    };
     let Reader::Dcs { decoder, .. } = &mut reader else {
         panic!("Expected a passive DCS reader");
     };
