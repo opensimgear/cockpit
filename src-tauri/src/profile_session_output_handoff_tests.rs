@@ -35,10 +35,10 @@ impl Driver for FakeDriver {
         Ok(())
     }
     fn inspect(&mut self, _: u8) -> Result<Slot, String> {
-        Ok(self.state.lock().unwrap().slot.clone())
+        Ok(self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).slot.clone())
     }
     fn acquire(&mut self, id: u8) -> Result<(), String> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if s.slot.id != id || s.slot.status != SlotStatus::Free {
             return Err("Fixture slot is not free".into());
         }
@@ -48,7 +48,7 @@ impl Driver for FakeDriver {
         Ok(())
     }
     fn submit(&mut self, id: u8, position: &Position) -> Result<(), String> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if s.slot.id != id || s.slot.owner_pid != Some(self.pid) {
             return Err("Fixture output is not owned".into());
         }
@@ -59,7 +59,7 @@ impl Driver for FakeDriver {
         Ok(())
     }
     fn release(&mut self, id: u8) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         assert_eq!(s.slot.owner_pid, Some(self.pid));
         s.calls.push(format!("release:{}:{id}", self.pid));
         s.slot.status = SlotStatus::Free;
@@ -82,7 +82,7 @@ struct Child {
 impl Channel for Child {
     fn request(&mut self, message: &Message) -> Result<(), String> {
         {
-            let mut s = self.state.lock().unwrap();
+            let mut s = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             s.messages.push((self.pid, message.clone()));
             if matches!(message, Message::Stop { .. }) && s.fail_stop {
                 return Err("Injected Stop acknowledgement failure".into());
@@ -893,294 +893,8 @@ fn retained_and_cold_recovery_are_cleanup_only_and_do_not_hold_a_nested_store_lo
     assert_eq!(driver.lock().unwrap().slot.status, SlotStatus::Free);
 }
 
-#[test]
-fn actual_native_host_can_neutralize_an_already_stopped_session_repeatedly() {
-    use crate::game_discovery::{Platform, ProcessIdentity};
-    struct NoGame;
-    impl Platform for NoGame {
-        fn catalogue(&self, _: &BTreeMap<String, String>) -> Vec<serde_json::Value> {
-            vec![]
-        }
-        fn validate(&self, _: &str, _: &str) -> Result<(), String> {
-            Err("No game".into())
-        }
-        fn launch(&self, _: &serde_json::Value) -> Result<ProcessIdentity, String> {
-            panic!("No launch")
-        }
-        fn find(&self, _: &serde_json::Value) -> Result<Option<ProcessIdentity>, String> {
-            Ok(None)
-        }
-        fn alive(&self, _: &ProcessIdentity) -> Result<bool, String> {
-            Ok(false)
-        }
-    }
-    let directory = crate::test_directory();
-    let resources = Arc::new(crate::profile_resources::Runtime::new(
-        None,
-        Arc::new(|_| vec![]),
-        false,
-    ));
-    resources.refresh_native().unwrap();
-    let controllers = Arc::new(osg_controller_input::ControllerService::new(None, false));
-    let games = Arc::new(crate::games::GamesRuntime::test_runtime(
-        Arc::new(|_| panic!("No physical cleanup I/O")),
-        crate::games::Paths {
-            installations: directory.path().join("installations.json"),
-            provider_setup: directory.path().join("setup.json"),
-            recovery: directory.path().join("games-recovery.json"),
-        },
-        Arc::new(NoGame),
-    ));
-    let companions = Arc::new(crate::companion_host::Runtime::new(
-        None,
-        Arc::new(osg_mapping_host::companions::CompanionProvider::new(
-            Arc::new(|| 0),
-        )),
-    ));
-    let mut host = NativeProfileHost::new(
-        resources.clone(),
-        controllers.clone(),
-        games.clone(),
-        companions.clone(),
-        Arc::new(crate::gateways::ProfilePanelIo::empty()),
-        false,
-        Arc::new(AtomicU64::new(7)),
-    );
-    let mut candidate = candidate(1);
-    candidate.stage = Some(
-        NativeProfileHost::stage(
-            &resources,
-            &games,
-            &companions,
-            controllers.clone(),
-            false,
-            &candidate,
-        )
-        .unwrap(),
-    );
-    let owner = owner(&candidate);
-    host.prepare(&candidate, &owner).unwrap();
-    let (factory, driver) = factory();
-    let binding = output::bindings(
-        &[controller("combined", 0)],
-        &[driver.lock().unwrap().slot.clone()],
-    )
-    .unwrap()
-    .remove(0);
-    let session = start(
-        &factory,
-        directory.path().join("owned-output.json"),
-        &owner,
-        binding.clone(),
-    );
-    {
-        let state = host.run(&owner).unwrap();
-        state.output = Some(session);
-        state.bindings = vec![binding.clone()];
-        state.recording = held(&owner, &binding);
-    }
-    let mut run = run(&candidate, owner.clone());
-    run.receipts.push(Receipt {
-        kind: "virtual-output".into(),
-        resource_id: "virtual-output".into(),
-        state: json!({"journal": output::journal_name(&owner).unwrap()}),
-    });
-    host.set_authority(Some(&owner)).unwrap();
-    let source = HandoffSource {
-        run: run.clone(),
-        admission_epoch: 7,
-        output: host.output_handoff(&run, 7).unwrap(),
-    };
-    let mut incoming = super::output_handoff_tests::candidate(2);
-    let layout = controller("combined", 1234).layout;
-    let ports = layout
-        .buttons
-        .iter()
-        .cloned()
-        .chain(layout.axes.iter().map(|axis| axis.port_id.clone()))
-        .chain(layout.hats.iter().cloned())
-        .map(|id| osg_profiles::Port {
-            name: id.clone(),
-            direction: osg_profiles::Direction::Input,
-            contract: layout.virtual_port_contract(&id).unwrap(),
-            id,
-        })
-        .collect();
-    incoming
-        .document
-        .virtual_outputs
-        .push(osg_profiles::VirtualOutput {
-            id: "combined".into(),
-            name: "Combined".into(),
-            required: true,
-            layout,
-            ports,
-        });
-    // A received sample is already stale if the query itself consumed the
-    // lease. Native staging must carry that start, never retimestamp receipt.
-    let stale = NativeProfileHost::stage_internal(
-        &resources,
-        &games,
-        &companions,
-        controllers.clone(),
-        true,
-        &incoming,
-        Some(run.clone()),
-        Some(source.clone()),
-        None,
-        &|| Ok(vec![driver.lock().unwrap().slot.clone()]),
-        &|ids| {
-            assert_eq!(ids, &[3]);
-            Ok((
-                vec![driver.lock().unwrap().slot.clone()],
-                Instant::now() - Duration::from_micros(LEASE_US),
-            ))
-        },
-    );
-    let stale_error = stale.unwrap_err();
-    assert!(stale_error.contains("inspection expired"));
-    assert!(stale_error.contains("phase=stage sampleAgeUs="));
-    assert!(host.run(&owner).unwrap().output.as_ref().unwrap().active());
-    assert_eq!(driver.lock().unwrap().messages.len(), 1);
-    let inspections = AtomicU64::new(0);
-    let sample_started = std::cell::Cell::new(None);
-    let startup_started = Instant::now();
-    incoming.stage = Some(
-        NativeProfileHost::stage_internal(
-            &resources,
-            &games,
-            &companions,
-            controllers,
-            true,
-            &incoming,
-            Some(run.clone()),
-            Some(source),
-            None,
-            &|| {
-                inspections.fetch_add(1, Ordering::SeqCst);
-                Ok(vec![driver.lock().unwrap().slot.clone()])
-            },
-            &|ids| {
-                assert_eq!(ids, &[3]);
-                // This is an injected readiness delay, not a driver operation.
-                // The low-level process test separately proves real readiness
-                // and nonce-query ordering. Only the actual sample is fresh.
-                std::thread::sleep(Duration::from_micros(LEASE_US + 50_000));
-                let observed = Instant::now();
-                sample_started.set(Some(observed));
-                inspections.fetch_add(1, Ordering::SeqCst);
-                Ok((vec![driver.lock().unwrap().slot.clone()], observed))
-            },
-        )
-        .unwrap(),
-    );
-    assert_eq!(inspections.load(Ordering::SeqCst), 2);
-    assert!(
-        sample_started
-            .get()
-            .unwrap()
-            .duration_since(startup_started)
-            >= Duration::from_micros(LEASE_US)
-    );
-    let incoming_owner = RunOwner {
-        session: uuid::Uuid::new_v4().to_string(),
-        generation: 2,
-        profile_revision: 2,
-        ..owner.clone()
-    };
-    let prepared = host.prepare(&incoming, &incoming_owner).unwrap();
-    // A compatible captured Windows backend is admitted independently of build
-    // flags. Preparation still cannot acquire or start an incoming feeder.
-    assert_eq!(prepared.admission.blockers.is_empty(), osg_mapping_host::service::LIVE_OUTPUT_QUALIFIED);
-    assert!(host.run(&incoming_owner).unwrap().output.is_none());
-    assert_eq!(driver.lock().unwrap().messages.len(), 1);
-    assert_eq!(host.run(&incoming_owner).unwrap().bindings[0].slot, 3);
-    assert_eq!(
-        host.run(&incoming_owner)
-            .unwrap()
-            .output_handoff
-            .as_ref()
-            .unwrap()
-            .observed,
-        sample_started.get().unwrap()
-    );
-    // Delayed admission cannot reinterpret an old sample as current. It must
-    // reject before outgoing neutralization or any incoming worker effect.
-    let observed = host
-        .run(&incoming_owner)
-        .unwrap()
-        .output_handoff
-        .as_ref()
-        .unwrap()
-        .observed;
-    host.run(&incoming_owner)
-        .unwrap()
-        .output_handoff
-        .as_mut()
-        .unwrap()
-        .observed -= Duration::from_micros(LEASE_US);
-    let stale_capture = host
-        .capture(&prepared, &incoming_owner, Some(&run))
-        .unwrap_err();
-    assert!(stale_capture.contains("inspection expired"));
-    assert!(stale_capture.contains("phase=capture sampleAgeUs="));
-    assert!(host.run(&owner).unwrap().output.as_ref().unwrap().active());
-    assert!(host.run(&incoming_owner).unwrap().output.is_none());
-    assert_eq!(driver.lock().unwrap().messages.len(), 1);
-    host.run(&incoming_owner)
-        .unwrap()
-        .output_handoff
-        .as_mut()
-        .unwrap()
-        .observed = observed;
-    host.capture(&prepared, &incoming_owner, Some(&run))
-        .unwrap();
-    assert!(host.run(&owner).unwrap().output.as_ref().unwrap().active());
-    assert!(host.run(&incoming_owner).unwrap().output.is_none());
-    assert_eq!(driver.lock().unwrap().messages.len(), 1);
-    host.neutralize(&run).unwrap();
-    // Later Overrides validation must not require the old, now-stopped worker.
-    host.run(&incoming_owner)
-        .unwrap()
-        .output_handoff
-        .as_mut()
-        .unwrap()
-        .observed -= Duration::from_micros(LEASE_US);
-    host.validate_prepared(&prepared, &incoming_owner).unwrap();
-    host.neutralize(&run).unwrap();
-    host.neutralize(&run).unwrap();
-    let output = host.run(&owner).unwrap().output.as_mut().unwrap();
-    assert!(!output.active());
-    assert!(!output.recovery_required());
-    assert!(output.handoff_snapshot().unwrap().is_none());
-    let s = driver.lock().unwrap();
-    assert_eq!(
-        s.messages
-            .iter()
-            .filter(|(_, m)| matches!(m, Message::Start { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        s.messages
-            .iter()
-            .filter(|(_, m)| matches!(m, Message::Report { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        s.messages
-            .iter()
-            .filter(|(_, m)| matches!(m, Message::Stop { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        s.calls.iter().filter(|c| c.starts_with("release:")).count(),
-        1
-    );
-    assert_eq!(s.slot.status, SlotStatus::Free);
-}
+#[path = "profile_session/output_neutralization_tests.rs"]
+mod neutralization_tests;
 
 #[test]
 fn populated_native_preparation_keeps_exact_pins_without_recapturing_unused_catalogues() {
