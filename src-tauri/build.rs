@@ -1,6 +1,14 @@
 #[path="src/local_firmware.rs"]
 mod local_firmware;
 fn main() {
+    // Rust libraries can pull in Swift runtime symbols through Apple SDK
+    // dependencies. Their install name is @rpath/libswiftCore.dylib, and
+    // Xcode keeps the runtime in /usr/lib/swift rather than the generic
+    // /usr/lib search location used by dyld's default paths.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    }
+
     // Tauri embeds this dependency in application binaries. Library IPC tests
     // also link its native dialogs and need the v6 Common Controls exports.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

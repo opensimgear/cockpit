@@ -118,7 +118,27 @@ jobs:
           python scripts/macos-native-test-keychain.py setup
       - name: Native desktop regression tests
         if: runner.os != 'Linux'
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$RUNNER_OS" = 'macOS' ]; then
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --no-run --target "$RUST_TARGET"
+            test_binaries=(src-tauri/target/"$RUST_TARGET"/debug/deps/osg_cockpit-*)
+            if [ ! -e "${test_binaries[0]}" ]; then
+              echo 'No Cockpit native test executable was built.' >&2
+              exit 1
+            fi
+            for binary in "${test_binaries[@]}"; do
+              case "$(file -b "$binary")" in *Mach-O*) ;; *) continue ;; esac
+              if ! otool -l "$binary" | awk '/cmd LC_RPATH/{found=1; next} found && /path \/usr\/lib\/swift /{ok=1; found=0} END{exit !ok}'; then
+                echo "Missing /usr/lib/swift rpath in test executable: $binary" >&2
+                exit 1
+              fi
+            done
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --target "$RUST_TARGET"
+          else
+            cargo test --locked --manifest-path src-tauri/Cargo.toml
+          fi
       - name: Linux native tests using the real protected store
         if: runner.os == 'Linux'
         run: |
@@ -141,6 +161,19 @@ jobs:
           else
             pnpm tauri build --bundles "$BUNDLE_TYPES" -- --locked
           fi
+      - name: Verify macOS Swift runtime rpaths
+        if: runner.os == 'macOS'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          app="src-tauri/target/$RUST_TARGET/release/bundle/macos/OpenSimGear Cockpit.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          for binary in "src-tauri/target/$RUST_TARGET/release/osg-cockpit" "$app/Contents/MacOS/$executable"; do
+            if ! otool -l "$binary" | awk '/cmd LC_RPATH/{found=1; next} found && /path \/usr\/lib\/swift /{ok=1; found=0} END{exit !ok}'; then
+              echo "Missing /usr/lib/swift rpath in shipped Mach-O executable: $binary" >&2
+              exit 1
+            fi
+          done
       - name: Stage Windows installer and portable package
         if: runner.os == 'Windows'
         shell: pwsh
