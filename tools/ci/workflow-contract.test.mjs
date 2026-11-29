@@ -91,3 +91,13 @@ test('tagged component release trigger and publishing gates remain intact', () =
   assert.match(release, /Publish complete component release/);
   assert.match(release, /Announce published component release/);
 });
+
+test('manual Cockpit verification builds all desktop platforms and publication requires a tag push', () => {
+  const { on, jobs } = workflowData('component-release.yml');
+  assert.equal(on.workflow_dispatch.inputs.cockpit_version.required, true);
+  assert.match(jobs.validate.if, /github.ref == 'refs\/heads\/main'/);
+  assert.match(jobs.publish.if, /needs.desktop.result == 'success'/);
+  assert.match(jobs.publish.if, /github.event_name == 'push'/);
+  assert.deepEqual(jobs.desktop.strategy.matrix.include.map(job => job.platform),
+    ['windows-x64', 'linux-x64', 'macos-arm64', 'macos-x64']);
+});
