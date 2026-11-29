@@ -1,4 +1,5 @@
 use super::*;
+use super::test_support::await_committed;
 use crate::profile_session::{RunOwner, State, Status};
 use std::collections::VecDeque;
 
@@ -90,12 +91,11 @@ fn activity_revision_follows_durable_append_and_clear() {
     runtime.flush().unwrap();
     let appended = reader.try_recv().unwrap().unwrap();
     assert_eq!(appended.revision, "2");
-    let query = json!({"command":"activity_query","committedOnly":true});
-    assert_eq!(runtime.request(&query).unwrap()["activity"]["total"], 1);
+    assert_eq!(await_committed(&runtime, json!({}), 1)["activity"]["total"], 1);
     assert!(reader.try_recv().unwrap().is_none(), "Passive reads cannot invalidate the page");
     assert_eq!(runtime.request(&json!({"command":"activity_clear"})).unwrap()["activityDeleted"],1);
     assert_eq!(reader.try_recv().unwrap().unwrap().revision, "3");
-    assert_eq!(runtime.request(&query).unwrap()["activity"]["total"], 0);
+    assert_eq!(await_committed(&runtime, json!({}), 0)["activity"]["total"], 0);
 }
 
 #[test]

@@ -23,6 +23,8 @@ mod once_tests;
 mod wake_tests;
 #[cfg(test)]
 mod writer_wake_tests;
+#[cfg(test)]
+mod test_support;
 pub(crate) use capture::Snapshot;
 use osg_persistence::{Database, NewActivityEvent};
 use serde_json::{json, Value};

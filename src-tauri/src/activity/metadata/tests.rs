@@ -1,5 +1,6 @@
 use super::*;
 use crate::activity::{Runtime, Snapshot};
+use crate::activity::test_support::await_committed;
 use serde_json::json;
 use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
 use std::time::Duration;
@@ -74,13 +75,6 @@ fn parked_writer_captures_only_the_changed_group_without_flush_or_interval_reads
         "An idle writer must not capture metadata on the former 750ms interval");
     *state.lock().unwrap() = profile("Background commit");
     runtime.notify_metadata(Group::Profiles);
-    let deadline = Instant::now() + Duration::from_millis(500);
-    loop {
-        let rows = runtime.request(&json!({"command":"activity_query","committedOnly":true,
-            "activityFilter":{"entityId":"profile","eventTypes":["profile_renamed"]}})).unwrap();
-        if rows["activity"]["total"].as_u64() == Some(1) { break; }
-        assert!(Instant::now() < deadline, "Background metadata was not committed: {rows}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    await_committed(&runtime, json!({"entityId":"profile","eventTypes":["profile_renamed"]}), 1);
     assert_eq!(device_calls.load(Ordering::SeqCst), before.1, "Unrelated devices must not be recaptured");
 }
