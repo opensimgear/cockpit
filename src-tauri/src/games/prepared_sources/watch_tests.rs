@@ -355,15 +355,35 @@ mod tree;
 #[test]
 fn replacement_retires_callbacks_even_when_native_shutdown_is_delayed() {
     use notify::event::CreateKind;
+    fn observe_retiring_callbacks(watch: &Watch) -> Receiver<Result<Event, String>> {
+        let (send, receive) = mpsc::channel();
+        *watch.watcher.changed.lock().unwrap() = Some(Arc::new(move |change| {
+            let _ = send.send(change);
+        }));
+        receive
+    }
+
     let directory = crate::test_directory();
     let old = directory.path().join("old.png");
     let new = directory.path().join("new.png");
     let (mut watch, receive) = watched(std::slice::from_ref(&old));
     let retired = watch.watcher.changed.clone();
+    let retired_events = observe_retiring_callbacks(&watch);
     let (old_targets, _) = configuration(std::slice::from_ref(&old)).unwrap();
     watch.replace(std::slice::from_ref(&new)).unwrap();
-    // Windows notify Drop enqueues shutdown without joining its event thread.
-    // Deliver an old event after replacement, without relying on OS timing.
+    // Retirement waits for publishing callbacks, so these were all delivered
+    // before replacement. Observe the retired gate separately from the active
+    // native watcher: macOS may legitimately report parent topology events.
+    retired_events.try_iter().for_each(drop);
+    let (new_targets, _) = configuration(std::slice::from_ref(&new)).unwrap();
+    dispatch_current(
+        Ok(Event::new(EventKind::Create(CreateKind::Folder))
+            .add_path(directory.path().to_path_buf())),
+        &new_targets,
+        &watch.watcher.changed,
+    );
+    // Native shutdown can be asynchronous. Inject both old data and an error
+    // after replacement, without relying on when its native thread exits.
     dispatch_current(
         Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(old)),
         &old_targets,
@@ -374,17 +394,44 @@ fn replacement_retires_callbacks_even_when_native_shutdown_is_delayed() {
         &old_targets,
         &retired,
     );
-    assert!(receive.try_recv().is_err());
+    assert!(retired_events.try_recv().is_err());
     fs::write(&new, b"active replacement").unwrap();
-    changed(&receive);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let event = receive
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("active replacement file event")
+            .unwrap();
+        if event
+            .paths
+            .iter()
+            .any(|path| comparison_path(path) == comparison_path(&new))
+        {
+            break;
+        }
+        // Parent topology hints are allowed, but cannot prove the new file is
+        // watched. Other native events and errors must still fail this check.
+        assert!(
+            event
+                .paths
+                .iter()
+                .all(|path| comparison_path(&new).starts_with(comparison_path(path))),
+            "unexpected active watcher event: {event:?}"
+        );
+    }
     let retired = watch.watcher.changed.clone();
-    let (new_targets, _) = configuration(std::slice::from_ref(&new)).unwrap();
+    let retired_events = observe_retiring_callbacks(&watch);
     watch.replace(&[]).unwrap();
-    settled(&receive);
+    retired_events.try_iter().for_each(drop);
     dispatch_current(
         Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(new)),
         &new_targets,
         &retired,
     );
-    assert!(receive.try_recv().is_err());
+    dispatch_current(
+        Err(notify::Error::generic("emptied watch error")),
+        &new_targets,
+        &retired,
+    );
+    assert!(retired_events.try_recv().is_err());
 }
