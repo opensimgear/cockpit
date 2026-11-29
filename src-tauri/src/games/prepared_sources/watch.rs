@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 const MAX_TARGETS: usize = 2048;
@@ -27,17 +27,30 @@ struct TargetFilter {
 }
 
 pub(crate) struct Watch {
-    watcher: RecommendedWatcher,
+    watcher: NativeWatch,
     changed: Changed,
+}
+
+// Native watcher shutdown can be asynchronous. Retire delivery before dropping
+// its handles, including candidates abandoned during registration retries.
+struct NativeWatch {
+    watcher: RecommendedWatcher,
+    changed: Arc<Mutex<Option<Changed>>>,
+}
+
+impl Drop for NativeWatch {
+    fn drop(&mut self) {
+        self.changed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+    }
 }
 
 impl Watch {
     pub(crate) fn new(changed: Changed) -> Result<Self, String> {
         let watcher = native_watcher(TargetFilter::default(), changed.clone())?;
-        Ok(Self {
-            watcher,
-            changed,
-        })
+        Ok(Self { watcher, changed })
     }
 
     /// Run on the source worker, before its source baseline is read.
@@ -47,19 +60,26 @@ impl Watch {
     }
 
     pub(in crate::games) fn replace_with_children(
-        &mut self, paths: &[PathBuf], children: Option<(&Path, ChildFilter)>,
+        &mut self,
+        paths: &[PathBuf],
+        children: Option<(&Path, ChildFilter)>,
     ) -> Result<(), String> {
         self.replace_filtered(paths, children, None)
     }
 
     pub(in crate::games) fn replace_tree(
-        &mut self, paths: &[PathBuf], root: &Path, filter: TreeFilter,
+        &mut self,
+        paths: &[PathBuf],
+        root: &Path,
+        filter: TreeFilter,
     ) -> Result<(), String> {
         self.replace_filtered(paths, None, Some((root, filter)))
     }
 
     fn replace_filtered(
-        &mut self, paths: &[PathBuf], children: Option<(&Path, ChildFilter)>,
+        &mut self,
+        paths: &[PathBuf],
+        children: Option<(&Path, ChildFilter)>,
         tree: Option<(&Path, TreeFilter)>,
     ) -> Result<(), String> {
         let (mut targets, mut directories) = configuration(paths)?;
@@ -69,9 +89,14 @@ impl Watch {
                 return Err("The child watch root must be an exact source target.".into());
             }
             Some((root, filter))
-        } else { None };
+        } else {
+            None
+        };
         let tree = tree.map(|(root, filter)| (comparison_path(root), filter));
-        if tree.as_ref().is_some_and(|(root, _)| !targets.paths.contains(root)) {
+        if tree
+            .as_ref()
+            .is_some_and(|(root, _)| !targets.paths.contains(root))
+        {
             return Err("The recursive watch root must be an exact source target.".into());
         }
         for _ in 0..REGISTRATION_ATTEMPTS {
@@ -85,15 +110,23 @@ impl Watch {
                 } else {
                     RecursiveMode::NonRecursive
                 };
-                replacement.watch(directory, mode).map_err(|error| {
-                    bounded(format!("Cannot watch artwork source {}: {error}", directory.display()))
-                })?;
+                replacement
+                    .watcher
+                    .watch(directory, mode)
+                    .map_err(|error| {
+                        bounded(format!(
+                            "Cannot watch artwork source {}: {error}",
+                            directory.display()
+                        ))
+                    })?;
             }
             // A missing parent can appear between resolving its nearest
             // ancestor and arming the watch. Baseline only after the exact
             // directory set is covered by active handles.
             let (current_targets, current_directories) = configuration(paths)?;
-            if current_directories != directories || current_targets.directories != watched_directories {
+            if current_directories != directories
+                || current_targets.directories != watched_directories
+            {
                 targets = current_targets;
                 directories = current_directories;
                 continue;
@@ -105,18 +138,36 @@ impl Watch {
     }
 }
 
-fn native_watcher(targets: TargetFilter, changed: Changed) -> Result<RecommendedWatcher, String> {
+fn native_watcher(targets: TargetFilter, changed: Changed) -> Result<NativeWatch, String> {
     if matches!(
         RecommendedWatcher::kind(),
         WatcherKind::PollWatcher | WatcherKind::NullWatcher
     ) {
         return Err("Native artwork source notifications are unsupported on this platform.".into());
     }
-    notify::recommended_watcher(move |event| dispatch(event, &targets, &changed)).map_err(|error| {
-        bounded(format!(
-            "Cannot start native artwork source notifications: {error}"
-        ))
-    })
+    let changed = Arc::new(Mutex::new(Some(changed)));
+    let delivery = changed.clone();
+    let watcher =
+        notify::recommended_watcher(move |event| dispatch_current(event, &targets, &delivery))
+            .map_err(|error| {
+                bounded(format!(
+                    "Cannot start native artwork source notifications: {error}"
+                ))
+            })?;
+    Ok(NativeWatch { watcher, changed })
+}
+
+fn dispatch_current(
+    event: notify::Result<Event>,
+    targets: &TargetFilter,
+    changed: &Mutex<Option<Changed>>,
+) {
+    // Hold the gate through delivery so retirement also waits for any callback
+    // already publishing. Never wait for native watcher shutdown under the gate.
+    let changed = changed.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(changed) = changed.as_ref() {
+        dispatch(event, targets, changed);
+    }
 }
 
 fn dispatch(event: notify::Result<Event>, targets: &TargetFilter, changed: &Changed) {
@@ -157,11 +208,14 @@ fn dispatch(event: notify::Result<Event>, targets: &TargetFilter, changed: &Chan
         targets.paths.iter().any(|target| target.starts_with(&path))
             || targets.children.as_ref().is_some_and(|(root, filter)| {
                 path.parent() == Some(root.as_path())
-                    && path.file_name().is_some_and(|name| filter(event.kind, name))
+                    && path
+                        .file_name()
+                        .is_some_and(|name| filter(event.kind, name))
             })
-            || targets.tree.as_ref().is_some_and(|(root, filter)| {
-                path.starts_with(root) && filter(event.kind, &path)
-            })
+            || targets
+                .tree
+                .as_ref()
+                .is_some_and(|(root, filter)| path.starts_with(root) && filter(event.kind, &path))
     }) {
         changed(Ok(()));
     }

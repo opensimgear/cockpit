@@ -128,9 +128,8 @@ fn replacement_drops_old_targets_and_empty_configuration_stops_changes() {
     fs::write(&new, b"new").unwrap();
     changed(&receive);
     watch.replace(&[]).unwrap();
-    // A callback for the preceding write may already hold its old filter while
-    // replacement completes. Drain that in-flight work before testing a NEW
-    // write against the empty configuration; draining only queued items races.
+    // Notifications delivered before retirement can remain queued. Drain them
+    // before testing a new write against the empty configuration.
     settled(&receive);
     fs::write(new, b"changed again").unwrap();
     quiet(&receive);
@@ -411,4 +410,41 @@ fn tree_watch_observes_nested_directory_rename_and_ignores_unrelated_writes() {
 
     fs::write(renamed.join("Example.acf"), "new aircraft").unwrap();
     changed(&receive);
+}
+
+#[test]
+fn replacement_retires_callbacks_even_when_native_shutdown_is_delayed() {
+    use notify::event::CreateKind;
+    let directory = crate::test_directory();
+    let old = directory.path().join("old.png");
+    let new = directory.path().join("new.png");
+    let (mut watch, receive) = watched(std::slice::from_ref(&old));
+    let retired = watch.watcher.changed.clone();
+    let (old_targets, _) = configuration(std::slice::from_ref(&old)).unwrap();
+    watch.replace(std::slice::from_ref(&new)).unwrap();
+    // Windows notify Drop enqueues shutdown without joining its event thread.
+    // Deliver an old event after replacement, without relying on OS timing.
+    dispatch_current(
+        Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(old)),
+        &old_targets,
+        &retired,
+    );
+    dispatch_current(
+        Err(notify::Error::generic("retired watch error")),
+        &old_targets,
+        &retired,
+    );
+    assert!(receive.try_recv().is_err());
+    fs::write(&new, b"active replacement").unwrap();
+    changed(&receive);
+    let retired = watch.watcher.changed.clone();
+    let (new_targets, _) = configuration(std::slice::from_ref(&new)).unwrap();
+    watch.replace(&[]).unwrap();
+    settled(&receive);
+    dispatch_current(
+        Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(new)),
+        &new_targets,
+        &retired,
+    );
+    assert!(receive.try_recv().is_err());
 }
