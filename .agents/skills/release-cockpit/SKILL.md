@@ -52,6 +52,8 @@ If the user requested **prepare** or **dry run**, stop before commit/tag/push. A
 
 ## Publish an authorized release
 
+Cockpit desktop accepts prerelease versions such as `0.1.0-alpha`. To verify the committed candidate on all desktop runners before creating its tag, push the prepared commit to `main` and dispatch `component-release.yml` with `cockpit_version` set to that version. This build uploads the packages as workflow artifacts. After all four desktop jobs pass, tag that exact verified commit and follow the tagged release workflow below.
+
 An actual “release” request authorizes the following concrete release operations without a second permission question. Complete preparation and relevant checks first. Review `git diff --check`, the full diff, and `python -m unittest discover -s scripts -p test_release.py -v`. Validate each intended tag with `python scripts/release.py validate <component>-vX.Y.Z --notes-output .research/<component>-release-notes.md`.
 
 Stage **only** paths returned by prepare. Inspect the staged diff, commit the version/changelog changes on `main`, and verify the working tree is clean. For `all`, one atomic release preparation commit contains the independently versioned components returned in `releases`. Create annotated tags only for those returned in `tags`, for example `git tag -a cockpit-v0.2.0 -m "Cockpit 0.2.0"`; skipped components get no tag. Never move or overwrite an existing tag.
