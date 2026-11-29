@@ -360,36 +360,6 @@ fn invalid_input_is_atomic_and_epoch_is_fenced() {
 }
 
 #[test]
-fn concurrent_writers_preserve_rows_and_search_index() {
-    let (_dir, db) = setup();
-    let threads: Vec<_> = (0..4)
-        .map(|worker| {
-            let db = db.clone();
-            std::thread::spawn(move || {
-                for index in 0..10 {
-                    db.activity_append(&[event(&format!("worker{worker} item{index}"))])
-                        .unwrap();
-                }
-            })
-        })
-        .collect();
-    for thread in threads {
-        thread.join().unwrap();
-    }
-    assert_eq!(all(&db).total, 40);
-    assert_eq!(
-        db.activity_query(&ActivityQuery {
-            search: "worker2".into(),
-            ..Default::default()
-        })
-        .unwrap()
-        .total,
-        10
-    );
-    db.integrity_check().unwrap();
-}
-
-#[test]
 fn initializes_activity_on_existing_current_database_without_losing_records() {
     let (_dir, db) = setup();
     db.commit(&[crate::Change {

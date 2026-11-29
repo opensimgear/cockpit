@@ -270,6 +270,8 @@ impl Database {
 }
 
 #[cfg(test)]
+mod concurrency_tests;
+#[cfg(test)]
 mod idempotency_tests;
 #[cfg(test)]
 mod query_tests;
