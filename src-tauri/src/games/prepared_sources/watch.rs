@@ -16,7 +16,7 @@ const REGISTRATION_ATTEMPTS: usize = 3;
 const MAX_ERROR_BYTES: usize = 1024;
 pub(in crate::games) type ChildFilter = fn(EventKind, &std::ffi::OsStr) -> bool;
 pub(in crate::games) type TreeFilter = fn(EventKind, &Path) -> bool;
-type Changed = Arc<dyn Fn(Result<(), String>) + Send + Sync>;
+type Changed = Arc<dyn Fn(Result<Event, String>) + Send + Sync>;
 
 #[derive(Debug, Default)]
 struct TargetFilter {
@@ -217,7 +217,7 @@ fn dispatch(event: notify::Result<Event>, targets: &TargetFilter, changed: &Chan
                 .as_ref()
                 .is_some_and(|(root, filter)| path.starts_with(root) && filter(event.kind, &path))
     }) {
-        changed(Ok(()));
+        changed(Ok(event));
     }
 }
 

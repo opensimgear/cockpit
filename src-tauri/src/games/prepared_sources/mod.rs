@@ -103,7 +103,7 @@ fn run(inner: Arc<Inner>) {
     let source = &inner.prepared_sources;
     let _ = source.wake.bind_thread(thread::current());
     let weak = Arc::downgrade(&inner);
-    let changed = Arc::new(move |event: Result<(), String>| {
+    let changed = Arc::new(move |event: Result<notify::Event, String>| {
         if let Some(inner) = weak.upgrade() {
             inner.prepared_sources.request(true, event.err());
         }

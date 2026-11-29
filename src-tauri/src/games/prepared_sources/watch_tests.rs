@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-fn watched(paths: &[PathBuf]) -> (Watch, Receiver<Result<(), String>>) {
+fn watched(paths: &[PathBuf]) -> (Watch, Receiver<Result<Event, String>>) {
     let (send, receive) = mpsc::channel();
     let mut watch = Watch::new(Arc::new(move |change| {
         let _ = send.send(change);
@@ -14,7 +14,7 @@ fn watched(paths: &[PathBuf]) -> (Watch, Receiver<Result<(), String>>) {
     (watch, receive)
 }
 
-fn changed(receive: &Receiver<Result<(), String>>) {
+fn changed(receive: &Receiver<Result<Event, String>>) {
     receive
         .recv_timeout(Duration::from_secs(5))
         .expect("native source notification")
@@ -22,7 +22,7 @@ fn changed(receive: &Receiver<Result<(), String>>) {
 }
 
 #[track_caller]
-fn quiet(receive: &Receiver<Result<(), String>>) {
+fn quiet(receive: &Receiver<Result<Event, String>>) {
     let notification = receive.recv_timeout(Duration::from_millis(150));
     assert!(matches!(
         notification,
@@ -30,7 +30,7 @@ fn quiet(receive: &Receiver<Result<(), String>>) {
     ), "unexpected native source notification: {notification:?}");
 }
 
-fn settled(receive: &Receiver<Result<(), String>>) {
+fn settled(receive: &Receiver<Result<Event, String>>) {
     while let Ok(change) = receive.recv_timeout(Duration::from_millis(100)) {
         change.unwrap();
     }
@@ -349,68 +349,8 @@ fn file_child_filter_wakes_for_in_place_writes() {
     changed(&receive);
 }
 
-fn aircraft_tree_filter(kind: EventKind, path: &Path) -> bool {
-    let aircraft_file = path.extension().and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("acf"));
-    let directory_change = matches!(kind,
-        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
-    aircraft_file || directory_change
-}
-
-#[test]
-fn tree_watch_recovers_when_missing_aircraft_root_and_nested_directories_appear() {
-    let directory = crate::test_directory();
-    let root = directory.path().join("Aircraft");
-    let paths = std::slice::from_ref(&root);
-    let (send, receive) = mpsc::channel();
-    let mut watch = Watch::new(Arc::new(move |change| {
-        let _ = send.send(change);
-    })).unwrap();
-    watch.replace_tree(paths, &root, aircraft_tree_filter).unwrap();
-
-    fs::create_dir(&root).unwrap();
-    changed(&receive);
-    watch.replace_tree(paths, &root, aircraft_tree_filter).unwrap();
-    settled(&receive);
-
-    let nested = root.join("Community");
-    fs::create_dir(&nested).unwrap();
-    changed(&receive);
-    watch.replace_tree(paths, &root, aircraft_tree_filter).unwrap();
-    settled(&receive);
-
-    let aircraft = nested.join("Example.acf");
-    fs::write(&aircraft, "first").unwrap();
-    changed(&receive);
-}
-
-#[test]
-fn tree_watch_observes_nested_directory_rename_and_ignores_unrelated_writes() {
-    let directory = crate::test_directory();
-    let root = directory.path().join("Aircraft");
-    let old = root.join("Community");
-    let renamed = root.join("Community-renamed");
-    fs::create_dir_all(&old).unwrap();
-    fs::write(old.join("readme.txt"), "baseline").unwrap();
-    let paths = std::slice::from_ref(&root);
-    let (send, receive) = mpsc::channel();
-    let mut watch = Watch::new(Arc::new(move |change| {
-        let _ = send.send(change);
-    })).unwrap();
-    watch.replace_tree(paths, &root, aircraft_tree_filter).unwrap();
-
-    fs::write(old.join("readme.txt"), "unrelated").unwrap();
-    fs::write(directory.path().join("outside.acf"), "unrelated sibling").unwrap();
-    quiet(&receive);
-
-    fs::rename(&old, &renamed).unwrap();
-    changed(&receive);
-    watch.replace_tree(paths, &root, aircraft_tree_filter).unwrap();
-    settled(&receive);
-
-    fs::write(renamed.join("Example.acf"), "new aircraft").unwrap();
-    changed(&receive);
-}
+#[path = "watch_tree_tests.rs"]
+mod tree;
 
 #[test]
 fn replacement_retires_callbacks_even_when_native_shutdown_is_delayed() {
