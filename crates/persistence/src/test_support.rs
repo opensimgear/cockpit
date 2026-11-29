@@ -28,3 +28,10 @@ pub fn hold_writer(database: &Database) -> Result<WriteLock, String> {
         .map_err(failure)?;
     Ok(WriteLock(connection))
 }
+
+/// Block readers too, to qualify retryable diagnostics from passive queries.
+pub fn hold_exclusive(database: &Database) -> Result<WriteLock, String> {
+    let connection = database.connection()?;
+    connection.execute_batch("BEGIN EXCLUSIVE").map_err(failure)?;
+    Ok(WriteLock(connection))
+}
