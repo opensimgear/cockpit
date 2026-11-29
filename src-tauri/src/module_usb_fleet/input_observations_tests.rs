@@ -168,7 +168,16 @@ fn physical_capture_replacement_fences_old_route_and_uses_new_clock(){
     let first=recv(&rx);let old_clock=first.frame.clock_id.clone();ack(&runtime,CLIENT_A,&first);idle(&fleet);
     old.close();
     let lost=recv(&rx);assert_eq!(lost.frame.kind,"loss");ack(&runtime,CLIENT_A,&lost);
-    let disconnected=recv(&rx);assert_eq!(disconnected.frame.kind,"snapshot");
+    // Closing first invalidates the native generation, then closes its
+    // journal. Both loss boundaries may reach the bridge before its snapshot.
+    let deadline=Instant::now()+Duration::from_secs(2);
+    let disconnected=loop{
+        let remaining=deadline.checked_duration_since(Instant::now()).expect("USB close transition exceeded its deadline");
+        let delivery=rx.recv_timeout(remaining)
+            .expect("USB close did not deliver an unavailable snapshot");
+        if delivery.frame.kind=="snapshot"{break delivery;}
+        assert_eq!(delivery.frame.kind,"loss");ack(&runtime,CLIENT_A,&delivery);
+    };
     assert_eq!(disconnected.frame.payload.as_ref().unwrap()["ready"],false);
     ack(&runtime,CLIENT_A,&disconnected);idle(&fleet);
     let replacement=Capture::new(route(2)).unwrap();
@@ -178,8 +187,27 @@ fn physical_capture_replacement_fences_old_route_and_uses_new_clock(){
     *fake.capture.lock().unwrap()=Some(replacement.clone());
     fake.snapshot.lock().unwrap().route=Some(route(2));
     fleet.notify_input_wakes(KEY);
-    let loss=recv(&rx);assert_eq!(loss.frame.kind,"loss");ack(&runtime,CLIENT_A,&loss);
-    let current=recv(&rx);assert_eq!(current.frame.kind,"snapshot");
+    // A second unavailable snapshot from the old close can already be queued.
+    // Admit only a ready baseline; its route and native clock must be new.
+    let deadline=Instant::now()+Duration::from_secs(2);let mut saw_loss=false;
+    let current=loop{
+        let remaining=deadline.checked_duration_since(Instant::now()).expect("USB replacement transition exceeded its deadline");
+        let delivery=rx.recv_timeout(remaining)
+            .expect("USB replacement did not deliver a ready baseline");
+        match delivery.frame.kind.as_str(){
+            "loss"=>saw_loss=true,
+            "snapshot"=>{
+                let ready=&delivery.frame.payload.as_ref().unwrap()["ready"];
+                if ready==true{
+                    assert!(saw_loss,"Replacement baseline must follow a loss boundary");
+                    break delivery;
+                }
+                assert_eq!(ready,false,"Intervening snapshots must be unavailable");
+            }
+            kind=>panic!("Unexpected USB replacement delivery: {kind}"),
+        }
+        ack(&runtime,CLIENT_A,&delivery);
+    };
     assert_eq!(current.frame.payload.as_ref().unwrap()["route"]["connectionGeneration"],2);
     assert_eq!(current.frame.clock_id,new_snapshot.clock_id);
     assert_ne!(current.frame.clock_id,old_clock);
