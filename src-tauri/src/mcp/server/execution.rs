@@ -19,16 +19,7 @@ impl Invocation {
     }
 
     pub(super) fn is_urgent(&self) -> bool {
-        matches!(
-            self.name.as_str(),
-            "profile_stop"
-                | "activation_cancel"
-                | "profile_recover"
-                | "operation_cancel"
-                | "companion_usb_flash_cancel"
-                | "companion_pair_cancel"
-                | "game_process_monitor_cancel"
-        )
+        mcp_tools::is_urgent(&self.name)
     }
 }
 

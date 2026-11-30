@@ -49,6 +49,12 @@ timeout can leave the original worker running. Poll `operation_status` with
 the same ID for its eventual result. The current ledger survives reconnects
 within the running Cockpit process.
 
+The ledger reserves 16 urgent operation receipts per requester for up to 64
+external clients and the active assistant run. Ordinary operations use their
+own 128 receipts per requester and 16 external client slots. Both quotas use
+the same operation identity for replay and `operation_status`. An urgent Stop
+can reserve its receipt even when the ordinary ledger is full.
+
 For protected operations, Cockpit also keeps a bounded approval journal in
 the local security database. It records operation and proposal IDs, the
 requesting credential identity, an argument digest, and lifecycle states.

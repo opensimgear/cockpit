@@ -34,6 +34,9 @@ mod hid_query;
 mod schema;
 #[path = "mcp_tools/operation_ledger.rs"]
 mod operation_ledger;
+#[cfg(test)]
+#[path = "mcp_tools/urgent_admission_tests.rs"]
+mod urgent_admission_tests;
 pub(crate) use operation_ledger::{OperationPhase, OperationReceipt};
 #[path = "mcp_tools/approval_audit.rs"]
 mod approval_audit;
@@ -234,8 +237,13 @@ impl Tools {
                 );
             }
             let signature = digest(&json!([name, args]));
-            match self.with_ledger(|ledger| ledger.begin(client, operation, signature))
-            {
+            match self.with_ledger(|ledger| {
+                if is_urgent(name) {
+                    ledger.begin_urgent(client, operation, signature)
+                } else {
+                    ledger.begin(client, operation, signature)
+                }
+            }) {
                 Ok(Admission::Fresh) => {}
                 Ok(Admission::Reply(result)) | Err(result) => return result,
             }
@@ -964,6 +972,19 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
 
 pub(crate) fn runtime_stopped() -> Value {
     failure("runtime_stopped", "Cockpit is stopped for restore. Restart before starting new work.", false)
+}
+
+pub(crate) fn is_urgent(name: &str) -> bool {
+    matches!(
+        name,
+        "profile_stop"
+            | "activation_cancel"
+            | "profile_recover"
+            | "operation_cancel"
+            | "companion_usb_flash_cancel"
+            | "companion_pair_cancel"
+            | "game_process_monitor_cancel"
+    )
 }
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();

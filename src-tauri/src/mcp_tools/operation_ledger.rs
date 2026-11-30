@@ -6,6 +6,10 @@ use osg_persistence::NewActivityEvent;
 use serde_json::json;
 use std::{collections::BTreeMap, time::Instant};
 
+#[path = "operation_ledger/admission.rs"]
+mod admission;
+use admission::Lane;
+
 #[path = "operation_ledger/assistant.rs"]
 mod assistant;
 pub(crate) use assistant::{OperationPhase, OperationReceipt};
@@ -33,6 +37,7 @@ struct Operation {
     signature: String,
     proposal_id: Option<String>,
     state: State,
+    lane: Lane,
 }
 
 impl Operation {
@@ -139,6 +144,7 @@ impl Ledger {
                 signature: record.signature.clone(),
                 proposal_id: Some(record.proposal.clone()),
                 state: State::Terminal(state, result),
+                lane: Lane::Regular,
             });
         }
     }
@@ -219,41 +225,6 @@ impl Ledger {
             return Ok(None);
         };
         replay_operation(entry, id, signature).map(Some)
-    }
-
-    pub(super) fn begin(
-        &mut self,
-        client: &str,
-        id: &str,
-        signature: String,
-    ) -> Result<Admission, Value> {
-        if assistant_client(client) && self.assistant.active(client).is_none() {
-            return Err(retired_run());
-        }
-        if let Some(reply) = self.replay(client, id, &signature)? {
-            return Ok(Admission::Reply(reply));
-        }
-        // Retaining UUIDs prevents a reconnect from replaying a native mutation.
-        let entries = if assistant_client(client) {
-            &mut self.assistant.active(client).expect("checked assistant run").operations
-        } else {
-            if !self.clients.contains_key(client) && self.clients.len() >= MAX_CLIENTS {
-                return Err(failure("capacity", "The MCP operation client limit has been reached. Reconcile native state and restart MCP before admitting a new client.", false));
-            }
-            self.clients.entry(client.into()).or_default()
-        };
-        if entries.len() >= MAX_OPERATIONS {
-            return Err(failure("capacity", "The retained operation limit for this client has been reached. Reconcile native state before restarting MCP.", false));
-        }
-        entries.insert(
-            id.into(),
-            Operation {
-                signature,
-                proposal_id: None,
-                state: State::Pending,
-            },
-        );
-        Ok(Admission::Fresh)
     }
 
     pub(super) fn submit(
