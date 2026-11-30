@@ -123,12 +123,16 @@ pub(super) fn show(
             "Approve discarding the CAN module draft?", "Discard draft", "Keep draft", "CAN module", "Configuration revision",
             "Cockpit will discard the draft on this module and restore the applied settings in its place.",
         ),
+        ApprovalAction::CompanionFirmwareFlash => (
+            "Approve installing companion firmware?", "Install firmware", "Keep current firmware", "USB companion", "",
+            "Cockpit will start the firmware installer for this USB device. Keep the device connected while it installs.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)
@@ -139,16 +143,19 @@ pub(super) fn show(
     } else {
         bounded_display(name, 120)
     };
-    let message = format!(
-        "An MCP client is requesting approval.\n\n{target}: {}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {}\n\n{consequence}",
-        summary,
+    let requester = bounded_display(requester, 80);
+    let message = if matches!(action, ApprovalAction::CompanionFirmwareFlash) {
+        format!("An MCP client is requesting approval.\n\n{summary}\nRequester: {requester}\n\n{consequence}")
+    } else {
+        format!(
+        "An MCP client is requesting approval.\n\n{target}: {summary}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {requester}\n\n{consequence}",
         bounded_display(id, match action {
             ApprovalAction::HidRecordingDiscard => 128,
             ApprovalAction::UsbConfiguration { .. } => 256,
             _ => 120,
         }),
-        bounded_display(requester, 80),
-    );
+        )
+    };
 
     app.dialog()
         .message(message)

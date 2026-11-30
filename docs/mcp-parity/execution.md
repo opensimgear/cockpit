@@ -270,6 +270,21 @@ cancel. Protected changes require firmware that supports configuration revision
 guards. An uncertain reply calls for native readback of the draft and applied
 settings.
 
+### External companion firmware installation
+
+`companion_usb_flash` requests desktop approval for a previously detected USB
+device, a board profile and the exact native firmware release digest. A paired
+update also binds the paired installation. The USB worker rechecks identity and
+authority before it writes. If native USB enumeration cannot establish the same
+device through boot mode, start the update from the desktop.
+
+Poll or cancel the approval with the original operation ID. A successful
+approval receipt contains the native `flashId` and means the worker started.
+Use `companion_usb_status` to check installation progress and the final
+result. `companion_usb_flash_cancel` can stop the worker during the boot wait.
+If the worker reports an uncertain write, inspect the device before approving
+another installation.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

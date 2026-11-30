@@ -68,6 +68,9 @@ impl Operation {
         if let Some(id) = self.proposal_id.as_ref() {
             data["proposalId"] = json!(id);
         }
+        if let State::Approval(Proposal { evidence: TargetEvidence::CompanionFirmwareFlash(plan), .. }) = &self.state {
+            data["firmware"] = plan.preview();
+        }
         json!({"ok":true,"data":data})
     }
 

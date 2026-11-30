@@ -1,4 +1,4 @@
-use crate::boot_wait::{begin_writing, wait_for_boot};
+use crate::boot_wait::{begin_writing, begin_writing_with_outcome, wait_for_boot};
 use espflash::{
     connection::{Connection, ResetAfterOperation, ResetBeforeOperation},
     flasher::Flasher,
@@ -12,11 +12,29 @@ use std::{
     time::Duration,
 };
 #[derive(Clone, Copy)]
-pub enum FirmwareTarget { Esp32, Esp32s3 }
+pub enum FirmwareTarget {
+    Esp32,
+    Esp32s3,
+}
 impl FirmwareTarget {
-    fn boot_offset(self) -> u32 { match self { Self::Esp32=>0x1000, Self::Esp32s3=>0 } }
-    fn flash_end(self) -> u32 { match self { Self::Esp32=>0x400000, Self::Esp32s3=>0x800000 } }
-    fn chip(self) -> Chip { match self { Self::Esp32=>Chip::Esp32, Self::Esp32s3=>Chip::Esp32s3 } }
+    fn boot_offset(self) -> u32 {
+        match self {
+            Self::Esp32 => 0x1000,
+            Self::Esp32s3 => 0,
+        }
+    }
+    fn flash_end(self) -> u32 {
+        match self {
+            Self::Esp32 => 0x400000,
+            Self::Esp32s3 => 0x800000,
+        }
+    }
+    fn chip(self) -> Chip {
+        match self {
+            Self::Esp32 => Chip::Esp32,
+            Self::Esp32s3 => Chip::Esp32s3,
+        }
+    }
 }
 pub struct FirmwareSegment<'a> {
     pub offset: u32,
@@ -39,27 +57,36 @@ impl ProgressCallbacks for Progress<'_> {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state["stage"] = json!("Uploading firmware");
         state["progress"] = json!(0);
-        if let Some(observe) = self.observer { observe(&state); }
+        if let Some(observe) = self.observer {
+            observe(&state);
+        }
     }
     fn update(&mut self, current: usize) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let progress = json!((current * 100 / self.total.max(1)).min(100));
         if state["progress"] != progress {
             state["progress"] = progress;
-            if let Some(observe) = self.observer { observe(&state); }
+            if let Some(observe) = self.observer {
+                observe(&state);
+            }
         }
     }
     fn verifying(&mut self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state["stage"] = json!("Verifying firmware");
-        if let Some(observe) = self.observer { observe(&state); }
+        if let Some(observe) = self.observer {
+            observe(&state);
+        }
     }
     fn finish(&mut self, _: bool) {}
 }
 pub fn validate_firmware(firmware: &[FirmwareSegment]) -> Result<(), String> {
     validate_firmware_for(FirmwareTarget::Esp32s3, firmware)
 }
-pub fn validate_firmware_for(target: FirmwareTarget, firmware: &[FirmwareSegment]) -> Result<(), String> {
+pub fn validate_firmware_for(
+    target: FirmwareTarget,
+    firmware: &[FirmwareSegment],
+) -> Result<(), String> {
     if firmware.len() != 3
         || firmware
             .iter()
@@ -102,12 +129,18 @@ mod security_tests {
     #[test]
     fn original_esp32_security_efuses_fail_closed() {
         assert!(!esp32_security_configured(0, 0));
-        for bit in 20..27 { assert!(esp32_security_configured(1 << bit, 0)); }
-        for bit in 4..6 { assert!(esp32_security_configured(0, 1 << bit)); }
+        for bit in 20..27 {
+            assert!(esp32_security_configured(1 << bit, 0));
+        }
+        for bit in 4..6 {
+            assert!(esp32_security_configured(0, 1 << bit));
+        }
         assert!(!esp32_security_configured(1, 1));
     }
 }
-fn writes_segment(preserve:bool,offset:u32)->bool{!preserve || matches!(offset,0x8000|0x10000)}
+fn writes_segment(preserve: bool, offset: u32) -> bool {
+    !preserve || matches!(offset, 0x8000 | 0x10000)
+}
 pub fn flash_firmware(
     port: &str,
     firmware: &[FirmwareSegment],
@@ -126,8 +159,20 @@ pub(super) fn flash_observed(
     state: &Arc<Mutex<Value>>,
     observer: Option<&crate::FlashObserver>,
 ) -> Result<(), String> {
+    flash_observed_approved(port, firmware, target, manual_boot, state, observer, None)
+}
+
+pub(super) fn flash_observed_approved(
+    port: &str,
+    firmware: &[FirmwareSegment],
+    target: FirmwareTarget,
+    manual_boot: bool,
+    state: &Arc<Mutex<Value>>,
+    observer: Option<&crate::FlashObserver>,
+    boundary: Option<&crate::flash_approval::FlashBoundary>,
+) -> Result<(), String> {
     validate_firmware_for(target, firmware)?;
-    let mut expected_usb = None;
+    let mut expected_usb = boundary.map(|boundary| boundary.usb_identity());
     let connect = || {
         let info = serialport::available_ports()
             .map_err(flash_error)?
@@ -137,40 +182,55 @@ pub(super) fn flash_observed(
         let serialport::SerialPortType::UsbPort(info) = info.port_type else {
             return Err("Choose a USB device.".into());
         };
-        let identity=(info.vid,info.pid,info.serial_number.clone());
-        if expected_usb.as_ref().is_some_and(|expected| expected!=&identity) {
+        let identity = (info.vid, info.pid, info.serial_number.clone());
+        if expected_usb
+            .as_ref()
+            .is_some_and(|expected| expected != &identity)
+        {
             return Err("The selected USB device changed. Select the companion again.".into());
         }
-        expected_usb=Some(identity);
-        let serial = serialport::new(port, 115200)
-            .timeout(Duration::from_secs(3))
-            .open_native()
-            .map_err(flash_error)?;
-        let connection = Connection::new(
-            serial,
-            info,
-            ResetAfterOperation::HardReset,
-            if manual_boot { ResetBeforeOperation::NoReset } else { ResetBeforeOperation::DefaultReset },
-            115200,
-        );
-        Flasher::connect(
-            connection,
-            true,
-            true,
-            false,
-            Some(target.chip()),
-            Some(460800),
-        )
-        .map_err(|error|format!("bootloader-required:{}",flash_error(error)))
+        expected_usb = Some(identity);
+        run_boundary(boundary, || {
+            let serial = serialport::new(port, 115200)
+                .timeout(Duration::from_secs(3))
+                .open_native()
+                .map_err(flash_error)?;
+            let connection = Connection::new(
+                serial,
+                info,
+                ResetAfterOperation::HardReset,
+                if manual_boot {
+                    ResetBeforeOperation::NoReset
+                } else {
+                    ResetBeforeOperation::DefaultReset
+                },
+                115200,
+            );
+            Flasher::connect(
+                connection,
+                true,
+                true,
+                false,
+                Some(target.chip()),
+                Some(460800),
+            )
+            .map_err(|error| format!("bootloader-required:{}", flash_error(error)))
+        })
     };
-    let waiting = state.lock().unwrap_or_else(|p|p.into_inner())["waitingForBoot"] == true;
+    let waiting = state.lock().unwrap_or_else(|p| p.into_inner())["waitingForBoot"] == true;
     let mut flasher = wait_for_boot(state, waiting, connect)?;
     // The original ESP32 ROM/stub has no GET_SECURITY_INFO command.
     // Read its security eFuses instead (same register layout as esptool).
     let secured = match target {
         FirmwareTarget::Esp32 => {
-            let crypt = flasher.connection().read_reg(0x3ff5a000).map_err(flash_error)?;
-            let boot = flasher.connection().read_reg(0x3ff5a018).map_err(flash_error)?;
+            let crypt = flasher
+                .connection()
+                .read_reg(0x3ff5a000)
+                .map_err(flash_error)?;
+            let boot = flasher
+                .connection()
+                .read_reg(0x3ff5a018)
+                .map_err(flash_error)?;
             esp32_security_configured(crypt, boot)
         }
         FirmwareTarget::Esp32s3 => {
@@ -183,26 +243,49 @@ pub(super) fn flash_observed(
             "Automatic installation is unavailable on a secured or flash-encrypted board.".into(),
         );
     }
-    begin_writing(state)?;
-    if let Some(observe) = observer { observe(&state.lock().unwrap_or_else(|p| p.into_inner())); }
+    if boundary.is_none() {
+        begin_writing(state)?;
+        if let Some(observe) = observer {
+            observe(&state.lock().unwrap_or_else(|p| p.into_inner()));
+        }
+    }
     let segments: Vec<_> = firmware
         .iter()
-        .filter(|s| writes_segment(state.lock().unwrap_or_else(|p|p.into_inner())["preserveSetup"]==true,s.offset))
+        .filter(|s| {
+            writes_segment(
+                state.lock().unwrap_or_else(|p| p.into_inner())["preserveSetup"] == true,
+                s.offset,
+            )
+        })
         .map(|s| Segment {
             addr: s.offset,
             data: Cow::Borrowed(s.bytes),
         })
         .collect();
-    flasher
-        .write_bins_to_flash(
-            &segments,
-            &mut Progress {
-                observer,
-                state: state.clone(),
-                total: 1,
-            },
-        )
-        .map_err(|e| e.to_string())
+    run_boundary(boundary, || {
+        if boundary.is_some() {
+            begin_writing_with_outcome(state, true)?;
+        }
+        flasher
+            .write_bins_to_flash(
+                &segments,
+                &mut Progress {
+                    observer,
+                    state: state.clone(),
+                    total: 1,
+                },
+            )
+            .map_err(|e| e.to_string())
+    })
+}
+fn run_boundary<T>(
+    boundary: Option<&crate::flash_approval::FlashBoundary>,
+    effect: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    match boundary {
+        Some(boundary) => boundary.run(effect),
+        None => effect(),
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -210,7 +293,8 @@ mod tests {
     fn observer_receives_changed_progress_and_stage() {
         let updates = Arc::new(Mutex::new(Vec::new()));
         let captured = updates.clone();
-        let observer: crate::FlashObserver = Arc::new(move |state| captured.lock().unwrap().push(state.clone()));
+        let observer: crate::FlashObserver =
+            Arc::new(move |state| captured.lock().unwrap().push(state.clone()));
         let mut progress = Progress {
             observer: Some(&observer),
             state: Arc::new(Mutex::new(json!({}))),
@@ -231,26 +315,34 @@ mod tests {
     #[test]
     fn each_segment_returns_from_verification_to_upload_progress() {
         use super::*;
-        let state=Arc::new(Mutex::new(json!({"stage":"Waiting for boot mode"})));
-        let mut progress=Progress{observer:None,state:state.clone(),total:1};
-        for address in [0x1000,0x8000,0x10000] {
-            progress.init(address,400);
-            assert_eq!(state.lock().unwrap()["stage"],"Uploading firmware");
-            assert_eq!(state.lock().unwrap()["progress"],0);
+        let state = Arc::new(Mutex::new(json!({"stage":"Waiting for boot mode"})));
+        let mut progress = Progress {
+            observer: None,
+            state: state.clone(),
+            total: 1,
+        };
+        for address in [0x1000, 0x8000, 0x10000] {
+            progress.init(address, 400);
+            assert_eq!(state.lock().unwrap()["stage"], "Uploading firmware");
+            assert_eq!(state.lock().unwrap()["progress"], 0);
             progress.update(100);
-            assert_eq!(state.lock().unwrap()["progress"],25);
-            progress.update(400);progress.verifying();
-            assert_eq!(state.lock().unwrap()["stage"],"Verifying firmware");
-            assert_eq!(state.lock().unwrap()["progress"],100);
+            assert_eq!(state.lock().unwrap()["progress"], 25);
+            progress.update(400);
+            progress.verifying();
+            assert_eq!(state.lock().unwrap()["stage"], "Verifying firmware");
+            assert_eq!(state.lock().unwrap()["progress"], 100);
             progress.finish(false);
         }
     }
     use super::*;
     #[test]
     fn updates_write_partition_table_and_application_but_preserve_pairing_storage() {
-        for offset in [0,0x1000,0x8000,0x9000,0xe000,0x10000]{
-            assert_eq!(writes_segment(true,offset),matches!(offset,0x8000|0x10000));
-            assert!(writes_segment(false,offset));
+        for offset in [0, 0x1000, 0x8000, 0x9000, 0xe000, 0x10000] {
+            assert_eq!(
+                writes_segment(true, offset),
+                matches!(offset, 0x8000 | 0x10000)
+            );
+            assert!(writes_segment(false, offset));
         }
     }
     #[test]
@@ -271,14 +363,23 @@ mod tests {
             },
         ];
         assert!(validate_firmware(&invalid).is_ok());
-        assert!(validate_firmware_for(FirmwareTarget::Esp32,&invalid).is_err());
-        let esp32=[
-            FirmwareSegment{offset:0x1000,bytes:&[0xe9]},
-            FirmwareSegment{offset:0x8000,bytes:&[0]},
-            FirmwareSegment{offset:0x10000,bytes:&[0xe9]},
+        assert!(validate_firmware_for(FirmwareTarget::Esp32, &invalid).is_err());
+        let esp32 = [
+            FirmwareSegment {
+                offset: 0x1000,
+                bytes: &[0xe9],
+            },
+            FirmwareSegment {
+                offset: 0x8000,
+                bytes: &[0],
+            },
+            FirmwareSegment {
+                offset: 0x10000,
+                bytes: &[0xe9],
+            },
         ];
-        assert!(validate_firmware_for(FirmwareTarget::Esp32,&esp32).is_ok());
-        assert!(validate_firmware_for(FirmwareTarget::Esp32s3,&esp32).is_err());
+        assert!(validate_firmware_for(FirmwareTarget::Esp32, &esp32).is_ok());
+        assert!(validate_firmware_for(FirmwareTarget::Esp32s3, &esp32).is_err());
         let bad = [
             FirmwareSegment {
                 offset: 0,

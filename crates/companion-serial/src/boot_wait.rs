@@ -6,9 +6,18 @@ use std::{
 
 // Cancellation and the first write share a lock: accepting Cancel prevents writes.
 pub(crate) fn begin_writing(state: &Arc<Mutex<Value>>) -> Result<(), String> {
+    begin_writing_with_outcome(state, false)
+}
+pub(crate) fn begin_writing_with_outcome(
+    state: &Arc<Mutex<Value>>,
+    approved: bool,
+) -> Result<(), String> {
     let mut state = state.lock().unwrap_or_else(|p| p.into_inner());
     if state["cancelRequested"] == true {
         return Err("cancelled".into());
+    }
+    if approved {
+        state["flashWriteStarted"] = json!(true);
     }
     state["waitingForBoot"] = json!(false);
     state["stage"] = json!("Installing firmware");

@@ -25,6 +25,7 @@ mod companion_assignment_approval;
 mod hid_recording_approval;
 mod usb_configuration_approval;
 mod can_configuration_approval;
+mod companion_firmware_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -299,15 +300,15 @@ pub struct GatewayManager {
     profile_samples: crate::profile_samples::Runtime,
     activity: crate::activity::Runtime,
     storage:crate::persistence::backup::Runtime,
-    storage_commit: Mutex<()>,
+    storage_commit: Arc<Mutex<()>>,
     widget_library: crate::widget_library::Runtime,
     profiles: Arc<Mutex<osg_profiles::service::Service>>,
     profile_resources: Arc<crate::profile_resources::Runtime>,
     profile_compilation: crate::profile_compilation::Runtime,
     profile_session: Arc<Mutex<crate::profile_session::Coordinator<crate::profile_session_host::NativeProfileHost>>>,
     debug_ingress: crate::profile_debug_controller::ingress::Ingress,
-    profile_admission: RwLock<()>,
-    mcp_clients: Mutex<BTreeMap<String, McpClientAuthorization>>,
+    profile_admission: Arc<RwLock<()>>,
+    mcp_clients: Arc<Mutex<BTreeMap<String, McpClientAuthorization>>>,
     profile_prepare: ProfilePrepare,
     profile_native: bool,
     profile_admission_epoch: Arc<AtomicU64>,
@@ -659,8 +660,8 @@ impl GatewayManager {
             profile_compilation: crate::profile_compilation::Runtime::default(),
             profile_session,
             debug_ingress,
-            profile_admission: RwLock::new(()),
-            mcp_clients: Mutex::new(BTreeMap::new()),
+            profile_admission: Arc::new(RwLock::new(())),
+            mcp_clients: Arc::new(Mutex::new(BTreeMap::new())),
             widget_library: crate::widget_library::Runtime::new(native.then(||crate::config_paths::config_path().with_file_name("widgets.json"))),
             profile_prepare,
             profile_native: native,
@@ -675,7 +676,7 @@ impl GatewayManager {
             profile_automatic: automatic::Runtime::new(native.then(||crate::config_paths::config_path().with_file_name("profiles-activation-v1.json"))),
             profile_automatic_worker: Mutex::new(None),
             storage:crate::persistence::backup::Runtime::new(native),
-            storage_commit: Mutex::new(()),
+            storage_commit: Arc::new(Mutex::new(())),
             profiles: Arc::new(Mutex::new(osg_profiles::service::Service::new(native.then(|| {
                 crate::config_paths::config_path().with_file_name("profiles-v2")
             })))),
@@ -1058,15 +1059,18 @@ impl GatewayManager {
         Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false, approved_tag_removal: false }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
+        Self::check_mcp_registry(&self.mcp_clients, captured)
+    }
+    fn check_mcp_registry(clients: &Mutex<BTreeMap<String, McpClientAuthorization>>, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };
         if captured.deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
             return Err("MCP approval expired before native admission.".into());
         }
-        let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
+        let clients = clients.lock().unwrap_or_else(|p|p.into_inner());
         match (captured.epoch, clients.get(&captured.client)) {
             (None, None) => Ok(()),
             (Some(epoch), Some(current)) if current.enabled && current.epoch == epoch => Ok(()),
-            _ => Err("MCP authorization was revoked or changed during native preparation; no late profile was activated.".into()),
+            _ => Err("MCP authorization was revoked or changed before native admission.".into()),
         }
     }
     /// Capture approval authority while native admission excludes revocation.
@@ -1155,6 +1159,9 @@ impl GatewayManager {
         }
         if command == "companion_prune" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion pruning requires desktop approval.", None);
+        }
+        if command == "companion_usb_flash" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP companion firmware installation requires desktop approval.", None);
         }
         if matches!(command, "companion_enable" | "companion_disable" | "companion_listener_save" | "companion_server_start" | "companion_server_stop")
             && (passive_profile_reads || native_authorization.is_some()) {

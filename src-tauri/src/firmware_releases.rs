@@ -15,6 +15,8 @@ use std::{
 
 include!(concat!(env!("OUT_DIR"), "/companion_firmware.rs"));
 mod observation;
+mod approval;
+pub(crate) use approval::FirmwareApproval;
 
 const API: &str = "https://api.github.com/repos/opensimgear/cockpit/releases";
 const RELEASE_PREFIX: &str = "esp32-companion-v";
@@ -26,8 +28,8 @@ const BOARDS: [(&str, &str); 2] = [
     ("sunton-3248s035r", "Sunton/GUITION ESP32-3248S035R · resistive · 480×320"),
 ];
 
-#[derive(Clone)]
-struct Asset { name: String, url: String, size: usize }
+#[derive(Clone, PartialEq, Eq)]
+struct Asset { name: String, url: String, size: usize, digest: Option<String> }
 #[derive(Clone)]
 struct Release { version: String, assets: BTreeMap<String, Asset> }
 #[derive(Default)]
@@ -101,7 +103,10 @@ fn select_release(rows: &[Value]) -> Result<Release, String> {
             let size = row["size"].as_u64().filter(|size| *size > 0 && *size <= MAX_ARCHIVE as u64).ok_or("The firmware release asset exceeds its size limit.")? as usize;
             let expected = format!("https://github.com/opensimgear/cockpit/releases/download/{RELEASE_PREFIX}{version}/{name}");
             if row["browser_download_url"].as_str() != Some(expected.as_str()) { return Err("The firmware release asset URL is invalid.".into()); }
-            assets.insert(board.to_owned(), Asset { name, url: expected, size });
+            let digest = row["digest"].as_str().filter(|digest| digest.strip_prefix("sha256:")
+                .is_some_and(|hash|hash.len()==64 && hash.bytes().all(|byte|byte.is_ascii_hexdigit())))
+                .map(str::to_ascii_lowercase);
+            assets.insert(board.to_owned(), Asset { name, url: expected, size, digest });
         }
     }
     Ok(Release { version: version.into(), assets })
@@ -297,7 +302,7 @@ mod tests {
                 json!({"name":name,"size":1024,"browser_download_url":format!("https://github.com/opensimgear/cockpit/releases/download/{RELEASE_PREFIX}{version}/{name}")})
             }).collect::<Vec<_>>()})
     }
-    fn archive(board: &str, change: impl FnOnce(&mut Value, &mut BTreeMap<String, Vec<u8>>)) -> Vec<u8> {
+    pub(super) fn archive(board: &str, change: impl FnOnce(&mut Value, &mut BTreeMap<String, Vec<u8>>)) -> Vec<u8> {
         let mut image=vec![0;24]; image[0]=0xe9; image[12]=if board=="waveshare-lcd7-s3"{9}else{0};
         let mut files=BTreeMap::from([
             ("bootloader.bin".to_owned(),image.clone()),("partition-table.bin".into(),vec![0xaa,0x50]),

@@ -60,6 +60,19 @@ fn direct_mcp_companion_assignment_changes_require_desktop_approval() {
 }
 
 #[test]
+fn companion_usb_flash_never_dispatches_without_desktop_approval() {
+    let (tools, backend) = fixture();
+    let mut args = json!({"port":"fixture-usb","profile":"waveshare-lcd7-s3",
+        "operationId":uuid::Uuid::new_v4().to_string()});
+    let result = tools.call("companion_usb_flash", args.clone(), "operator");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    args["confirmed"] = json!(true);
+    let result = tools.call("companion_usb_flash", args, "operator");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn every_companion_tool_has_a_fixed_native_route_typed_fields_stable_client_and_replay(){
     let (tools,backend)=fixture();let catalogue=catalogue();let mut names=std::collections::BTreeSet::new();
     for tool in catalogue.iter().filter(|tool|handles(tool["name"].as_str().unwrap())) {

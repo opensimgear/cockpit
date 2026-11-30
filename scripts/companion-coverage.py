@@ -55,7 +55,7 @@ def main():
     targets[0][3].extend(root / f"crates/companion-service/src/{name}.rs" for name in ["client/io", "client_feedback", "client_presence", "client_cache/mod", "client/cache_validation", "host_content/mod", "host_content/selection", "host_content/prune", "persistence/sqlite_host", "pairing_subscription"])
     targets[0][3].extend(root / f"crates/companion-service/src/publication/{name}.rs"
                          for name in ["compiled", "compiled/artifact", "compiled/behavior", "widget_source", "widget_design", "widget_design/helpers"])
-    targets.append(("serial", root / "crates/companion-serial/Cargo.toml", "", [root / f"crates/companion-serial/src/{name}.rs" for name in ["boot_wait", "wire", "pairing"]]))
+    targets.append(("serial", root / "crates/companion-serial/Cargo.toml", "", [root / f"crates/companion-serial/src/{name}.rs" for name in ["boot_wait", "wire", "pairing", "flash_approval"]]))
     if not options.service_only:
         # Profile publication, authoring and lifecycle tests call this host from
         # other modules. Measure those real integrations as well as its unit tests.

@@ -35,6 +35,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-assignment".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionPrune { .. }) {
         "companion-publications".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionFirmwareFlash(_)) {
+        "companion-usb-firmware".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
@@ -66,6 +68,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ),
         TargetEvidence::CompanionPrune { .. } => (
             ApprovalAction::CompanionPrune, "companions", "Companion publication pruning",
+        ),
+        TargetEvidence::CompanionFirmwareFlash(_) => (
+            ApprovalAction::CompanionFirmwareFlash, "companions", "Companion firmware installation",
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
@@ -121,6 +126,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Stage::Completed if matches!(&proposal.evidence, TargetEvidence::GameIntegrationRemoval { plan, .. } if plan.queues_job()) => {
             ("completed", "info", "was accepted as a native job")
         }
+        Stage::Completed if matches!(action, ApprovalAction::CompanionFirmwareFlash) => {
+            ("completed", "info", "was accepted by the firmware worker")
+        }
         Stage::Completed => ("completed", "info", "completed"),
         Stage::Uncertain => ("uncertain", "warning", "stopped before its native outcome could be confirmed"),
         Stage::Failed => ("failed", "error", "did not complete"),
@@ -137,9 +145,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",
         _ => "Target revision",
     };
-    event.detail = format!(
-        "Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}\n{revision_label} {}",
-        action.tool(), proposal.revision,
-    );
+    event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());
+    if !matches!(action, ApprovalAction::CompanionFirmwareFlash) {
+        event.detail.push_str(&format!("\n{revision_label} {}", proposal.revision));
+    }
     Some(event)
 }

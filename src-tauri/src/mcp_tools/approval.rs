@@ -20,6 +20,7 @@ pub(crate) enum ApprovalAction {
     CompanionUnassign,
     CompanionTakeover,
     CompanionPrune,
+    CompanionFirmwareFlash,
     GameRemove,
     GameIntegrationRemove,
     DiscoveryApply,
@@ -56,6 +57,7 @@ impl ApprovalAction {
             "companion_unassign" => Some(Self::CompanionUnassign),
             "companion_takeover" => Some(Self::CompanionTakeover),
             "companion_prune" => Some(Self::CompanionPrune),
+            "companion_usb_flash" => Some(Self::CompanionFirmwareFlash),
             "game_remove" => Some(Self::GameRemove),
             "game_integration_remove" => Some(Self::GameIntegrationRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
@@ -93,6 +95,7 @@ impl ApprovalAction {
             Self::CompanionUnassign => "companion_unassign",
             Self::CompanionTakeover => "companion_takeover",
             Self::CompanionPrune => "companion_prune",
+            Self::CompanionFirmwareFlash => "companion_usb_flash",
             Self::GameRemove => "game_remove",
             Self::GameIntegrationRemove => "game_integration_remove",
             Self::DiscoveryApply => "game_discovery_apply",
@@ -119,6 +122,7 @@ pub(super) enum TargetEvidence {
     CompanionListener(crate::companion_host::ListenerApproval),
     CompanionAssignment { action: ApprovalAction, plan: osg_companion_service::CompanionAssignmentChange },
     CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
+    CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
     Game,
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
@@ -184,6 +188,9 @@ impl Tools {
         if matches!(action, ApprovalAction::CompanionPrune) {
             return self.prepare_companion_prune(manager, authorization, args, client, operation);
         }
+        if matches!(action, ApprovalAction::CompanionFirmwareFlash) {
+            return self.prepare_companion_firmware_flash(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
             return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
         }
@@ -246,6 +253,7 @@ impl Tools {
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
             | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune
+            | ApprovalAction::CompanionFirmwareFlash
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };

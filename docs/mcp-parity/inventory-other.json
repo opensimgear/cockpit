@@ -175,11 +175,11 @@
     "mcp": "companion_firmware_check, companion_usb_update_prepare, companion_usb_flash, companion_usb_flash_cancel",
     "status": "supported",
     "input": "Paired companionId, exact observed port, approved waveshare-lcd7-s3 or sunton-3248s035r profile",
-    "output": "Approved release metadata, exact candidate, progress/final status",
+    "output": "Exact release and candidate in the desktop approval proposal, flash ID after native start, progress/final status",
     "effect": "Flash approved firmware through native release resolver",
-    "guard": "Native candidate checked again; no arbitrary firmware path/bytes; qualification gates preserved",
-    "lifecycle": "Native progress tracks flash and boot wait; cancel exact active operation",
-    "scenario": "Check release and prepare paired update, flash supported exact candidate and cancel safely; reject stale/wrong candidate. Behavioral source: tests/ui/companion-firmware-update-browser.mjs (not executed by this audit)."
+    "guard": "One-use desktop approval binds the selected USB identity, paired owner and approved firmware digest. Native admission rechecks the same evidence and client authority before writing.",
+    "lifecycle": "Poll or cancel approval by operation ID. An admitted start returns a flash ID. Native USB status reports progress and final outcome, and cancellation remains available during the boot wait.",
+    "scenario": "Reject an unobserved USB target, forged confirmation, and generic native dispatch before a flash starts. Behavioral sources: src-tauri/src/mcp/server/companion_firmware_approval_tests.rs and tests/ui/mcp-usb-configuration-approval-native.mjs."
   },
   {
     "workflow": "Theme, canvas navigation/styling, device layout and remembered metadata",

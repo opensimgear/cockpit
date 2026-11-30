@@ -27,6 +27,8 @@ mod listener_approval;
 pub(crate) use listener_approval::ListenerApproval;
 mod presence_observation;
 mod firmware_observation;
+mod firmware_approval;
+pub(crate) use firmware_approval::FlashApproval;
 mod detection;
 use presentation::*;
 

@@ -1,5 +1,8 @@
 //! USB companion transport. Operator messages stay on the local side of Hub.
 mod boot_wait;
+mod flash_approval;
+mod manager_flash;
+pub use flash_approval::{FlashApprovalEvidence, FlashAuthorization};
 pub mod native_duplex;
 mod flash;
 mod reconnect;
@@ -20,7 +23,7 @@ use osg_streams::NativeWake;
 use read_pump::ReadPump;
 use sha2::{Digest, Sha256};
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::{
         mpsc::{self, Receiver, SyncSender},
         Arc, Mutex, OnceLock,
@@ -149,9 +152,10 @@ pub struct Manager {
     status_observer: StatusObserver,
     discovery_observer: StatusObserver,
     flash_state: Arc<Mutex<Value>>,
-    flash_candidates: Mutex<Vec<Value>>,
-    flash_owner: Mutex<Option<String>>,
-    operation: Mutex<()>,
+    flash_candidates: Arc<Mutex<Vec<Value>>>,
+    flash_owner: Arc<Mutex<Option<String>>>,
+    flash_incarnation: Arc<AtomicU64>,
+    operation: Arc<Mutex<()>>,
     auto_released: AtomicBool,
     detection: Mutex<reconnect::Detection>,
     links: Mutex<std::collections::BTreeMap<String,Link>>,
@@ -239,6 +243,7 @@ impl Manager {
         self.shutdown_port(port);
         // Once setup owns this port, normal unplug/replug discovery may use it.
         if expected.is_some(){
+            self.flash_incarnation.fetch_add(1, Ordering::SeqCst);
             self.flash_candidates.lock().unwrap_or_else(|p|p.into_inner()).retain(|candidate|candidate["port"]!=port);
         }
         let port_name = port.to_owned();
@@ -300,79 +305,11 @@ impl Manager {
         self.status_observer.notify();
         Ok(())
     }
-    pub fn flash(&self, port: &str, firmware: &'static [FirmwareSegment]) -> Result<(), String> {
-        self.flash_profile(port, firmware, FirmwareTarget::Esp32s3)
-    }
-    pub fn flash_profile(&self, port: &str, firmware: &'static [FirmwareSegment], target: FirmwareTarget) -> Result<(), String> {
-        self.flash_options(port,firmware,target,false)
-    }
-    pub fn flash_options(&self, port: &str, firmware: &'static [FirmwareSegment], target: FirmwareTarget, manual_boot: bool) -> Result<(), String> {
-        self.flash_options_preserving(port,firmware,target,manual_boot,false)
-    }
-    pub fn flash_options_preserving(&self,port:&str,firmware:&'static [FirmwareSegment],target:FirmwareTarget,manual_boot:bool,preserve:bool)->Result<(),String>{
-        self.flash_owned_options_preserving(port,firmware.iter().map(|segment|OwnedFirmwareSegment{
-            offset:segment.offset,bytes:segment.bytes.to_vec(),
-        }).collect(),target,manual_boot,preserve)
-    }
-    pub fn flash_owned_options_preserving(&self,port:&str,firmware:Vec<OwnedFirmwareSegment>,target:FirmwareTarget,manual_boot:bool,preserve:bool)->Result<(),String>{
-        let borrowed:Vec<_>=firmware.iter().map(|segment|FirmwareSegment{offset:segment.offset,bytes:segment.bytes.as_slice()}).collect();
-        validate_firmware_for(target, &borrowed)?;
-        let _operation = self.operation.lock().unwrap_or_else(|p| p.into_inner());
-        let mut state = self.flash_state.lock().unwrap_or_else(|p| p.into_inner());
-        if state["flashing"] == true {
-            return Err("Firmware installation is already running.".into());
-        }
-        if firmware.is_empty() {
-            return Err("This Cockpit build does not include the selected board firmware.".into());
-        }
-        self.shutdown_port(port);
-        *state =
-            json!({"flashId":uuid::Uuid::new_v4().to_string(),"connected":false,"flashing":true,"stage":if preserve {"Waiting for boot mode"} else {"Installing firmware"},"waitingForBoot":preserve,"progress":0,"preserveSetup":preserve});
-        let observer = self.flash_observer.clone();
-        if let Some(observe) = &observer { observe(&state); }
-        let progress = self.flash_state.clone();
-        let port = port.to_owned();
-        thread::spawn(move || {
-            let borrowed:Vec<_>=firmware.iter().map(|segment|FirmwareSegment{offset:segment.offset,bytes:segment.bytes.as_slice()}).collect();
-            let result = flash::flash_observed(&port, &borrowed, target, manual_boot, &progress, observer.as_ref());
-            let mut state = progress.lock().unwrap_or_else(|p| p.into_inner());
-            state["flashing"] = json!(false);
-            match result {
-                Ok(()) => {
-                    state["flashFinished"] = json!(true);
-                    state["stage"] = json!("Firmware installed");
-                }
-                Err(error) => {
-                    if error=="cancelled" {
-                        state["flashCancelled"]=json!(true);
-                        state["waitingForBoot"]=json!(false);
-                        state["stage"]=json!("Firmware update cancelled");
-                        if let Some(observe) = &observer { observe(&state); }
-                        return;
-                    }
-                    if error.starts_with("bootloader-required:"){
-                        state["flashWarning"]=json!(if preserve {"Boot mode was not detected. Cancel this update, then choose Update firmware to try again."} else {"Could not connect to the bootloader. Hold BOOT, tap RESET while holding BOOT, release BOOT, then retry Install update. Keep the USB cable connected."});
-                    }
-                    state["flashError"] = json!(error.trim_start_matches("bootloader-required:"));
-                    state["stage"] = json!("Firmware installation failed");
-                }
-            }
-            if let Some(observe) = &observer { observe(&state); }
-        });
-        Ok(())
-    }
-    pub fn cancel_firmware_wait(&self)->Result<(),String>{
-        let mut state=self.flash_state.lock().unwrap_or_else(|p|p.into_inner());
-        if state["flashing"]!=true || state["waitingForBoot"]!=true {
-            return Err("Firmware is already being written or no update is waiting.".into());
-        }
-        state["cancelRequested"]=json!(true);
-        state["stage"]=json!("Cancelling firmware update");
-        if let Some(observe) = &self.flash_observer { observe(&state); }
-        Ok(())
-    }
     pub fn pairing_ports(&self, hub: &Hub, selected: Option<&str>) -> Result<Value, String> {
         let _operation = self.operation.lock().unwrap_or_else(|p| p.into_inner());
+        if self.flash_state.lock().unwrap_or_else(|p|p.into_inner())["flashing"] == true {
+            return Ok(json!(self.refresh_install_candidates(&ports()?, selected)));
+        }
         let paired = hub.command(&json!({"command":"companion_status"}))?["clients"]
             .as_array()
             .cloned()
@@ -411,8 +348,7 @@ impl Manager {
                 candidates.push(row);
             }
         }
-        *self.flash_candidates.lock().unwrap_or_else(|p| p.into_inner()) = candidates.clone();
-        *self.flash_owner.lock().unwrap_or_else(|p|p.into_inner())=selected.map(str::to_owned);
+        self.cache_flash_candidates(&candidates, selected);
         Ok(json!(candidates))
     }
     /// Validate the previously inspected selection without opening its UART.
@@ -436,12 +372,14 @@ impl Manager {
     /// Explicit release lasts until a manual connection or application restart.
     pub fn release(&self) {
         let _operation = self.operation.lock().unwrap_or_else(|p| p.into_inner());
+        self.flash_incarnation.fetch_add(1, Ordering::SeqCst);
         self.auto_released.store(true, Ordering::SeqCst);
         let selected=self.selected.lock().unwrap_or_else(|p|p.into_inner()).clone();
         if let Some(port)=selected{self.shutdown_port(&port);}
     }
     pub fn release_port(&self,port:&str){
         let _operation=self.operation.lock().unwrap_or_else(|p|p.into_inner());
+        self.flash_incarnation.fetch_add(1, Ordering::SeqCst);
         self.auto_released.store(true,Ordering::SeqCst);self.shutdown_port(port);
     }
     /// Only a nonce-matched saved identity already paired with this Hub can reconnect.
@@ -512,10 +450,12 @@ impl Manager {
         link.send(Action::Record(v))
     }
     pub fn provision(&self, v: Value, companion: String) -> Result<(), String> {
+        let _operation = self.operation.lock().unwrap_or_else(|p|p.into_inner());
         let result = self.enqueue(Action::Provision(v, companion));
         if result.is_ok() {
             let link=self.selected_link();
             if let Some((port,state))=link{
+                self.flash_incarnation.fetch_add(1, Ordering::SeqCst);
                 self.flash_candidates.lock().unwrap_or_else(|p|p.into_inner()).retain(|candidate|candidate["port"]!=port);
                 self.status_observer.set(&state,"provisioning",json!(true));
             }
@@ -534,6 +474,8 @@ impl Manager {
         }
     }
     pub fn shutdown(&self){
+        let _operation = self.operation.lock().unwrap_or_else(|p|p.into_inner());
+        self.flash_incarnation.fetch_add(1, Ordering::SeqCst);
         let ports:Vec<_>=self.links.lock().unwrap_or_else(|p|p.into_inner()).keys().cloned().collect();
         for port in ports{self.shutdown_port(&port);}
     }
@@ -1436,3 +1378,7 @@ mod tests {
         assert!(wire.take_feedback().unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "flash_approval_tests.rs"]
+mod flash_approval_tests;

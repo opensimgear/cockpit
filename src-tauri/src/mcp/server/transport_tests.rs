@@ -181,6 +181,8 @@ mod companion_prune_approval_tests;
 mod usb_configuration_approval_tests;
 #[path = "can_configuration_approval_tests.rs"]
 mod can_configuration_approval_tests;
+#[path = "companion_firmware_approval_tests.rs"]
+mod companion_firmware_approval_tests;
 #[cfg(windows)]
 #[path = "companion_listener_approval_tests.rs"]
 mod companion_listener_approval_tests;
@@ -263,6 +265,10 @@ fn http_resources_tool_results_and_capacity_remain_bounded_and_authenticated() {
     // Stop/recovery calls retain their reserved admission capacity.
     let urgent = rpc(&endpoint, token, "tools/call", json!({"name":"profile_stop","arguments":{}}));
     assert_ne!(urgent["result"]["structuredContent"]["error"]["code"], "busy");
+    let no_flash = rpc(&endpoint, token, "tools/call", json!({"name":"companion_usb_flash_cancel",
+        "arguments":{"operationId":uuid::Uuid::new_v4().to_string()}}));
+    assert!(no_flash["result"]["structuredContent"]["error"]["message"].as_str()
+        .is_some_and(|message| message.contains("no update is waiting")), "{no_flash}");
     drop(permits);
     server.shutdown();
 }

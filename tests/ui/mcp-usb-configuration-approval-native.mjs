@@ -6,7 +6,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 
-test('running Cockpit previews MCP USB and CAN reset and discard through native approval', {
+test('running Cockpit checks module drafts and companion firmware through native approval', {
   skip:process.env.OSG_MCP_USB_CONFIGURATION_APPROVAL !== '1',
   timeout:60000,
 }, async () => {
@@ -64,6 +64,17 @@ test('running Cockpit previews MCP USB and CAN reset and discard through native 
       assert.equal((await call('operation_status',{operationId})).error.code,'operation_unknown');
       assert.equal((await call(gatewayTool.name,{...args,confirmed:true})).error.code,'invalid_arguments');
     }
+    const flashTool = (await client.listTools()).tools.find(item=>item.name==='companion_usb_flash');
+    assert.match(flashTool.description,/desktop approval/);
+    const operationId = randomUUID();
+    const args = {operationId,port:`absent-${randomUUID()}`,profile:'waveshare-lcd7-s3'};
+    const initial = (await call('companion_usb_status',{})).data.usb.flashId;
+    const absentCompanion = await call(flashTool.name,args);
+    assert.equal(absentCompanion.ok,false);
+    assert.notEqual(absentCompanion.error.code,'approval_required');
+    assert.equal((await call('operation_status',{operationId})).error.code,'operation_unknown');
+    assert.equal((await call(flashTool.name,{...args,confirmed:true})).error.code,'invalid_arguments');
+    assert.equal((await call('companion_usb_status',{})).data.usb.flashId,initial);
   } finally {
     await client.close().catch(()=>{});
     page.close();

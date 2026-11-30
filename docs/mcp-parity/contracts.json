@@ -27,7 +27,7 @@
       },
       {
         "path": "tests/ui/mcp-usb-configuration-approval-native.mjs",
-        "anchor": "running Cockpit previews MCP USB and CAN reset and discard through native approval"
+        "anchor": "running Cockpit checks module drafts and companion firmware through native approval"
       }
     ]
   },
@@ -582,6 +582,27 @@
         "path": "src/lib/McpSettings.svelte",
         "kind": "ui",
         "anchor": "onclick={() => { void settings.revealApproved(approved.id); }}"
+      }
+    ]
+  },
+  {
+    "workflow": "Firmware release check and exact-device update/cancellation",
+    "tools": ["companion_firmware_check", "companion_usb_update_prepare", "companion_usb_flash", "companion_usb_flash_cancel", "companion_usb_status", "operation_status", "operation_cancel"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/companion_firmware_approval_tests.rs",
+        "anchor": "companion_firmware_approval_requires_an_observed_usb_candidate"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/companion_controls/tests.rs",
+        "anchor": "companion_usb_flash_never_dispatches_without_desktop_approval"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/CompanionConnections.svelte",
+        "kind": "ui",
+        "anchor": "onclick={()=>action(prepareUpdate)}"
       }
     ]
   },
