@@ -166,5 +166,5 @@ fn background_review_setup_reason_vehicle_and_system_events_are_useful_without_u
     current.lock().unwrap().discovery(&json!({"scanId":"scan-2","status":"failed","diagnostics":["Scan failed because the library is inaccessible."]}));assert_eq!(query("discovery_failed")["events"][0]["level"],"error");
     assert_eq!(query("discovery_failed")["total"],1);runtime.shutdown();
     // Receiver disconnection exits cleanly rather than spinning while idle.
-    let (sender,receiver)=mpsc::sync_channel(1);let (lifecycle_sender,lifecycle_receiver)=mpsc::channel();drop(sender);drop(lifecycle_sender);writer::run(Err("Unavailable".into()),receiver,lifecycle_receiver,Arc::new(Mutex::new(reconcile::Reconciler::default())),&revision::Revision::default(),Arc::new(osg_streams::NativeWake::default()));
+    let (sender,receiver)=mpsc::sync_channel(1);let (lifecycle_sender,lifecycle_receiver)=mpsc::channel();let (_approval_sender,approvals)=mpsc::channel();drop(sender);drop(lifecycle_sender);writer::run(Err("Unavailable".into()),receiver,lifecycle_receiver,approvals,Arc::new(Mutex::new(reconcile::Reconciler::default())),&revision::Revision::default(),Arc::new(osg_streams::NativeWake::default()));
 }

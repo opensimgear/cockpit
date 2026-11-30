@@ -307,6 +307,16 @@ impl GatewayManager {
             Some(&context),
         );
     }
+    pub(crate) fn record_mcp_approvals(&self, events: Vec<osg_persistence::NewActivityEvent>) {
+        self.activity.record_approvals(events);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_activity_events(&self, types: &[&str]) -> Value {
+        self.activity.request(&serde_json::json!({"command":"activity_query",
+            "activityFilter":{"eventTypes":types}})).unwrap()["activity"]["events"].clone()
+    }
+
     pub(super) fn activity_request(
         &self,
         request: &Value,

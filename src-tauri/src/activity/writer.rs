@@ -10,7 +10,7 @@ pub(super) fn persist(storage: &Result<Database,String>, pending: &mut VecDeque<
     }
     Ok(())
 }
-pub(super) fn run(storage: Result<Database,String>, receiver: mpsc::Receiver<Message>, lifecycle: mpsc::Receiver<observations::Batch>, registry:Arc<Mutex<reconcile::Reconciler>>, revision: &revision::Revision, wake: Arc<osg_streams::NativeWake>) {
+pub(super) fn run(storage: Result<Database,String>, receiver: mpsc::Receiver<Message>, lifecycle: mpsc::Receiver<observations::Batch>, approvals: mpsc::Receiver<Vec<NewActivityEvent>>, registry:Arc<Mutex<reconcile::Reconciler>>, revision: &revision::Revision, wake: Arc<osg_streams::NativeWake>) {
     let _ = wake.bind_thread(std::thread::current());
     let mut sources = BTreeMap::new();
     let mut pending = VecDeque::new();
@@ -18,7 +18,7 @@ pub(super) fn run(storage: Result<Database,String>, receiver: mpsc::Receiver<Mes
     let mut retry_due: Option<std::time::Instant> = None;
     let mut persistence_error = None;
     loop {
-        // Observe the epoch before draining both queues. A producer racing the
+        // Observe the epoch before draining the queues. A producer racing the
         // drain advances it, so wait_scheduled refuses to sleep past that work.
         let observed = wake.observed();
         let mut acknowledgements = vec![];
@@ -50,6 +50,7 @@ pub(super) fn run(storage: Result<Database,String>, receiver: mpsc::Receiver<Mes
             }
         }
         for batch in lifecycle.try_iter(){pending.extend(registry.lock().unwrap_or_else(|p|p.into_inner()).observe(batch));}
+        pending.extend(approvals.try_iter().flatten());
         pending.extend(registry.lock().unwrap_or_else(|p|p.into_inner()).ready());
         for source in sources.values_mut() {
             let force = !acknowledgements.is_empty() || source.group.map_or(changed, |group| changed_groups & group.bit() != 0);

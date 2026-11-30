@@ -1,0 +1,55 @@
+use super::{approval::TargetEvidence, operation_ledger::Proposal, ApprovalAction, BackupAction};
+use osg_persistence::NewActivityEvent;
+use uuid::Uuid;
+
+#[derive(Clone, Copy)]
+pub(super) enum Stage {
+    Proposed,
+    Approved,
+    Declined,
+    Cancelled,
+    Expired,
+    Stale,
+    Busy,
+    Completed,
+    Failed,
+}
+
+pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
+    let operation = Uuid::parse_str(operation).ok()?;
+    let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
+    let target = Uuid::parse_str(&proposal.target).ok()?;
+    let (action, category, label) = match &proposal.evidence {
+        TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
+        TargetEvidence::Backup { action: BackupAction::Remove, .. } => (
+            ApprovalAction::Backup(BackupAction::Remove), "configuration", "Backup removal",
+        ),
+        TargetEvidence::Backup { action: BackupAction::Restore, .. } => (
+            ApprovalAction::Backup(BackupAction::Restore), "configuration", "Backup restore",
+        ),
+    };
+    let (kind, level, outcome) = match stage {
+        Stage::Proposed => ("proposed", "info", "requested desktop approval"),
+        Stage::Approved => ("approved", "info", "received desktop approval"),
+        Stage::Declined => ("declined", "info", "was declined on the desktop"),
+        Stage::Cancelled => ("cancelled", "info", "was cancelled before approval"),
+        Stage::Expired => ("expired", "warning", "expired before native commit"),
+        Stage::Stale => ("stale", "warning", "lost its original authority or target state"),
+        Stage::Busy => ("busy", "warning", "could not open a second approval prompt"),
+        Stage::Completed if matches!(action, ApprovalAction::Backup(BackupAction::Restore)) => {
+            ("completed", "info", "was queued for restart")
+        }
+        Stage::Completed => ("completed", "info", "completed"),
+        Stage::Failed => ("failed", "error", "did not complete"),
+    };
+    let mut event = crate::activity::event(
+        category, &format!("mcp_approval_{kind}"), level, format!("{label} {outcome}."),
+        Some(target.to_string()), Some(label.into()),
+    );
+    event.source = "mcp".into();
+    event.detail = format!(
+        "Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}\nTarget revision {}",
+        action.tool(), proposal.revision,
+    );
+    Some(event)
+}

@@ -46,6 +46,7 @@ impl Drop for Action {fn drop(&mut self){self.registry.lock().unwrap_or_else(|p|
 pub(crate) struct Runtime {
     database: Result<Database, String>,
     sender: MainSender,
+    approval_audit: mpsc::Sender<Vec<NewActivityEvent>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     lifecycle: Arc<Mutex<session::Observer>>,
     started: std::sync::atomic::AtomicBool,
@@ -61,10 +62,19 @@ pub(crate) fn event(category: &str, kind: &str, level: &str, message: String, id
         category: category.into(), event_type: kind.into(), level: level.into(), message, detail: String::new(), entity_id: id, entity_name: name, source: "native".into() }
 }
 impl Runtime {
+    pub(crate) fn record_approvals(&self, events: Vec<NewActivityEvent>) {
+        if self.approval_audit.send(events).is_ok() {
+            self.wake.notify();
+        }
+    }
+
     pub(crate) fn new(anchor: &Path) -> Self {
         let database = Database::for_namespace(anchor);
         let storage = database.clone();
         let (sender, receiver) = mpsc::sync_channel(2048);
+        // The retained operation ledger bounds this lane. Approval transitions
+        // must never wait for disk IO while holding admission or server locks.
+        let (approval_audit, approvals) = mpsc::channel();
         // Lifecycle transitions cannot wait behind metadata collection while the
         // coordinator is locked. This channel receives changes only, never ticks.
         let (lifecycle_sender,lifecycle_receiver)=mpsc::channel();
@@ -75,9 +85,9 @@ impl Runtime {
         let revision = Arc::new(revision::Revision::default());
         let writer_revision = revision.clone();
         let writer_wake=wake.clone();
-        let worker = std::thread::Builder::new().name("cockpit-activity".into()).spawn(move || writer::run(storage,receiver,lifecycle_receiver,writer_registry,&writer_revision,writer_wake)).expect("start native activity worker");
+        let worker = std::thread::Builder::new().name("cockpit-activity".into()).spawn(move || writer::run(storage,receiver,lifecycle_receiver,approvals,writer_registry,&writer_revision,writer_wake)).expect("start native activity worker");
         let metadata_wakes = metadata::Signals::new(wake.clone());
-        Self { database, sender:MainSender{sender,wake:wake.clone()}, worker: Mutex::new(Some(worker)), lifecycle,started:std::sync::atomic::AtomicBool::new(false),metadata:Mutex::new(()),registry,revision,wake,metadata_wakes,settings_stream:settings_stream::SettingsStream::default() }
+        Self { database, sender:MainSender{sender,wake:wake.clone()}, approval_audit, worker: Mutex::new(Some(worker)), lifecycle,started:std::sync::atomic::AtomicBool::new(false),metadata:Mutex::new(()),registry,revision,wake,metadata_wakes,settings_stream:settings_stream::SettingsStream::default() }
     }
     pub(crate) fn observe_revision(&self, observations: &crate::observations::Runtime) -> Result<(), String> {
         let database = self.database.as_ref().map_err(Clone::clone)?;

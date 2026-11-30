@@ -16,6 +16,7 @@ impl Server {
         action: ApprovalAction,
         args: Value,
     ) -> Value {
+        let active = self.approval_lifecycle.read().unwrap_or_else(|p| p.into_inner());
         let client = format!("mcp-{}", principal.id);
         let authorization = match self
             .manager
@@ -34,6 +35,11 @@ impl Server {
             Ok(prepared) => prepared,
             Err(error) => return error,
         };
+        if let Some(prompt) = &prompt {
+            if !self.authorized(&principal, true) {
+                return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
+            }
+        }
         let app = self
             .approval_window
             .lock()
@@ -48,6 +54,7 @@ impl Server {
                     true,
                 );
             };
+            drop(active);
             self.show_approval_prompt(&app, principal, authorization, prompt, permit);
         }
         reply
@@ -103,6 +110,7 @@ impl Server {
         proposal: &str,
         approved: bool,
     ) {
+        let _active = self.approval_lifecycle.read().unwrap_or_else(|p| p.into_inner());
         let client = format!("mcp-{}", principal.id);
         if !self.authorized(&principal, true) {
             self.tools

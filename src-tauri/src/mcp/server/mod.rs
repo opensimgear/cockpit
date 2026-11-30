@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use std::{
     borrow::Cow,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
@@ -72,6 +72,7 @@ pub struct Server {
     subscriptions: Semaphore,
     approval_window: Mutex<Option<tauri::AppHandle>>,
     approval_prompt: Arc<Semaphore>,
+    approval_lifecycle: RwLock<()>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -113,6 +114,7 @@ impl Server {
             subscriptions: Semaphore::new(8),
             approval_window: Mutex::new(None),
             approval_prompt: Arc::new(Semaphore::new(1)),
+            approval_lifecycle: RwLock::new(()),
         });
         server.tools.bind_integration(Arc::downgrade(&server));
         if let Err(error) = server.observe_settings() { eprintln!("Cannot start MCP settings observation: {error}"); }
@@ -232,6 +234,10 @@ impl Server {
         if let Some(listener) = state.listener.take() {
             listener.cancellation.cancel();
         }
+        drop(state);
+        // Desktop shutdown stops Activity after this returns. Drain callbacks
+        // that may still be recording the outcome of a native commit.
+        let _drained = self.approval_lifecycle.write().unwrap_or_else(|p| p.into_inner());
     }
 
 }

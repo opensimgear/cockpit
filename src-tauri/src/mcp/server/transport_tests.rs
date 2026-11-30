@@ -57,6 +57,29 @@ fn profile_delete_waits_for_desktop_and_cannot_be_replayed_after_cancel() {
     server.resolve_approval(principal, authority, &next, proposal, true);
     assert_eq!(call("profile_delete", delete)["ok"], true);
     assert_eq!(call("profile_get", json!({"id":id}))["ok"], false);
+
+    let audit = server.manager.request(json!({"command":"activity_query","clientId":"approval-audit-test",
+        "activityFilter":{"eventTypes":["mcp_approval_proposed","mcp_approval_cancelled","mcp_approval_approved","mcp_approval_completed"]}}));
+    assert_eq!(audit["ok"], true, "{audit}");
+    let events = audit["state"]["activity"]["events"].as_array().unwrap();
+    assert_eq!(events.len(), 5, "{audit}");
+    for (operation, expected) in [
+        (&operation, &["mcp_approval_proposed", "mcp_approval_cancelled"][..]),
+        (&next, &["mcp_approval_proposed", "mcp_approval_approved", "mcp_approval_completed"][..]),
+    ] {
+        let stages: Vec<_> = events.iter().rev().filter(|event| {
+            event["detail"].as_str().unwrap().contains(operation.as_str())
+        }).map(|event| event["eventType"].as_str().unwrap()).collect();
+        assert_eq!(stages, expected);
+    }
+    for event in events {
+        assert_eq!(event["entityId"], id);
+        assert_eq!(event["source"], "mcp");
+    }
+    let audit = audit.to_string();
+    assert!(!audit.contains(token));
+    assert!(!audit.contains("Delete test"));
+    assert!(!audit.contains("Profile editor"));
 }
 
 pub(super) fn listen_observations(endpoint: &str, token: &str, uris: &[&str]) -> impl Iterator<Item = Value> {
@@ -77,6 +100,33 @@ pub(super) fn listen_observations(endpoint: &str, token: &str, uris: &[&str]) ->
         let line = line.unwrap();
         line.strip_prefix("data:").map(|data| serde_json::from_str(data).unwrap())
     })
+}
+
+#[test]
+fn mcp_shutdown_drains_an_admitted_approval_before_activity_stops() {
+    let manager = Arc::new(GatewayManager::mcp_test_manager());
+    let server = Server::open(manager.clone(), None);
+    let active = server.approval_lifecycle.read().unwrap();
+    let worker = server.clone();
+    let (finished, completion) = std::sync::mpsc::channel();
+    let shutdown = std::thread::spawn(move || {
+        worker.shutdown();
+        worker.manager.shutdown();
+        finished.send(()).unwrap();
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !server.state.lock().unwrap().closed {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(completion.recv_timeout(Duration::from_millis(30)), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
+    manager.record_mcp_approvals(vec![crate::activity::event(
+        "profiles", "mcp_approval_completed", "info", "Test approval outcome".into(), None, None,
+    )]);
+    assert_eq!(manager.test_activity_events(&["mcp_approval_completed"]).as_array().unwrap().len(), 1);
+    drop(active);
+    completion.recv_timeout(Duration::from_secs(3)).unwrap();
+    shutdown.join().unwrap();
 }
 
 #[test]
@@ -123,6 +173,14 @@ fn backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_de
     let retained = call("storage_restore", restore);
     assert_eq!(retained["data"]["restartRequired"], true, "{retained}");
     assert_eq!(call("operation_status", json!({"operationId":remove_id}))["data"]["state"], "stale");
+    let audit = server.manager.test_activity_events(&["mcp_approval_completed", "mcp_approval_stale"]);
+    let events = audit.as_array().unwrap();
+    assert_eq!(events.len(), 2, "{audit}");
+    assert!(events.iter().any(|event| event["eventType"] == "mcp_approval_completed"
+        && event["message"] == "Backup restore was queued for restart."
+        && event["detail"].as_str().unwrap().contains(restore_id.as_str())));
+    assert!(events.iter().any(|event| event["eventType"] == "mcp_approval_stale"
+        && event["detail"].as_str().unwrap().contains(remove_id.as_str())));
     server.resolve_approval(principal, authority, &remove_id, pending_remove["data"]["proposalId"].as_str().unwrap(), true);
     assert_eq!(call("storage_status", json!({}))["data"]["backups"][0]["id"], *backup);
 }

@@ -81,6 +81,11 @@ stopped profiles and cleared recovery and queues replacement for the next
 restart. A successfully queued restore makes other pending MCP approval
 proposals stale. Ordinary desktop backup controls retain their native review.
 
+Activity records each proposal, desktop decision, cancellation and terminal
+outcome with the workflow, operation ID, proposal ID, target ID and revision.
+Those records omit credential details, tool arguments and native result bodies.
+The restore outcome records when Cockpit queues replacement for restart.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

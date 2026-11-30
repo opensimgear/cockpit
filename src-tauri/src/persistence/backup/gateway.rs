@@ -122,7 +122,8 @@ impl GatewayManager {
                         self.closed.store(true, Ordering::Release);
                         self.profile_closed.store(true, Ordering::Release);
                       }
-                      self.shutdown();
+                      // The restore outcome still needs the Activity writer.
+                      self.shutdown_services(true);
                       if self
                         .profile_session
                         .lock()

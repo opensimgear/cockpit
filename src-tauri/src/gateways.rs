@@ -1850,6 +1850,10 @@ impl GatewayManager {
     }
 
     pub fn shutdown(&self) {
+        self.shutdown_services(false);
+    }
+
+    fn shutdown_services(&self, keep_activity: bool) {
         {
             // Fence backup removal while leaving adapter shutdown free to interrupt requests.
             let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
@@ -1876,7 +1880,9 @@ impl GatewayManager {
         if let Some(worker) = self.profile_worker.lock().unwrap_or_else(|p| p.into_inner()).take() { let _ = worker.join(); }
         let _ = self.profile_session.lock().unwrap_or_else(|p| p.into_inner()).stop();
         self.activity.session_observer().lock().unwrap_or_else(|p|p.into_inner()).observe(self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).status());
-        self.activity.shutdown();
+        if !keep_activity {
+            self.activity.shutdown();
+        }
         self.profile_panels.close();
         self.profile_resources.shutdown();
         self.module_usb.shutdown();

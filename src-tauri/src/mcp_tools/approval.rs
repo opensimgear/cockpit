@@ -23,7 +23,7 @@ impl ApprovalAction {
         }
     }
 
-    fn tool(self) -> &'static str {
+    pub(super) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",
             Self::Backup(BackupAction::Remove) => "storage_remove",
@@ -64,7 +64,7 @@ impl Tools {
         let revision = args["expectedRevision"].as_u64()
             .ok_or_else(|| failure("invalid_arguments", "An exact revision is required.", false))?;
         let signature = digest(&json!([tool, target, revision]));
-        if let Some(reply) = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).replay(client, operation, &signature)? {
+        if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok((reply, None));
         }
         let (name, evidence) = match action {
@@ -81,7 +81,7 @@ impl Tools {
         let prompt = ApprovalPrompt {
             action, operation: operation.into(), proposal: proposal.id.clone(), target: target.into(), name, revision,
         };
-        let (reply, fresh) = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).submit(client, operation, signature, proposal)?;
+        let (reply, fresh) = self.with_ledger(|ledger| ledger.submit(client, operation, signature, proposal))?;
         Ok((reply, fresh.then_some(prompt)))
     }
 
@@ -120,11 +120,11 @@ impl Tools {
     }
 
     pub(crate) fn retire_approvals(&self, client: &str) {
-        self.ledger.lock().unwrap_or_else(|p| p.into_inner()).retire_approvals(client);
+        self.with_ledger(|ledger| ledger.retire_approvals(client));
     }
 
     pub(crate) fn retire_proposal(&self, client: &str, operation: &str, proposal: &str, busy: bool) -> Value {
-        self.ledger.lock().unwrap_or_else(|p| p.into_inner()).retire_proposal(client, operation, proposal, busy)
+        self.with_ledger(|ledger| ledger.retire_proposal(client, operation, proposal, busy))
     }
 
     pub(crate) fn decide_approval(
@@ -136,7 +136,7 @@ impl Tools {
         proposal_id: &str,
         approved: bool,
     ) {
-        let proposal = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).decide(client, operation, proposal_id, approved);
+        let proposal = self.with_ledger(|ledger| ledger.decide(client, operation, proposal_id, approved));
         let Some(proposal) = proposal else { return; };
         let authorization = authorization.valid_until(proposal.expires);
         let mut request = json!({"clientId":native_client(client),"id":proposal.target,"expectedRevision":proposal.revision});
@@ -159,10 +159,11 @@ impl Tools {
             Err(error) => error,
         };
         result["operationId"] = json!(operation);
-        let mut ledger = self.ledger.lock().unwrap_or_else(|p| p.into_inner());
-        ledger.finish_approval(client, operation, &result);
-        if restore && result["ok"] == true {
-            ledger.retire_for_restore();
-        }
+        self.with_ledger(|ledger| {
+            ledger.finish_approval(client, operation, &result);
+            if restore && result["ok"] == true {
+                ledger.retire_for_restore();
+            }
+        });
     }
 }

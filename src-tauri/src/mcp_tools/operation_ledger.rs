@@ -1,5 +1,7 @@
 use super::{compact_operation_result, failure, Value, MAX_CLIENTS, MAX_OPERATIONS};
 use super::approval::TargetEvidence;
+use super::approval_audit::{self, Stage};
+use osg_persistence::NewActivityEvent;
 use serde_json::json;
 use std::{collections::BTreeMap, time::Instant};
 
@@ -17,7 +19,7 @@ enum State {
     #[default]
     Pending,
     Approval(Proposal),
-    Executing,
+    Executing(Proposal),
     Terminal(&'static str, Value),
 }
 
@@ -28,25 +30,37 @@ struct Operation {
 }
 
 impl Operation {
+    fn audit(&self, id: &str, stage: Stage) -> Option<NewActivityEvent> {
+        match &self.state {
+            State::Approval(proposal) | State::Executing(proposal) => {
+                approval_audit::event(id, proposal, stage)
+            }
+            _ => None,
+        }
+    }
+
     fn retire(&mut self, state: &'static str, code: &'static str, message: &'static str) {
         self.state = State::Terminal(state, failure(code, message, false));
     }
 
-    fn expire(&mut self, now: Instant) {
+    fn expire(&mut self, id: &str, now: Instant) -> Option<NewActivityEvent> {
         if matches!(&self.state, State::Approval(proposal) if now >= proposal.expires) {
+            let audit = self.audit(id, Stage::Expired);
             self.retire(
                 "expired",
                 "approval_expired",
                 "The desktop approval request expired.",
             );
+            return audit;
         }
+        None
     }
 
     fn snapshot(&self, operation: &str) -> Value {
         let (state, result) = match &self.state {
             State::Pending => ("pending", None),
             State::Approval(_) => ("awaiting-approval", None),
-            State::Executing => ("executing", None),
+            State::Executing(_) => ("executing", None),
             State::Terminal(state, result) => (*state, Some(result)),
         };
         let mut data = json!({"operationId":operation,"state":state,"result":result});
@@ -67,7 +81,7 @@ impl Operation {
             }
             State::Pending => json!({"ok":true,"data":{"operationId":operation,"state":"pending",
                 "reconciliation":"Poll operation_status; the original request is still running."}}),
-            State::Approval(_) | State::Executing => self.snapshot(operation),
+            State::Approval(_) | State::Executing(_) => self.snapshot(operation),
         }
     }
 }
@@ -75,6 +89,7 @@ impl Operation {
 #[derive(Default)]
 pub(super) struct Ledger {
     clients: BTreeMap<String, BTreeMap<String, Operation>>,
+    audit: Vec<NewActivityEvent>,
 }
 
 pub(super) enum Admission {
@@ -85,8 +100,12 @@ pub(super) enum Admission {
 impl Ledger {
     fn entry(&mut self, client: &str, id: &str) -> Option<&mut Operation> {
         let entry = self.clients.get_mut(client)?.get_mut(id)?;
-        entry.expire(Instant::now());
+        self.audit.extend(entry.expire(id, Instant::now()));
         Some(entry)
+    }
+
+    pub(super) fn take_audit(&mut self) -> Vec<NewActivityEvent> {
+        std::mem::take(&mut self.audit)
     }
 
     pub(super) fn replay(
@@ -145,7 +164,10 @@ impl Ledger {
                 let entry = self.entry(client, id).expect("fresh ledger entry");
                 entry.proposal_id = Some(proposal.id.clone());
                 entry.state = State::Approval(proposal);
-                Ok((entry.snapshot(id), true))
+                let audit = entry.audit(id, Stage::Proposed);
+                let reply = entry.snapshot(id);
+                self.audit.extend(audit);
+                Ok((reply, true))
             }
         }
     }
@@ -158,35 +180,43 @@ impl Ledger {
         approved: bool,
     ) -> Option<Proposal> {
         let entry = self.entry(client, id)?;
-        if !matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
+        let State::Approval(proposal) = &entry.state else { return None; };
+        if proposal.id != proposal_id {
             return None;
         }
         if !approved {
+            let audit = entry.audit(id, Stage::Declined);
             entry.retire(
                 "rejected",
                 "approval_rejected",
                 "The desktop declined this operation.",
             );
+            self.audit.extend(audit);
             return None;
         }
-        match std::mem::replace(&mut entry.state, State::Executing) {
-            State::Approval(proposal) => Some(proposal),
-            _ => unreachable!("checked proposal state"),
-        }
+        let proposal = proposal.clone();
+        let audit = entry.audit(id, Stage::Approved);
+        entry.state = State::Executing(proposal.clone());
+        self.audit.extend(audit);
+        Some(proposal)
     }
 
     pub(super) fn cancel(&mut self, client: &str, id: &str) -> Value {
         let Some(entry) = self.entry(client, id) else {
             return unknown();
         };
-        if matches!(entry.state, State::Approval(_)) {
+        let audit = if matches!(entry.state, State::Approval(_)) {
+            let audit = entry.audit(id, Stage::Cancelled);
             entry.retire(
                 "cancelled",
                 "approval_cancelled",
                 "This operation was cancelled before approval.",
             );
-        }
-        entry.snapshot(id)
+            audit
+        } else { None };
+        let reply = entry.snapshot(id);
+        self.audit.extend(audit);
+        reply
     }
 
     pub(super) fn retire_proposal(
@@ -199,7 +229,8 @@ impl Ledger {
         let Some(entry) = self.entry(client, id) else {
             return unknown();
         };
-        if matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
+        let audit = if matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
+            let audit = entry.audit(id, if busy { Stage::Busy } else { Stage::Stale });
             if busy {
                 entry.retire("rejected", "approval_busy", "A desktop approval dialog is already open. Submit a new operationId after it closes.");
             } else {
@@ -209,14 +240,19 @@ impl Ledger {
                     "The requesting credential or listener changed.",
                 );
             }
-        }
-        entry.replay(id)
+            audit
+        } else { None };
+        let reply = entry.replay(id);
+        self.audit.extend(audit);
+        reply
     }
 
     pub(super) fn retire_approvals(&mut self, client: &str) {
         if let Some(entries) = self.clients.get_mut(client) {
-            for entry in entries.values_mut() {
+            for (id, entry) in entries {
+                self.audit.extend(entry.expire(id, Instant::now()));
                 if matches!(entry.state, State::Approval(_)) {
+                    self.audit.extend(entry.audit(id, Stage::Stale));
                     entry.retire(
                         "stale",
                         "approval_stale",
@@ -228,8 +264,10 @@ impl Ledger {
     }
 
     pub(super) fn retire_for_restore(&mut self) {
-        for entry in self.clients.values_mut().flat_map(|operations| operations.values_mut()) {
+        for (id, entry) in self.clients.values_mut().flat_map(|operations| operations.iter_mut()) {
+            self.audit.extend(entry.expire(id, Instant::now()));
             if matches!(entry.state, State::Approval(_)) {
+                self.audit.extend(entry.audit(id, Stage::Stale));
                 entry.retire("stale", "approval_stale", "A backup restore was queued. Restart Cockpit and request a new approval.");
             }
         }
@@ -243,18 +281,20 @@ impl Ledger {
 
     pub(super) fn finish_approval(&mut self, client: &str, id: &str, result: &Value) {
         if let Some(entry) = self.entry(client, id) {
-            if !matches!(entry.state, State::Executing) {
+            if !matches!(entry.state, State::Executing(_)) {
                 return;
             }
-            let state = match result["error"]["code"].as_str() {
+            let (state, stage) = match result["error"]["code"].as_str() {
                 Some(
                     "access_denied" | "revision_conflict" | "ownership_conflict" | "not_found",
-                ) => "stale",
-                Some("expired") => "expired",
-                Some(_) => "rejected",
-                None => "completed",
+                ) => ("stale", Stage::Stale),
+                Some("expired") => ("expired", Stage::Expired),
+                Some(_) => ("rejected", Stage::Failed),
+                None => ("completed", Stage::Completed),
             };
+            let audit = entry.audit(id, stage);
             entry.state = State::Terminal(state, compact_operation_result(result, id));
+            self.audit.extend(audit);
         }
     }
 

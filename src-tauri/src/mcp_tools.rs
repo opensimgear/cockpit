@@ -33,6 +33,8 @@ mod hid_query;
 mod schema;
 #[path = "mcp_tools/operation_ledger.rs"]
 mod operation_ledger;
+#[path = "mcp_tools/approval_audit.rs"]
+mod approval_audit;
 #[path = "mcp_tools/approval.rs"]
 mod approval;
 use operation_ledger::{Admission, Ledger};
@@ -51,6 +53,7 @@ const DRAFT_LIFETIME: Duration = Duration::from_secs(30 * 60);
 trait Backend: Send + Sync {
     fn request(&self, request: Value) -> Value;
     fn guarded(&self, request: Value, expected_owner: Value) -> Value;
+    fn record_approvals(&self, _: Vec<osg_persistence::NewActivityEvent>) {}
 }
 impl Backend for GatewayManager {
     fn request(&self, request: Value) -> Value {
@@ -58,6 +61,9 @@ impl Backend for GatewayManager {
     }
     fn guarded(&self, request: Value, expected_owner: Value) -> Value {
         self.mcp_guarded_request(request, expected_owner)
+    }
+    fn record_approvals(&self, events: Vec<osg_persistence::NewActivityEvent>) {
+        self.record_mcp_approvals(events);
     }
 }
 
@@ -80,6 +86,16 @@ pub struct Tools {
     integration:OnceLock<std::sync::Weak<crate::mcp::Server>>,
 }
 impl Tools {
+    fn with_ledger<R>(&self, change: impl FnOnce(&mut Ledger) -> R) -> R {
+        let mut ledger = self.ledger.lock().unwrap_or_else(|p| p.into_inner());
+        let result = change(&mut ledger);
+        let audit = ledger.take_audit();
+        if !audit.is_empty() {
+            self.backend.record_approvals(audit);
+        }
+        result
+    }
+
     pub fn new(manager: Arc<GatewayManager>) -> Self {
         Self {
             backend: manager,
@@ -103,7 +119,7 @@ impl Tools {
         if name == "operation_cancel" {
             let operation = args["operationId"].as_str().filter(|id| canonical_uuid(id));
             return match operation {
-                Some(id) => self.ledger.lock().unwrap_or_else(|p| p.into_inner()).cancel(client, id),
+                Some(id) => self.with_ledger(|ledger| ledger.cancel(client, id)),
                 None => failure("invalid_arguments", "operationId must be a canonical lowercase UUID.", false),
             };
         }
@@ -156,11 +172,7 @@ impl Tools {
                 );
             }
             let signature = digest(&json!([name, args]));
-            match self
-                .ledger
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .begin(client, operation, signature)
+            match self.with_ledger(|ledger| ledger.begin(client, operation, signature))
             {
                 Ok(Admission::Fresh) => {}
                 Ok(Admission::Reply(result)) | Err(result) => return result,
@@ -186,10 +198,7 @@ impl Tools {
         }
         if mutation {
             result["operationId"] = json!(operation);
-            self.ledger
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .finish(client, operation, &result);
+            self.with_ledger(|ledger| ledger.finish(client, operation, &result));
         }
         result
     }
@@ -288,13 +297,9 @@ impl Tools {
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),
             "widget_get" => forward("widget_get", &["id"], Some("widgetLibrary")),
             "widget_save" => forward("widget_save", &["bundle","expectedRevision"], Some("widgetSaved")),
-            "operation_status" => Ok(self
-                .ledger
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .status(client, text(args, "operationId")?)["data"]
-                .clone())
-            .and_then(|data| {
+            "operation_status" => {
+                let id = text(args, "operationId")?;
+                let data = self.with_ledger(|ledger| ledger.status(client, id))["data"].clone();
                 if data.is_null() {
                     Err(failure(
                         "operation_unknown",
@@ -304,7 +309,7 @@ impl Tools {
                 } else {
                     Ok(data)
                 }
-            }),
+            }
             "profiles_list" => {
                 let mut state = forward("profile_list", &[], Some("profiles"))?;
                 page_array(&mut state, "profiles", args)?;

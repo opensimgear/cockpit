@@ -60,6 +60,11 @@ test('running Cockpit backup and restart restore reject historical MCP credentia
   const request=await call(writer,'storage_remove',removeArgs);assert.equal(request.ok,true);assert.equal(request.data.state,'awaiting-approval');
   assert.equal((await call(writer,'operation_cancel',{operationId:removeArgs.operationId})).data.state,'cancelled');
   assert.equal((await call(writer,'storage_remove',removeArgs)).error.code,'approval_cancelled');await extraRow.waitFor({state:'visible'});
+  const audit=(await native({command:'activity_query',activityFilter:{eventTypes:['mcp_approval_proposed','mcp_approval_cancelled']}})).activity.events;
+  const approvalEvents=audit.filter(event=>event.detail.includes(removeArgs.operationId));
+  assert.deepEqual(approvalEvents.map(event=>event.eventType),['mcp_approval_cancelled','mcp_approval_proposed']);
+  assert.ok(approvalEvents.every(event=>event.entityId===removeArgs.id&&event.detail.includes(request.data.proposalId)));
+  assert.ok(!JSON.stringify(approvalEvents).includes(write.token));
   const removed=(await native({command:'storage_remove',id:removeArgs.id,expectedRevision:removeArgs.expectedRevision})).storage;assert.equal(removed.filesRemoved,true);
   await extraRow.waitFor({state:'detached'});
   assert.deepEqual(await readBackupState(),{phase:'complete',status:removed.status});
