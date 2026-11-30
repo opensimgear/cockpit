@@ -341,7 +341,21 @@ impl GatewayManager {
         if let Err(error) = self.check_mcp_authorization(authorization) {
             return self.error(&error, None);
         }
-        match self.activity.request(request) {
+        let result = if request["command"] == "activity_settings_save" && (mcp || authorization.is_some()) {
+            let days = request["retentionDays"].as_u64().and_then(|days| u32::try_from(days).ok());
+            match days {
+                Some(days) => self.activity.save_retention(days, None, || {
+                    if self.closed.load(Ordering::Acquire) {
+                        return Err("Cockpit is closed for shutdown or restore.".into());
+                    }
+                    self.check_mcp_authorization(authorization)
+                }),
+                None => Err("Choose a retention period from 1 to 3650 days.".into()),
+            }
+        } else {
+            self.activity.request(request)
+        };
+        match result {
             Ok(state) => json!({"ok":true,"state":state}),
             Err(error) => self.error(&error, None),
         }
@@ -351,6 +365,33 @@ impl GatewayManager {
         let _admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
         self.check_activity_approval(authorization)?;
         self.activity.clear_preview()
+    }
+    pub(crate) fn mcp_activity_retention_preview(
+        &self, days: u32, authorization: &McpAuthorization,
+    ) -> Result<Option<(u64, u32)>, String> {
+        let _admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        self.check_activity_approval(authorization)?;
+        self.activity.retention_preview(days)
+    }
+
+    pub(crate) fn mcp_approved_activity_retention(
+        &self, days: u32, revision: u64, authorization: McpAuthorization,
+    ) -> Value {
+        let _activity = self.activity_mutation();
+        let request = json!({"command":"activity_settings_save","clientId":authorization.client,
+            "retentionDays":days});
+        let action = self.activity.begin(&request);
+        let context = self.activity_before(&request);
+        let _admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        let admit = || self.check_activity_approval(&authorization);
+        let mut response = match admit().and_then(|()| self.activity.save_retention(days, Some(revision), admit)) {
+            Ok(state) => json!({"ok":true,"state":state}),
+            Err(error) => self.error(&error, None),
+        };
+        if self.audit_activity_response(&request, &mut response, context, action.as_ref()) {
+            self.observe_activity_session();
+        }
+        response
     }
 
     pub(crate) fn mcp_approved_activity_clear(&self, through: u64, authorization: McpAuthorization) -> Value {

@@ -267,6 +267,21 @@ impl Database {
         settings(&tx)
     }
     pub fn activity_settings_save(&self, retention_days: u32) -> Result<ActivitySettings, String> {
+        self.activity_settings_save_checked(retention_days, None, false, || Ok(()))
+    }
+    pub fn activity_retention_snapshot(&self) -> Result<(u64, u32), String> {
+        let mut connection = self.connection()?;
+        let tx = connection.transaction().map_err(failure)?;
+        self.verify_epoch(&tx)?;
+        retention_snapshot(&tx)
+    }
+    pub fn activity_settings_save_checked(
+        &self,
+        retention_days: u32,
+        expected_revision: Option<u64>,
+        require_approval: bool,
+        admit: impl Fn() -> Result<(), String>,
+    ) -> Result<ActivitySettings, String> {
         if !(1..=3650).contains(&retention_days) {
             return Err("Activity retention must be between 1 and 3650 days.".into());
         }
@@ -275,16 +290,38 @@ impl Database {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failure)?;
         self.verify_epoch(&tx)?;
+        let (revision, current_days) = retention_snapshot(&tx)?;
+        if expected_revision.is_some_and(|expected| expected != revision) {
+            return Err("Activity retention revision changed. Request a new approval.".into());
+        }
+        if require_approval && retention_days < current_days && expected_revision.is_none() {
+            return Err("Shortening MCP Activity retention requires desktop approval.".into());
+        }
+        admit()?;
         tx.execute(
             "UPDATE activity_settings SET retention_days=?1 WHERE singleton=1",
             [retention_days],
         )
         .map_err(failure)?;
         prune(&tx)?;
+        // SQLite writer admission can wait. Recheck the original authority
+        // after statements have run and roll them back if it has expired.
+        admit()?;
         tx.commit().map_err(failure)?;
         Ok(ActivitySettings { retention_days })
     }
 }
+
+fn retention_snapshot(connection: &Connection) -> Result<(u64, u32), String> {
+    connection.query_row(
+        "SELECT revision,retention_days FROM activity_retention_revision CROSS JOIN activity_settings WHERE activity_retention_revision.singleton=1 AND activity_settings.singleton=1",
+        [],
+        |row| Ok((row.get::<_, i64>(0)? as u64, row.get(1)?)),
+    ).map_err(failure)
+}
+
+#[cfg(test)]
+mod retention_tests;
 
 #[cfg(test)]
 mod concurrency_tests;

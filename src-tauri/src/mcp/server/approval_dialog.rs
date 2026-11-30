@@ -35,6 +35,10 @@ pub(super) fn show(
             "Approve clearing activity?", "Clear activity", "Keep activity", "Activity history", "Last event included",
             "This deletes the activity saved when the request was made. Newer events stay in the log.",
         ),
+        ApprovalAction::ActivityRetention => (
+            "Approve shorter Activity retention?", "Apply change", "Keep settings", "Activity retention", "Retention revision",
+            "Cockpit will delete events older than the proposed period and apply the shorter retention period to future activity.",
+        ),
         ApprovalAction::Integration(IntegrationAction::Listener) => (
             "Approve MCP listener change?", "Apply change", "Keep settings", "MCP listener", "Settings revision",
             "Changing the port or disabling the listener disconnects existing MCP clients.",

@@ -138,6 +138,13 @@ event ID. The approved native transaction removes only events up to that ID.
 Events collected while the prompt is open, including its own approval audit,
 remain available. Cancelling preserves the original history.
 
+`activity_settings_save` requires desktop approval when the request shortens
+retention. The prompt shows the current and proposed periods. Commit checks
+the captured retention revision before atomically changing the setting and
+pruning expired history. An intervening edit makes the proposal stale, even
+when the retention period returns to its previous value. Leaving retention
+the same or increasing it uses the routine native path.
+
 ### External MCP listener changes and credential revocation
 
 `mcp_settings_update` and `mcp_credential_revoke` require desktop approval

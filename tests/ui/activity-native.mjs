@@ -75,8 +75,8 @@ test('Activity captures native changes, searches, filters, paginates, persists s
     const call=async(name,args={})=>{const response=await client.callTool({name,arguments:args}),body=response.structuredContent??JSON.parse(response.content.find(item=>item.type==='text').text);assert.equal(body.ok,true,JSON.stringify(body.error));return body.data;};
     for(const name of ['activity_list','activity_clear','activity_settings_get','activity_settings_save'])assert.ok((await client.listTools()).tools.some(tool=>tool.name===name));
     assert.ok((await call('activity_list',{search:unique,limit:2})).events.length>0);
-    await call('activity_settings_save',{operationId:randomUUID(),retentionDays:7});assert.equal((await call('activity_settings_get')).retentionDays,7);
-    evidence.checks.push('Actual MCP lists and searches activity and saves retention.');
+    await call('activity_settings_save',{operationId:randomUUID(),retentionDays:21});assert.equal((await call('activity_settings_get')).retentionDays,21);
+    evidence.checks.push('Actual MCP lists and searches activity and can increase retention.');
 
     for(let index=0;index<102;index++)profile=(await native({command:'profile_rename',id:profile.id,name:unique+' page '+index,expectedRevision:profile.revision})).profiles.document;
     await activity();await expect(log.getByRole('button',{name:'Older',exact:true})).toBeEnabled();await log.getByRole('button',{name:'Older',exact:true}).click();await expect(log).toContainText('Live updates paused on older pages');await log.getByRole('button',{name:'Newer',exact:true}).click();
@@ -85,12 +85,16 @@ test('Activity captures native changes, searches, filters, paginates, persists s
     evidence.checks.push('More than 100 real metadata changes paginate; clear-all cancellation works and confirmation deletes only isolated test history.');
     await page.screenshot({path:resolve(artifacts,'cleared.png')});
     await native({command:'profile_rename',id:profile.id,name:unique+' approval fixture',expectedRevision:profile.revision});
-    const clearing={operationId:randomUUID()},pending=await call('activity_clear',clearing);
+    const retentionApproval=process.env.OSG_ACTIVITY_APPROVAL==='retention';
+    const tool=retentionApproval?'activity_settings_save':'activity_clear';
+    const args=retentionApproval?{operationId:randomUUID(),retentionDays:7}:{operationId:randomUUID()};
+    const pending=await call(tool,args);
     assert.equal(pending.state,'awaiting-approval');
-    assert.deepEqual(await call('activity_clear',clearing),pending);
-    assert.equal((await call('operation_cancel',clearing)).state,'cancelled');
-    assert.ok((await list({search:unique})).total>0,'Cancelling an MCP clear preserves retained events.');
-    evidence.checks.push('Actual MCP clear waits for desktop approval, replays the pending request and preserves Activity after cancellation.');
+    assert.deepEqual(await call(tool,args),pending);
+    assert.equal((await call('operation_cancel',{operationId:args.operationId})).state,'cancelled');
+    assert.ok((await list({search:unique})).total>0,'Cancelling the MCP request preserves retained events.');
+    assert.equal((await call('activity_settings_get')).retentionDays,21);
+    evidence.checks.push(retentionApproval?'Cancelling an external shortening request preserves the Activity retention setting and history.':'Cancelling an external clear preserves Activity history.');
     assert.deepEqual(errors,[]);evidence.completed=true;
   }catch(error){evidence.failure=String(error);await page.screenshot({path:resolve(artifacts,'failure.png')}).catch(()=>{});throw error;}
   finally{if(client)await client.close().catch(()=>{});await writeFile(resolve(artifacts,'evidence.json'),JSON.stringify(evidence,null,2)+'\n');await browser.close();}

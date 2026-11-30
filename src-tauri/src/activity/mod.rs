@@ -180,6 +180,24 @@ impl Runtime {
         self.flush()?;
         self.database.as_ref().map_err(Clone::clone)?.activity_clear_snapshot()
     }
+    pub(crate) fn retention_preview(&self, days: u32) -> Result<Option<(u64, u32)>, String> {
+        if !(1..=3650).contains(&days) {
+            return Err("Choose a retention period from 1 to 3650 days.".into());
+        }
+        let snapshot = self.database.as_ref().map_err(Clone::clone)?.activity_retention_snapshot()?;
+        Ok((days < snapshot.1).then_some(snapshot))
+    }
+    pub(crate) fn save_retention(
+        &self,
+        days: u32,
+        expected_revision: Option<u64>,
+        admit: impl Fn() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        let database = self.database.as_ref().map_err(Clone::clone)?;
+        let settings = self.settings_stream.save_checked(database, days, expected_revision, true, admit)?;
+        self.revision.changed();
+        Ok(json!({"activitySettings":settings}))
+    }
     pub(crate) fn clear_through(&self, through: u64, admit: impl FnOnce() -> Result<(), String>) -> Result<usize, String> {
         let deleted = self.database.as_ref().map_err(Clone::clone)?.activity_clear_through(through, admit)?;
         if deleted > 0 { self.revision.changed(); }

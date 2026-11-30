@@ -21,6 +21,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
     let target = if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
         "activity-history".into()
+    } else if matches!(proposal.evidence, TargetEvidence::ActivityRetention { .. }) {
+        "activity-retention".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -36,6 +38,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
         TargetEvidence::ActivityClear => (ApprovalAction::ActivityClear, "system", "Activity clear"),
+        TargetEvidence::ActivityRetention { .. } => (ApprovalAction::ActivityRetention, "system", "Shorter Activity retention"),
         TargetEvidence::Integration(change) => (
             ApprovalAction::Integration(change.action()),
             "configuration",

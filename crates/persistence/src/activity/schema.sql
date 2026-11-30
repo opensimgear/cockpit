@@ -22,3 +22,14 @@ CREATE TABLE IF NOT EXISTS activity_settings (
     retention_days INTEGER NOT NULL CHECK(retention_days BETWEEN 1 AND 3650)
 ) STRICT;
 INSERT INTO activity_settings VALUES(1,7) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS activity_retention_revision (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    revision INTEGER NOT NULL CHECK(revision>=0)
+) STRICT;
+INSERT INTO activity_retention_revision VALUES(1,0) ON CONFLICT DO NOTHING;
+CREATE TRIGGER IF NOT EXISTS activity_retention_changed
+AFTER UPDATE OF retention_days ON activity_settings
+WHEN OLD.retention_days<>NEW.retention_days
+BEGIN
+    UPDATE activity_retention_revision SET revision=revision+1 WHERE singleton=1;
+END;

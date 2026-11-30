@@ -230,7 +230,7 @@ fn activity_catalogue() -> Vec<Value> {
         tool("activity_list","Search and page the retained native activity log. Filters combine search, category, level, event type, entity and UTC millisecond range; newest events come first. Reuse returned throughId for stable paging while capture continues. Use committedOnly after an activity.log notification to read without flushing the writer.",vec![("committedOnly",json!({"type":"boolean"})),("search",json!({"type":"string","maxLength":500})),("categories",strings()),("levels",strings()),("eventTypes",strings()),("entityId",string(256)),("since",integer(0,9007199254740991)),("until",integer(0,9007199254740991)),("throughId",integer(1,9007199254740991)),("offset",integer(0,1000000)),("limit",integer(1,200))],&[]),
         tool("activity_clear","Request desktop approval to clear currently retained native activity events. Newer events are preserved.",vec![],&[]),
         tool("activity_settings_get","Read native activity retention settings.",vec![],&[]),
-        tool("activity_settings_save","Save native activity retention in days and prune expired events.",vec![("retentionDays",integer(1,3650))],&["retentionDays"]),
+        tool("activity_settings_save","Save Activity retention in days. Shortening the period requires desktop approval because expired events are removed.",vec![("retentionDays",integer(1,3650))],&["retentionDays"]),
     ]
 }
 

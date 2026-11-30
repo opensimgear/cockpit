@@ -240,11 +240,11 @@
     "mcp": "activity_settings_get, activity_settings_save",
     "status": "supported",
     "input": "retentionDays 1..3650",
-    "output": "Saved retention settings",
+    "output": "Saved retention settings or a pending approval proposal",
     "effect": "Persist retention and prune expired events",
-    "guard": "Authenticated loopback MCP; read/write credential scope; mutations require canonical operationId and exact replay arguments (src-tauri/src/mcp_tools/catalogue.rs, mcp_tools.rs).",
+    "guard": "Authenticated write scope and exact replay arguments; shortening requires desktop approval for the captured retention revision.",
     "lifecycle": "Activity settings observation; SQLite persistence across restart",
-    "scenario": "Set retention through MCP and reopen Settings; out-of-range or unknown fields reject. Behavioral source: tests/ui/activity-settings-observation.mjs (not executed by this audit)."
+    "scenario": "Increase retention through MCP; cancel a shortening proposal and verify the native setting and history. Behavioral source: tests/ui/activity-native.mjs."
   },
   {
     "workflow": "Backup list/create/cancel/remove",

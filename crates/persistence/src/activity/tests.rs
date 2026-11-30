@@ -394,7 +394,7 @@ fn initializes_activity_on_existing_current_database_without_losing_records() {
     db.connection()
         .unwrap()
         .execute_batch(
-            "DROP TABLE activity_fts; DROP TABLE activity_identity; DROP TABLE activity_events; DROP TABLE activity_settings;",
+            "DROP TABLE activity_fts; DROP TABLE activity_identity; DROP TABLE activity_events; DROP TABLE activity_settings; DROP TABLE activity_retention_revision;",
         )
         .unwrap();
     let reopened = Database::open(db.path()).unwrap();
@@ -424,7 +424,7 @@ fn passive_existing_open_preserves_core_database_bytes_until_boot_initialization
     db.connection()
         .unwrap()
         .execute_batch(
-            "DROP TABLE activity_fts; DROP TABLE activity_identity; DROP TABLE activity_events; DROP TABLE activity_settings;",
+            "DROP TABLE activity_fts; DROP TABLE activity_identity; DROP TABLE activity_events; DROP TABLE activity_settings; DROP TABLE activity_retention_revision;",
         )
         .unwrap();
     let path = db.path().to_owned();

@@ -16,6 +16,7 @@ pub(crate) enum ApprovalAction {
     DiscoveryApply,
     TagDefinitions,
     ActivityClear,
+    ActivityRetention,
     Integration(IntegrationAction),
     Backup(BackupAction),
 }
@@ -28,6 +29,7 @@ impl ApprovalAction {
             "game_discovery_apply" => Some(Self::DiscoveryApply),
             "game_tag_definitions_save" => Some(Self::TagDefinitions),
             "activity_clear" => Some(Self::ActivityClear),
+            "activity_settings_save" => Some(Self::ActivityRetention),
             "mcp_settings_update" => Some(Self::Integration(IntegrationAction::Listener)),
             "mcp_credential_revoke" => Some(Self::Integration(IntegrationAction::Revoke)),
             "mcp_credential_create" => Some(Self::Integration(IntegrationAction::Create)),
@@ -39,7 +41,7 @@ impl ApprovalAction {
     }
 
     pub(crate) fn is_conditional(self) -> bool {
-        matches!(self, Self::DiscoveryApply | Self::TagDefinitions)
+        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention)
     }
 
     pub(crate) fn tool(self) -> &'static str {
@@ -49,6 +51,7 @@ impl ApprovalAction {
             Self::DiscoveryApply => "game_discovery_apply",
             Self::TagDefinitions => "game_tag_definitions_save",
             Self::ActivityClear => "activity_clear",
+            Self::ActivityRetention => "activity_settings_save",
             Self::Integration(action) => action.tool(),
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
@@ -63,6 +66,7 @@ pub(super) enum TargetEvidence {
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
     ActivityClear,
+    ActivityRetention { days: u32 },
     Integration(IntegrationChange),
     Backup { action: BackupAction, epoch: String },
 }
@@ -125,7 +129,9 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::Integration(_) => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear
+            | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) =>
+                return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
@@ -155,6 +161,21 @@ impl Tools {
         let signature = digest(&json!([tool, args]));
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok(Some((reply, None)));
+        }
+        if matches!(action, ApprovalAction::ActivityRetention) {
+            let days = args["retentionDays"].as_u64().and_then(|days| u32::try_from(days).ok())
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact retention period in days.", false))?;
+            let Some((revision, current)) = manager.mcp_activity_retention_preview(days, authorization)
+                .map_err(|error| super::native_error(&error))? else { return Ok(None); };
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: "activity-retention".into(),
+                revision,
+                evidence: TargetEvidence::ActivityRetention { days },
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            let name = format!("Current retention {current} days\nProposed retention {days} days");
+            return self.submit_approval(client, operation, signature, action, name, proposal).map(Some);
         }
         if matches!(action, ApprovalAction::TagDefinitions) {
             let mut request = select(args, &["tags", "expectedTags"]);
@@ -373,6 +394,9 @@ impl Tools {
             }
             TargetEvidence::ActivityClear => (
                 manager.mcp_approved_activity_clear(proposal.revision, authorization), "activityDeleted",
+            ),
+            TargetEvidence::ActivityRetention { days } => (
+                manager.mcp_approved_activity_retention(days, proposal.revision, authorization), "activitySettings",
             ),
             TargetEvidence::Integration(change) => {
                 return match execute_integration(change, &proposal.target, proposal.revision, proposal.expires) {
