@@ -91,6 +91,13 @@ fn create_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(window) = app
+        .get_webview_window("main")
+        .filter(|_| crate::config_paths::is_portable())
+    {
+        window.set_title(&format!("{} - Portable", window.title()?))?;
+    }
+
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     {
         let builder = tauri_plugin_autostart::Builder::new();

@@ -5,6 +5,18 @@ use std::{
 };
 type Environment<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 const PORTABLE_MARKER: &str = "cockpit.portable";
+fn has_portable_marker(root: &Path) -> bool {
+    root.join(PORTABLE_MARKER).is_file()
+}
+
+pub(crate) fn is_portable() -> bool {
+    std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::parent)
+        .is_some_and(has_portable_marker)
+}
+
 fn system_environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
@@ -84,7 +96,7 @@ fn config_path_in(
     }
     // Release binaries use local data only with the adjacent portable marker.
     // Installed releases retain their platform data directory; cwd is ignored.
-    if let Some(root) = executable_root.filter(|root| root.join(PORTABLE_MARKER).is_file()) {
+    if let Some(root) = executable_root.filter(|root| has_portable_marker(root)) {
         return Ok(root.join("dcs-bios.json"));
     }
     let home = environment("HOME").map(PathBuf::from).unwrap_or_default();
