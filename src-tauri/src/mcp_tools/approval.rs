@@ -19,6 +19,7 @@ pub(crate) enum ApprovalAction {
     CompanionAssign,
     CompanionUnassign,
     CompanionTakeover,
+    CompanionPrune,
     GameRemove,
     GameIntegrationRemove,
     DiscoveryApply,
@@ -42,6 +43,7 @@ impl ApprovalAction {
             "companion_assign" => Some(Self::CompanionAssign),
             "companion_unassign" => Some(Self::CompanionUnassign),
             "companion_takeover" => Some(Self::CompanionTakeover),
+            "companion_prune" => Some(Self::CompanionPrune),
             "game_remove" => Some(Self::GameRemove),
             "game_integration_remove" => Some(Self::GameIntegrationRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
@@ -78,6 +80,7 @@ impl ApprovalAction {
             Self::CompanionAssign => "companion_assign",
             Self::CompanionUnassign => "companion_unassign",
             Self::CompanionTakeover => "companion_takeover",
+            Self::CompanionPrune => "companion_prune",
             Self::GameRemove => "game_remove",
             Self::GameIntegrationRemove => "game_integration_remove",
             Self::DiscoveryApply => "game_discovery_apply",
@@ -101,6 +104,7 @@ pub(super) enum TargetEvidence {
     CompanionRevocation(osg_companion_service::CompanionRevocation),
     CompanionListener(crate::companion_host::ListenerApproval),
     CompanionAssignment { action: ApprovalAction, plan: osg_companion_service::CompanionAssignmentChange },
+    CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
     Game,
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
@@ -158,6 +162,9 @@ impl Tools {
         if action.is_companion_assignment() {
             return self.prepare_companion_assignment(manager, authorization, action, args, client, operation);
         }
+        if matches!(action, ApprovalAction::CompanionPrune) {
+            return self.prepare_companion_prune(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
             return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
         }
@@ -213,7 +220,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard =>
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {

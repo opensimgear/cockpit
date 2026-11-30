@@ -75,6 +75,17 @@ impl HostSnapshotStore for SealedSqliteStore {
         Ok(HostSnapshot{state,content:content.map(|record|record.payload)})
     }
     fn write_host_snapshot(&self,state:&[u8],content:&[u8])->Result<(),String>{
+        self.write_host_snapshot_admitted(state,content,&mut ||Ok(()))
+    }
+    fn write_host_snapshot_admitted(&self,state:&[u8],content:&[u8],admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        self.snapshot_admitted(state,content,None,admit)
+    }
+    fn write_host_prune_admitted(&self,state:&[u8],content:&[u8],references:&BTreeSet<String>,admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        self.snapshot_admitted(state,content,Some(references),admit)
+    }
+}
+impl SealedSqliteStore {
+    fn snapshot_admitted(&self,state:&[u8],content:&[u8],approved_references:Option<&BTreeSet<String>>,admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
         if state.is_empty()||state.len()>STATE_BYTES{return Err("Protected state exceeds budget.".into());}
         let next_hashes=hashes(Some(content))?;
         let mut expected=self.0.revision.lock().map_err(|_|"Protected-store access failed.")?;
@@ -90,18 +101,19 @@ impl HostSnapshotStore for SealedSqliteStore {
         let removed=hashes(previous.as_ref().map(|record|record.payload.as_slice()))?.difference(&next_hashes).cloned().collect::<BTreeSet<_>>();
         // Read current SQL references, never a UI/manager cache. The read
         // dependency is rechecked atomically with archive removal below.
-        let profile_revision=if removed.is_empty(){None}else{
+        let profile_revision=if removed.is_empty()&&approved_references.is_none(){None}else{
             let(revision,references)=profile_references(database)?;
+            if approved_references.is_some_and(|approved|approved!=&references){return Err("Companion prune changed; refresh the approval preview.".into());}
             if !references.is_disjoint(&removed){return Err("Saved profiles still reference this publication. Remove their references before pruning.".into());}
             Some(revision)
         };
         let cipher=self.0.sealer.seal(state)?;
         if cipher.len()>STATE_BYTES{return Err("Protected SQLite state exceeds budget.".into());}
         let checks=profile_revision.map(|expected_revision|RevisionCheck{domain:"profiles",key:"library",expected_revision}).into_iter().collect::<Vec<_>>();
-        let revisions=database.commit_checked(&[
+        let revisions=database.commit_admitted(&[
             Change{domain:"secrets",key:self.key()?,expected_revision:revision,payload:Some(&cipher)},
             Change{domain:"companion",key:"publications",expected_revision:content_revision,payload:Some(content)},
-        ],&checks)?;
+        ],&checks,&[],||admit())?;
         *expected=Some(revisions[0]);*expected_content=Some(revisions[1]);Ok(())
     }
 }

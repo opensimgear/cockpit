@@ -47,6 +47,10 @@ pub(super) fn show(
             "Approve transferring the companion assignment?", "Transfer assignment", "Keep assignment", "Controller instance", "Companion host revision",
             "Cockpit will transfer access to the selected installation and release the current session.",
         ),
+        ApprovalAction::CompanionPrune => (
+            "Approve removing companion publications?", "Remove publications", "Keep publications", "Companion publications", "Companion host revision",
+            "Cockpit will delete all unreferenced publications in this batch and the saved panel heads they represent.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -108,7 +112,7 @@ pub(super) fn show(
         name.lines().take(2).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)

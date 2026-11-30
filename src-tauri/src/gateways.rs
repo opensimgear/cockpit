@@ -1139,6 +1139,9 @@ impl GatewayManager {
         if command == "companion_revoke" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion revocation requires desktop approval.", None);
         }
+        if command == "companion_prune" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP companion pruning requires desktop approval.", None);
+        }
         if matches!(command, "companion_enable" | "companion_disable" | "companion_listener_save" | "companion_server_start" | "companion_server_stop")
             && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion listener settings require desktop approval.", None);

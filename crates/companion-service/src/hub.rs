@@ -39,7 +39,7 @@ mod retirement;
 #[cfg(all(debug_assertions, feature = "reactive-qualification"))]
 #[path = "hub_lease_qualification.rs"]
 pub mod lease_qualification;
-pub use content::SavedPanel;
+pub use content::{SavedPanel,CompanionPrune};
 
 pub const LEASE_MS: u64 = 1500;
 pub const PANEL_PREPARATION_LEASE_MS: u64 = 30_000;

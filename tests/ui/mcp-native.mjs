@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { softwareScenarios } from './mcp-software-scenarios.mjs';
-import { companionScenarios, pairingApprovalScenario } from './mcp-companion-scenarios.mjs';
+import { companionPruneScenario, companionScenarios, pairingApprovalScenario } from './mcp-companion-scenarios.mjs';
 import { uiPreferenceScenarios } from './mcp-ui-preference-scenarios.mjs';
 import { integrationObservation } from './mcp-integration-observation.mjs';
 import { controlParity } from './mcp-control-parity.mjs';
@@ -80,6 +80,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   const revocationApprovalOnly = process.env.OSG_MCP_COMPANION_REVOCATION_ONLY === '1';
   const assignmentApprovalOnly = process.env.OSG_MCP_COMPANION_ASSIGNMENT_ONLY === '1';
   const companionListenerApprovalOnly = process.env.OSG_MCP_COMPANION_LISTENER_APPROVAL_ONLY === '1';
+  const companionPruneApprovalOnly = process.env.OSG_MCP_COMPANION_PRUNE_APPROVAL_ONLY === '1';
   let settings, writer, endpoint, initialCompanionState, initialCompanionCa, fixtureGameId;
   try {
     if(process.env.OSG_MCP_EXPECT_NO_COMPANIONS){
@@ -91,7 +92,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
-    if (assignmentApprovalOnly || companionListenerApprovalOnly || revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+    if (assignmentApprovalOnly || companionListenerApprovalOnly || companionPruneApprovalOnly || revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
       assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
       const storage = await page.invoke('persistence_status');
       assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
@@ -118,6 +119,13 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     assert.ok(writeTools.some(tool => tool.name === 'controller_update'));
     assert.ok(!readTools.some(tool => tool.name === 'controller_update'));
     evidence.tools = { write: writeTools.length, read: readTools.length };
+    if (companionPruneApprovalOnly) {
+      assert.equal(effect('companion_prune')?.default,'destructive');
+      evidence.companionPrune = await companionPruneScenario({page,reader,writer,ok,call,mutation});
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     if (companionListenerApprovalOnly) {
       const before = await ok(reader, 'companion_listener_get');
       assert.equal(before.configuredEnabled, false);

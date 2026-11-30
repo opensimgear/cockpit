@@ -232,6 +232,15 @@ The approved change commits before Cockpit retires the affected sessions.
 The receipt includes any cleanup diagnostic after a successful commit.
 `companion_disconnect` remains available for stopping sessions.
 
+### External companion publication pruning
+
+`companion_prune` requests desktop approval for the exact removal set at
+the observed host snapshot. The decision covers archived publications and
+affected saved panel heads. Poll or cancel with the original operation ID.
+Cockpit checks live assignments, sessions, and saved profile references at
+commit. If the target or its protections change, request a fresh approval.
+The `companionPrune` receipt reports how many publications were removed.
+
 ### External HID recording discard
 
 `controller_hid_record_discard` requests desktop approval for the exact

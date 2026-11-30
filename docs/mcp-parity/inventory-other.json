@@ -144,16 +144,16 @@
   },
   {
     "workflow": "Prune unreferenced immutable panel revisions",
-    "ui": "src/lib/panel-actions.ts removePanelAssignments; panel deletion in CompiledCompanionDesigner.svelte",
-    "native": "src-tauri/src/companion/host/commands.rs; crates/companion-service/src/hub_retirement.rs",
+    "ui": "Native companion archive maintenance; panel designer removes drafts and assignments separately.",
+    "native": "src-tauri/src/profile_companion_retention.rs; src-tauri/src/companion/host/prune.rs; crates/companion-service/src/host_content/prune.rs",
     "mcp": "companion_prune",
     "status": "supported",
     "input": "Exact hashes, panelIds and expectedHostToken",
-    "output": "Retained native revisions/inventory",
+    "output": "Desktop approval state, native removal receipt, and current inventory when available",
     "effect": "Remove unreferenced archives while keeping native/profile references atomically",
-    "guard": "Exact host token; referenced content retained; Authenticated loopback MCP; read/write credential scope; mutations require canonical operationId and exact replay arguments (src-tauri/src/mcp_tools/catalogue.rs, mcp_tools.rs).",
+    "guard": "Exact host token, retained references, and removal set; original requester authority rechecked in the SQLite transaction; trusted desktop approval required.",
     "lifecycle": "operation_status reconciles retained per-client results during current MCP server lifetime; restart requires fresh native state reconciliation.",
-    "scenario": "Prune old unassigned revision, verify active/current-profile revision survives. Behavioral source: tests/ui/mcp-companion-scenarios.mjs (not executed by this audit)."
+    "scenario": "Cancel and replay a pending prune, reject a stale proposal, then approve the exact native removals while retaining referenced publications."
   },
   {
     "workflow": "USB connection, Wi-Fi scan, provisioning and arm lifecycle",

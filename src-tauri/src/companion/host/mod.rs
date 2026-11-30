@@ -428,5 +428,6 @@ mod commands;
 mod pairing_approval;
 mod revocation;
 mod assignment;
+mod prune;
 #[cfg(test)]
 mod tests;

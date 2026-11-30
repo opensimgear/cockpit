@@ -129,7 +129,33 @@ export async function companionScenarios({page,reader,connect,endpoint,ok,call,m
  }finally{
   try{
    if(uploadId)await call(client,'companion_publish_abort',mutation({uploadId})).catch(()=>{});
-   if(client){const state=await ok(client,'companion_inventory');await ok(client,'companion_prune',mutation({expectedHostToken:state.host.snapshotToken,hashes:retained,panelIds:['toggle-native-fixture']}));}
+   if(client){const state=await ok(client,'companion_inventory');await page.native({command:'companion_prune',companion:{expectedHostToken:state.host.snapshotToken,hashes:retained,panelIds:['toggle-native-fixture']}});}
   }finally{await client?.close();await page.invokeMcp('mcp_credential_revoke',{id:credential.credential.id});}
  }
+}
+
+export async function companionPruneScenario({page,reader,writer,ok,call,mutation}) {
+ const publication=JSON.parse(await readFile(new URL('../../crates/companion-service/tests/fixtures/compiled-toggle-publication.json',import.meta.url),'utf8'));
+ const panelIds=['toggle-native-fixture'],hash=publication.publicationHash;
+ const inventory=async()=> (await ok(reader,'companion_inventory')).host;
+ const retained=state=>state.publications.some(row=>row.publicationHash===hash);
+ assert.equal(retained(await inventory()),false,'The prune fixture requires isolated storage.');
+ const bytes=Buffer.from(JSON.stringify(publication));
+ const {uploadId}=await ok(writer,'companion_publish_begin',mutation({size:bytes.length}));
+ for(let offset=0;offset<bytes.length;offset+=8192){
+  await ok(writer,'companion_publish_chunk',mutation({uploadId,offset,base64:bytes.subarray(offset,offset+8192).toString('base64')}));
+ }
+ await ok(writer,'companion_publish_commit',mutation({uploadId,saveAsLatest:false}));
+ const before=await inventory();
+ assert.equal(retained(before),true);
+ const args=mutation({panelIds,hashes:[],expectedHostToken:before.snapshotToken});
+ const pending=await ok(writer,'companion_prune',args);
+ assert.equal(pending.state,'awaiting-approval');
+ assert.deepEqual(await ok(writer,'companion_prune',args),pending);
+ assert.equal((await call(writer,'companion_prune',{...args,confirmed:true})).error.code,'invalid_arguments');
+ assert.equal((await ok(writer,'operation_cancel',{operationId:args.operationId})).state,'cancelled');
+ assert.deepEqual(await inventory(),before);
+ await page.native({command:'companion_prune',companion:{panelIds,hashes:[],expectedHostToken:before.snapshotToken}});
+ assert.equal(retained(await inventory()),false);
+ return {requestedDesktopApproval:true,cancellationPreservedPublication:true,desktopPruneRemovedPublication:true};
 }

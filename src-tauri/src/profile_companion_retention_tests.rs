@@ -130,7 +130,7 @@ fn invalid_browser_pins_or_unreadable_saved_references_never_reach_prune() {
         json!([1]),
         json!(vec![format!("sha256:{}", "a".repeat(64)); 101]),
     ] {
-        assert!(with_saved_references(
+        assert!(with_saved_references::<Value>(
             &healthy,
             &json!({"companion":{"hashes":hashes}}),
             |_| panic!("invalid retention reached native pruning")
@@ -150,7 +150,7 @@ fn invalid_browser_pins_or_unreadable_saved_references_never_reach_prune() {
         directory.path().to_owned(),
     )));
     assert!(
-        with_saved_references(&corrupt, &json!({"companion":{"hashes":[]}}), |_| panic!(
+        with_saved_references::<Value>(&corrupt, &json!({"companion":{"hashes":[]}}), |_| panic!(
             "unknown saved references reached native pruning"
         ))
         .unwrap_err()
@@ -199,7 +199,7 @@ fn too_many_genuine_saved_references_preserve_publications_instead_of_truncating
             .len(),
         128
     );
-    assert!(with_saved_references(
+    assert!(with_saved_references::<Value>(
         &Mutex::new(service),
         &json!({"companion":{"hashes":[]}}),
         |_| panic!("oversized saved reference set reached bounded prune")

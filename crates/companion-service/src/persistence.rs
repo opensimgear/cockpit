@@ -18,6 +18,16 @@ pub struct HostSnapshot {
 pub trait HostSnapshotStore:Send+Sync {
     fn read_host_snapshot(&self)->Result<HostSnapshot,String>;
     fn write_host_snapshot(&self,state:&[u8],content:&[u8])->Result<(),String>;
+    /// Native stores run admission inside the writer transaction immediately
+    /// before commit; simple trusted adapters check before their write.
+    fn write_host_snapshot_admitted(&self,state:&[u8],content:&[u8],admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        admit()?;self.write_host_snapshot(state,content)
+    }
+    /// Bind an approval's SQL reference evidence to the archive transaction.
+    fn write_host_prune_admitted(&self,state:&[u8],content:&[u8],references:&std::collections::BTreeSet<String>,admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        if &self.retained_publications()?!=references{return Err("Companion prune changed; refresh the approval preview.".into());}
+        self.write_host_snapshot_admitted(state,content,admit)
+    }
     fn write_host_record(&self,state:&[u8])->Result<(),String>;
     /// Runs the trusted local admission after SQLite has acquired its writer and
     /// staged the state change, immediately before the transaction commits.

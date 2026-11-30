@@ -2,6 +2,36 @@ use super::{approval::TargetEvidence, operation_ledger::Proposal, *};
 use crate::gateways::McpAuthorization;
 
 impl Tools {
+    pub(super) fn prepare_companion_prune(
+        &self,
+        manager: &GatewayManager,
+        authorization: &McpAuthorization,
+        args: &Value,
+        client: &str,
+        operation: &str,
+    ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+        let action = ApprovalAction::CompanionPrune;
+        let signature = digest(&json!([action.tool(), args]));
+        if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
+            return Ok((reply, None));
+        }
+        let request = Arc::new(json!({
+            "command":action.tool(),"clientId":native_client(client),
+            "companion":select(args, &["expectedHostToken", "panelIds", "hashes"])
+        }));
+        let plan = manager.mcp_companion_prune_preview(&request, authorization)
+            .map_err(|error| native_error(&error))?;
+        let name = plan.summary();
+        let proposal = Proposal {
+            id: uuid::Uuid::new_v4().to_string(),
+            target: "companion-publications".into(),
+            revision: plan.revision(),
+            evidence: TargetEvidence::CompanionPrune { plan, request },
+            expires: Instant::now() + Duration::from_secs(120),
+        };
+        self.submit_approval(client, operation, signature, action, name, proposal)
+    }
+
     pub(super) fn prepare_companion_assignment(
         &self,
         manager: &GatewayManager,

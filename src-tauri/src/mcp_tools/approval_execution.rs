@@ -69,6 +69,10 @@ impl Tools {
                 manager.mcp_approved_companion_assignment(plan, authorization),
                 "companions",
             ),
+            TargetEvidence::CompanionPrune { plan, request } => (
+                manager.mcp_approved_companion_prune(plan, &request, authorization),
+                "companions",
+            ),
             TargetEvidence::Discovery { actions, plan } => {
                 request["command"] = json!("game_discovery_apply");
                 request["scanId"] = json!(proposal.target);

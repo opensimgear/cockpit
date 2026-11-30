@@ -55,3 +55,56 @@ fn routine_assignment_and_credential_edits_guard_but_never_rewrite_the_unchanged
     db.commit(&[Change{domain:"companion",key:"publications",expected_revision:1,payload:Some(&content(&[hash("b")]))}]).unwrap();assert!(owner.write_host_record(b"stale reference").is_err());assert_eq!(db.revision("secrets","companion-host").unwrap(),2);
     assert!(owner.write_host_record(&[]).is_err());assert!(owner.write_host_record(&vec![0;STATE_BYTES+1]).is_err());
 }
+
+#[test]
+fn snapshot_admission_runs_inside_real_sqlite_writer_and_rolls_back_both_records(){
+    let dir=tempfile::tempdir().unwrap();let owner=store(&dir.path().to_path_buf());let archive=content(&[hash("a")]);
+    owner.write_host_snapshot(b"original",&archive).unwrap();let db=owner.database(false).unwrap().unwrap();
+    let before=db.read_many(&[("secrets","companion-host"),("companion","publications")]).unwrap();
+    let mut called=false;
+    let error=owner.write_host_snapshot_admitted(b"must roll back",&content(&[]),&mut ||{
+        called=true;
+        // A second connection cannot acquire the writer while admission runs.
+        assert!(osg_persistence::test_support::hold_writer(db).is_err());
+        Err("approval expired".into())
+    }).unwrap_err();
+    assert!(called);assert!(error.contains("expired"));assert_eq!(db.read_many(&[("secrets","companion-host"),("companion","publications")]).unwrap(),before);
+    owner.write_host_snapshot_admitted(b"approved",&content(&[]),&mut ||Ok(())).unwrap();
+    assert_eq!(store(&dir.path().to_path_buf()).read_host_snapshot().unwrap().state.unwrap().as_slice(),b"approved");
+}
+
+#[test]
+fn prune_storage_rechecks_approved_sql_references_even_when_the_new_reference_is_not_removed(){
+    let dir=tempfile::tempdir().unwrap();let owner=store(&dir.path().to_path_buf());let a=hash("a");let b=hash("b");
+    owner.write_host_snapshot(b"original",&content(&[a,b.clone()])).unwrap();let db=owner.database(false).unwrap().unwrap();
+    let approved=owner.retained_publications().unwrap();
+    let profile=serde_json::to_vec(&json!({"profiles":[{"id":"00000000-0000-4000-8000-000000000001","name":"New reference","revision":1,"companionAssignments":[{"resourceId":"panel","panelId":"stable-panel","publicationHash":b}]}],"localAssignments":{}})).unwrap();
+    db.commit(&[Change{domain:"profiles",key:"library",expected_revision:0,payload:Some(&profile)}]).unwrap();
+    assert!(owner.write_host_prune_admitted(b"stale",&content(&[b.clone()]),&approved,&mut ||Ok(())).unwrap_err().contains("changed"));
+    assert_eq!(db.revision("companion","publications").unwrap(),1);
+    owner.write_host_prune_admitted(b"current",&content(&[b]),&owner.retained_publications().unwrap(),&mut ||Ok(())).unwrap();
+    assert_eq!(db.revision("companion","publications").unwrap(),2);
+}
+
+#[test]
+fn profile_revision_change_after_reference_read_is_rejected_inside_the_writer(){
+    struct HookSealer(Mutex<Option<Box<dyn Fn()+Send>>>);
+    impl NativeSealer for HookSealer {
+        fn available(&self)->Result<(),String>{Ok(())}
+        fn seal(&self,bytes:&[u8])->Result<Vec<u8>,String>{
+            if let Some(callback)=self.0.lock().unwrap().take(){callback();}
+            Sealer.seal(bytes)
+        }
+        fn unseal(&self,bytes:&[u8])->Result<Vec<u8>,String>{Sealer.unseal(bytes)}
+    }
+    let dir=tempfile::tempdir().unwrap();let sealer=Arc::new(HookSealer(Mutex::new(None)));
+    let owner=SealedSqliteStore::with_sealer(dir.path().join("companion-host-state.dpapi"),sealer.clone());
+    let a=hash("a");let b=hash("b");owner.write_host_snapshot(b"original",&content(&[a,b.clone()])).unwrap();
+    let db=owner.database(false).unwrap().unwrap();let approved=owner.retained_publications().unwrap();let changed_db=db.clone();
+    *sealer.0.lock().unwrap()=Some(Box::new(move ||{
+        changed_db.commit(&[Change{domain:"profiles",key:"library",expected_revision:0,payload:Some(b"{\"profiles\":[],\"localAssignments\":{}}")}]).unwrap();
+    }));
+    let mut called=false;
+    assert!(owner.write_host_prune_admitted(b"stale",&content(&[b]),&approved,&mut ||{called=true;Ok(())}).unwrap_err().contains("revision conflict"));
+    assert!(!called);assert_eq!(db.revision("companion","publications").unwrap(),1);assert_eq!(db.revision("secrets","companion-host").unwrap(),1);
+}

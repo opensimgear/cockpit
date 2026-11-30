@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Prune unreferenced immutable panel revisions",
+    "tools": ["companion_prune"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/companion_prune_approval_tests.rs",
+        "anchor": "companion_prune_waits_for_exact_desktop_approval_and_replays_its_receipt"
+      },
+      {
+        "path": "tests/ui/mcp-companion-scenarios.mjs",
+        "anchor": "export async function companionPruneScenario"
+      }
+    ]
+  },
+  {
     "workflow": "Destructive backup restore and restart",
     "tools": ["storage_restore", "storage_restart"],
     "tests": [{

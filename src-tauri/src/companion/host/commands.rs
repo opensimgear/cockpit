@@ -26,6 +26,9 @@ impl Runtime {
         if external && matches!(command, "companion_assign" | "companion_unassign" | "companion_takeover") {
             return Err("MCP companion assignment changes require desktop approval.".into());
         }
+        if external && command == "companion_prune" {
+            return Err("MCP companion pruning requires desktop approval.".into());
+        }
         if command=="companion_game_capture" {
             return Err("Independent game companion capture is retired; edit the unified profile.".into());
         }

@@ -33,6 +33,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionAssignment { .. }) {
         "companion-assignment".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionPrune { .. }) {
+        "companion-publications".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
@@ -57,6 +59,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
                 ApprovalAction::CompanionUnassign => "Companion assignment removal",
                 _ => "Companion assignment transfer",
             },
+        ),
+        TargetEvidence::CompanionPrune { .. } => (
+            ApprovalAction::CompanionPrune, "companions", "Companion publication pruning",
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),

@@ -101,6 +101,6 @@ fn real_native_uploads_are_client_bound_and_validation_uses_the_portal_boundary(
     for (index,chunk) in bytes.chunks(8192).enumerate(){let reply=mutate("companion_publish_chunk",json!({"uploadId":id,"offset":index*8192,"base64":STANDARD.encode(chunk)}),"one");assert_eq!(reply["ok"],true,"{reply}");}
     let saved=mutate("companion_publish_commit",json!({"uploadId":id,"saveAsLatest":true}),"one");assert_eq!(saved["ok"],true,"{saved}");assert_eq!(saved["data"]["selectionCommitted"],true);assert_eq!(saved["data"]["panelSaved"]["publicationHash"],upload["publicationHash"]);
     let token=saved["data"]["host"]["snapshotToken"].clone();let read=tools.call("companion_inventory",json!({}),"two");assert_eq!(read["data"]["host"]["snapshotToken"],token);
-    let stale=mutate("companion_prune",json!({"expectedHostToken":"stale:0","hashes":[],"panelIds":[]}),"one");assert_eq!(stale["error"]["code"],"revision_conflict");
-    let pruned=mutate("companion_prune",json!({"expectedHostToken":token,"hashes":[],"panelIds":[]}),"one");assert_eq!(pruned["ok"],true,"{pruned}");
+    let pruned=mutate("companion_prune",json!({"expectedHostToken":token,"hashes":[],"panelIds":[]}),"one");
+    assert_eq!(pruned["error"]["code"],"approval_required","{pruned}");
 }

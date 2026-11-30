@@ -1,6 +1,10 @@
 //! Public archives and explicit saved heads share the protected host commit.
 use super::*;
 mod selection;
+mod prune;
+pub use prune::CompanionPrune;
+#[cfg(test)]
+mod prune_tests;
 pub(super) const CONTENT_BYTES:usize=80*1024*1024;
 #[derive(Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -80,21 +84,9 @@ impl Hub {
         Ok(result)
     }
     pub(super) fn prune_content(&self,inner:&mut Inner,request:&Value)->Result<Value,String>{
-        let hashes=request["hashes"].as_array().filter(|a|a.len()<=100).ok_or("Invalid panel retention list.")?;
-        let ids=request["panelIds"].as_array().filter(|a|a.len()<=128).ok_or("Invalid panel identity list.")?;
-        let mut managed=BTreeSet::new();for value in ids {managed.insert(value.as_str().filter(|s|id(s)).ok_or("Invalid panel identity.")?.to_owned());}
-        let mut retained=BTreeSet::new();for value in hashes {retained.insert(value.as_str().filter(|s|digest_id(s)).ok_or("Invalid panel retention hash.")?.to_owned());}
-        retained.extend(inner.record.instances.iter().map(|a|a.publication_hash.clone()));
-        retained.extend(inner.record.instances.iter().filter_map(|a|a.ownership.as_ref().map(|owner|owner.baseline_publication_hash.clone())));
-        retained.extend(inner.sessions.values().map(|s|s.token.publication_hash.clone()));
-        if let Some(store)=self.storage.as_ref().and_then(|storage|storage.host_snapshot_store()){retained.extend(store.retained_publications()?);}
-        let remove=inner.publications.iter().filter(|(hash,p)|managed.contains(&p.ui_id)&&!retained.contains(*hash)).map(|(hash,_)|hash.clone()).collect::<Vec<_>>();
-        if remove.is_empty(){return Ok(json!({"removed":0}));}
-        let old_heads=inner.saved_heads.clone();let mut removed=BTreeMap::new();
-        for hash in remove {removed.insert(hash.clone(),inner.publications.remove(&hash).unwrap());}
-        inner.saved_heads.retain(|_,hash|!removed.contains_key(hash));
-        if let Err(error)=self.persist_content(&inner.record,inner){inner.publications.append(&mut removed);inner.saved_heads=old_heads;return Err(error);}
-        Ok(json!({"removed":removed.len()}))
+        let (retained,managed)=prune::protected_arguments(request)?;
+        let remove=self.prune_removals(inner,&retained,&managed)?.0;
+        self.prune_commit(inner,&remove,None,&mut ||Ok(()))
     }
 }
 #[cfg(test)]
