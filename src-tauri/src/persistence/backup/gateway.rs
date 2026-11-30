@@ -15,6 +15,24 @@ impl GatewayManager {
         }
         Ok(())
     }
+    fn check_open_storage(&self, authorization: Option<&McpAuthorization>) -> Result<(), String> {
+        self.check_storage_authorization(authorization)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err("Cockpit is stopped for restore. Restart to continue.".into());
+        }
+        Ok(())
+    }
+
+    fn admit_storage_commit(
+        &self,
+        authorization: Option<&McpAuthorization>,
+    ) -> Result<(std::sync::RwLockReadGuard<'_, ()>, std::sync::MutexGuard<'_, ()>), String> {
+        let policy = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        let commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
+        self.check_open_storage(authorization)?;
+        Ok((policy, commit))
+    }
+
     pub(super) fn storage_request(
         &self,
         request: &Value,
@@ -59,24 +77,15 @@ impl GatewayManager {
                 .as_u64()
                 .ok_or("Provide the exact backup inventory revision.")?;
             match command {
-                "storage_create" => self.storage.create(expected),
+                "storage_create" => self.storage.create_admitted(
+                    expected,
+                    || self.check_open_storage(authorization),
+                    || self.admit_storage_commit(authorization),
+                ),
                 "storage_remove" => self.storage.remove_admitted(
                     request["id"].as_str().ok_or("Choose a saved backup.")?,
                     expected,
-                    || {
-                        let admission = self
-                            .profile_admission
-                            .read()
-                            .unwrap_or_else(|p| p.into_inner());
-                        let commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
-                        self.check_storage_authorization(authorization)?;
-                        if self.closed.load(Ordering::Acquire) {
-                            return Err(
-                                "Cockpit is stopped for restore. Restart to continue.".into()
-                            );
-                        }
-                        Ok((admission, commit))
-                    },
+                    || self.admit_storage_commit(authorization),
                 ),
                 "storage_restore" => {
                     if request["confirmed"] != true {
@@ -297,6 +306,50 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn backup_create_rechecks_shutdown_and_original_authority_before_saving() {
+        use std::time::{Duration, Instant};
+
+        for should_close in [true, false] {
+            let (directory, manager, _, _, client) = approved_fixture();
+            let manager = Arc::new(manager);
+            let mut events = manager.observations.broker()
+                .subscribe("backup-create-admission", "ui", "storage.backups").unwrap();
+            let policy = manager.profile_admission.write().unwrap();
+            let commit = manager.storage_commit.lock().unwrap();
+            let worker = manager.clone();
+            let owner = client.clone();
+            let pending = std::thread::spawn(move || worker.request(json!({
+                "command":"storage_create", "clientId":owner,"expectedRevision":1
+            })));
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                if pending.is_finished() || events.try_recv().unwrap().is_some_and(|event| {
+                    event.payload.is_some_and(|payload| payload["phase"] == "creating")
+                }) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "backup creation did not start");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let error = if should_close {
+                manager.closed.store(true, Ordering::Release);
+                "stopped for restore"
+            } else {
+                manager.set_mcp_authorization_admitted(&client, false);
+                manager.set_mcp_authorization_admitted(&client, true);
+                "authorization was revoked or changed"
+            };
+            drop(commit);
+            drop(policy);
+            let result = pending.join().unwrap();
+            assert_eq!(result["ok"], false, "{result}");
+            assert!(result["error"].as_str().unwrap().to_lowercase().contains(error), "{result}");
+            assert_eq!(manager.storage.status().unwrap()["revision"], 1);
+            assert_eq!(std::fs::read_dir(directory.path().join("backups")).unwrap().count(), 1);
+        }
+    }
+
     #[test]
     fn restore_requires_confirmation_stopped_owner_and_closed_runtime_before_queue() {
         let directory = crate::test_directory();

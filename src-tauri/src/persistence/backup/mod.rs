@@ -129,7 +129,7 @@ impl Runtime {
         }])?;
         Ok(())
     }
-    fn create_locked(&self, expected: u64, before_commit: impl FnOnce() -> Result<(), String>) -> Result<Entry, String> {
+    fn create_locked<G>(&self, expected: u64, before_commit: impl FnOnce() -> Result<G, String>) -> Result<Entry, String> {
         let mut index = self.exact(expected)?;
         if index.entries.len() >= MAX_BACKUPS {
             return Err("Backup storage is full. Remove a backup before creating another.".into());
@@ -146,7 +146,7 @@ impl Runtime {
         }
         builder.create(&directory).map_err(|_| "Cannot reserve backup bundle.")?;
         let result = self.write_bundle(id, &directory).and_then(|entry| {
-            before_commit()?;
+            let _admission = before_commit()?;
             index.entries.insert(0, entry.clone());
             self.save(expected, &index)?;
             Ok(entry)
@@ -200,18 +200,29 @@ impl Runtime {
             manifest_hash: assets::digest(&bytes),
         })
     }
-    pub fn create(&self, expected: u64) -> Result<Value, String> {
+    #[cfg(test)]
+    fn create(&self, expected: u64) -> Result<Value, String> {
+        self.create_admitted(expected, || Ok(()), || Ok(()))
+    }
+
+    pub(crate) fn create_admitted<G>(
+        &self,
+        expected: u64,
+        check: impl FnOnce() -> Result<(), String>,
+        admit: impl FnOnce() -> Result<G, String>,
+    ) -> Result<Value, String> {
         let _lock = self
             .controls
             .lock()
             .map_err(|_| "Backup controls are unavailable.")?;
+        check()?;
         if self.pending()?.is_some() {
             return Err("Restart Cockpit to finish the queued restore first.".into());
         }
         if self.index()?.1.entries.len() >= MAX_BACKUPS - 1 {
             return Err("Remove a backup before creating another; one slot is reserved for restore rollback.".into());
         }
-        self.run_create(expected)
+        self.run_create(expected, admit)
     }
     fn verified(&self, id: &str, expected: u64) -> Result<(PathBuf, Manifest), String> {
         let index = self.exact(expected)?;

@@ -56,13 +56,15 @@ impl Runtime {
 
     // The caller owns controls for the whole creation. Cancellation only uses
     // the short operation lock, including at the durable commit boundary.
-    pub(super) fn run_create(&self, expected: u64) -> Result<Value, String> {
+    pub(super) fn run_create<G>(&self, expected: u64, admit: impl FnOnce() -> Result<G, String>) -> Result<Value, String> {
         *self.creating.lock().unwrap_or_else(|error| error.into_inner()) =
             Some(CreateOperation::new());
         self.publish_observation("creating");
         let result = self.create_locked(expected, || {
+            let admission = admit()?;
             self.creating.lock().unwrap_or_else(|error| error.into_inner())
-                .as_mut().ok_or("Backup operation is unavailable.")?.reserve_commit()
+                .as_mut().ok_or("Backup operation is unavailable.")?.reserve_commit()?;
+            Ok(admission)
         });
         let operation = self.creating.lock().unwrap_or_else(|error| error.into_inner()).take();
         if operation.is_some_and(|operation| operation.phase == Phase::Cancelled) {
