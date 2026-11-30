@@ -400,8 +400,15 @@ can load the model and does not send Cockpit data or execute native tools.
 MCP exposes the same checks through `assistant_ollama_models` and
 `assistant_ollama_probe`. The latter requires write scope.
 
-Ask sends one bounded turn to the specified port on `127.0.0.1` using Ollama's
-native chat endpoint. The turn starts with two profile reads and a discovery
+The connection starts disabled. Enable and save the exact port and model after
+a successful test. A successful test is valid for 10 minutes within the current
+Cockpit process. Saved settings are machine-local and use an exact SQLite revision.
+Changing or disabling the saved connection retires the previous run. Read and save
+the same settings from MCP with `assistant_ollama_settings_get` and
+`assistant_ollama_settings_save`.
+
+Ask uses the enabled saved connection and sends one bounded turn to
+`127.0.0.1` using Ollama's native chat endpoint. The turn starts with two profile reads and a discovery
 tool. Exact discovery advertises the canonical schema on the next request.
 The desktop shows the final response and native operation summaries. Stop
 retires the exact run immediately. An in-flight HTTP read can take until its

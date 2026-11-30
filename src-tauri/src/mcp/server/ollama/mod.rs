@@ -10,6 +10,7 @@ use tauri::Manager;
 use uuid::Uuid;
 
 pub(crate) mod readiness;
+pub(crate) mod settings;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -41,12 +42,21 @@ pub(super) struct Turn {
 }
 
 impl Server {
+    #[cfg(test)]
     fn begin_ollama(&self, request: Uuid) -> Result<AssistantRun, String> {
+        self.begin_ollama_generation(request, 0)
+    }
+
+    fn begin_ollama_generation(
+        &self,
+        request: Uuid,
+        revision: u64,
+    ) -> Result<AssistantRun, String> {
         let mut current = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
         if current.as_ref().is_some_and(|turn| turn.request == request) {
             return Err("This local assistant request was already started.".into());
         }
-        let run = self.start_assistant_run(RunProvider::Embedded, 0)?;
+        let run = self.start_assistant_run(RunProvider::Embedded, revision)?;
         *current = Some(Turn {
             request,
             run: run.clone(),
@@ -68,6 +78,7 @@ impl Server {
         true
     }
 
+    #[cfg(test)]
     async fn ask_ollama(
         self: &Arc<Self>,
         request: Uuid,
@@ -80,10 +91,19 @@ impl Server {
         if port < 1024 || !valid_model(model) {
             return Err("Choose a local Ollama port and model name.".into());
         }
-        if prompt.is_empty() || prompt.len() > 8192 {
-            return Err("Enter a prompt of up to 8,192 bytes.".into());
-        }
+        validate_prompt(prompt)?;
         let run = self.begin_ollama(request)?;
+        self.finish_ollama(run, request, port, model, prompt).await
+    }
+
+    async fn finish_ollama(
+        self: &Arc<Self>,
+        run: AssistantRun,
+        request: Uuid,
+        port: u16,
+        model: &str,
+        prompt: &str,
+    ) -> Result<Answer, String> {
         let mut answer = Answer::default();
         let result = self
             .run_ollama(&run, port, model, prompt, &mut answer)
@@ -308,6 +328,13 @@ fn valid_model(model: &str) -> bool {
     !model.is_empty() && model.len() <= 128 && !model.chars().any(char::is_control)
 }
 
+fn validate_prompt(prompt: &str) -> Result<(), String> {
+    if prompt.is_empty() || prompt.len() > 8192 {
+        return Err("Enter a prompt of up to 8,192 bytes.".into());
+    }
+    Ok(())
+}
+
 fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == "main"
         && window.url().ok().is_some_and(|url| {
@@ -325,14 +352,21 @@ pub async fn mcp_ollama_ask(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Server>>,
     request_id: Uuid,
-    port: u16,
-    model: String,
+    expected_revision: u64,
     prompt: String,
 ) -> Result<Answer, String> {
     require_local(&window)?;
-    state
-        .inner()
-        .ask_ollama(request_id, port, &model, &prompt)
+    let server = state.inner().clone();
+    let prompt = prompt.trim();
+    validate_prompt(prompt)?;
+    let setup = server.clone();
+    let (run, settings) = tauri::async_runtime::spawn_blocking(move || {
+        setup.begin_saved_ollama(request_id, expected_revision)
+    })
+    .await
+    .map_err(|_| "The Ollama settings worker stopped.")??;
+    server
+        .finish_ollama(run, request_id, settings.port, &settings.model, prompt)
         .await
 }
 

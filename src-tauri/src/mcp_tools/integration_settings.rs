@@ -1,6 +1,19 @@
 //! Read-only inspection of the same running server shown in desktop settings.
 use super::*;
 impl Tools {
+    pub(super) fn ollama_configuration<Guard>(&self, name: &str, args: &Value, authorize: impl FnOnce() -> Result<Guard, String>) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
+        let result = if name == "assistant_ollama_settings_get" {
+            server.ollama_settings()
+        } else {
+            let settings = serde_json::from_value(select(args, &["expectedRevision","enabled","port","model"]))
+                .map_err(|_| failure("invalid_arguments", "Invalid Ollama settings.", false))?;
+            server.save_ollama_settings(settings, authorize)
+        };
+        result.map(|snapshot| json!(snapshot)).map_err(|error| failure("provider_settings_failed", &error, false))
+    }
+
     pub(super) fn ollama_diagnostic(&self, name: &str, args: &Value) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;

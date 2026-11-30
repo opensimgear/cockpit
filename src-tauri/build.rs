@@ -86,6 +86,8 @@ fn main() {
             "mcp_ollama_stop",
             "mcp_ollama_models",
             "mcp_ollama_probe",
+            "mcp_ollama_settings_get",
+            "mcp_ollama_settings_save",
             "profile_activation_window_open",
             "profile_activation_window_update",
             "profile_activation_window_state",

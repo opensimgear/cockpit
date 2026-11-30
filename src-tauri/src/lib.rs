@@ -441,6 +441,8 @@ pub fn run() {
             mcp::ollama::mcp_ollama_stop,
             mcp::ollama::readiness::mcp_ollama_models,
             mcp::ollama::readiness::mcp_ollama_probe,
+            mcp::ollama::settings::mcp_ollama_settings_get,
+            mcp::ollama::settings::mcp_ollama_settings_save,
             profile_activation_window::profile_activation_window_open,
             profile_activation_window::profile_activation_window_update,
             profile_activation_window::profile_activation_window_state,

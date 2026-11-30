@@ -1,11 +1,21 @@
 use super::{require_local, stream, valid_model, Arc, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{io::Read, time::Duration};
+use std::{
+    io::Read,
+    time::{Duration, Instant},
+};
 
 const MAX_MODEL_LIST_BYTES: usize = 512 * 1024;
 const MAX_MODELS: usize = 256;
 const CHECK_TOOL: &str = "cockpit_connection_check";
+const PROBE_VALIDITY: Duration = Duration::from_secs(600);
+
+pub(in crate::mcp) struct Verified {
+    pub(super) port: u16,
+    pub(super) model: String,
+    pub(super) verified_at: Instant,
+}
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ModelList {
@@ -52,10 +62,11 @@ impl Server {
         if !valid_model(model) {
             return Err("Choose an Ollama model name.".into());
         }
-        let _check = self
+        let mut check = self
             .ollama_readiness
             .try_lock()
             .map_err(|_| "An Ollama connection check is already running.")?;
+        *check = None;
         let reply = stream::probe_exchange(
             port,
             json!({
@@ -73,9 +84,26 @@ impl Server {
         )?;
         match reply.tool_calls.as_slice() {
             [call] if call.function.name == CHECK_TOOL && call.function.arguments.is_empty() => {
+                *check = Some(Verified { port, model: model.into(), verified_at: Instant::now() });
                 Ok(ModelProbe { model: model.into(), streaming: true, tools: true })
             }
             _ => Err("The model did not return the expected streaming tool call. Choose a tool-capable Ollama model and run the test again.".into())
+        }
+    }
+
+    pub(super) fn require_ollama_probe(&self, port: u16, model: &str) -> Result<(), String> {
+        let check = self
+            .ollama_readiness
+            .try_lock()
+            .map_err(|_| "Wait for the Ollama connection check to finish.")?;
+        if check.as_ref().is_some_and(|proof| {
+            proof.port == port
+                && proof.model == model
+                && proof.verified_at.elapsed() <= PROBE_VALIDITY
+        }) {
+            Ok(())
+        } else {
+            Err("Test this Ollama model and port before saving.".into())
         }
     }
 }

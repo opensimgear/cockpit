@@ -61,7 +61,10 @@ impl Server {
         let Invocation { name, arguments } = invocation;
         if !self.manager.mcp_runtime_open()
             && mcp_tools::is_mutation(&name)
-            && !matches!(name.as_str(), "storage_restore" | "storage_restart" | "operation_cancel")
+            && !matches!(
+                name.as_str(),
+                "storage_restore" | "storage_restart" | "operation_cancel"
+            )
         {
             return mcp_tools::runtime_stopped();
         }
@@ -72,7 +75,16 @@ impl Server {
             .then(|| arguments["operationId"].as_str().map(str::to_owned))
             .flatten();
         let client = caller.client_key();
-        let reply = self.tools.call(&name, arguments, &client);
+        let reply = self
+            .tools
+            .call_with_authority(&name, arguments, &client, || {
+                let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                self.refresh_credentials(&mut state)?;
+                if !state.permits(&caller, true) {
+                    return Err("The requester can no longer change assistant settings.".into());
+                }
+                Ok(state)
+            });
         if let Some(operation) =
             cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled")
         {

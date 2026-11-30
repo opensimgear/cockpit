@@ -21,6 +21,8 @@
     "allow-mcp-ollama-stop",
     "allow-mcp-ollama-models",
     "allow-mcp-ollama-probe",
+    "allow-mcp-ollama-settings-get",
+    "allow-mcp-ollama-settings-save",
     "allow-profile-activation-window-open",
     "allow-profile-activation-window-update",
     "allow-profile-activation-window-state",

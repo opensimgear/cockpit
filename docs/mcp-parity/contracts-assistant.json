@@ -47,5 +47,19 @@
       {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_models"},
       {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_probe"}
     ]
+  },
+  {
+    "workflow": "Save and disable the Ollama connection",
+    "tools": ["assistant_ollama_settings_get", "assistant_ollama_settings_save"],
+    "tests": [
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"assert.deepEqual(readSettings.structuredContent.data, savedSettings)"},
+      {"path":"src-tauri/src/mcp/server/ollama/settings_tests.rs","anchor":"ollama_settings_persist_and_bind_turns_to_a_verified_revision"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void saveSettings(); }}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void reloadSettings(); }}"},
+      {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_get"},
+      {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_save"}
+    ]
   }
 ]

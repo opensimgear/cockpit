@@ -116,12 +116,22 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await until(() => page.evaluate("!!document.querySelector('#settings-tab-ai')"));
     await click('#settings-tab-ai');
     const panel = '[aria-label="Local assistant"]';
+    await until(() => page.evaluate("document.querySelector('#local-assistant-enabled')?.disabled === false"));
+    const defaults = await invoke('mcp_ollama_settings_get');
+    assert.deepEqual(defaults, { revision: 0, settings: { enabled: false, port: 11434, model: '' } });
+    await click('#local-assistant-enabled');
     await input(`${panel} input[type=number]`, String(fixture.address().port));
     await click('#local-assistant-find-models');
     await until(() => page.evaluate("!!document.querySelector('#local-assistant-discovered-models option[value=fixture-model]')"));
     await input('#local-assistant-discovered-models', 'fixture-model', 'change');
     await click('#local-assistant-test-model');
     await until(() => page.evaluate("document.querySelector('#local-assistant-model-test-result')?.textContent.includes('fixture-model is ready')"));
+    await click('#local-assistant-save');
+    const savedSettings = await until(() => invoke('mcp_ollama_settings_get'), value => value.revision === 1);
+    assert.deepEqual(savedSettings.settings, { enabled: true, port: fixture.address().port, model: 'fixture-model' });
+    await click('#settings-tab-general');
+    await click('#settings-tab-ai');
+    await until(() => page.evaluate("document.querySelector('#local-assistant-enabled')?.checked && document.querySelector('#local-assistant-model')?.value === 'fixture-model'"));
     assert.equal(modelLists, 1);
     assert.equal(modelProbes, 1);
     const credentials = {};
@@ -152,6 +162,17 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     assert.deepEqual(probeViaMcp.structuredContent.data, { model: 'fixture-model', streaming: true, tools: true });
     assert.equal(modelLists, 2);
     assert.equal(modelProbes, 2);
+    const readSettings = await reader.callTool({ name: 'assistant_ollama_settings_get', arguments: {} });
+    assert.deepEqual(readSettings.structuredContent.data, savedSettings);
+    const settingsChange = { ...savedSettings.settings, expectedRevision: savedSettings.revision };
+    const writeSettings = (client, changes) => client.callTool({
+      name: 'assistant_ollama_settings_save',
+      arguments: { ...settingsChange, operationId: randomUUID(), ...changes },
+    });
+    await assert.rejects(() => writeSettings(reader, { enabled: false }), /does not permit changes/i);
+    const untested = await writeSettings(writer, { model: 'untested' });
+    assert.match(untested.structuredContent.error.message, /Test this Ollama model and port/);
+    assert.deepEqual(await invoke('mcp_ollama_settings_get'), savedSettings);
     await input(`${panel} textarea`, 'Create a profile');
     await askReady();
     await click('#local-assistant-ask');
@@ -178,6 +199,11 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     assert.equal((await profiles()).some(profile => profile.name === lateName), false);
     assert.equal(requests, 5);
     assert.ifError(fixtureError);
+    const disabled = await writeSettings(writer, { enabled: false });
+    assert.equal(disabled.structuredContent.data.revision, 2);
+    assert.equal(disabled.structuredContent.data.settings.enabled, false);
+    await assert.rejects(() => invoke('mcp_ollama_ask', { requestId: randomUUID(), expectedRevision: 1, prompt: 'This must not run' }), /Enable the local assistant/);
+    assert.equal(requests, 5);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

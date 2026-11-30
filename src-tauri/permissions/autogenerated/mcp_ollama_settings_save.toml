@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-ollama-settings-save"
+description = "Enables the mcp_ollama_settings_save command without any pre-configured scope."
+commands.allow = ["mcp_ollama_settings_save"]
+
+[[permission]]
+identifier = "deny-mcp-ollama-settings-save"
+description = "Denies the mcp_ollama_settings_save command without any pre-configured scope."
+commands.deny = ["mcp_ollama_settings_save"]

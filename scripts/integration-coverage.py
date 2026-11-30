@@ -60,6 +60,7 @@ def main():
                          'mcp/server/approval_review.rs', 'mcp/server/provider.rs',
                          'mcp/server/ollama/mod.rs', 'mcp/server/ollama/stream.rs',
                          'mcp/server/ollama/readiness.rs',
+                         'mcp/server/ollama/settings.rs',
                          'mcp_tools/operation_ledger.rs', 'mcp_tools/operation_ledger/assistant.rs',
                          'mcp_tools/operation_ledger/admission.rs',
                          'mcp_tools/approval_journal.rs'])

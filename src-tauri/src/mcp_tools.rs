@@ -156,6 +156,9 @@ impl Tools {
     /// The caller authenticates the connection and provides a stable, native
     /// client identity. Session IDs are deliberately not a mutation authority.
     pub fn call(&self, name: &str, args: Value, client: &str) -> Value {
+        self.call_with_authority(name, args, client, || Err::<(), _>("The requester cannot change assistant settings.".into()))
+    }
+    pub(crate) fn call_with_authority<Guard>(&self, name: &str, args: Value, client: &str, authorize: impl FnOnce() -> Result<Guard, String>) -> Value {
         let effect = match Self::validate_call(name, &args, client) {
             Ok(effect) => effect,
             Err(error) => return error,
@@ -174,7 +177,7 @@ impl Tools {
         if effect != effects::Effect::Read && !requires_write_scope {
             return failure("policy_unavailable", "The tool's effect requires write scope.", false);
         }
-        self.run(name, args, client, requires_write_scope)
+        self.run(name, args, client, requires_write_scope, authorize)
     }
 
     fn validate_call(name: &str, args: &Value, client: &str) -> Result<effects::Effect, Value> {
@@ -185,10 +188,10 @@ impl Tools {
                 false,
             ));
         }
-        if name == "assistant_ollama_probe" && client.starts_with(ASSISTANT_RUN_PREFIX) {
+        if matches!(name, "assistant_ollama_probe" | "assistant_ollama_settings_save") && client.starts_with(ASSISTANT_RUN_PREFIX) {
             return Err(failure(
                 "access_denied",
-                "Start a model test from Cockpit settings or an authenticated MCP client.",
+                "Manage the Ollama connection from Cockpit settings or an authenticated MCP client.",
                 false,
             ));
         }
@@ -227,7 +230,7 @@ impl Tools {
         })
     }
 
-    fn run(&self, name: &str, args: Value, client: &str, requires_write_scope: bool) -> Value {
+    fn run<Guard>(&self, name: &str, args: Value, client: &str, requires_write_scope: bool, authorize: impl FnOnce() -> Result<Guard, String>) -> Value {
         let mutation = requires_write_scope && !definitions::is_streaming(name);
         let operation = args["operationId"].as_str().unwrap_or("");
         if mutation {
@@ -256,7 +259,7 @@ impl Tools {
             }
         }
         let execute = || {
-            let result = match self.dispatch(name, &args, client) {
+            let result = match self.dispatch(name, &args, client, authorize) {
                 Ok(data) => json!({"ok":true,"data":data}),
                 Err(error) => error,
             };
@@ -318,7 +321,7 @@ impl Tools {
         request["clientId"] = json!(native_client(client));
         native_result(self.backend.guarded(request, owner.clone()), section)
     }
-    fn dispatch(&self, name: &str, args: &Value, client: &str) -> Result<Value, Value> {
+    fn dispatch<Guard>(&self, name: &str, args: &Value, client: &str, authorize: impl FnOnce() -> Result<Guard, String>) -> Result<Value, Value> {
         if name.starts_with("controller_hid_") { hid_read::validate_args(args)?; }
         let selected = |keys: &[&str]| select(args, keys);
         let forward = |command: &str, keys: &[&str], section: Option<&str>| {
@@ -371,6 +374,7 @@ impl Tools {
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
             "mcp_settings_get" => self.integration_status(),
             "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
+            "assistant_ollama_settings_get" | "assistant_ollama_settings_save" => self.ollama_configuration(name, args, authorize),
             "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),

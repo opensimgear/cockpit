@@ -154,6 +154,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("companions_list","List retained companion resources with exact identities and connection state from the native inventory.",page(),&[]),
         tool("mcp_settings_get","Read this running Cockpit MCP server's public configuration, credential metadata and exact settingsRevision. Bearer tokens and hashes are excluded.",vec![],&[]),
         tool("assistant_ollama_models","List model names from the Ollama service on the specified loopback port.",vec![("port",integer(1024,65535))],&["port"]),
+        tool("assistant_ollama_settings_get","Read saved machine-local Ollama enablement, port, model and settings revision.",vec![],&[]),
+        tool("assistant_ollama_settings_save","Save Ollama enablement, port and model at the exact revision. Test a new enabled connection with assistant_ollama_probe before saving. Changing settings stops the old assistant turn.",vec![("expectedRevision",integer(0,9007199254740991)),("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("model",json!({"type":"string","maxLength":128}))],&["expectedRevision","enabled","port","model"]),
         tool("assistant_ollama_probe","Verify one Ollama model using a synthetic streaming tool call. This may load the model. The probe sends no Cockpit context and cannot execute Cockpit tools.",vec![("port",integer(1024,65535)),("model",string(128))],&["port","model"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
@@ -257,6 +259,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "widget_save"
                 | "mcp_settings_update"
                 | "assistant_ollama_probe"
+                | "assistant_ollama_settings_save"
                 | "mcp_credential_create"
                 | "mcp_credential_rotate"
                 | "mcp_credential_revoke"
