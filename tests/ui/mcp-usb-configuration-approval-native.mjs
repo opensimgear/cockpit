@@ -6,7 +6,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 
-test('running Cockpit sends MCP USB reset and discard through native approval preview', {
+test('running Cockpit previews MCP USB and CAN reset and discard through native approval', {
   skip:process.env.OSG_MCP_USB_CONFIGURATION_APPROVAL !== '1',
   timeout:60000,
 }, async () => {
@@ -51,6 +51,18 @@ test('running Cockpit sends MCP USB reset and discard through native approval pr
       assert.notEqual(absent.error.code,'approval_required');
       assert.equal((await call('operation_status',{operationId})).error.code,'operation_unknown');
       assert.equal((await call(tool.name,{...args,confirmed:true})).error.code,'invalid_arguments');
+    }
+    const gatewayTool = (await client.listTools()).tools.find(item=>item.name==='gateway_config_change');
+    assert.match(gatewayTool.description,/desktop approval/);
+    for (const action of ['reset','discard']) {
+      const operationId = randomUUID();
+      const args = {gatewayId:`stm32:${randomUUID().replaceAll('-','').slice(0,24)}`,
+        moduleId:randomUUID().replaceAll('-',''),action,expectedActiveOwner:null,operationId};
+      const absentGateway = await call(gatewayTool.name,args);
+      assert.equal(absentGateway.error.code,'revision_conflict');
+      assert.match(absentGateway.error.message,/gateway session/);
+      assert.equal((await call('operation_status',{operationId})).error.code,'operation_unknown');
+      assert.equal((await call(gatewayTool.name,{...args,confirmed:true})).error.code,'invalid_arguments');
     }
   } finally {
     await client.close().catch(()=>{});

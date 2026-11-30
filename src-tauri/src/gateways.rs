@@ -24,6 +24,7 @@ mod companion_listener_approval;
 mod companion_assignment_approval;
 mod hid_recording_approval;
 mod usb_configuration_approval;
+mod can_configuration_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -86,6 +87,12 @@ trait Adapter: Send + Sync {
     fn cached_state(&self) -> Value { empty_state() }
     fn try_cached_state(&self) -> Option<Value> { None }
     fn configuration_claims(&self) -> Vec<crate::module_configuration_routes::WriterPin> { vec![] }
+    fn prepare_can_configuration(&self, _module: &str, _requester: &str, _reset: bool) -> Result<crate::stm32::CanConfigurationApproval, String> {
+        Err("This gateway does not support native CAN configuration approval.".into())
+    }
+    fn apply_can_configuration(&self, _plan: &crate::stm32::CanConfigurationApproval, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
+        Err("This gateway does not support native CAN configuration approval.".into())
+    }
     fn shutdown(&self);
 }
 impl Adapter for PicoService {
@@ -105,6 +112,12 @@ impl Adapter for PicoService {
     }
 }
 impl Adapter for Stm32Service {
+    fn prepare_can_configuration(&self, module: &str, requester: &str, reset: bool) -> Result<crate::stm32::CanConfigurationApproval, String> {
+        self.prepare_configuration_approval(module, requester, reset)
+    }
+    fn apply_can_configuration(&self, plan: &crate::stm32::CanConfigurationApproval, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
+        self.apply_configuration_approval(plan, admit)
+    }
     fn watch_publication(&self, wake: &Arc<osg_streams::NativeWake>) {
         Stm32Service::watch_publication(self, wake);
     }
@@ -1163,6 +1176,11 @@ impl GatewayManager {
             && (passive_profile_reads || native_authorization.is_some())
         {
             return self.error("MCP USB configuration reset and discard require desktop approval.", None);
+        }
+        if matches!(command, "config_reset" | "config_discard")
+            && (passive_profile_reads || native_authorization.is_some())
+        {
+            return self.error("MCP CAN configuration reset and discard require desktop approval.", None);
         }
         if command == "can_input_inspect" {
             let result = (|| -> Result<Value, String> {

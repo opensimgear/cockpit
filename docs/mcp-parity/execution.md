@@ -260,6 +260,16 @@ or cancel. Reset loads build defaults into the draft. Apply and save are
 separate native commands. If the module drops the reply, read the current
 draft to reconcile the uncertain result.
 
+### External CAN configuration drafts
+
+The `reset` and `discard` actions of `gateway_config_change` request desktop
+approval for a specific module on the selected CAN gateway. The native worker
+checks the same route, setup claim, configuration revision and exact draft
+before sending the guarded command. Use the original operation ID to poll or
+cancel. Protected changes require firmware that supports configuration revision
+guards. An uncertain reply calls for native readback of the draft and applied
+settings.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

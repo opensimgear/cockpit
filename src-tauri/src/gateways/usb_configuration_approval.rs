@@ -22,7 +22,7 @@ impl GatewayManager {
             .configuration_gate
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        self.check_usb_configuration_authority(owner, authorization)?;
+        self.check_module_configuration_authority(owner, authorization)?;
         if reset {
             self.check_usb_reset_route(&self.module_usb.snapshots(), &route.module_id)?;
         }
@@ -54,7 +54,7 @@ impl GatewayManager {
                 .storage_commit
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
-            self.check_usb_configuration_authority(owner, &authorization)?;
+            self.check_module_configuration_authority(owner, &authorization)?;
             let manager = Arc::downgrade(self);
             let module_id = plan.route().module_id.clone();
             let reset = plan.reset();
@@ -77,13 +77,13 @@ impl GatewayManager {
         }
     }
 
-    fn check_usb_configuration_authority(
+    pub(super) fn check_module_configuration_authority(
         &self,
         owner: &Option<RunOwner>,
         authorization: &McpAuthorization,
     ) -> Result<(), String> {
         if self.closed.load(Ordering::Acquire) || authorization.epoch.is_none() {
-            return Err("USB configuration approval requires an active Cockpit and registered MCP authorization.".into());
+            return Err("Module configuration approval requires an active Cockpit and registered MCP authorization.".into());
         }
         self.check_mcp_authorization(Some(authorization))?;
         let session = self

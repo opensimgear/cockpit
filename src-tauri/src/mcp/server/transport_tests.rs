@@ -179,6 +179,8 @@ mod companion_assignment_approval_tests;
 mod companion_prune_approval_tests;
 #[path = "usb_configuration_approval_tests.rs"]
 mod usb_configuration_approval_tests;
+#[path = "can_configuration_approval_tests.rs"]
+mod can_configuration_approval_tests;
 #[cfg(windows)]
 #[path = "companion_listener_approval_tests.rs"]
 mod companion_listener_approval_tests;

@@ -115,6 +115,14 @@ pub(super) fn show(
             "Approve discarding the USB module draft?", "Discard draft", "Keep draft", "USB module", "Configuration generation",
             "Cockpit will discard the draft on this module and restore the applied settings in its place.",
         ),
+        ApprovalAction::CanConfiguration { reset: true } => (
+            "Approve loading CAN module defaults?", "Load defaults", "Keep draft", "CAN module", "Configuration revision",
+            "Cockpit will replace the current module draft with build defaults. Apply and save are separate actions.",
+        ),
+        ApprovalAction::CanConfiguration { reset: false } => (
+            "Approve discarding the CAN module draft?", "Discard draft", "Keep draft", "CAN module", "Configuration revision",
+            "Cockpit will discard the draft on this module and restore the applied settings in its place.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {

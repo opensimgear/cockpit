@@ -52,10 +52,14 @@ MODULE_TEST_SOURCES = {
     "profile_session/game_publication": ["profile_session/game_publication_tests"],
 }
 MODULES.extend(["system_inventory", "system_inventory_associations",
-                "module_usb/configuration_approval", "module_usb_fleet/configuration_approval"])
+                "module_usb/configuration_approval", "module_usb_fleet/configuration_approval",
+                "stm32/configuration_approval"])
 MODULE_TEST_SOURCES["module_usb/configuration_approval"] = ["module_usb/configuration_approval_tests"]
 MODULE_TEST_SOURCES["module_usb_fleet/configuration_approval"] = ["module_usb_fleet_tests"]
+MODULE_TEST_SOURCES["stm32/configuration_approval"] = ["stm32/configuration_approval_tests"]
 TEST_FILTERS.append("system_inventory")
+TEST_FILTERS.append("mcp::transport_tests::companion_prune_approval_tests")
+TEST_FILTERS.append("stm32::tests::configuration_approval_tests")
 
 
 def notification_modules(os_name, platform):

@@ -51,6 +51,7 @@ mod retired_recovery_approval;
 mod companion_approvals;
 mod hid_recording_approval;
 mod usb_configuration_approval;
+mod can_configuration_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -185,7 +186,7 @@ impl Tools {
         if name == "companion_listener_save" {
             host_settings::validate_listener_arguments(args)?;
         }
-        if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::UsbConfiguration { .. }))
+        if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. }))
             && args.get("config").is_some()
         {
             return Err(failure("invalid_arguments", "Only apply or apply_save accepts a module config.", false));
@@ -604,8 +605,9 @@ impl Tools {
                     "apply" => "config_apply",
                     "apply_save" => "config_apply_save",
                     "save" => "config_save",
-                    "discard" => "config_discard",
-                    "reset" => "config_reset",
+                    "discard" | "reset" => return Err(failure(
+                        "approval_required", "CAN configuration reset and discard require a trusted desktop decision.", false,
+                    )),
                     _ => unreachable!(),
                 };
                 if matches!(command, "config_apply" | "config_apply_save")
@@ -932,7 +934,8 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
 }
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
-    let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN) {
+    let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)
+        || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {
         "access_denied"

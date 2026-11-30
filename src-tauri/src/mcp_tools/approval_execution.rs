@@ -134,6 +134,13 @@ impl Tools {
                 manager.mcp_approved_usb_configuration(&plan, &owner, authorization),
                 "moduleUsb",
             ),
+            TargetEvidence::CanConfiguration { gateway, plan, owner } => {
+                let response = manager.mcp_approved_can_configuration(&gateway, &plan, &owner, authorization);
+                return match native_result(response, None) {
+                    Ok(state) => json!({"ok":true,"data":state}),
+                    Err(error) => error,
+                };
+            }
         };
         match native_result(response, Some(section)) {
             Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),

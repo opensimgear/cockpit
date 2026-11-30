@@ -40,6 +40,8 @@ pub(crate) mod publication_feed;
 pub(crate) use publication_feed::{PublicationFence, PUBLICATION_EVIDENCE_CHANGED};
 pub(crate) mod workspace;
 mod inventory_service;
+mod configuration_approval;
+pub(crate) use configuration_approval::{CanConfigurationApproval, CAN_CONFIGURATION_OUTCOME_UNCERTAIN};
 #[cfg(test)]
 #[path = "stm32/pico_inventory_tests.rs"]
 mod pico_inventory_tests;
@@ -538,6 +540,7 @@ fn empty_state() -> Value {
         "needsApply":false,"reconnecting":false,"modules":[],"port":null,"ports":[],"maxModules":10})
 }
 struct Claim {
+    incarnation: Arc<()>,
     client: String,
     seen: Instant,
     node: u64,
@@ -2144,6 +2147,7 @@ impl Gateway {
                     .find(|m| m["id"] == module_id && m["online"] == true)
                     .ok_or("Reconnect the module before starting a session.")?;
                 let claim = Claim {
+                    incarnation: Arc::new(()),
                     client: client.into(),
                     seen: Instant::now(),
                     node: module["node"].as_u64().unwrap(),
@@ -2231,6 +2235,7 @@ impl Gateway {
                             self.claims.insert(
                                 module_id,
                                 Claim {
+                                    incarnation: Arc::new(()),
                                     client: client.into(),
                                     seen: Instant::now(),
                                     node: module["node"].as_u64().unwrap(),
@@ -2267,6 +2272,8 @@ enum Message {
     OwnershipChanged,
     Request(Value, mpsc::Sender<Value>),
     Publication(PublicationRequest,mpsc::Sender<Result<PublicationReply,String>>),
+    PrepareConfiguration(String,String,bool,mpsc::Sender<Result<CanConfigurationApproval,String>>),
+    ApplyConfiguration(CanConfigurationApproval,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
     Shutdown,
 }
@@ -2405,6 +2412,16 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
+                        Ok(Message::PrepareConfiguration(module,requester,reset,response)) => {
+                            let result=gateway.configuration_approval(&module,&requester,reset);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
+                        Ok(Message::ApplyConfiguration(plan,admit,response)) => {
+                            let result=gateway.apply_configuration_approval(&plan,admit);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
                         Ok(Message::RenewWorkspace(client, response)) => {
                             let result = gateway.renew_workspace(&client);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
@@ -2422,6 +2439,8 @@ impl Stm32Service {
                     match message {
                         Message::Request(_,response)=>{let _=response.send(json!({"ok":false,"error":CLOSED,"state":gateway.decorated(None)}));}
                         Message::Publication(_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::PrepareConfiguration(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::ApplyConfiguration(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged=>{}
                     }
@@ -2479,6 +2498,7 @@ impl Drop for Stm32Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod configuration_approval_tests { include!("stm32/configuration_approval_tests.rs"); }
     mod workspace_tests { include!("stm32/workspace_tests.rs"); }
     mod recovery_transport {
         include!("profile_recovery_transport_stm32_tests.rs");
@@ -2918,6 +2938,9 @@ mod tests {
         restart_on_register: bool,
         new_path: Option<String>,
         config_read_failures: usize,
+        approval_config: Option<Value>,
+        approval_active_name: Option<String>,
+        approval_outer_error: Option<&'static str>,
         config_route_not_ready: usize,
         config_restart: bool,
         drop_config_ack: bool,
@@ -3147,6 +3170,32 @@ mod tests {
                     "snapshot" | "save" => {}
                     "config" => {
                         assert_eq!(tokens[4], MODULE);
+                        if let Some(mut config) = context.approval_config.clone() {
+                            let child = tokens[6];
+                            if child == "if_revision" {
+                                if context.drop_config_ack { context.drop_config_ack=false; return Ok(bytes.len()); }
+                                if tokens[7].parse::<u64>().unwrap() != config["revision"].as_u64().unwrap() {
+                                    error=Some("revision_changed");
+                                } else {
+                                    assert!(matches!(tokens[8],"reset"|"discard"));
+                                    config["revision"]=json!(config["revision"].as_u64().unwrap()+1);
+                                    config["dirty"]=json!(false);
+                                    context.approval_config=Some(config.clone());
+                                }
+                            } else if child == "release" {
+                                config["owner"]=json!(0);context.approval_config=Some(config.clone());
+                            } else if child == "get_active" {
+                                config["view"]=json!("active");config["dirty"]=json!(false);
+                                config["config"]["name"]=json!(context.approval_active_name.as_deref().unwrap_or("Active pedals"));
+                            } else { assert!(matches!(child,"get"|"claim")); }
+                            target_config=config;
+                            if child == "if_revision" {
+                                if let Some(token) = context.approval_outer_error {
+                                    error = Some(token);
+                                    target_config = Value::Null;
+                                }
+                            }
+                        } else {
                         let pending = tokens[6] == "apply_save";
                         assert!(pending || matches!(tokens[6], "get_active" | "claim" | "release"));
                         if (pending && context.drop_config_ack)
@@ -3192,6 +3241,7 @@ mod tests {
                                 "dirty":false,"pendingApply":pending,"view":"active","valid":true,
                                 "config":{"name":"Saved pedals","expanderMask":0,"buttons":[[0,0,0]],
                                     "axes":[],"hats":[],"encoders":[],"selectors":[]}});
+                        }
                         }
                     }
                     _ => panic!("unexpected command {command}"),
@@ -3268,6 +3318,9 @@ mod tests {
             restart_on_register: false,
             new_path: None,
             config_read_failures: 0,
+            approval_config: None,
+            approval_active_name: None,
+            approval_outer_error: None,
             config_route_not_ready: 0,
             config_restart: false,
             drop_config_ack: false,

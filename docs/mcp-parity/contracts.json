@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Read, prepare, claim and configure CAN/gateway module",
+    "tools": ["gateway_config_change"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/can_configuration_approval_tests.rs",
+        "anchor": "can_reset_and_discard_use_native_approval_preview"
+      },
+      {
+        "path": "tests/ui/mcp-usb-configuration-approval-native.mjs",
+        "anchor": "const absentGateway = await call"
+      }
+    ]
+  },
+  {
     "workflow": "Discover/connect/read/configure direct USB module",
     "tools": ["usb_module_config_change"],
     "tests": [
@@ -13,7 +27,7 @@
       },
       {
         "path": "tests/ui/mcp-usb-configuration-approval-native.mjs",
-        "anchor": "running Cockpit sends MCP USB reset and discard through native approval preview"
+        "anchor": "running Cockpit previews MCP USB and CAN reset and discard through native approval"
       }
     ]
   },
