@@ -166,7 +166,7 @@ impl Tools {
 
     pub(super) fn game_background_save(&self, args: &Value, client: &str) -> Result<Value, Value> {
         let data = self.native("game_background_save", select(args, &["gameId", "imageData", "crop", "path", "positionX", "positionY"]), client, Some("games"))?;
-        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""), false)
+        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""))
     }
 
     pub(super) fn game_tags_list(&self, client: &str) -> Result<Value, Value> {
@@ -197,7 +197,7 @@ impl Tools {
             client,
             Some("games"),
         )?;
-        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""), false)
+        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""))
     }
 
     pub(super) fn game_save(&self, args: &Value, client: &str) -> Result<Value, Value> {
@@ -207,12 +207,12 @@ impl Tools {
             client,
             Some("games"),
         )?;
-        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""), false)
+        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""))
     }
 
     pub(super) fn game_rescan(&self,args:&Value,client:&str)->Result<Value,Value> {
         let data=self.native("game_rescan",select(args,&["gameId"]),client,Some("games"))?;
-        metadata_receipt(&data,args["gameId"].as_str().unwrap_or(""),false)
+        metadata_receipt(&data,args["gameId"].as_str().unwrap_or(""))
     }
 
     pub(super) fn game_add(&self, args: &Value, client: &str) -> Result<Value, Value> {
@@ -220,17 +220,7 @@ impl Tools {
         let id = data["addedGameId"].as_str().filter(|id| !id.is_empty()).ok_or_else(|| {
             failure("invalid_native_result", "The added game has no identity.", false)
         })?;
-        metadata_receipt(&data, id, false)
-    }
-
-    pub(super) fn game_remove(&self, args: &Value, client: &str) -> Result<Value, Value> {
-        let data = self.native(
-            "game_remove",
-            select(args, &["gameId"]),
-            client,
-            Some("games"),
-        )?;
-        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""), true)
+        metadata_receipt(&data, id)
     }
 
     pub(super) fn game_installation_select(
@@ -244,11 +234,11 @@ impl Tools {
             client,
             Some("games"),
         )?;
-        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""), false)
+        metadata_receipt(&data, args["gameId"].as_str().unwrap_or(""))
     }
 }
 
-fn metadata_receipt(data: &Value, game_id: &str, remove: bool) -> Result<Value, Value> {
+fn metadata_receipt(data: &Value, game_id: &str) -> Result<Value, Value> {
     let catalogue = data["catalogue"].as_array().ok_or_else(|| {
         failure(
             "invalid_native_result",
@@ -264,7 +254,7 @@ fn metadata_receipt(data: &Value, game_id: &str, remove: bool) -> Result<Value, 
         "name":game.and_then(|game|game.get("name")).cloned().unwrap_or(Value::Null),
         "tagIds":game.and_then(|game|game.get("tagIds")).cloned().unwrap_or_else(|| json!([])),
         "selectedInstallationId":game.and_then(|game|game.get("selectedInstallationId")).cloned().unwrap_or(Value::Null),
-        "removed":remove && game.is_none()
+        "removed":false
     }))
 }
 

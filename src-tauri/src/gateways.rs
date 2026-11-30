@@ -243,6 +243,7 @@ pub(crate) struct McpAuthorization {
     epoch: Option<u64>,
     deadline: Option<std::time::Instant>,
     storage_epoch: Option<String>,
+    approved_game_remove: bool,
 }
 impl McpAuthorization {
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
@@ -922,6 +923,11 @@ impl GatewayManager {
         }
         // Manifest enumeration, image decoding and catalogue discovery happen
         // before admission. Stop must not wait for a slow library or source file.
+        if request["command"] == "game_remove"
+            && native_authorization.is_some_and(|authorization| !authorization.approved_game_remove)
+        {
+            return self.error("MCP game removal requires an explicit approved request.", None);
+        }
         let prepared: crate::games::PreparedMetadata = match self.games.prepare_metadata(request) {
             Ok(prepared) => prepared,
             Err(error) => return self.error(&error, None),
@@ -961,6 +967,9 @@ impl GatewayManager {
     /// MCP inspection observes saved revisions without the UI's implicit
     /// companion-library reference refresh. Explicit writes retain native rules.
     pub(crate) fn mcp_request(&self, request: Value) -> Value {
+        if request["command"] == "game_remove" {
+            return self.error("MCP game removal requires an explicit approved request.", None);
+        }
         self.request_checked(request, None, true, None)
     }
     /// Revocation is linearized against final native takeover. It fences only
@@ -993,7 +1002,7 @@ impl GatewayManager {
         if current.is_some_and(|current|!current.enabled) {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };
@@ -1025,6 +1034,20 @@ impl GatewayManager {
             Err(_) => return self.error("Provide the exact observed active owner or null.", None),
         };
         self.request_checked(request, Some(expected), true, Some(authorization))
+    }
+    /// Consume an explicit approval ticket for a game removal at the exact
+    /// saved library revision observed when the proposal was prepared.
+    pub(crate) fn mcp_approved_game_remove(&self, request: Value, mut authorization: McpAuthorization) -> Value {
+        if request["command"] != "game_remove"
+            || request["clientId"].as_str() != Some(authorization.client.as_str())
+        {
+            return self.error("MCP approval does not authorize this command or client.", None);
+        }
+        if request["expectedRevision"].as_u64().is_none() {
+            return self.error("Provide the exact observed game library revision.", None);
+        }
+        authorization.approved_game_remove = true;
+        self.request_checked(request, None, true, Some(authorization))
     }
     /// Protected storage calls retain the original native approval ticket and
     /// exact database incarnation observed when the request was proposed.

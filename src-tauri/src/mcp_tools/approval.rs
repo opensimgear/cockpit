@@ -10,6 +10,7 @@ pub(crate) enum BackupAction {
 #[derive(Clone, Copy)]
 pub(crate) enum ApprovalAction {
     ProfileDelete,
+    GameRemove,
     Backup(BackupAction),
 }
 
@@ -17,6 +18,7 @@ impl ApprovalAction {
     pub(crate) fn from_tool(name: &str) -> Option<Self> {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
+            "game_remove" => Some(Self::GameRemove),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             _ => None,
@@ -26,6 +28,7 @@ impl ApprovalAction {
     pub(super) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",
+            Self::GameRemove => "game_remove",
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
         }
@@ -35,6 +38,7 @@ impl ApprovalAction {
 #[derive(Clone)]
 pub(super) enum TargetEvidence {
     Profile { owner: Value },
+    Game,
     Backup { action: BackupAction, epoch: String },
 }
 
@@ -57,9 +61,13 @@ impl Tools {
         let tool = action.tool();
         Self::validate_call(tool, args, client)?;
         let operation = text(args, "operationId")?;
-        let target = text(args, "id")?;
-        if !canonical_uuid(operation) || !canonical_uuid(target) {
-            return Err(failure("invalid_arguments", "Use canonical lowercase UUIDs for id and operationId.", false));
+        let game = matches!(action, ApprovalAction::GameRemove);
+        let target = text(args, if game { "gameId" } else { "id" })?;
+        if !canonical_uuid(operation) {
+            return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for operationId.", false));
+        }
+        if !game && !canonical_uuid(target) {
+            return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for id.", false));
         }
         let revision = args["expectedRevision"].as_u64()
             .ok_or_else(|| failure("invalid_arguments", "An exact revision is required.", false))?;
@@ -69,6 +77,7 @@ impl Tools {
         }
         let (name, evidence) = match action {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
+            ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
         };
         let proposal = Proposal {
@@ -119,6 +128,17 @@ impl Tools {
         Ok(("Saved backup".into(), TargetEvidence::Backup { action, epoch: epoch.into() }))
     }
 
+    fn inspect_game_remove(&self, game: &str, revision: u64, client: &str) -> Result<(String, TargetEvidence), Value> {
+        let state = self.native("game_get_state", json!({}), client, Some("games"))?;
+        if state["libraryRevision"].as_u64() != Some(revision) {
+            return Err(failure("revision_conflict", "The game library changed. Read its current revision before requesting approval.", false));
+        }
+        let game = state["catalogue"].as_array().into_iter().flatten()
+            .find(|record| record["id"] == game)
+            .ok_or_else(|| failure("not_found", "The saved game registration no longer exists.", false))?;
+        Ok((text(game, "name")?.to_owned(), TargetEvidence::Game))
+    }
+
     pub(crate) fn retire_approvals(&self, client: &str) {
         self.with_ledger(|ledger| ledger.retire_approvals(client));
     }
@@ -139,14 +159,21 @@ impl Tools {
         let proposal = self.with_ledger(|ledger| ledger.decide(client, operation, proposal_id, approved));
         let Some(proposal) = proposal else { return; };
         let authorization = authorization.valid_until(proposal.expires);
-        let mut request = json!({"clientId":native_client(client),"id":proposal.target,"expectedRevision":proposal.revision});
+        let mut request = json!({"clientId":native_client(client),"expectedRevision":proposal.revision});
         let (response, section, restore) = match proposal.evidence {
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
+                request["id"] = json!(proposal.target);
                 (manager.mcp_approved_profile_delete(request, owner, authorization), "profiles", false)
+            }
+            TargetEvidence::Game => {
+                request["command"] = json!("game_remove");
+                request["gameId"] = json!(proposal.target);
+                (manager.mcp_approved_game_remove(request, authorization), "games", false)
             }
             TargetEvidence::Backup { action, epoch } => {
                 request["command"] = json!(ApprovalAction::Backup(action).tool());
+                request["id"] = json!(proposal.target);
                 let restore = matches!(action, BackupAction::Restore);
                 if restore {
                     request["confirmed"] = json!(true);
@@ -155,6 +182,9 @@ impl Tools {
             }
         };
         let mut result = match native_result(response, Some(section)) {
+            Ok(_) if section == "games" => json!({"ok":true,"data":{
+                "gameId":proposal.target,"name":null,"tagIds":[],"selectedInstallationId":null,"removed":true
+            }}),
             Ok(data) => json!({"ok":true,"data":data}),
             Err(error) => error,
         };

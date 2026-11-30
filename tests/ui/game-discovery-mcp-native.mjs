@@ -104,9 +104,16 @@ test('native game discovery MCP scans, pages, applies and replays fixture action
     assert.equal(selected.gameId,target);assert.equal(selected.selectedInstallationId,nextInstallation);
     evidence.checks.push('MCP rename and installation selection are reflected by the same native catalogue state.');
 
-    await call(client,'game_remove',mutation({gameId:target}));createdGameId=undefined;
-    after=await snapshot();assert.ok(!after.catalogue.some(item=>item.id===target),'MCP game removal must remove the fixture record.');
-    evidence.checks.push('MCP game removal deleted only the fixture-created game record.');
+    const {libraryRevision}=await call(client,'games_list',{limit:1});
+    const remove=mutation({gameId:target,expectedRevision:libraryRevision});
+    const proposal=await call(client,'game_remove',remove);
+    assert.equal(proposal.state,'awaiting-approval');
+    assert.deepEqual(await call(client,'game_remove',remove),proposal);
+    assert.equal((await call(client,'operation_cancel',{operationId:remove.operationId})).state,'cancelled');
+    after=await snapshot();assert.ok(after.catalogue.some(item=>item.id===target),'Cancelling approval must preserve the registration.');
+    await native({command:'game_remove',gameId:target});createdGameId=undefined;
+    assert.ok(!(await snapshot()).catalogue.some(item=>item.id===target));
+    evidence.checks.push('External game removal waited for desktop approval, replayed the same proposal, and cancellation preserved the fixture. Desktop removal then cleared the registration.');
     evidence.completed=true;evidence.checkedAt=new Date().toISOString();
   }catch(error){evidence.failure=String(error);throw error;}
   finally{

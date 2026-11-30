@@ -89,7 +89,13 @@ impl GamesRuntime {
                 added=Some(id.to_owned());
             }
             "game_remove"=>{
-                fields(request,&["gameId"])?;
+                fields(request,&["gameId","expectedRevision"])?;
+                if let Some(expected) = request.get("expectedRevision") {
+                    let expected = expected.as_u64().ok_or("Provide the exact observed game library revision.")?;
+                    if expected != captured.revision {
+                        return Err("The game library changed after this removal was approved. Refresh and retry.".into());
+                    }
+                }
                 let id=request["gameId"].as_str().ok_or("Choose a discovered game.")?;
                 if next.games.remove(id).is_none() {return Err("Choose a discovered game.").map_err(String::from);}
                 next.backgrounds.remove(id);next.default_backgrounds.remove(id);next.game_tags.remove(id);

@@ -37,6 +37,44 @@ fn manual_game_add_rechecks_authorization_and_leaves_discovery_untouched() {
 }
 
 #[test]
+fn game_removal_requires_approval_and_matches_the_observed_library_revision() {
+    let directory = crate::test_directory();
+    let executable = directory.path().join("GatewayGame.exe");
+    std::fs::write(&executable, b"fixture").unwrap();
+    let manager = GatewayManager::mcp_test_manager();
+    let client = crate::mcp_tools::native_client("approved-game-removal");
+    manager.mcp_authorize_client(&client, true);
+    let added = manager.mcp_request(json!({"command":"game_add","clientId":client,"name":"Gateway Game",
+        "installPath":directory.path(),"executable":executable}));
+    assert_eq!(added["ok"], true, "{added}");
+    let game_id = added["state"]["games"]["addedGameId"].as_str().unwrap();
+    let has_game = || manager.games.status()["catalogue"].as_array().unwrap().iter().any(|game| game["id"] == game_id);
+    let removal = |expected| json!({"command":"game_remove","clientId":client,"gameId":game_id,"expectedRevision":expected});
+    let state = manager.games.status();
+    let revision = state["libraryRevision"].as_u64().expect("saved revision");
+    assert!(has_game());
+
+    let direct = manager.mcp_request(removal(revision));
+    assert_eq!(direct["ok"], false, "{direct}");
+    assert_eq!(manager.request(removal(revision))["ok"], false);
+    assert!(has_game());
+
+    let stale_ticket = manager.mcp_approval_authorization(&client).unwrap();
+    let stale = manager.mcp_approved_game_remove(removal(revision + 1), stale_ticket);
+    assert_eq!(stale["ok"], false, "{stale}");
+    assert!(stale["error"].as_str().unwrap().contains("changed"));
+    assert!(has_game());
+
+    let ticket = manager.mcp_approval_authorization(&client).unwrap();
+    let removed = manager.mcp_approved_game_remove(removal(revision), ticket);
+    assert_eq!(removed["ok"], true, "{removed}");
+    assert!(!has_game());
+    assert_eq!(manager.games.status()["libraryRevision"], json!(revision + 1));
+    assert!(executable.is_file());
+    manager.shutdown();
+}
+
+#[test]
 fn discovery_apply_rechecks_captured_mcp_authorization_before_registry_commit() {
     let manager = GatewayManager::mcp_test_manager();
     let client = crate::mcp_tools::native_client("discovery-apply-revocation");

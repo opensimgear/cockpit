@@ -293,7 +293,19 @@ impl GamesRuntime {
             .set_test_vehicle(game_id, vehicle_id);
     }
     pub(crate) fn status(&self) -> Value {
-        let catalogue = self.resource_catalogue();
+        // Keep the revision and catalogue attached to one committed settings
+        // snapshot so destructive clients can approve against what they saw.
+        let (catalogue, library_revision, tags, added_game_id, metadata_error) = {
+            let settings = self.inner.settings.lock().unwrap_or_else(|p| p.into_inner());
+            (
+                settings.catalogue.clone(),
+                settings.saved.revision,
+                settings.saved.tags.clone(),
+                settings.added_game_id.clone(),
+                settings.error.clone(),
+            )
+        };
+        let catalogue = self.decorate_resource_catalogue(catalogue);
         // UI reads consume the background observer cache; they cannot provide a
         // second process observation or manufacture a live provider identity.
         let observed = self.inner.activation.snapshot();
@@ -313,13 +325,7 @@ impl GamesRuntime {
                 })
             })
             .collect::<Vec<_>>();
-        let settings = self
-            .inner
-            .settings
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let mut state=json!({"catalogue":catalogue,"detectedGames":detected,"detectionErrors":errors,"tags":settings.saved.tags,"discovery":self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone(),"addedGameId":settings.added_game_id,"error":settings.error});
-        drop(settings);
+        let mut state=json!({"catalogue":catalogue,"libraryRevision":library_revision,"detectedGames":detected,"detectionErrors":errors,"tags":tags,"discovery":self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone(),"addedGameId":added_game_id,"error":metadata_error});
         if self.inner.online_artwork && !self.inner.closed.load(Ordering::Acquire) {
             crate::game_artwork::steam_online::decorate(self.inner.installations.root(), &mut state);
         }

@@ -393,7 +393,6 @@ impl Tools {
             "game_save" => self.game_save(args, client),
             "game_rescan" => self.game_rescan(args, client),
             "game_add" => self.game_add(args, client),
-            "game_remove" => self.game_remove(args, client),
             "game_installation_select" => self.game_installation_select(args, client),
             "games_list" => {
                 let mut data = forward("game_get_state", &[], Some("games"))?;

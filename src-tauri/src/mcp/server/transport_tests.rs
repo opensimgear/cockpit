@@ -103,6 +103,60 @@ pub(super) fn listen_observations(endpoint: &str, token: &str, uris: &[&str]) ->
 }
 
 #[test]
+fn game_removal_requires_desktop_approval_for_the_observed_library_revision() {
+    let directory = crate::test_directory();
+    let executable = directory.path().join("test-simulator.exe");
+    std::fs::write(&executable, b"MZ").unwrap();
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let credential = server.create_credential("Game librarian".into(), "write".into(), 0).unwrap();
+    let token = credential["token"].as_str().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    server.configure(SettingsUpdate { expected_settings_revision: 1, enabled: true, port }).unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let call = |name, arguments| rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":arguments}))["result"]["structuredContent"].clone();
+    let new_operation = || uuid::Uuid::new_v4().to_string();
+    let added = call("game_add", json!({"name":"Test simulator","installPath":directory.path(),"executable":executable,"operationId":new_operation()}));
+    assert_eq!(added["ok"], true, "{added}");
+    let target = &added["data"]["gameId"];
+    let catalogue = || call("games_list", json!({}))["data"].clone();
+    let revision = catalogue()["libraryRevision"].as_u64().expect("saved library revision");
+    let retire = |revision, operation: &str| json!({"gameId":target,"expectedRevision":revision,"operationId":operation});
+    let operation = new_operation();
+    let original = retire(revision, &operation);
+    let proposal = call("game_remove", original.clone());
+    assert_eq!(proposal["data"]["state"], "awaiting-approval", "{proposal}");
+    assert_eq!(call("game_remove", original), proposal);
+    let mut forged = retire(revision, &new_operation());
+    forged["confirmed"] = json!(true);
+    assert_eq!(call("game_remove", forged)["error"]["code"], "invalid_arguments");
+
+    let renamed = call("game_save", json!({"gameId":target,"name":"Renamed simulator","operationId":new_operation()}));
+    assert_eq!(renamed["ok"], true, "{renamed}");
+    let generation = server.state.lock().unwrap().generation;
+    let principal = server.authenticate(token, generation).unwrap();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&format!("mcp-{}", principal.id))).unwrap();
+    server.resolve_approval(principal.clone(), authority.clone(), &operation, proposal["data"]["proposalId"].as_str().unwrap(), true);
+    assert_eq!(call("operation_status", json!({"operationId":operation}))["data"]["state"], "stale");
+    let approved_id = new_operation();
+    let after_rename = catalogue();
+    assert!(after_rename["catalogue"].as_array().unwrap().iter().any(|game| game["id"] == *target && game["name"] == "Renamed simulator"));
+    let current = retire(after_rename["libraryRevision"].as_u64().unwrap(), &approved_id);
+    let proposal = call("game_remove", current.clone());
+    server.resolve_approval(principal, authority, &approved_id, proposal["data"]["proposalId"].as_str().unwrap(), true);
+    let removed = call("game_remove", current);
+    assert_eq!(removed["data"]["removed"], true, "{removed}");
+    assert!(catalogue()["catalogue"].as_array().unwrap().iter().all(|game| game["id"] != *target));
+    assert!(executable.is_file());
+    let audit = server.manager.test_activity_events(&["mcp_approval_completed", "mcp_approval_stale"]);
+    let events = audit.as_array().unwrap();
+    assert_eq!(events.len(), 2, "{audit}");
+    assert!(events.iter().all(|event| event["entityId"] == *target && event["category"] == "games"));
+    assert!(!audit.to_string().contains("Renamed simulator"));
+}
+
+#[test]
 fn mcp_shutdown_drains_an_admitted_approval_before_activity_stops() {
     let manager = Arc::new(GatewayManager::mcp_test_manager());
     let server = Server::open(manager.clone(), None);

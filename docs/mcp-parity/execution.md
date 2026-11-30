@@ -86,6 +86,14 @@ outcome with the workflow, operation ID, proposal ID, target ID and revision.
 Those records omit credential details, tool arguments and native result bodies.
 The restore outcome records when Cockpit queues replacement for restart.
 
+### External game removal
+
+Use `games_list` to get the game ID and `libraryRevision`, then pass that
+revision as `expectedRevision` to `game_remove`. The native prompt identifies
+the game and library revision. If the library changes before the approved
+commit, the proposal becomes stale. Approval removes the registration and
+its saved installations from Cockpit. The installed files stay on disk.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

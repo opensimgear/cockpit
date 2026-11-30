@@ -19,6 +19,10 @@ pub(super) fn show(
             "Approve profile deletion?", "Delete profile", "Keep profile", "Profile", "Saved revision",
             "Deleting this profile cannot be undone.",
         ),
+        ApprovalAction::GameRemove => (
+            "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
+            "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",

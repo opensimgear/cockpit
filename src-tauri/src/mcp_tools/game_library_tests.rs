@@ -360,7 +360,7 @@ fn metadata_mutations_forward_only_declared_fields() {
 }
 
 #[test]
-fn metadata_select_and_remove_project_fields_and_replay_operations() {
+fn metadata_select_replays_and_game_removal_requires_approval() {
     let (tools, backend) = fixture(json!({
         "ok":true,
         "state":{"games":{"catalogue":[{
@@ -387,32 +387,23 @@ fn metadata_select_and_remove_project_fields_and_replay_operations() {
 
     let remove = json!({
         "operationId":"504a11d3-d6f7-44ed-a4f0-fb25cf8d1c33",
-        "gameId":"game-fixture"
+        "gameId":"game-fixture",
+        "expectedRevision":5
     });
-    *backend.response.lock().unwrap() = json!({"ok":true,"state":{"games":{"catalogue":[]}}});
-    let removed = tools.call("game_remove", remove.clone(), "writer");
-    assert_eq!(removed["ok"], true, "{removed}");
-    assert_eq!(removed["data"]["gameId"], "game-fixture");
-    assert_eq!(removed["data"]["name"], Value::Null);
-    assert_eq!(removed["data"]["selectedInstallationId"], Value::Null);
-    assert_eq!(removed["data"]["removed"], true);
-    assert_eq!(tools.call("game_remove", remove, "writer"), removed);
+    let denied = tools.call("game_remove", remove, "writer");
+    assert_eq!(denied["error"]["code"], "approval_required", "{denied}");
 
     let requests = backend.requests.lock().unwrap();
     assert_eq!(
         requests.len(),
-        2,
-        "Each distinct operation is dispatched once"
+        1,
+        "Only the installation selection is dispatched"
     );
     assert_eq!(requests[0]["command"], "game_installation_select");
     assert_eq!(requests[0]["gameId"], "game-fixture");
     assert_eq!(requests[0]["installationId"], "install-b");
     assert_eq!(requests[0]["clientId"], native_client("writer"));
     assert!(requests[0].get("operationId").is_none());
-    assert_eq!(requests[1]["command"], "game_remove");
-    assert_eq!(requests[1]["gameId"], "game-fixture");
-    assert_eq!(requests[1]["clientId"], native_client("writer"));
-    assert!(requests[1].get("operationId").is_none());
 }
 
 #[test]
@@ -422,7 +413,8 @@ fn malformed_metadata_arguments_do_not_reach_native_backend() {
         "game_remove",
         json!({
             "operationId":"504a11d3-d6f7-44ed-a4f0-fb25cf8d1c33",
-            "gameId":"Bad Game"
+            "gameId":"Bad Game",
+            "expectedRevision":5
         }),
         "writer",
     );
@@ -447,9 +439,10 @@ fn metadata_mutation_preserves_native_failure_and_replays_it() {
     }));
     let args = json!({
         "operationId":"504a11d3-d6f7-44ed-a4f0-fb25cf8d1c33",
-        "gameId":"game-fixture"
+        "gameId":"game-fixture",
+        "name":"Edited Simulator"
     });
-    let failed = tools.call("game_remove", args.clone(), "writer");
+    let failed = tools.call("game_save", args.clone(), "writer");
     assert_eq!(failed["ok"], false);
     assert_eq!(failed["error"]["code"], "native_rejected");
     assert_eq!(
@@ -457,7 +450,7 @@ fn metadata_mutation_preserves_native_failure_and_replays_it() {
         "The game metadata database is corrupt."
     );
     assert_eq!(failed["operationId"], args["operationId"]);
-    assert_eq!(tools.call("game_remove", args, "writer"), failed);
+    assert_eq!(tools.call("game_save", args, "writer"), failed);
     assert_eq!(backend.requests.lock().unwrap().len(), 1);
 }
 

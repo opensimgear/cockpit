@@ -18,9 +18,14 @@ pub(super) enum Stage {
 pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
     let operation = Uuid::parse_str(operation).ok()?;
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
-    let target = Uuid::parse_str(&proposal.target).ok()?;
+    let target = if matches!(proposal.evidence, TargetEvidence::Game) {
+        osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
+    } else {
+        Uuid::parse_str(&proposal.target).ok()?.to_string()
+    };
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
+        TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (
             ApprovalAction::Backup(BackupAction::Remove), "configuration", "Backup removal",
         ),
@@ -44,7 +49,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     };
     let mut event = crate::activity::event(
         category, &format!("mcp_approval_{kind}"), level, format!("{label} {outcome}."),
-        Some(target.to_string()), Some(label.into()),
+        Some(target), Some(label.into()),
     );
     event.source = "mcp".into();
     event.detail = format!(
