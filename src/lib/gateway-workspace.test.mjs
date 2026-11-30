@@ -95,7 +95,7 @@ test('source loss retains stale data, labels errors and blocks every request unt
   await assert.rejects(f.workspace.retry(first), /current gateway workspace/);
   assert.equal(f.calls.length, 0);
   f.ready(); assert.equal(f.entry(first).stale, false); assert.equal(f.entry(first).error, '');
-  f.emit({ status: 'connecting' }); assert.match(f.workspace.inventoryError, /Connecting/);
+  f.emit({ status: 'connecting' }); assert.equal(f.workspace.inventoryError, '');
   f.emit({ status: 'error', error: 'Invalid frame' }); assert.equal(f.workspace.inventoryError, 'Invalid frame');
 });
 
@@ -352,5 +352,30 @@ test('an older renewal cannot withdraw a newly acknowledged claim epoch', async 
   await f.workspace.request(first, { command: 'claim', moduleId: 'module' });
   blocked.resolve({ workspaceRenewal: { gatewayId: first, claimedModules: [] } }); await tick();
   assert.deepEqual(plain(f.entry(first).state.claimedModules), ['module']);
+  f.workspace.dispose();
+});
+
+
+test('connecting and paged baseline loading stay quiet while fresh-state admission remains closed', async () => {
+  const f = fixture();
+  f.emit({ status: 'connecting' });
+  assert.equal(f.workspace.inventoryError, '');
+  f.ready();
+  for (const pending of [
+    { status: 'connecting' },
+    { status: 'lost', loading: true, error: 'Loading current gateway workspace.' },
+  ]) {
+    f.emit(pending);
+    assert.equal(f.workspace.inventoryError, '');
+    assert.equal(f.entry(first).error, '');
+    assert.equal(f.entry(first).stale, true);
+    await assert.rejects(f.workspace.request(first, { command: 'claim' }), /current gateway workspace/);
+    assert.equal(f.calls.length, 0);
+    f.ready();
+  }
+  f.emit({ status: 'lost', error: 'Workspace stream disconnected.' });
+  assert.equal(f.workspace.inventoryError, 'Workspace stream disconnected.');
+  f.emit({ status: 'error', error: 'Workspace page hash mismatch.' });
+  assert.equal(f.workspace.inventoryError, 'Workspace page hash mismatch.');
   f.workspace.dispose();
 });

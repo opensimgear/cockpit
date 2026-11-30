@@ -23,7 +23,7 @@ export class ProfileRuntimeController{
   observe(state:ModelState<RuntimeModel>):void{
     if(this.disposed)return;
     this.observing=true;this.observationVersion++;this.observationReady=state.status==='ready'&&!!state.value;this.observedReadOnly=state.value?.readOnly??true;
-    if(state.status!=='ready'||!state.value){this.set({stale:true,statusError:state.error??'Waiting for a fresh profile baseline.'});return;}
+    if(state.status!=='ready'||!state.value){this.set({stale:true,statusError:state.status==='connecting'?'':state.error??'Waiting for a fresh profile baseline.'});return;}
     this.set({status:nativeProfileStatus(state.value.profileSession),stale:false,readOnly:state.value.readOnly,statusError:''});
   }
   async refresh():Promise<boolean>{

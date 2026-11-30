@@ -23,6 +23,7 @@ $portable = Join-Path $output 'portable/OpenSimGear-Cockpit'
 $artifacts = Join-Path $output 'artifacts'
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 & (Join-Path $PSScriptRoot 'package-windows-mapping.ps1') -Executable (Join-Path $build 'osg-cockpit.exe') -OutputDirectory $portable -BuildKind development
+New-Item -ItemType File -Path (Join-Path $portable 'cockpit.portable') | Out-Null
 Copy-Item -LiteralPath (Join-Path $repository 'docs/windows-release-notes.md') -Destination (Join-Path $portable 'README.md')
 $prefix = "OpenSimGear-Cockpit_${version}_windows_x64"
 Copy-Item -LiteralPath $installer.FullName -Destination (Join-Path $artifacts "${prefix}-setup.exe")

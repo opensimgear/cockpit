@@ -305,6 +305,49 @@ fn editor_navigation_and_crud_never_select_or_apply() {
 }
 
 #[test]
+fn fresh_sql_library_exposes_only_default_and_keeps_an_edited_default_visible() {
+    let temp = crate::test_directory();
+    let root = temp.path().join("profiles-v2");
+    let mut service = Service::new(Some(root.clone()));
+
+    let initial = service.request(&json!({"command":"profile_list"})).unwrap();
+    assert_eq!(initial["profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(initial["profiles"][0]["id"], DEFAULT_PROFILE_ID);
+    assert_eq!(initial["profiles"][0]["name"], "Default");
+    assert_eq!(initial["profiles"][0]["revision"], 1);
+    assert_eq!(initial["profiles"][0]["isDefault"], true);
+    assert_eq!(initial["session"]["selectedProfileId"], DEFAULT_PROFILE_ID);
+    assert_eq!(initial["session"]["state"], "stopped");
+
+    let mut document = service
+        .request(&json!({"command":"profile_get","id":DEFAULT_PROFILE_ID}))
+        .unwrap()["document"]
+        .clone();
+    document["editor"]["viewport"]["zoom"] = json!(1.25);
+    let saved = service
+        .request(&json!({
+            "command":"profile_save",
+            "document":document,
+            "expectedRevision":1
+        }))
+        .unwrap();
+    assert_eq!(saved["document"]["revision"], 2);
+    drop(service);
+
+    let mut reopened = Service::new(Some(root));
+    let after_restart = reopened.request(&json!({"command":"profile_list"})).unwrap();
+    assert_eq!(after_restart["profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(after_restart["profiles"][0]["id"], DEFAULT_PROFILE_ID);
+    assert_eq!(after_restart["profiles"][0]["name"], "Default");
+    assert_eq!(after_restart["profiles"][0]["revision"], 2);
+    assert_eq!(after_restart["profiles"][0]["isDefault"], true);
+    let persisted = reopened
+        .request(&json!({"command":"profile_get","id":DEFAULT_PROFILE_ID}))
+        .unwrap();
+    assert_eq!(persisted["document"]["editor"]["viewport"]["zoom"], 1.25);
+}
+
+#[test]
 fn invalid_requests_cannot_change_documents() {
     let mut service = Service::new(None);
     let document = create(&mut service, "Flight");

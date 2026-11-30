@@ -130,3 +130,22 @@ test('runtime observations fence pending command replies and status reads withou
  observe(stopped());assert.equal(h.controller.state.stale,false);const reading=deferred();h.client.status=()=>reading.promise;const refresh=h.controller.refresh();observe(running());reading.resolve(stopped());assert.equal(await refresh,false);assert.equal(h.controller.state.status.state,'running');
  h.controller.observe({status:'ready',value:{profileSession:stopped(),readOnly:true}});assert.equal(await h.controller.apply(editor()),false);assert.equal(await h.controller.recover(),true);
 });
+
+
+test('initial profile observation waits quietly but real source failures remain visible and block activation', async () => {
+  const h = harness();
+  h.controller.observe({ status: 'connecting' });
+  assert.equal(h.controller.state.statusError, '');
+  assert.equal(h.controller.state.stale, true);
+  assert.equal(await h.controller.apply(editor()), false);
+  assert.deepEqual(h.calls, []);
+  h.controller.observe({ status: 'ready', value: { profileSession: stopped(), readOnly: false } });
+  assert.equal(h.controller.state.stale, false);
+  h.controller.observe({ status: 'lost', error: 'Profile stream disconnected.' });
+  assert.equal(h.controller.state.statusError, 'Profile stream disconnected.');
+  assert.equal(h.controller.state.stale, true);
+  assert.equal(await h.controller.apply(editor()), false);
+  h.controller.observe({ status: 'error', error: 'Profile baseline is invalid.' });
+  assert.equal(h.controller.state.statusError, 'Profile baseline is invalid.');
+  h.controller.dispose();
+});

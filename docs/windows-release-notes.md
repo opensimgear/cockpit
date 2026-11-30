@@ -4,6 +4,12 @@ Choose the `-setup.exe` installer, or extract the `-portable.zip` archive and ru
 `OpenSimGear-Cockpit/osg-cockpit.exe`. The portable app requires the Microsoft
 Edge WebView2 Runtime; the installer can download WebView2 when needed.
 
+Extract the portable ZIP into a folder you can write to. On first launch,
+Cockpit creates `cockpit.sqlite3` next to `osg-cockpit.exe`. Keep the included
+`cockpit.portable` marker with the executable. To move your portable workspace,
+close Cockpit and move the entire folder. The installed Windows app stores its
+database at `%APPDATA%\OpenSimGear\Cockpit\cockpit.sqlite3` by default.
+
 The package includes the browser companion, licensing notices, and the pinned
 optional vJoy and HidHide setup programs. Those driver installers run only when
 explicitly selected in Cockpit; they are never installed automatically. Private

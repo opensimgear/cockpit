@@ -14,14 +14,14 @@ pub(crate) fn initialize() -> Result<Database, String> {
         .get_or_init(|| Mutex::new(None))
         .lock()
         .map_err(|_| "Namespace ownership is unavailable.")?;
-    let path = crate::config_paths::database_path();
+    let path = crate::config_paths::database_path()?;
     if let Some((_, database)) = held.as_ref() {
         if database.path() != path {
             return Err("Cockpit already owns another persistence namespace.".into());
         }
         return Ok(database.clone());
     }
-    let anchor = crate::config_paths::config_path();
+    let anchor = crate::config_paths::try_config_path()?;
     let root = anchor
         .parent()
         .ok_or("Invalid native configuration namespace.")?;

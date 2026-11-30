@@ -30,13 +30,11 @@ generated evidence does not rerun or extend the recorded qualification.
 
 ## Runtime data
 
-The local development instance uses `.tmp/dev-runtime/` for its database,
-companion data, ownership locks and `logs/`. This is generated, ignored state,
-not source or an archive. Stop every process using the namespace before moving
-or deleting it. Select this namespace with `OSG_DCS_BIOS_CONFIG` pointing to
-`.tmp/dev-runtime/dcs-bios.json` and `OSG_SQLITE_DATABASE` pointing to
-`.tmp/dev-runtime/cockpit.sqlite3`; use absolute paths when launching processes.
-Ordinary application launches otherwise use the platform configuration root.
+Desktop and gateway development builds open `cockpit.sqlite3` beside their executable.
+With the default Cargo layout this is `src-tauri/target/debug/cockpit.sqlite3`.
+With a custom Cargo target directory, the app creates the database there. You can
+set `OSG_DCS_BIOS_CONFIG` or `OSG_SQLITE_DATABASE` explicitly for an isolated
+test. Close processes using a namespace before moving its data.
 See [SQLite persistence](sqlite-persistence.md) for seeding and reset behavior.
 
 ## Rust build outputs
@@ -44,10 +42,11 @@ See [SQLite persistence](sqlite-persistence.md) for seeding and reset behavior.
 `src-tauri/target/` is disposable Cargo output. `debug/deps/` contains compiled
 dependencies and test binaries, while `debug/incremental/` holds incremental
 compiler caches. Debug symbols and separate dependency, feature, compiler-flag
-and coverage configurations can accumulate large outputs. These files belong
+and coverage configurations can accumulate large outputs. These compiler outputs belong
 outside Git and contain no authoritative app configuration.
 
-For a complete reset, stop the app and Rust build/test processes, then run
+Stop the app and Rust build/test processes and back up any development database
+you want to keep. To clean the target directory, run
 `cargo clean --manifest-path src-tauri/Cargo.toml` from Cockpit. The next native
 build must recompile its dependencies. Do not remove a running executable or
 its required runtime resources during cleanup.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { version as cockpitVersion } from '../package.json';
   import { uiPreference, uiPreferences } from './lib/persistence/ui-preferences';
   const theme = uiPreference('theme');
   import PageHeader from './lib/PageHeader.svelte';
@@ -461,7 +462,7 @@
       <div class="sidebar-bottom">
         <button class="sidebar-link" class:current={view === 'preferences'} onclick={() => navigate('preferences')}><Icon name="settings" size={18} />Settings</button>
         <a class="sidebar-link" href="https://www.opensimgear.org/docs/architecture/desktop-cockpit/" target="_blank" rel="noreferrer" onclick={openLink}><Icon name="help" size={18} />Documentation<Icon name="external" size={13} /></a>
-        <div class="sidebar-version"><span>Open hardware. Your control.</span><small>v0.1.0</small></div>
+        <div class="sidebar-version"><span>Open hardware. Your control.</span><small>v{cockpitVersion}</small></div>
       </div>
     </aside>
 

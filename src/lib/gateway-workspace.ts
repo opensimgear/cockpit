@@ -114,7 +114,10 @@ export class GatewayWorkspace {
 
   private accept(source: Observation): void {
     if (source.status !== 'ready' || !source.value) {
-      this.lost(source.error || (source.status === 'connecting' ? 'Connecting to the gateway workspace.' : 'Gateway workspace observations are unavailable.'), source.loading === true);
+      // Connecting and resolving a validated page are pending observations.
+      // Keep admission closed without presenting normal startup as a failure.
+      const pending = source.status === 'connecting' || source.loading === true;
+      this.lost(pending ? '' : source.error || 'Gateway workspace observations are unavailable.', source.loading === true);
       return;
     }
     const key = JSON.stringify([source.clockId, source.session, source.generation]);
