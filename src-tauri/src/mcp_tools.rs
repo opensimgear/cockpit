@@ -5,6 +5,7 @@ use crate::gateways::GatewayManager;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -96,6 +97,16 @@ impl Tools {
         result
     }
 
+    fn execute_admitted(
+        &self,
+        client: &str,
+        operation: &str,
+        execute: impl FnOnce() -> Value,
+    ) -> Result<Value, Value> {
+        catch_unwind(AssertUnwindSafe(execute))
+            .map_err(|_| self.with_ledger(|ledger| ledger.interrupt(client, operation)))
+    }
+
     pub fn new(manager: Arc<GatewayManager>) -> Self {
         Self {
             backend: manager,
@@ -178,28 +189,30 @@ impl Tools {
                 Ok(Admission::Reply(result)) | Err(result) => return result,
             }
         }
-        let mut result = match self.dispatch(name, &args, client) {
-            Ok(data) => json!({"ok":true,"data":data}),
-            Err(error) => error,
-        };
-        let max_reply = if name.starts_with("controller_hid_") || name.starts_with("controller_vjoy_debug_") { hid_read::MAX_DATA_BYTES } else { MAX_REPLY };
-        if result.to_string().len() > max_reply {
-            // Mutations must retain their known outcome. Their large documents
-            // are inspectable separately and never cause an ambiguous error.
-            result = if mutation {
-                compact_operation_result(&result, operation)
-            } else {
-                failure(
-                    "reply_too_large",
-                    "The reply exceeds its budget. Request a smaller page or a specific section.",
-                    false,
-                )
+        let execute = || {
+            let result = match self.dispatch(name, &args, client) {
+                Ok(data) => json!({"ok":true,"data":data}),
+                Err(error) => error,
             };
+            let max_reply = if name.starts_with("controller_hid_") || name.starts_with("controller_vjoy_debug_") { hid_read::MAX_DATA_BYTES } else { MAX_REPLY };
+            if result.to_string().len() <= max_reply {
+                return result;
+            }
+            // Large mutation receipts still retain their known outcome.
+            if mutation {
+                return compact_operation_result(&result, operation);
+            }
+            failure("reply_too_large", "The reply exceeds its budget. Request a smaller page or a specific section.", false)
+        };
+        if !mutation {
+            return execute();
         }
-        if mutation {
-            result["operationId"] = json!(operation);
-            self.with_ledger(|ledger| ledger.finish(client, operation, &result));
-        }
+        let mut result = match self.execute_admitted(client, operation, execute) {
+            Ok(result) => result,
+            Err(uncertain) => return uncertain,
+        };
+        result["operationId"] = json!(operation);
+        self.with_ledger(|ledger| ledger.finish(client, operation, &result));
         result
     }
     pub fn read_resource(&self, uri: &str, client: &str) -> Value {
@@ -1001,3 +1014,7 @@ mod desktop_status_tests;
 #[cfg(test)]
 #[path = "mcp_tools/hid_tests.rs"]
 mod hid_tests;
+
+#[cfg(test)]
+#[path = "mcp_tools/uncertain_tests.rs"]
+mod uncertain_tests;

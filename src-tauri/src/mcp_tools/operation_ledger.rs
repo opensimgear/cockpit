@@ -279,6 +279,23 @@ impl Ledger {
         }
     }
 
+    pub(super) fn interrupt(&mut self, client: &str, id: &str) -> Value {
+        let mut result = failure(
+            "outcome_uncertain",
+            "Native work stopped before confirming its outcome. Inspect the current native target before issuing another write.",
+            false,
+        );
+        result["operationId"] = json!(id);
+        if let Some(entry) = self.entry(client, id) {
+            if matches!(entry.state, State::Pending | State::Executing(_)) {
+                let audit = entry.audit(id, Stage::Uncertain);
+                entry.state = State::Terminal("uncertain", result.clone());
+                self.audit.extend(audit);
+            }
+        }
+        result
+    }
+
     pub(super) fn finish_approval(&mut self, client: &str, id: &str, result: &Value) {
         if let Some(entry) = self.entry(client, id) {
             if !matches!(entry.state, State::Executing(_)) {

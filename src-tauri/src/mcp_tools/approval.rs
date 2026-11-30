@@ -252,8 +252,38 @@ impl Tools {
         proposal_id: &str,
         approved: bool,
     ) {
+        self.decide_and_execute_approval(client, operation, proposal_id, approved, |proposal| {
+            Self::execute_native_approval(manager, authorization, client, proposal)
+        });
+    }
+
+    pub(super) fn decide_and_execute_approval(
+        &self,
+        client: &str,
+        operation: &str,
+        proposal_id: &str,
+        approved: bool,
+        execute: impl FnOnce(Proposal) -> Value,
+    ) {
         let proposal = self.with_ledger(|ledger| ledger.decide(client, operation, proposal_id, approved));
         let Some(proposal) = proposal else { return; };
+        let restore = matches!(&proposal.evidence, TargetEvidence::Backup { action: BackupAction::Restore, .. });
+        let Ok(mut result) = self.execute_admitted(client, operation, || execute(proposal)) else { return; };
+        result["operationId"] = json!(operation);
+        self.with_ledger(|ledger| {
+            ledger.finish_approval(client, operation, &result);
+            if restore && result["ok"] == true {
+                ledger.retire_for_restore();
+            }
+        });
+    }
+
+    fn execute_native_approval(
+        manager: &GatewayManager,
+        authorization: McpAuthorization,
+        client: &str,
+        proposal: Proposal,
+    ) -> Value {
         let authorization = authorization.valid_until(proposal.expires);
         let mut request = json!({"clientId":native_client(client),"expectedRevision":proposal.revision});
         let discovery = matches!(&proposal.evidence, TargetEvidence::Discovery { .. });
@@ -261,44 +291,43 @@ impl Tools {
             TargetEvidence::TagDefinitions { arguments } => Some(arguments["tags"].clone()),
             _ => None,
         };
-        let (response, section, restore) = match proposal.evidence {
+        let (response, section) = match proposal.evidence {
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
                 request["id"] = json!(proposal.target);
-                (manager.mcp_approved_profile_delete(request, owner, authorization), "profiles", false)
+                (manager.mcp_approved_profile_delete(request, owner, authorization), "profiles")
             }
             TargetEvidence::Game => {
                 request["command"] = json!("game_remove");
                 request["gameId"] = json!(proposal.target);
-                (manager.mcp_approved_game_remove(request, authorization), "games", false)
+                (manager.mcp_approved_game_remove(request, authorization), "games")
             }
             TargetEvidence::Discovery { actions, plan } => {
                 request["command"] = json!("game_discovery_apply");
                 request["scanId"] = json!(proposal.target);
                 request["actions"] = (*actions).clone();
                 request["expectedPlan"] = json!(plan);
-                (manager.mcp_approved_discovery_apply(request, authorization), "games", false)
+                (manager.mcp_approved_discovery_apply(request, authorization), "games")
             }
             TargetEvidence::TagDefinitions { arguments } => {
                 request["command"] = json!("game_tag_definitions_save");
                 request["tags"] = arguments["tags"].clone();
                 request["expectedTags"] = arguments["expectedTags"].clone();
-                (manager.mcp_approved_tag_definitions(request, authorization), "games", false)
+                (manager.mcp_approved_tag_definitions(request, authorization), "games")
             }
             TargetEvidence::ActivityClear => (
-                manager.mcp_approved_activity_clear(proposal.revision, authorization), "activityDeleted", false,
+                manager.mcp_approved_activity_clear(proposal.revision, authorization), "activityDeleted",
             ),
             TargetEvidence::Backup { action, epoch } => {
                 request["command"] = json!(ApprovalAction::Backup(action).tool());
                 request["id"] = json!(proposal.target);
-                let restore = matches!(action, BackupAction::Restore);
-                if restore {
+                if matches!(action, BackupAction::Restore) {
                     request["confirmed"] = json!(true);
                 }
-                (manager.mcp_approved_storage(request, json!(epoch), authorization), "storage", restore)
+                (manager.mcp_approved_storage(request, json!(epoch), authorization), "storage")
             }
         };
-        let mut result = match native_result(response, Some(section)) {
+        match native_result(response, Some(section)) {
             Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),
             Ok(data) if discovery => json!({"ok":true,"data":{
                 "scanId":proposal.target,"status":"applied","gameCount":data["catalogue"].as_array().map(Vec::len)
@@ -308,14 +337,7 @@ impl Tools {
             }}),
             Ok(data) => json!({"ok":true,"data":data}),
             Err(error) => error,
-        };
-        result["operationId"] = json!(operation);
-        self.with_ledger(|ledger| {
-            ledger.finish_approval(client, operation, &result);
-            if restore && result["ok"] == true {
-                ledger.retire_for_restore();
-            }
-        });
+        }
     }
 }
 

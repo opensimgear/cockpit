@@ -12,6 +12,7 @@ pub(super) enum Stage {
     Stale,
     Busy,
     Completed,
+    Uncertain,
     Failed,
 }
 
@@ -50,6 +51,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
             ("completed", "info", "was queued for restart")
         }
         Stage::Completed => ("completed", "info", "completed"),
+        Stage::Uncertain => ("uncertain", "warning", "stopped before its native outcome could be confirmed"),
         Stage::Failed => ("failed", "error", "did not complete"),
     };
     let mut event = crate::activity::event(

@@ -37,6 +37,14 @@ their real native outcome. Readback uses saved revision, runtime owner, device a
 installer result as appropriate. Audit only operation IDs, workflow, safe target metadata, decisions
 and terminal outcome. Omit prompt bodies, credential material, pairing payloads and uploaded bytes.
 
+If an admitted native worker unwinds before producing a result, the ledger
+retains `uncertain` under the original operation ID and any proposal ID.
+Replaying the request returns `outcome_uncertain` without running the write
+again. Inspect the authoritative native target before another write. An HTTP
+timeout can leave the original worker running. Poll `operation_status` with
+the same ID for its eventual result. The current ledger survives reconnects
+within the running Cockpit process.
+
 ### Effect discovery
 
 Registered tools publish their native policy at `_meta["opensimgear.org/effect"]`.
