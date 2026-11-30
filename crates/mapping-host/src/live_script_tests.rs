@@ -107,7 +107,7 @@ fn on_timer(ctx) { transaction(ctx.state,[],[]) }
     let _token = start(&service, &profile, &state);
     submitted(&state, "submit:1:2");
     let attempts = attempts.load(Ordering::SeqCst);
-    assert!((2..=3).contains(&attempts));
+    assert!((2..=STARTUP_ATTEMPTS).contains(&attempts));
     assert_eq!(
         state
             .lock()

@@ -113,8 +113,17 @@ fn reconnect_wakes_after_catalogue_commit_releases_the_registry() {
         session: "health-fixture".into(), revision: 2, complete: true, observations: vec![] }).unwrap();
     assert_eq!(wake.observed(), before);
     drop(writer);
-    assert!(wake.wait(before, Duration::from_secs(2)));
-    assert!(runtime.try_snapshot_for_preparation(vec![assignment]).unwrap().is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut observed = before;
+    loop {
+        assert!(wake.wait(observed, deadline.saturating_duration_since(std::time::Instant::now())));
+        observed = wake.observed();
+        if runtime.try_snapshot_for_preparation(vec![assignment.clone()]).unwrap().is_some() {
+            break;
+        }
+        // A contended capture registers for another wake when the reader unlocks.
+        assert!(std::time::Instant::now() < deadline);
+    }
     runtime.shutdown();
 }
 

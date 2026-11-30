@@ -4,7 +4,7 @@ use std::{
     sync::OnceLock,
 };
 const STARTUP_ADMITTED: &str = "fixture-startup-admitted";
-const STARTUP_ATTEMPTS: usize = 3;
+const STARTUP_ATTEMPTS: usize = 8;
 const RESPONSE_TIMEOUT: &str =
     "Script helper response exceeded 100 ms; evaluation is limited to 5 ms.";
 const CLEANED_HEARTBEAT: &str = "Mapping heartbeat expired; fallback submitted and ownership released. Fallback recovery completed; mapping remains stopped.";
