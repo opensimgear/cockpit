@@ -40,6 +40,7 @@ const timeouts = new Map([
   ['packages/widget-compiler/src/compiler.ts', ['resolve,0']],
   // Visible pairing countdown and the user-initiated firmware settle deadline.
   ['src/lib/CompanionConnections.svelte', ['tick,remaining%1000||1000','resolve,1500']],
+  ['src/lib/companions/UsbProvisionApproval.svelte', ['()=>expire(target.proposalId),Math.max(0,target.expiresAtMs-Date.now())']],
   // Debounce, dismissal, resource disposal and explicit operation deadlines.
   ['src/lib/activity/ActivityPanel.svelte', ['()=>settledSearch=value,250']],
   ['src/lib/companion-settings.ts', ['()=>{timer=undefined;void start();},Math.max(0,due-Date.now())']],

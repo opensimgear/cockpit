@@ -250,7 +250,12 @@ impl ServerHandler for Handler {
             if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &args) {
                 return bounded(worker_server.request_approval(worker_principal, action, args));
             }
-            bounded(tools.call(&name, args, &format!("mcp-{}", worker_principal.id)))
+            let cancelled_operation = if name == "operation_cancel" { args["operationId"].as_str().map(str::to_owned) } else { None };
+            let reply = tools.call(&name, args, &format!("mcp-{}", worker_principal.id));
+            if let Some(operation) = cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled") {
+                worker_server.dismiss_cancelled_usb_provision_review(&worker_principal, &operation);
+            }
+            bounded(reply)
         });
         let value = await_native_work(work, operation_id, Duration::from_secs(130)).await;
         let mut reply = if value["ok"] == false { CallToolResult::structured_error(value) }

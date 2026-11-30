@@ -18,6 +18,7 @@
   import ActivityPanel from './lib/activity/ActivityPanel.svelte';
   import HeaderStatus from './lib/HeaderStatus.svelte';
   import CompanionDesigner from './lib/CompiledCompanionDesigner.svelte';
+  import UsbProvisionApproval from './lib/companions/UsbProvisionApproval.svelte';
   import Icon from './lib/Icon.svelte';
   import DeviceIllustration from './lib/DeviceIllustration.svelte';
   import RuntimeEditor from './lib/RuntimeEditor.svelte';
@@ -448,6 +449,7 @@
 
 <div class:light class="cockpit">
   <Notifications />
+  <UsbProvisionApproval />
   {#if $theme.error}<div role="alert"><Notification message={$theme.error} kind="error" /><button class="secondary-button" onclick={() => { void uiPreferences.hydrate(); }}><Icon name="refresh" size={14} />Retry</button></div>{/if}
   <ActivationProgress />
   <div class="app-shell">

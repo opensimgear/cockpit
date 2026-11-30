@@ -12,11 +12,11 @@ pub(crate) struct UsbForgetApproval {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct PairedEsp32 {
-    host_token: String,
+pub(super) struct PairedEsp32 {
+    pub(super) host_token: String,
     host_id: String,
-    companion_id: String,
-    name: String,
+    pub(super) companion_id: String,
+    pub(super) name: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -45,7 +45,7 @@ impl ForgetSelection {
     }
 }
 
-fn paired_esp32(hub: &Hub, companion_id: &str) -> Result<PairedEsp32, String> {
+pub(super) fn paired_esp32(hub: &Hub, companion_id: &str) -> Result<PairedEsp32, String> {
     let status = hub.command(&json!({"command":"companion_status"}))?;
     let client = status["clients"]
         .as_array()

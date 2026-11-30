@@ -15,6 +15,7 @@
     "allow-mcp-credential-revoke",
     "allow-mcp-credential-rotate",
     "allow-mcp-credential-take",
+    "allow-mcp-usb-provision-respond",
     "allow-profile-activation-window-open",
     "allow-profile-activation-window-update",
     "allow-profile-activation-window-state",

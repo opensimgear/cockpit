@@ -74,6 +74,9 @@ impl Operation {
         if let State::Approval(Proposal { evidence: TargetEvidence::CompanionUsbForget(plan), .. }) = &self.state {
             data["usbForget"] = plan.preview();
         }
+        if let State::Approval(Proposal { evidence: TargetEvidence::CompanionUsbProvision(plan), .. }) = &self.state {
+            data["usbProvision"] = plan.preview();
+        }
         json!({"ok":true,"data":data})
     }
 

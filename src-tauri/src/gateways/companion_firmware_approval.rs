@@ -1,10 +1,11 @@
 use super::*;
-use crate::companion_host::{FlashApproval, UsbForgetApproval};
+use std::sync::Weak;
+use crate::companion_host::{FlashApproval, UsbForgetApproval, UsbProvisionApproval};
 
 struct CompanionUsbAdmission {
     command: &'static str,
     profile: Arc<RwLock<()>>,
-    coordinator: Arc<
+    coordinator: Weak<
         Mutex<crate::profile_session::Coordinator<crate::profile_session_host::NativeProfileHost>>,
     >,
     epoch: Arc<AtomicU64>,
@@ -13,10 +14,48 @@ struct CompanionUsbAdmission {
     shutdown: Arc<Mutex<()>>,
     clients: Arc<Mutex<BTreeMap<String, McpClientAuthorization>>>,
     closed: Arc<AtomicBool>,
-    games: Arc<crate::games::GamesRuntime>,
+    games: Weak<crate::games::GamesRuntime>,
 }
 
 impl GatewayManager {
+    pub(crate) fn mcp_companion_usb_provision_preview(
+        &self,
+        request: &Value,
+        authorization: &McpAuthorization,
+    ) -> Result<UsbProvisionApproval, String> {
+        if request["command"] != "companion_usb_provision"
+            || request["clientId"].as_str() != Some(authorization.client.as_str())
+            || authorization.epoch.is_none()
+        {
+            return Err("MCP authorization does not match the USB settings request.".into());
+        }
+        let admission = self.companion_usb_admission("companion_usb_provision");
+        admission.run(authorization, || Ok(()))?;
+        let plan = self.companion_host.usb_provision_approval_preview(request)?;
+        admission.run(authorization, || Ok(()))?;
+        Ok(plan)
+    }
+
+    pub(crate) fn mcp_approved_companion_usb_provision(
+        &self,
+        plan: &UsbProvisionApproval,
+        password: Option<String>,
+        authorization: McpAuthorization,
+    ) -> Value {
+        let result = (|| {
+            if plan.requester() != authorization.client || authorization.epoch.is_none() {
+                return Err("MCP authorization does not match the USB settings requester.".into());
+            }
+            let admission = self.companion_usb_admission("companion_usb_provision");
+            admission.run(&authorization, || Ok(()))?;
+            self.companion_host.usb_provision_admitted(plan, password, admission.scope(authorization))
+        })();
+        match result {
+            Ok(receipt) => json!({"ok":true,"state":{"companions":receipt}}),
+            Err(error) => self.error(&error, None),
+        }
+    }
+
     pub(crate) fn mcp_companion_firmware_preview(
         &self,
         request: &Value,
@@ -101,14 +140,14 @@ impl GatewayManager {
         CompanionUsbAdmission {
             command,
             profile: self.profile_admission.clone(),
-            coordinator: self.profile_session.clone(),
+            coordinator: Arc::downgrade(&self.profile_session),
             epoch: self.profile_admission_epoch.clone(),
             activations: self.profile_activations.clone(),
             learning: self.profile_learning.clone(),
             shutdown: self.storage_commit.clone(),
             clients: self.mcp_clients.clone(),
             closed: self.closed.clone(),
-            games: self.games.clone(),
+            games: Arc::downgrade(&self.games),
         }
     }
 }
@@ -120,7 +159,9 @@ impl CompanionUsbAdmission {
             self.run(&authorization, || {
                 if !interrupted.swap(true, Ordering::AcqRel) {
                     self.epoch.fetch_add(1, Ordering::AcqRel);
-                    self.games.read_model_signal().wake_profile_admission();
+                    if let Some(games) = self.games.upgrade() {
+                        games.read_model_signal().wake_profile_admission();
+                    }
                     self.activations.admission_changed();
                     self.learning.invalidate("A native control/output request cancelled input learning. Restart explicitly when outputs are idle.");
                 }
@@ -148,9 +189,9 @@ impl CompanionUsbAdmission {
             return Err("Cockpit closed before the companion USB operation.".into());
         }
         GatewayManager::check_mcp_registry(&self.clients, Some(authorization))?;
-        self.games.guard_profile_takeover()?;
-        let coordinator = self
-            .coordinator
+        self.games.upgrade().ok_or("Cockpit closed before the companion USB operation.")?.guard_profile_takeover()?;
+        let coordinator = self.coordinator.upgrade().ok_or("Cockpit closed before the companion USB operation.")?;
+        let coordinator = coordinator
             .try_lock()
             .map_err(|_| "The profile runtime is busy. Request companion USB approval again.")?;
         coordinator.guard_request(self.command)?;

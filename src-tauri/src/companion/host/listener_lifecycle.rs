@@ -14,7 +14,7 @@ impl Runtime {
                 let metadata = self.metadata(true)?;
                 let hub = metadata.hub.clone();
                 let directory = metadata.directory.clone();
-                let server = ServerRuntime::with_browser(hub.clone(), directory.clone(), BROWSER_ASSETS)?;
+                let server = Arc::new(ServerRuntime::with_browser(hub.clone(), directory.clone(), BROWSER_ASSETS)?);
                 let saved_listener=crate::companion_settings::Listener::open(&directory)?;
                 let firmware_observation = self.firmware_observation.clone();
                 let usb_hub = hub.clone();

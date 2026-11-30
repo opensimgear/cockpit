@@ -311,6 +311,20 @@ rechecks them and the admission generation before it can stop the existing
 profile or save settings. Use the original operation ID to poll or cancel.
 Keyboard and mouse output still requires a separate profile application.
 
+### External USB companion provisioning
+
+Send the exact paired `companionId`, proposed name and connection mode with
+`companion_usb_provision`. For Wi-Fi, include the SSID and optionally request
+reuse of the password already saved on that device for that SSID. Enter a new
+password in the Cockpit review dialog. The MCP request and approval record carry
+no password. The native worker rechecks the paired record and selected USB link
+before it submits the setup. The one-time pairing offer can only replace the
+reviewed companion credential while the requester remains authorized.
+
+Use the original operation ID to poll or cancel approval. A submission receipt
+means Cockpit sent the setup record. Check `companion_usb_status` to verify
+the device completed setup.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

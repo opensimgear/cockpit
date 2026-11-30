@@ -31,6 +31,8 @@ mod firmware_approval;
 pub(crate) use firmware_approval::FlashApproval;
 mod usb_forget_approval;
 pub(crate) use usb_forget_approval::UsbForgetApproval;
+mod usb_provision_approval;
+pub(crate) use usb_provision_approval::UsbProvisionApproval;
 mod detection;
 use presentation::*;
 
@@ -45,7 +47,7 @@ struct Upload {
 }
 struct Services {
     hub: Hub,
-    server: ServerRuntime,
+    server: Arc<ServerRuntime>,
     usb: osg_companion_serial::Manager,
     usb_setup: Mutex<()>,
     directory: PathBuf,

@@ -65,7 +65,12 @@ impl Server {
                 );
             };
             drop(active);
-            self.show_approval_prompt(&app, principal, authorization, prompt, permit);
+            if matches!(action, ApprovalAction::CompanionUsbProvision) {
+                let needs_password = args["mode"] == "wifi" && args["keepWifiPassword"] != true;
+                self.show_usb_provision_review(&app, principal, authorization, prompt, permit, needs_password);
+            } else {
+                self.show_approval_prompt(&app, principal, authorization, prompt, permit);
+            }
         }
         reply
     }
@@ -87,6 +92,7 @@ impl Server {
             target,
             name,
             revision,
+            ..
         } = prompt;
         approval_dialog::show(
             app,
@@ -120,6 +126,18 @@ impl Server {
         proposal: &str,
         approved: bool,
     ) {
+        self.resolve_approval_with_password(principal, authorization, operation, proposal, approved, None);
+    }
+
+    pub(super) fn resolve_approval_with_password(
+        self: &Arc<Self>,
+        principal: Principal,
+        authorization: McpAuthorization,
+        operation: &str,
+        proposal: &str,
+        approved: bool,
+        password: Option<String>,
+    ) {
         let _active = self.approval_lifecycle.read().unwrap_or_else(|p| p.into_inner());
         let client = format!("mcp-{}", principal.id);
         if !self.authorized(&principal, true) {
@@ -134,6 +152,7 @@ impl Server {
             operation,
             proposal,
             approved,
+            password,
             |change, target, revision, expires| match change {
                 IntegrationChange::Listener { enabled, port } => self.configure_approved(
                     SettingsUpdate { enabled, port, expected_settings_revision: revision },

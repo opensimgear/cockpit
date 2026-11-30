@@ -28,6 +28,7 @@ mod revocation;
 pub use revocation::CompanionRevocation;
 #[path="hub_usb_forget.rs"]
 mod usb_forget;
+pub use usb_forget::UsbProvisionAuthorization;
 #[path="hub_assignment_change.rs"]
 mod assignment_change;
 pub use assignment_change::CompanionAssignmentChange;
@@ -99,6 +100,14 @@ struct Offer {
     consumed: bool,
     auto_approve: bool,
     kind: String,
+    provision: Option<UsbProvisionOffer>,
+}
+struct UsbProvisionOffer {
+    companion_id: String,
+    name: String,
+    credential_hash: String,
+    request_id: String,
+    authorize: UsbProvisionAuthorization,
 }
 struct Pending {
     kind: String,
@@ -784,6 +793,7 @@ impl Hub {
                     consumed: false,
                     auto_approve: request["autoApprove"] == true,
                     kind: request["kind"].as_str().filter(|s| ["browser","desktop","mobile","esp32"].contains(s)).unwrap_or("desktop").into(),
+                    provision: None,
                 });
                 Ok(
                     json!({"secret":secret,"expiresAtMs":expires,"ttlMs":PAIRING_MS,"hostId":inner.record.host_id}),
@@ -1152,7 +1162,7 @@ impl Hub {
                 )?;
                 let offer = inner
                     .offer
-                    .as_mut()
+                    .as_ref()
                     .ok_or("Open a fresh pairing offer on Cockpit.")?;
                 ensure(
                     !offer.consumed
@@ -1161,6 +1171,17 @@ impl Hub {
                     "Pairing offer is invalid, consumed or expired.",
                 )?;
                 let browser_offer=offer.kind=="browser";
+                let provision_request = if let Some(provision) = &offer.provision {
+                    ensure(
+                        provision.companion_id == companion && provision.name == name
+                            && inner.record.credentials.iter().any(|credential| {
+                                credential.companion_id == companion && credential.kind == "esp32"
+                                    && credential.token_hash == provision.credential_hash
+                            }),
+                        "The approved USB companion changed before pairing.",
+                    )?;
+                    Some((provision.request_id.clone(), provision.authorize.clone()))
+                } else { None };
                 let replace=if let Some(value)=frame.get("replaceToken"){
                     let token=value.as_str().ok_or("Invalid replacement credential.")?;
                     ensure(secret_valid(token)&&browser_offer,"Replacement requires a browser pairing offer.")?;
@@ -1181,11 +1202,20 @@ impl Hub {
                     expires: offer.expires,
                     token: None,
                 };
-                let request_id = uuid::Uuid::new_v4().to_string();
+                let (request_id, authorization) = match provision_request {
+                    Some((id, authorize)) => (id, Some(authorize)),
+                    None => (uuid::Uuid::new_v4().to_string(), None),
+                };
                 inner.pending.insert(request_id.clone(), pending);
                 self.notify_presence();
                 if auto_approve {
-                    self.approve_pending(&mut inner, &request_id, Some(companion))?;
+                    let native = authorization.is_some();
+                    let mut approve = || self.approve_pending(&mut inner, &request_id, Some(companion)).map(|_| ());
+                    let result = if let Some(authorize) = authorization { authorize(&mut approve) } else { approve() };
+                    if let Err(error) = result {
+                        if native { inner.pending.remove(&request_id); }
+                        return Err(error);
+                    }
                     inner.code_offer = None;
                 }
                 if approval_in_reply {

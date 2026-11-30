@@ -18,6 +18,7 @@ pub(super) enum TargetEvidence {
     CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
     CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
     CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
+    CompanionUsbProvision(Arc<crate::companion_host::UsbProvisionApproval>),
     Game,
     GameArtworkReset,
     DesktopOutputSettings(Arc<crate::gateways::DesktopSettingsApproval>),
@@ -44,6 +45,7 @@ pub(crate) struct ApprovalPrompt {
     pub(crate) target: String,
     pub(crate) name: String,
     pub(crate) revision: u64,
+    pub(crate) expires: Instant,
 }
 
 impl Tools {
@@ -85,7 +87,7 @@ impl Tools {
         if matches!(action, ApprovalAction::CompanionPrune) {
             return self.prepare_companion_prune(manager, authorization, args, client, operation);
         }
-        if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
+        if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision) {
             return self.prepare_companion_usb_approval(manager, authorization, action, args, client, operation);
         }
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
@@ -157,7 +159,7 @@ impl Tools {
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
             | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune
-            | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget
+            | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
@@ -245,7 +247,7 @@ impl Tools {
 
     pub(super) fn submit_approval(&self, client: &str, operation: &str, signature: String, action: ApprovalAction, name: String, proposal: Proposal) -> Result<(Value, Option<ApprovalPrompt>), Value> {
         let prompt = ApprovalPrompt {
-            action, operation: operation.into(), proposal: proposal.id.clone(), target: proposal.target.clone(), name, revision: proposal.revision,
+            action, operation: operation.into(), proposal: proposal.id.clone(), target: proposal.target.clone(), name, revision: proposal.revision, expires: proposal.expires,
         };
         self.with_approval_journal(|journal| {
             let Some(journal) = journal else {
@@ -334,10 +336,11 @@ impl Tools {
         operation: &str,
         proposal_id: &str,
         approved: bool,
+        local_password: Option<String>,
         execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) {
         self.decide_and_execute_approval(client, operation, proposal_id, approved, |proposal| {
-            Self::execute_native_approval(manager, authorization, client, proposal, execute_integration)
+            Self::execute_native_approval(manager, authorization, client, proposal, local_password, execute_integration)
         });
     }
 

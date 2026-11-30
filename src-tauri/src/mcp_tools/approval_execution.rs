@@ -7,6 +7,7 @@ impl Tools {
         authorization: McpAuthorization,
         client: &str,
         proposal: Proposal,
+        local_password: Option<String>,
         execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) -> Value {
         let authorization = authorization.valid_until(proposal.expires);
@@ -94,6 +95,10 @@ impl Tools {
             ),
             TargetEvidence::CompanionUsbForget(plan) => (
                 manager.mcp_approved_companion_usb_forget(&plan, authorization),
+                "companions",
+            ),
+            TargetEvidence::CompanionUsbProvision(plan) => (
+                manager.mcp_approved_companion_usb_provision(&plan, local_password, authorization),
                 "companions",
             ),
             TargetEvidence::Discovery { actions, plan } => {

@@ -139,6 +139,7 @@ pub(super) fn show(
             "Approve clearing companion connection settings?", "Clear settings", "Keep settings", "USB companion", "",
             "Cockpit will clear saved connection settings on this device. Set up its connection again before using it.",
         ),
+        ApprovalAction::CompanionUsbProvision => return decide(false),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {

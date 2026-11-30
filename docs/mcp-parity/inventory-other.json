@@ -157,16 +157,16 @@
   },
   {
     "workflow": "USB connection, Wi-Fi scan, provisioning and arm lifecycle",
-    "ui": "src/lib/CompanionConnections.svelte; src/lib/companions.ts",
-    "native": "src-tauri/src/companion/host/commands.rs request; crates/companion-serial/src/lib.rs",
+    "ui": "src/lib/CompanionConnections.svelte; src/lib/companions/UsbProvisionApproval.svelte; src/lib/companions.ts",
+    "native": "src-tauri/src/companion/host/commands.rs request; src-tauri/src/companion/host/usb_provision_approval.rs; crates/companion-serial/src/lib.rs",
     "mcp": "companion_usb_ports/status/connect/disconnect/scan/provision/reconnect/arm/disarm/forget",
     "status": "supported",
-    "input": "Exact current port or paired companionId; mode wifi/serial, SSID/password/keep flag and optional publicationHash",
-    "output": "USB session/progress, scanned networks, native readiness/errors",
+    "input": "Exact current port or paired companionId; mode wifi/serial, SSID, keep flag and optional publicationHash. New Wi-Fi passwords are entered in Cockpit.",
+    "output": "Desktop approval state, safe USB submission receipt, session/progress, scanned networks, native readiness and errors",
     "effect": "Open/release serial transport; save or clear paired-device connection settings; explicitly arm/disarm",
-    "guard": "Native exact-device and readiness checks; desktop approval for forgetting saved USB settings; password only in native operation; new pairing gate remains",
-    "lifecycle": "USB progress/status observation; reconnect never automatically restores output authority; poll or cancel forget approval by operation ID",
-    "scenario": "Connect known paired USB unit, scan/provision, disconnect/reconnect, verify explicit arm required and forget removes device connection settings. Behavioral source: tests/ui/companion-usb-recovery-native.mjs (not executed by this audit)."
+    "guard": "Native exact-device and readiness checks; desktop approval for saving or forgetting USB settings; password entered in the local approval view; new pairing gate remains",
+    "lifecycle": "Poll or cancel provisioning or forget approval by operation ID. Read native USB status after a submission receipt to verify setup. Reconnect requires explicit arm to restore output authority.",
+    "scenario": "Reject forged USB provisioning, local decisions without a matching proposal and passwords in MCP arguments. Verify lifecycle and explicit arm for paired devices. Behavioral sources: tests/ui/mcp-usb-provision-approval-native.mjs and tests/ui/companion-usb-recovery-native.mjs."
   },
   {
     "workflow": "Firmware release check and exact-device update/cancellation",

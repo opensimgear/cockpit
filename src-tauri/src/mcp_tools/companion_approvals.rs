@@ -23,7 +23,7 @@ impl Tools {
         }
         let request = json!({
             "command":action.tool(), "clientId":native_client(client),
-            "companion":select(args, &["port", "profile", "companionId"])
+            "companion":select(args, &["port", "profile", "companionId", "name", "mode", "ssid", "keepWifiPassword", "publicationHash"])
         });
         let (target, summary, evidence) = match action {
             ApprovalAction::CompanionFirmwareFlash => {
@@ -37,6 +37,12 @@ impl Tools {
                     .map_err(|error| native_error(&error))?;
                 (plan.companion_id().into(), plan.summary(),
                     TargetEvidence::CompanionUsbForget(Arc::new(plan)))
+            }
+            ApprovalAction::CompanionUsbProvision => {
+                let plan = manager.mcp_companion_usb_provision_preview(&request, authorization)
+                    .map_err(|error| native_error(&error))?;
+                (plan.companion_id().into(), plan.summary(),
+                    TargetEvidence::CompanionUsbProvision(Arc::new(plan)))
             }
             _ => return Err(failure("policy_unavailable", "This tool has no USB approval path.", false)),
         };

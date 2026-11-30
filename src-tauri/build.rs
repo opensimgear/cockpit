@@ -80,6 +80,7 @@ fn main() {
             "mcp_credential_revoke",
             "mcp_credential_rotate",
             "mcp_credential_take",
+            "mcp_usb_provision_respond",
             "profile_activation_window_open",
             "profile_activation_window_update",
             "profile_activation_window_state",

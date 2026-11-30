@@ -1184,6 +1184,9 @@ impl GatewayManager {
         if command == "companion_usb_forget" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP clearing companion USB connection settings requires desktop approval.", None);
         }
+        if command == "companion_usb_provision" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP USB companion provisioning requires desktop approval.", None);
+        }
         if matches!(command, "companion_enable" | "companion_disable" | "companion_listener_save" | "companion_server_start" | "companion_server_stop")
             && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion listener settings require desktop approval.", None);

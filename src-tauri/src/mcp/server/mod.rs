@@ -73,6 +73,7 @@ pub struct Server {
     subscriptions: Semaphore,
     approval_window: Mutex<Option<tauri::AppHandle>>,
     approval_prompt: Arc<Semaphore>,
+    usb_provision_review: Mutex<Option<usb_provision_review::Review>>,
     approval_lifecycle: RwLock<()>,
 }
 
@@ -122,6 +123,7 @@ impl Server {
             subscriptions: Semaphore::new(8),
             approval_window: Mutex::new(None),
             approval_prompt: Arc::new(Semaphore::new(1)),
+            usb_provision_review: Mutex::new(None),
             approval_lifecycle: RwLock::new(()),
         });
         server.tools.bind_integration(Arc::downgrade(&server));
@@ -256,6 +258,7 @@ impl Server {
     }
     pub fn shutdown(&self) {
         self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).take();
+        self.usb_provision_review.lock().unwrap_or_else(|p| p.into_inner()).take();
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.closed = true;
         state.approved_token = None;
@@ -329,6 +332,7 @@ pub async fn mcp_credential_take(id: String, state: tauri::State<'_, Arc<Server>
 mod auth;
 mod approval_dialog;
 mod approval;
+pub(crate) mod usb_provision_review;
 mod observation_uri;
 mod credentials;
 mod transport;

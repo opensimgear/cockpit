@@ -3,6 +3,8 @@ mod boot_wait;
 mod flash_approval;
 mod forget_approval;
 pub use forget_approval::{UsbForgetApproval, USB_FORGET_OUTCOME_UNCERTAIN};
+mod provision_approval;
+pub use provision_approval::{UsbProvisionApproval, USB_PROVISION_OUTCOME_UNCERTAIN};
 mod manager_flash;
 pub use flash_approval::{FlashApprovalEvidence, FlashAuthorization};
 pub mod native_duplex;
@@ -129,6 +131,12 @@ fn status_clock_ms() -> u64 {
 enum Action {
     Record(Value),
     ForgetApproved(UsbForgetApproval, FlashAuthorization, SyncSender<Result<Value, String>>),
+    ProvisionApproved(
+        UsbProvisionApproval,
+        FlashAuthorization,
+        Box<dyn FnOnce() -> Result<Value, String> + Send>,
+        SyncSender<Result<Value, String>>,
+    ),
     Provision(Value, String),
     Arm,
     Stop,
@@ -551,6 +559,13 @@ fn approve(hub: &Hub, id: &str) -> Result<bool, String> {
     }
     Ok(false)
 }
+struct Provisioning {
+    companion: String,
+    at: Instant,
+    assignment: Option<Value>,
+    offer_request: Option<String>,
+    authorize: Option<FlashAuthorization>,
+}
 fn worker(
     hub: &Hub,
     rx: &Receiver<Action>,
@@ -584,7 +599,8 @@ fn worker(
         let mut status_watch: Option<String> = None;
         let mut status_watch_ready = false;
         let mut recoverable = false;
-        let mut provision: Option<(String, Instant, Option<Value>)> = None;
+        let mut provision: Option<Provisioning> = None;
+        let mut pending_provision: Option<provision_approval::PendingProvision> = None;
         let mut line = Vec::new();
         let mut overflow = false;
         loop {
@@ -592,6 +608,8 @@ fn worker(
             hub.tick(hub.now_ms());
             if let Some(pending) = pending_forget.as_mut() { pending.expire(); }
             if pending_forget.as_ref().is_some_and(|pending| pending.finished()) { pending_forget = None; }
+            if let Some(pending) = pending_provision.as_mut() { pending.expire(); }
+            if pending_provision.as_ref().is_some_and(|pending| pending.finished()) { pending_provision = None; }
             if scan_started.is_some_and(|at|at.elapsed()>Duration::from_secs(15)){
                 scan_started = None;
                 observer.set_fields(public, [
@@ -638,9 +656,11 @@ fn worker(
             }
             // One local command per loop; no provisioning retries.
             let action = rx.try_recv();
-            if matches!(action, Ok(Action::Record(_) | Action::Provision(..) | Action::Arm)) {
+            if matches!(action, Ok(Action::Record(_) | Action::Provision(..) | Action::ProvisionApproved(..) | Action::Arm)) {
                 if let Some(pending) = pending_forget.as_mut() { pending.interrupt(); }
                 pending_forget = None;
+                if let Some(pending) = pending_provision.as_mut() { pending.interrupt(); }
+                pending_provision = None;
             }
             let did_action = action.is_ok();
             match action {
@@ -650,6 +670,17 @@ fn worker(
                     } else {
                         pending_forget = Some(forget_approval::PendingForget::start(plan, authorize, reply, public,
                             |value| send(&mut port, value, public)));
+                    }
+                }
+                Ok(Action::ProvisionApproved(plan, authorize, record, reply)) => {
+                    if !ready || provision.is_some() || pending_forget.is_some() || pending_provision.is_some() {
+                        let _ = reply.send(Err("USB companion is busy or no longer ready.".into()));
+                    } else {
+                        let pending = provision_approval::PendingProvision::start(
+                            plan, authorize, record, reply, public,
+                            |value| send(&mut port, value, public),
+                        );
+                        if !pending.finished() { pending_provision = Some(pending); }
                     }
                 }
                 Ok(Action::Stop) => {
@@ -707,7 +738,8 @@ fn worker(
                             let assignment =
                                 v.as_object_mut().and_then(|v| v.remove("_assignment"));
                             send(&mut port, &v,public)?;
-                            provision = Some((id, Instant::now(), assignment));
+                            provision = Some(Provisioning { companion: id, at: Instant::now(),
+                                assignment, offer_request: None, authorize: None });
                             hub.observe_presence(wake.clone());
                             observer.set(public, "stage", json!("Provisioning device"));
                         }
@@ -736,18 +768,40 @@ fn worker(
                         }
                         Action::Stop => unreachable!(),
                         Action::ForgetApproved(..) => unreachable!(),
+                        Action::ProvisionApproved(..) => unreachable!(),
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                 Err(mpsc::TryRecvError::Empty) => {}
             }
-            if let Some((id, at, assignment)) = &provision {
-                if approve(hub, id)? {
-                    if let Some(a) = assignment {
-                        hub.command(&json!({"command":"companion_assign","companionId":id,"instanceId":a["instanceId"],"publicationHash":a["publicationHash"]}))?;
+            if let Some(active) = provision.as_mut() {
+                let approved = if let Some(request_id) = active.offer_request.as_deref() {
+                    hub.usb_provision_pairing_token(request_id, &active.companion).is_some()
+                } else {
+                    approve(hub, &active.companion)?
+                };
+                if approved {
+                    if let Some(a) = active.assignment.take() {
+                        let request_id = active.offer_request.as_deref();
+                        let mut request = json!({"command":"companion_assign","companionId":active.companion,
+                            "instanceId":a["instanceId"],"publicationHash":a["publicationHash"]});
+                        if let Some(authorize) = active.authorize.as_ref() {
+                            let mut invoked = false;
+                            authorize(&mut || {
+                                if invoked { return Err("USB setup assignment was already admitted.".into()); }
+                                invoked = true;
+                                let token = hub.usb_provision_pairing_token(request_id.unwrap_or(""), &active.companion)
+                                    .ok_or("The paired companion changed before its panel assignment.")?;
+                                request["expectedHostToken"] = json!(token);
+                                hub.command(&request).map(|_| ())
+                            })?;
+                            if !invoked { return Err("USB setup assignment was not admitted.".into()); }
+                        } else {
+                            hub.command(&request)?;
+                        }
                     }
                 }
-                if at.elapsed() > Duration::from_secs(60) {
+                if active.at.elapsed() > Duration::from_secs(60) {
                     observer.set(
                         public,
                         "stage",
@@ -806,6 +860,25 @@ fn worker(
                                     line.zeroize(); line.clear(); overflow = false;
                                     continue;
                                 }
+                                let consumed = pending_provision.as_mut().is_some_and(|pending|
+                                    pending.observe(&v, public, |value| send(&mut port, value, public)));
+                                if consumed {
+                                    if pending_provision.as_ref().is_some_and(|pending| pending.finished()) {
+                                        if let Some(followup) = pending_provision.as_mut().and_then(|pending| pending.take_followup()) {
+                                            provision = Some(Provisioning {
+                                                companion: followup.companion,
+                                                at: Instant::now(),
+                                                assignment: followup.assignment,
+                                                offer_request: Some(followup.offer_request),
+                                                authorize: Some(followup.authorize),
+                                            });
+                                            observer.notify();
+                                        }
+                                        pending_provision = None;
+                                    }
+                                    line.zeroize(); line.clear(); overflow = false;
+                                    continue;
+                                }
                                 match v["type"].as_str() {
                                     // A device may speak before discovery completes. It cannot
                                     // open a Hub link before the USB capability is admitted.
@@ -840,7 +913,7 @@ fn worker(
                                     _ => {
                                         let current_companion = public.lock().unwrap_or_else(|p|p.into_inner())["device"]["companionId"].as_str().map(str::to_owned);
                                         let expected_companion = provision.as_ref()
-                                            .map(|(id, _, _)| id.as_str())
+                                            .map(|provision| provision.companion.as_str())
                                             .filter(|id| v["companionId"].as_str() == Some(*id))
                                             .or(current_companion.as_deref());
                                         let snapshot_nonce = if snapshot_requested { &nonce } else { "" };
@@ -969,7 +1042,7 @@ fn worker(
                                             hub.notify_panel_operations();
                                             if (v["setupSaved"] == true || v["status"] == "error")
                                                 && provision.as_ref().is_some_and(|p| {
-                                                    v["companionId"].as_str() == Some(&p.0)
+                                                    v["companionId"].as_str() == Some(p.companion.as_str())
                                                 })
                                             {
                                                 provision = None;
@@ -1043,9 +1116,10 @@ fn worker(
             } else if let Some(status) = last_status {
                 delay = delay.min(response_timeout.saturating_sub(status.elapsed()));
             }
-            if let Some((_, at, _)) = &provision {
-                delay = delay.min(Duration::from_secs(60).saturating_sub(at.elapsed()));
+            if let Some(active) = &provision {
+                delay = delay.min(Duration::from_secs(60).saturating_sub(active.at.elapsed()));
             }
+            if let Some(pending) = pending_provision.as_ref() { delay = delay.min(pending.delay()); }
             if let Some(lease) = hub.serial_lease_remaining_ms(&wire.connection, hub.now_ms()) {
                 delay = delay.min(Duration::from_millis(lease));
             }

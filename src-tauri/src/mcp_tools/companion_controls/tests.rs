@@ -86,6 +86,26 @@ fn companion_usb_forget_never_dispatches_without_desktop_approval() {
 }
 
 #[test]
+fn companion_usb_provision_requires_local_approval_and_rejects_mcp_passwords() {
+    let (tools, backend) = fixture();
+    let mut args = json!({
+        "companionId":"paired-companion", "name":"Dash", "mode":"wifi", "ssid":"Workshop",
+        "operationId":uuid::Uuid::new_v4().to_string(),
+    });
+    let result = tools.call("companion_usb_provision", args.clone(), "operator");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    args["password"] = json!("synthetic-wifi-password");
+    let result = tools.call("companion_usb_provision", args.clone(), "operator");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    assert!(!result.to_string().contains("synthetic-wifi-password"));
+    args.as_object_mut().unwrap().remove("password");
+    args["confirmed"] = json!(true);
+    let result = tools.call("companion_usb_provision", args, "operator");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn every_companion_tool_has_a_fixed_native_route_typed_fields_stable_client_and_replay(){
     let (tools,backend)=fixture();let catalogue=catalogue();let mut names=std::collections::BTreeSet::new();
     for tool in catalogue.iter().filter(|tool|handles(tool["name"].as_str().unwrap())) {
