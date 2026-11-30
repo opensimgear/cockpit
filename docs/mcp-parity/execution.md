@@ -285,6 +285,15 @@ result. `companion_usb_flash_cancel` can stop the worker during the boot wait.
 If the worker reports an uncertain write, inspect the device before approving
 another installation.
 
+### External companion USB settings removal
+
+`companion_usb_forget` requires desktop approval tied to the exact paired
+installation and active USB link. The serial worker verifies the same
+connection evidence before sending the command once. Cockpit confirms removal
+from a correlated device response. A lost or ambiguous response yields an
+uncertain outcome. Stop or recover any active profile that owns runtime state
+before requesting the change. Use the original operation ID to poll or cancel.
+
 ### External game artwork reset
 
 The `path:null` form of `game_background_save` requests desktop approval.

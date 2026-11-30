@@ -1,8 +1,15 @@
 use super::*;
-use crate::companion_host::FlashApproval;
+use crate::companion_host::{FlashApproval, UsbForgetApproval};
 
-struct FirmwareAdmission {
+struct CompanionUsbAdmission {
+    command: &'static str,
     profile: Arc<RwLock<()>>,
+    coordinator: Arc<
+        Mutex<crate::profile_session::Coordinator<crate::profile_session_host::NativeProfileHost>>,
+    >,
+    epoch: Arc<AtomicU64>,
+    activations: Arc<profile_activation_progress::Tracker>,
+    learning: Arc<crate::profile_input_learning::Runtime>,
     shutdown: Arc<Mutex<()>>,
     clients: Arc<Mutex<BTreeMap<String, McpClientAuthorization>>>,
     closed: Arc<AtomicBool>,
@@ -20,7 +27,7 @@ impl GatewayManager {
         {
             return Err("MCP authorization does not match the firmware request.".into());
         }
-        let admission = self.companion_firmware_admission();
+        let admission = self.companion_usb_admission("companion_usb_flash");
         admission.run(authorization, || Ok(()))?;
         let plan = self.companion_host.firmware_approval_preview(request)?;
         admission.run(authorization, || Ok(()))?;
@@ -36,12 +43,12 @@ impl GatewayManager {
             if plan.requester() != authorization.client {
                 return Err("MCP authorization does not match the firmware requester.".into());
             }
-            let admission = self.companion_firmware_admission();
+            let admission = self.companion_usb_admission("companion_usb_flash");
             admission.run(&authorization, || Ok(()))?;
             self.companion_host.firmware_flash_admitted(
                 plan,
                 || Ok(()),
-                Arc::new(move |effect| admission.run(&authorization, effect)),
+                admission.scope(authorization),
             )
         })();
         match result {
@@ -50,11 +57,54 @@ impl GatewayManager {
         }
     }
 
-    fn companion_firmware_admission(&self) -> FirmwareAdmission {
+    pub(crate) fn mcp_companion_usb_forget_preview(
+        &self,
+        request: &Value,
+        authorization: &McpAuthorization,
+    ) -> Result<UsbForgetApproval, String> {
+        if request["command"] != "companion_usb_forget"
+            || request["clientId"].as_str() != Some(authorization.client.as_str())
+            || authorization.epoch.is_none()
+        {
+            return Err("MCP authorization does not match the USB settings request.".into());
+        }
+        let admission = self.companion_usb_admission("companion_usb_forget");
+        admission.run(authorization, || Ok(()))?;
+        let plan = self.companion_host.usb_forget_approval_preview(request)?;
+        admission.run(authorization, || Ok(()))?;
+        Ok(plan)
+    }
+
+    pub(crate) fn mcp_approved_companion_usb_forget(
+        &self,
+        plan: &UsbForgetApproval,
+        authorization: McpAuthorization,
+    ) -> Value {
+        let result = (|| {
+            if plan.requester() != authorization.client || authorization.epoch.is_none() {
+                return Err("MCP authorization does not match the USB settings requester.".into());
+            }
+            let admission = self.companion_usb_admission("companion_usb_forget");
+            admission.run(&authorization, || Ok(()))?;
+            self.companion_host
+                .usb_forget_admitted(plan, admission.scope(authorization))
+        })();
+        match result {
+            Ok(receipt) => json!({"ok":true,"state":{"companions":receipt}}),
+            Err(error) => self.error(&error, None),
+        }
+    }
+
+    fn companion_usb_admission(&self, command: &'static str) -> CompanionUsbAdmission {
         // The worker must not retain the gateway or drop its last owner while
         // holding the serial lock. Gateway shutdown marks this shared state.
-        FirmwareAdmission {
+        CompanionUsbAdmission {
+            command,
             profile: self.profile_admission.clone(),
+            coordinator: self.profile_session.clone(),
+            epoch: self.profile_admission_epoch.clone(),
+            activations: self.profile_activations.clone(),
+            learning: self.profile_learning.clone(),
             shutdown: self.storage_commit.clone(),
             clients: self.mcp_clients.clone(),
             closed: self.closed.clone(),
@@ -63,7 +113,22 @@ impl GatewayManager {
     }
 }
 
-impl FirmwareAdmission {
+impl CompanionUsbAdmission {
+    fn scope(self, authorization: McpAuthorization) -> osg_companion_serial::FlashAuthorization {
+        let interrupted = AtomicBool::new(false);
+        Arc::new(move |effect| {
+            self.run(&authorization, || {
+                if !interrupted.swap(true, Ordering::AcqRel) {
+                    self.epoch.fetch_add(1, Ordering::AcqRel);
+                    self.games.read_model_signal().wake_profile_admission();
+                    self.activations.admission_changed();
+                    self.learning.invalidate("A native control/output request cancelled input learning. Restart explicitly when outputs are idle.");
+                }
+                effect()
+            })
+        })
+    }
+
     fn run<T>(
         &self,
         authorization: &McpAuthorization,
@@ -74,16 +139,22 @@ impl FirmwareAdmission {
         let _profile = self
             .profile
             .try_read()
-            .map_err(|_| "Cockpit policy changed before firmware installation.")?;
+            .map_err(|_| "Cockpit policy changed before the companion USB operation.")?;
         let _shutdown = self
             .shutdown
             .try_lock()
-            .map_err(|_| "Cockpit storage admission changed before firmware installation.")?;
+            .map_err(|_| "Cockpit storage admission changed before the companion USB operation.")?;
         if self.closed.load(Ordering::Acquire) {
-            return Err("Cockpit closed before firmware installation.".into());
+            return Err("Cockpit closed before the companion USB operation.".into());
         }
         GatewayManager::check_mcp_registry(&self.clients, Some(authorization))?;
         self.games.guard_profile_takeover()?;
+        let coordinator = self
+            .coordinator
+            .try_lock()
+            .map_err(|_| "The profile runtime is busy. Request companion USB approval again.")?;
+        coordinator.guard_request(self.command)?;
+        drop(coordinator);
         effect()
     }
 }
@@ -125,12 +196,45 @@ fn generic_mcp_routes_cannot_flash_companion_usb_firmware() {
 
 #[cfg(test)]
 #[test]
+fn generic_mcp_routes_cannot_clear_companion_usb_settings() {
+    let manager = GatewayManager::mcp_test_manager();
+    let client = "companion-forget-approval-native";
+    let request = json!({"command":"companion_usb_forget","clientId":client,
+        "companion":{"companionId":"missing-companion"}});
+    let external = manager.mcp_request(request.clone());
+    assert!(
+        external["error"]
+            .as_str()
+            .unwrap()
+            .contains("desktop approval"),
+        "{external}"
+    );
+    manager.mcp_authorize_client(client, true);
+    let registered = manager.request(request);
+    assert!(
+        registered["error"]
+            .as_str()
+            .unwrap()
+            .contains("desktop approval"),
+        "{registered}"
+    );
+}
+
+#[cfg(test)]
+#[test]
 fn companion_firmware_approval_rechecks_generation_expiry_and_shutdown() {
     let manager = GatewayManager::mcp_test_manager();
     let client = "companion-flash-authority-test";
     manager.mcp_authorize_client(client, true);
     let original = manager.mcp_approval_authorization(client).unwrap();
-    let admission = manager.companion_firmware_admission();
+    let admission = manager.companion_usb_admission("companion_usb_flash");
+    {
+        let _coordinator = manager.profile_session.lock().unwrap();
+        assert!(admission
+            .run::<()>(&original, || panic!("busy profile dispatched"))
+            .unwrap_err()
+            .contains("profile runtime is busy"));
+    }
     assert_eq!(
         admission
             .run(&original, || {
@@ -160,6 +264,16 @@ fn companion_firmware_approval_rechecks_generation_expiry_and_shutdown() {
             .unwrap_err()
             .contains("storage admission"));
     }
+    let before = manager.profile_admission_epoch.load(Ordering::Acquire);
+    let scoped = manager
+        .companion_usb_admission("companion_usb_forget")
+        .scope(original.clone());
+    scoped(&mut || Ok(())).unwrap();
+    scoped(&mut || Ok(())).unwrap();
+    assert_eq!(
+        manager.profile_admission_epoch.load(Ordering::Acquire),
+        before + 1
+    );
     manager.mcp_authorize_client(client, false);
     manager.mcp_authorize_client(client, true);
     assert!(admission

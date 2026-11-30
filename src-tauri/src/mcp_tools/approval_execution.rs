@@ -92,6 +92,10 @@ impl Tools {
                 manager.mcp_approved_companion_firmware_flash(&plan, authorization),
                 "companions",
             ),
+            TargetEvidence::CompanionUsbForget(plan) => (
+                manager.mcp_approved_companion_usb_forget(&plan, authorization),
+                "companions",
+            ),
             TargetEvidence::Discovery { actions, plan } => {
                 request["command"] = json!("game_discovery_apply");
                 request["scanId"] = json!(proposal.target);

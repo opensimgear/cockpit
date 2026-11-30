@@ -8,15 +8,15 @@ impl ApprovalAction {
 }
 
 impl Tools {
-    pub(super) fn prepare_companion_firmware_flash(
+    pub(super) fn prepare_companion_usb_approval(
         &self,
         manager: &GatewayManager,
         authorization: &McpAuthorization,
+        action: ApprovalAction,
         args: &Value,
         client: &str,
         operation: &str,
     ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
-        let action = ApprovalAction::CompanionFirmwareFlash;
         let signature = digest(&json!([action.tool(), args]));
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok((reply, None));
@@ -25,13 +25,26 @@ impl Tools {
             "command":action.tool(), "clientId":native_client(client),
             "companion":select(args, &["port", "profile", "companionId"])
         });
-        let plan = manager.mcp_companion_firmware_preview(&request, authorization)
-            .map_err(|error| native_error(&error))?;
-        self.submit_approval(client, operation, signature, action, plan.summary(), Proposal {
+        let (target, summary, evidence) = match action {
+            ApprovalAction::CompanionFirmwareFlash => {
+                let plan = manager.mcp_companion_firmware_preview(&request, authorization)
+                    .map_err(|error| native_error(&error))?;
+                ("companion-usb-firmware".into(), plan.summary(),
+                    TargetEvidence::CompanionFirmwareFlash(Arc::new(plan)))
+            }
+            ApprovalAction::CompanionUsbForget => {
+                let plan = manager.mcp_companion_usb_forget_preview(&request, authorization)
+                    .map_err(|error| native_error(&error))?;
+                (plan.companion_id().into(), plan.summary(),
+                    TargetEvidence::CompanionUsbForget(Arc::new(plan)))
+            }
+            _ => return Err(failure("policy_unavailable", "This tool has no USB approval path.", false)),
+        };
+        self.submit_approval(client, operation, signature, action, summary, Proposal {
             id: uuid::Uuid::new_v4().to_string(),
-            target: "companion-usb-firmware".into(),
+            target,
             revision: 0,
-            evidence: TargetEvidence::CompanionFirmwareFlash(Arc::new(plan)),
+            evidence,
             expires: Instant::now() + Duration::from_secs(120),
         })
     }

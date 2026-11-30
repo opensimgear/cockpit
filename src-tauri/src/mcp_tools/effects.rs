@@ -189,6 +189,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_unassign"
         | "companion_prune"
         | "companion_usb_flash"
+        | "companion_usb_forget"
         | "controller_hid_record_discard" => Destructive,
 
         "mcp_settings_update"
@@ -203,7 +204,6 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_assign"
         | "companion_takeover"
         | "companion_usb_provision"
-        | "companion_usb_forget"
         | "game_process_monitor_enable" => Access,
 
         "controller_visibility_save" => Automatic,

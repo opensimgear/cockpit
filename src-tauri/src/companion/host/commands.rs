@@ -32,6 +32,9 @@ impl Runtime {
         if external && command == "companion_usb_flash" {
             return Err("MCP companion firmware flashing requires desktop approval.".into());
         }
+        if external && command == "companion_usb_forget" {
+            return Err("MCP USB companion forgetting requires desktop approval.".into());
+        }
         if command=="companion_game_capture" {
             return Err("Independent game companion capture is retired; edit the unified profile.".into());
         }

@@ -21,6 +21,7 @@ pub(crate) enum ApprovalAction {
     CompanionTakeover,
     CompanionPrune,
     CompanionFirmwareFlash,
+    CompanionUsbForget,
     GameRemove,
     GameArtworkReset,
     GameIntegrationRemove,
@@ -60,6 +61,7 @@ impl ApprovalAction {
             "companion_takeover" => Some(Self::CompanionTakeover),
             "companion_prune" => Some(Self::CompanionPrune),
             "companion_usb_flash" => Some(Self::CompanionFirmwareFlash),
+            "companion_usb_forget" => Some(Self::CompanionUsbForget),
             "game_remove" => Some(Self::GameRemove),
             "game_integration_remove" => Some(Self::GameIntegrationRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
@@ -94,6 +96,7 @@ impl ApprovalAction {
             Self::CompanionTakeover => "companion_takeover",
             Self::CompanionPrune => "companion_prune",
             Self::CompanionFirmwareFlash => "companion_usb_flash",
+            Self::CompanionUsbForget => "companion_usb_forget",
             Self::GameRemove => "game_remove",
             Self::GameArtworkReset => "game_background_save",
             Self::GameIntegrationRemove => "game_integration_remove",
@@ -122,6 +125,7 @@ pub(super) enum TargetEvidence {
     CompanionAssignment { action: ApprovalAction, plan: osg_companion_service::CompanionAssignmentChange },
     CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
     CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
+    CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
     Game,
     GameArtworkReset,
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
@@ -188,8 +192,8 @@ impl Tools {
         if matches!(action, ApprovalAction::CompanionPrune) {
             return self.prepare_companion_prune(manager, authorization, args, client, operation);
         }
-        if matches!(action, ApprovalAction::CompanionFirmwareFlash) {
-            return self.prepare_companion_firmware_flash(manager, authorization, args, client, operation);
+        if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
+            return self.prepare_companion_usb_approval(manager, authorization, action, args, client, operation);
         }
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
             return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
@@ -256,7 +260,7 @@ impl Tools {
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
             | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune
-            | ApprovalAction::CompanionFirmwareFlash
+            | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };

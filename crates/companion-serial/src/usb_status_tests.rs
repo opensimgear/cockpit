@@ -426,3 +426,5 @@ fn usb_worker_rejects_old_firmware_before_connecting_or_publishing_ready() {
     assert!(fixture.committed.try_recv().is_err());
     assert_eq!(fixture.public.lock().unwrap()["ready"], false);
 }
+
+mod forget;

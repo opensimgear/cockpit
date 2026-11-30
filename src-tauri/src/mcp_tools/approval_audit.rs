@@ -37,6 +37,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-publications".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionFirmwareFlash(_)) {
         "companion-usb-firmware".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionUsbForget(_)) {
+        "companion-usb-settings".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
@@ -71,6 +73,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ),
         TargetEvidence::CompanionFirmwareFlash(_) => (
             ApprovalAction::CompanionFirmwareFlash, "companions", "Companion firmware installation",
+        ),
+        TargetEvidence::CompanionUsbForget(_) => (
+            ApprovalAction::CompanionUsbForget, "companions", "Companion USB settings removal",
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameArtworkReset => (ApprovalAction::GameArtworkReset, "games", "Game artwork reset"),
@@ -147,7 +152,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());
-    if !matches!(action, ApprovalAction::CompanionFirmwareFlash) {
+    if !matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
         event.detail.push_str(&format!("\n{revision_label} {}", proposal.revision));
     }
     Some(event)

@@ -163,9 +163,9 @@
     "status": "supported",
     "input": "Exact current port or paired companionId; mode wifi/serial, SSID/password/keep flag and optional publicationHash",
     "output": "USB session/progress, scanned networks, native readiness/errors",
-    "effect": "Open/release serial transport; save paired-device connection settings; explicitly arm/disarm",
-    "guard": "Native exact-device and readiness checks; password only in native operation; new pairing gate remains",
-    "lifecycle": "USB progress/status observation; reconnect never automatically restores output authority",
+    "effect": "Open/release serial transport; save or clear paired-device connection settings; explicitly arm/disarm",
+    "guard": "Native exact-device and readiness checks; desktop approval for forgetting saved USB settings; password only in native operation; new pairing gate remains",
+    "lifecycle": "USB progress/status observation; reconnect never automatically restores output authority; poll or cancel forget approval by operation ID",
     "scenario": "Connect known paired USB unit, scan/provision, disconnect/reconnect, verify explicit arm required and forget removes device connection settings. Behavioral source: tests/ui/companion-usb-recovery-native.mjs (not executed by this audit)."
   },
   {

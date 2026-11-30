@@ -1,6 +1,8 @@
 //! USB companion transport. Operator messages stay on the local side of Hub.
 mod boot_wait;
 mod flash_approval;
+mod forget_approval;
+pub use forget_approval::{UsbForgetApproval, USB_FORGET_OUTCOME_UNCERTAIN};
 mod manager_flash;
 pub use flash_approval::{FlashApprovalEvidence, FlashAuthorization};
 pub mod native_duplex;
@@ -126,11 +128,13 @@ fn status_clock_ms() -> u64 {
 }
 enum Action {
     Record(Value),
+    ForgetApproved(UsbForgetApproval, FlashAuthorization, SyncSender<Result<Value, String>>),
     Provision(Value, String),
     Arm,
     Stop,
 }
 struct Link {
+    forget_fence: Arc<Mutex<bool>>,
     port: String,
     tx: SyncSender<Action>,
     wake: Arc<NativeWake>,
@@ -196,6 +200,7 @@ impl Manager {
         self.links.lock().unwrap_or_else(|p|p.into_inner()).values().map(|link| {
             let mut status = link.state.lock().unwrap_or_else(|p|p.into_inner()).clone();
             let observed = status.as_object_mut().and_then(|state|state.remove("_statusObservedMs")).and_then(|value|value.as_u64());
+            if let Some(state) = status.as_object_mut() { state.remove("_usbForgetEpoch"); }
             status["statusAgeMs"] = observed.map(|at|json!(status_clock_ms().saturating_sub(at))).unwrap_or(Value::Null);
             status
         }).collect()
@@ -293,6 +298,7 @@ impl Manager {
             discovery.notify();
         });
         self.links.lock().unwrap_or_else(|p|p.into_inner()).insert(port.into(),Link {
+            forget_fence: Arc::new(Mutex::new(true)),
             port: port_name,
             tx,
             wake,
@@ -468,6 +474,8 @@ impl Manager {
     fn shutdown_port(&self,port:&str){
         let link=self.links.lock().unwrap_or_else(|p|p.into_inner()).remove(port);
         if let Some(mut link)=link{
+            // Lifecycle revocation and an approved native write share this short fence.
+            *link.forget_fence.lock().unwrap_or_else(|p|p.into_inner()) = false;
             self.status_observer.notify();
             let _=link.send(Action::Stop);drop(link.tx);link.wake.notify();
             if let Some(join)=link.join.take(){let _=join.join();}
@@ -557,6 +565,8 @@ fn worker(
     let _ = wake.bind_thread(thread::current());
     let mut port = open(115200, wake.clone())?;
     let mut wire = Wire::new(wake.clone());
+    public.lock().unwrap_or_else(|p|p.into_inner())["_usbForgetEpoch"] = json!(wire.connection);
+    let mut pending_forget: Option<forget_approval::PendingForget> = None;
     let result = (|| {
         let started = Instant::now();
         let mut baud_switched = Instant::now();
@@ -580,6 +590,8 @@ fn worker(
         loop {
             let observed = wake.observed();
             hub.tick(hub.now_ms());
+            if let Some(pending) = pending_forget.as_mut() { pending.expire(); }
+            if pending_forget.as_ref().is_some_and(|pending| pending.finished()) { pending_forget = None; }
             if scan_started.is_some_and(|at|at.elapsed()>Duration::from_secs(15)){
                 scan_started = None;
                 observer.set_fields(public, [
@@ -626,8 +638,20 @@ fn worker(
             }
             // One local command per loop; no provisioning retries.
             let action = rx.try_recv();
+            if matches!(action, Ok(Action::Record(_) | Action::Provision(..) | Action::Arm)) {
+                if let Some(pending) = pending_forget.as_mut() { pending.interrupt(); }
+                pending_forget = None;
+            }
             let did_action = action.is_ok();
             match action {
+                Ok(Action::ForgetApproved(plan, authorize, reply)) => {
+                    if !ready || provision.is_some() || pending_forget.is_some() {
+                        let _ = reply.send(Err("USB companion is busy or no longer ready.".into()));
+                    } else {
+                        pending_forget = Some(forget_approval::PendingForget::start(plan, authorize, reply, public,
+                            |value| send(&mut port, value, public)));
+                    }
+                }
                 Ok(Action::Stop) => {
                     if public.lock().unwrap_or_else(|p| p.into_inner())["device"]["connectionMode"]
                         == "serial"
@@ -711,6 +735,7 @@ fn worker(
                             )?;
                         }
                         Action::Stop => unreachable!(),
+                        Action::ForgetApproved(..) => unreachable!(),
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
@@ -760,6 +785,27 @@ fn worker(
                         }
                         if !overflow && !line.is_empty() {
                             if let Ok(v) = serde_json::from_slice::<Value>(&line) {
+                                let consumed = pending_forget.as_mut().is_some_and(|pending|
+                                    pending.observe(&v, public, |value| send(&mut port, value, public)));
+                                if consumed {
+                                    if pending_forget.as_ref().is_some_and(|pending| pending.finished()) {
+                                        if pending_forget.as_ref().is_some_and(|pending| pending.confirmed()) {
+                                            wire.reset(hub, "");
+                                            public.lock().unwrap_or_else(|p|p.into_inner())["_usbForgetEpoch"] = json!(wire.connection);
+                                            observer.notify();
+                                        }
+                                        pending_forget = None;
+                                        // Forget changes identity. Require a newly correlated normal snapshot.
+                                        status_watch = None;
+                                        status_watch_ready = false;
+                                        nonce.clear();
+                                        recoverable = false;
+                                        recovery.reset();
+                                        last_probe = Instant::now() - LIVENESS_INTERVAL;
+                                    }
+                                    line.zeroize(); line.clear(); overflow = false;
+                                    continue;
+                                }
                                 match v["type"].as_str() {
                                     // A device may speak before discovery completes. It cannot
                                     // open a Hub link before the USB capability is admitted.
@@ -770,15 +816,12 @@ fn worker(
                                             .filter(|s| s.len() <= 32 && s.starts_with("usb-"))
                                             .ok_or("Invalid USB link.")?;
                                         wire.reset(hub, link);
+                                        public.lock().unwrap_or_else(|p|p.into_inner())["_usbForgetEpoch"] = json!(wire.connection);
                                     }
                                     Some("serial-close") => {
                                         if v["linkId"].as_str() == Some(&wire.link) {
-                                            hub.disconnect_connection(
-                                                &wire.connection,
-                                                hub.now_ms(),
-                                            );
-                                            wire.link.clear();
-                                            wire.clear_feedback();
+                                            wire.reset(hub, "");
+                                            public.lock().unwrap_or_else(|p|p.into_inner())["_usbForgetEpoch"] = json!(wire.connection);
                                         }
                                     }
                                     Some("serial-request") => {
@@ -849,6 +892,7 @@ fn worker(
                                                     // Retire the old native source before asking
                                                     // firmware for a new session and neutral baseline.
                                                     wire.reset(hub,"");
+                                                    public.lock().unwrap_or_else(|p|p.into_inner())["_usbForgetEpoch"] = json!(wire.connection);
                                                     recovery.attempted(now);
                                                 }
                                                 let unix = std::time::SystemTime::now()
@@ -989,6 +1033,7 @@ fn worker(
             }
             if did_action || feedback.is_some() { continue; }
             let mut delay = probe_interval.saturating_sub(last_probe.elapsed());
+            if let Some(pending) = pending_forget.as_ref() { delay = delay.min(pending.delay()); }
             if !ready {
                 delay = delay.min(Duration::from_secs(45).saturating_sub(started.elapsed()))
                     .min(Duration::from_secs(2).saturating_sub(baud_switched.elapsed()));
@@ -1134,7 +1179,7 @@ mod tests {
         let manager=Manager::default();
         let (tx5,rx5)=mpsc::sync_channel(8);let (tx6,rx6)=mpsc::sync_channel(8);
         for (port,tx) in [("COM5",tx5),("COM6",tx6)]{
-            manager.links.lock().unwrap().insert(port.into(),Link{port:port.into(),tx,wake:Arc::default(),state:Arc::new(Mutex::new(json!({"port":port,"connected":true}))),join:None});
+            manager.links.lock().unwrap().insert(port.into(),Link{forget_fence:Arc::new(Mutex::new(true)),port:port.into(),tx,wake:Arc::default(),state:Arc::new(Mutex::new(json!({"port":port,"connected":true}))),join:None});
         }
         *manager.selected.lock().unwrap()=Some("COM5".into());
         manager.record(json!({"command":"status"})).unwrap();
@@ -1152,7 +1197,7 @@ mod tests {
     fn companion_targeting_never_uses_another_selected_usb_device() {
         let manager=Manager::default(); let (tx5,rx5)=mpsc::sync_channel(8); let (tx8,rx8)=mpsc::sync_channel(8);
         for (port,companion,tx) in [("COM5","waveshare",tx5),("COM8","sunton",tx8)] {
-            manager.links.lock().unwrap().insert(port.into(),Link{port:port.into(),tx,wake:Arc::default(),state:Arc::new(Mutex::new(json!({"connected":true,"ready":true,"device":{"companionId":companion}}))),join:None});
+            manager.links.lock().unwrap().insert(port.into(),Link{forget_fence:Arc::new(Mutex::new(true)),port:port.into(),tx,wake:Arc::default(),state:Arc::new(Mutex::new(json!({"connected":true,"ready":true,"device":{"companionId":companion}}))),join:None});
         }
         *manager.selected.lock().unwrap()=Some("COM5".into());
         manager.record_for(Some("sunton"),json!({"command":"disarm"})).unwrap();
@@ -1229,6 +1274,7 @@ mod tests {
         let (tx, _rx) = mpsc::sync_channel(1);
         let port = "fixture";
         manager.links.lock().unwrap().insert(port.into(), Link {
+            forget_fence: Arc::new(Mutex::new(true)),
             port: port.into(),
             tx,
             wake: Arc::default(),

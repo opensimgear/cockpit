@@ -131,12 +131,16 @@ pub(super) fn show(
             "Approve installing companion firmware?", "Install firmware", "Keep current firmware", "USB companion", "",
             "Cockpit will start the firmware installer for this USB device. Keep the device connected while it installs.",
         ),
+        ApprovalAction::CompanionUsbForget => (
+            "Approve clearing companion connection settings?", "Clear settings", "Keep settings", "USB companion", "",
+            "Cockpit will clear saved connection settings on this device. Set up its connection again before using it.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)
@@ -148,7 +152,7 @@ pub(super) fn show(
         bounded_display(name, 120)
     };
     let requester = bounded_display(requester, 80);
-    let message = if matches!(action, ApprovalAction::CompanionFirmwareFlash) {
+    let message = if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
         format!("An MCP client is requesting approval.\n\n{summary}\nRequester: {requester}\n\n{consequence}")
     } else {
         format!(

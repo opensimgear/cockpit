@@ -75,6 +75,14 @@ test('running Cockpit checks module drafts and companion firmware through native
     assert.equal((await call('operation_status',{operationId})).error.code,'operation_unknown');
     assert.equal((await call(flashTool.name,{...args,confirmed:true})).error.code,'invalid_arguments');
     assert.equal((await call('companion_usb_status',{})).data.usb.flashId,initial);
+    const forgetTool = (await client.listTools()).tools.find(item=>item.name==='companion_usb_forget');
+    assert.match(forgetTool.description,/desktop approval/);
+    const forgetArgs = {companionId:`absent-${randomUUID()}`,operationId:randomUUID()};
+    const absentForget = await call(forgetTool.name,forgetArgs);
+    assert.equal(absentForget.ok,false);
+    assert.notEqual(absentForget.error.code,'approval_required');
+    assert.equal((await call('operation_status',{operationId:forgetArgs.operationId})).error.code,'operation_unknown');
+    assert.equal((await call(forgetTool.name,{...forgetArgs,confirmed:true})).error.code,'invalid_arguments');
   } finally {
     await client.close().catch(()=>{});
     page.close();

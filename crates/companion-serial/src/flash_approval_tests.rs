@@ -100,6 +100,7 @@ fn final_admission_denial_keeps_link_and_flash_state_untouched() {
     manager.links.lock().unwrap().insert(
         "fixture-port".into(),
         Link {
+            forget_fence: Arc::new(Mutex::new(true)),
             port: "fixture-port".into(),
             tx,
             wake: Arc::default(),
@@ -224,6 +225,7 @@ fn preparing_while_flashing_or_connected_is_rejected_without_opening_the_port() 
     manager.links.lock().unwrap().insert(
         "fixture-port".into(),
         Link {
+            forget_fence: Arc::new(Mutex::new(true)),
             port: "fixture-port".into(),
             tx,
             wake: Arc::default(),
@@ -399,6 +401,7 @@ fn connected_paired_link_must_still_claim_the_exact_approved_owner() {
     manager.links.lock().unwrap().insert(
         "fixture-port".into(),
         Link {
+            forget_fence: Arc::new(Mutex::new(true)),
             port: "fixture-port".into(),
             tx,
             wake: Arc::default(),

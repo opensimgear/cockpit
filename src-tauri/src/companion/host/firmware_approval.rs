@@ -123,9 +123,9 @@ impl FlashApproval {
 }
 
 impl Runtime {
-    fn flash_services(&self) -> Result<&Services,String> {
+    pub(super) fn usb_approval_services(&self) -> Result<&Services,String> {
         if self.stopped.load(Ordering::SeqCst) { return Err("Companion service is stopped.".into()); }
-        self.services.get().ok_or("Wait for USB detection before selecting firmware.")?
+        self.services.get().ok_or("Wait for USB detection before requesting a companion operation.")?
             .as_ref().map_err(Clone::clone)
     }
 
@@ -147,7 +147,7 @@ impl Runtime {
         let requester=request["clientId"].as_str().filter(|id|!id.is_empty())
             .ok_or("Missing local operator identity.")?.to_owned();
         let selection=Selection::parse(request)?;
-        let services=self.flash_services()?;
+        let services=self.usb_approval_services()?;
         let paired=paired_selection(services,&selection)?;
         let candidate=services.usb.prepare_flash_approval(&selection.port,selection.companion_id.as_deref())?;
         let installed=self.installed_firmware(services,&selection)?;
@@ -159,9 +159,8 @@ impl Runtime {
         &self, plan: &FlashApproval, admit: impl FnOnce()->Result<(),String>,
         authorize: FlashAuthorization,
     ) -> Result<Value,String> {
-        let services=self.flash_services()?;
+        let services=self.usb_approval_services()?;
         if plan.owner!=self.listener_owner { return Err("Firmware approval belongs to another runtime.".into()); }
-        authorize(&mut ||Ok(()))?;
         validate_paired(&services.hub,&services.directory,plan)?;
         let installed=self.installed_firmware(services,&plan.selection)?;
         // No serial/setup or storage gate is held during bounded acquisition.

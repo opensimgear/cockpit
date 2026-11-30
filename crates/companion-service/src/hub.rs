@@ -26,6 +26,8 @@ pub use pairing_approval::PairingApproval;
 #[path="hub_revocation.rs"]
 mod revocation;
 pub use revocation::CompanionRevocation;
+#[path="hub_usb_forget.rs"]
+mod usb_forget;
 #[path="hub_assignment_change.rs"]
 mod assignment_change;
 pub use assignment_change::CompanionAssignmentChange;

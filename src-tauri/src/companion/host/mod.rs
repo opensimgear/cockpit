@@ -29,6 +29,8 @@ mod presence_observation;
 mod firmware_observation;
 mod firmware_approval;
 pub(crate) use firmware_approval::FlashApproval;
+mod usb_forget_approval;
+pub(crate) use usb_forget_approval::UsbForgetApproval;
 mod detection;
 use presentation::*;
 

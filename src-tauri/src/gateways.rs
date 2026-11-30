@@ -317,7 +317,7 @@ pub struct GatewayManager {
     profile_admission_epoch: Arc<AtomicU64>,
     profile_activations: Arc<profile_activation_progress::Tracker>,
     profile_pending: AtomicUsize,
-    profile_learning: crate::profile_input_learning::Runtime,
+    profile_learning: Arc<crate::profile_input_learning::Runtime>,
     retired_output_until:Mutex<Option<std::time::Instant>>,
     profile_closed: Arc<AtomicBool>,
     profile_wake: Arc<ProfileWake>,
@@ -510,7 +510,7 @@ impl GatewayManager {
         let profile_admission_epoch = Arc::new(AtomicU64::new(0));
         let profile_activations=Arc::new(profile_activation_progress::Tracker::default());
         let progress_tracker=profile_activations.clone();
-        let profile_learning=crate::profile_input_learning::Runtime::new(profile_resources.clone(),controllers.clone(),profile_admission_epoch.clone());
+        let profile_learning=Arc::new(crate::profile_input_learning::Runtime::new(profile_resources.clone(),controllers.clone(),profile_admission_epoch.clone()));
         let profile_sample_signal = crate::profile_samples::Signal::default();
         let input_wake = profile_wake.clone();
         let debug_ingress = crate::profile_debug_controller::ingress::Ingress::default();
@@ -1169,6 +1169,9 @@ impl GatewayManager {
         }
         if command == "companion_usb_flash" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion firmware installation requires desktop approval.", None);
+        }
+        if command == "companion_usb_forget" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP clearing companion USB connection settings requires desktop approval.", None);
         }
         if matches!(command, "companion_enable" | "companion_disable" | "companion_listener_save" | "companion_server_start" | "companion_server_stop")
             && (passive_profile_reads || native_authorization.is_some()) {
@@ -2675,7 +2678,7 @@ mod tests {
         assert_eq!(request(&manager,"module_usb_list",None,json!({}))["ok"],true);
         assert_eq!(request(&manager,"profile_stop",None,json!({}))["ok"],true);
     }
-    fn learning_manager(gate:Option<Arc<std::sync::Barrier>>)->(GatewayManager,Value){let (manager,_)=setup();let mut manager=Arc::try_unwrap(manager).ok().unwrap();let(runtime,source)=crate::profile_input_learning::manager_fixture(manager.profile_admission_epoch.clone(),gate);manager.profile_learning=runtime;(manager,source)}
+    fn learning_manager(gate:Option<Arc<std::sync::Barrier>>)->(GatewayManager,Value){let (manager,_)=setup();let mut manager=Arc::try_unwrap(manager).ok().unwrap();let(runtime,source)=crate::profile_input_learning::manager_fixture(manager.profile_admission_epoch.clone(),gate);manager.profile_learning=Arc::new(runtime);(manager,source)}
     #[test]
     fn mcp_input_learning_and_recovery_reads_share_native_admission() {
         let (manager, mut source) = learning_manager(None);

@@ -607,6 +607,20 @@
     ]
   },
   {
+    "workflow": "USB connection, Wi-Fi scan, provisioning and arm lifecycle",
+    "tools": ["companion_usb_forget", "companion_usb_status", "operation_status", "operation_cancel"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/companion_usb_forget_approval_tests.rs",
+        "anchor": "companion_usb_forget_approval_requires_live_paired_evidence"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/companion_controls/tests.rs",
+        "anchor": "companion_usb_forget_never_dispatches_without_desktop_approval"
+      }
+    ]
+  },
+  {
     "workflow": "Choose/crop/reset game artwork",
     "tools": ["game_artwork_list", "game_artwork_preview", "game_background_save", "operation_status", "operation_cancel"],
     "tests": [

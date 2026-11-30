@@ -173,6 +173,7 @@ fn native_error_text_maps_to_stable_mcp_failure_codes() {
         ("native rejected the request", "native_rejected"),
         (crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN, "outcome_uncertain"),
         (crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN, "outcome_uncertain"),
+        (osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN, "outcome_uncertain"),
     ] {
         let result = native_result(json!({"ok":false,"error":message}), Some("games"))
             .expect_err("native error should be translated");

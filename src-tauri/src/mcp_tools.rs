@@ -941,7 +941,8 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
     let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)
-        || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN) {
+        || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN)
+        || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {
         "access_denied"
