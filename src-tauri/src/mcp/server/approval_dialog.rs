@@ -63,6 +63,10 @@ pub(super) fn show(
             "Approve changing desktop output settings?", "Save settings", "Keep settings", "Desktop output", "Native admission generation",
             "Cockpit stops an applied profile before saving. Apply a profile separately to start keyboard and mouse output.",
         ),
+        ApprovalAction::ProcessMonitorEnable => (
+            "Approve game process monitoring?", "Allow monitoring", "Keep stopped", "Game", "Monitor cancel generation",
+            "Cockpit requests Windows permission to monitor the selected game process. Windows may show a separate consent dialog.",
+        ),
         ApprovalAction::GameIntegrationRemove => (
             "Approve game integration removal?", "Remove integration", "Keep integration", "Game integration", "Library revision",
             "Cockpit will remove the saved provider settings. For DCS, it will also queue removal of Cockpit-managed integration files.",

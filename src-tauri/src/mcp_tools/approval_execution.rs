@@ -128,6 +128,10 @@ impl Tools {
                 manager.mcp_approved_desktop_settings(&plan, authorization),
                 "localSettings",
             ),
+            TargetEvidence::ProcessMonitor(plan) => (
+                manager.mcp_approved_process_monitor(&plan, authorization),
+                "gameProcessMonitor",
+            ),
             TargetEvidence::ActivityRetention { days } => (
                 manager.mcp_approved_activity_retention(days, proposal.revision, authorization),
                 "activitySettings",

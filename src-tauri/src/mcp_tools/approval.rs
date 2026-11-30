@@ -22,6 +22,7 @@ pub(super) enum TargetEvidence {
     Game,
     GameArtworkReset,
     DesktopOutputSettings(Arc<crate::gateways::DesktopSettingsApproval>),
+    ProcessMonitor(Arc<crate::gateways::ProcessMonitorApproval>),
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
@@ -105,6 +106,9 @@ impl Tools {
         if matches!(action, ApprovalAction::DesktopOutputSettings) {
             return self.prepare_desktop_output_settings(manager, authorization, args, client, operation);
         }
+        if matches!(action, ApprovalAction::ProcessMonitorEnable) {
+            return self.prepare_process_monitor_approval(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::StorageRestart) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -153,7 +157,7 @@ impl Tools {
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
             ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset
-            | ApprovalAction::DesktopOutputSettings
+            | ApprovalAction::DesktopOutputSettings | ApprovalAction::ProcessMonitorEnable
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener

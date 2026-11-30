@@ -18,10 +18,18 @@ struct Entry {
     error: Option<String>,
     monitor: Option<Arc<Monitor>>,
     cancel: watch::Sender<bool>,
+    approval_client: Option<String>,
 }
 static ENTRIES: OnceLock<Mutex<BTreeMap<String, Entry>>> = OnceLock::new();
 fn entries() -> &'static Mutex<BTreeMap<String, Entry>> {
     ENTRIES.get_or_init(Default::default)
+}
+static ADMISSIONS: OnceLock<Mutex<BTreeMap<String, u64>>> = OnceLock::new();
+fn admissions() -> &'static Mutex<BTreeMap<String, u64>> {
+    ADMISSIONS.get_or_init(Default::default)
+}
+fn next_generation(generation: u64) -> u64 {
+    generation.wrapping_add(1).max(1)
 }
 
 #[derive(Default)]
@@ -108,22 +116,62 @@ pub(crate) fn enable(game: &str, expected: ProcessIdentity) -> Result<(), String
     if !cfg!(windows) {
         return Err("Native process notification permission requires Windows.".into());
     }
-    {
-        let registry = entries().lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(entry) = registry.get(&key(&expected)) {
-            if entry.state == "starting" {
-                return Err("A process monitoring permission request is already pending.".into());
-            }
-            if entry
-                .monitor
-                .as_ref()
-                .is_some_and(|monitor| monitor.error().is_none())
-            {
-                return Ok(());
-            }
-        }
+    let integration = game.to_owned();
+    commit_enable(game, expected, None, None, move |expected, cancelled| {
+        Monitor::start_elevated_with_cancel(&expected, cancelled, &integration)
+    })
+}
+
+/// Capture the admission generation before presenting an approval proposal.
+/// A game cancel advances it so an older proposal cannot subsequently commit.
+pub(crate) fn approval_generation(integration: &str) -> u64 {
+    let mut generations = admissions().lock().unwrap_or_else(PoisonError::into_inner);
+    *generations.entry(integration.to_owned()).or_insert(1)
+}
+
+/// Commit one approval proposal. The generation comparison, one-shot advance,
+/// and worker registration share the admission lock with urgent revocation.
+pub(crate) fn enable_approved(
+    integration: &str,
+    expected: ProcessIdentity,
+    generation: u64,
+    client: &str,
+) -> Result<(), String> {
+    if !supports(integration) {
+        return Err("Choose a game with native process notifications.".into());
     }
-    begin(game, expected, true)
+    if !cfg!(windows) {
+        return Err("Native process notification permission requires Windows.".into());
+    }
+    let launch_integration = integration.to_owned();
+    commit_enable(
+        integration,
+        expected,
+        Some(generation),
+        Some(client.to_owned()),
+        move |expected, cancelled| {
+            Monitor::start_elevated_with_cancel(&expected, cancelled, &launch_integration)
+        },
+    )
+}
+
+fn commit_enable(
+    game: &str,
+    expected: ProcessIdentity,
+    proposal: Option<u64>,
+    client: Option<String>,
+    factory: impl FnOnce(ProcessIdentity, watch::Receiver<bool>) -> Result<Monitor, String>
+        + Send
+        + 'static,
+) -> Result<(), String> {
+    let mut generations = admissions().lock().unwrap_or_else(PoisonError::into_inner);
+    let current = *generations.entry(game.to_owned()).or_insert(1);
+    if proposal.is_some_and(|proposal| proposal != current) {
+        return Err("This process monitoring approval was cancelled or already used. Request approval again.".into());
+    }
+    begin_with_client(game, expected, true, client, factory).map(|_| {
+        generations.insert(game.to_owned(), next_generation(current));
+    })
 }
 fn begin(game: &str, expected: ProcessIdentity, elevated: bool) -> Result<(), String> {
     let integration = game.to_owned();
@@ -140,6 +188,17 @@ fn begin_with(
     game: &str,
     expected: ProcessIdentity,
     elevated: bool,
+    factory: impl FnOnce(ProcessIdentity, watch::Receiver<bool>) -> Result<Monitor, String>
+        + Send
+        + 'static,
+) -> Result<Option<std::thread::JoinHandle<()>>, String> {
+    begin_with_client(game, expected, elevated, None, factory)
+}
+fn begin_with_client(
+    game: &str,
+    expected: ProcessIdentity,
+    elevated: bool,
+    approval_client: Option<String>,
     factory: impl FnOnce(ProcessIdentity, watch::Receiver<bool>) -> Result<Monitor, String>
         + Send
         + 'static,
@@ -192,6 +251,7 @@ fn begin_with(
                 error: None,
                 monitor: None,
                 cancel,
+                approval_client,
             },
         );
     }
@@ -302,6 +362,7 @@ async fn observe_failure(
 }
 
 pub(crate) fn cancel(game: &str) {
+    invalidate_approval(game);
     let mut registry = entries().lock().unwrap_or_else(PoisonError::into_inner);
     let mut changed = false;
     for entry in registry.values_mut().filter(|entry| entry.game == game) {
@@ -319,6 +380,12 @@ pub(crate) fn cancel(game: &str) {
     }
 }
 pub(crate) fn cancel_all() {
+    {
+        let mut generations = admissions().lock().unwrap_or_else(PoisonError::into_inner);
+        for generation in generations.values_mut() {
+            *generation = next_generation(*generation);
+        }
+    }
     let mut registry = entries().lock().unwrap_or_else(PoisonError::into_inner);
     let mut changed = false;
     for entry in registry.values_mut() {
@@ -329,6 +396,30 @@ pub(crate) fn cancel_all() {
         }
         entry.state = "disabled";
         entry.error = None;
+    }
+    drop(registry);
+    if changed {
+        changes().notify();
+    }
+}
+fn invalidate_approval(integration: &str) {
+    let mut generations = admissions().lock().unwrap_or_else(PoisonError::into_inner);
+    let generation = generations.entry(integration.to_owned()).or_insert(1);
+    *generation = next_generation(*generation);
+}
+
+/// Revoke only pending approved jobs created by this client. Ready monitors
+/// remain active because approval has already completed.
+pub(crate) fn cancel_approval_client(client: &str) {
+    let mut registry = entries().lock().unwrap_or_else(PoisonError::into_inner);
+    let mut changed = false;
+    for entry in registry.values_mut().filter(|entry| {
+        entry.state == "starting" && entry.approval_client.as_deref() == Some(client)
+    }) {
+        entry.cancel.send_replace(true);
+        entry.state = "disabled";
+        entry.error = None;
+        changed = true;
     }
     drop(registry);
     if changed {
@@ -366,3 +457,7 @@ mod tests;
 #[cfg(test)]
 #[path = "permissions/change_tests.rs"]
 mod change_tests;
+
+#[cfg(test)]
+#[path = "permissions/admission_tests.rs"]
+mod admission_tests;

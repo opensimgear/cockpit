@@ -642,6 +642,19 @@
     ]
   },
   {
+    "workflow": "Enable/cancel game process monitoring",
+    "tools": ["game_process_monitor_enable", "game_process_monitor_cancel", "operation_status", "operation_cancel"],
+    "tests": [
+      {"path":"src-tauri/src/mcp/server/process_monitor_approval_tests.rs","anchor":"process_monitor_approval_requires_a_native_observed_process"},
+      {"path":"src-tauri/src/gateways/process_monitor_tests.rs","anchor":"process_monitor_enable_cannot_bypass_approval_on_raw_mcp_routes"},
+      {"path":"tests/ui/mcp-process-monitor-approval-native.mjs","anchor":"running Cockpit requires approval for observed game process monitoring"}
+    ],
+    "actions": [
+      {"path":"src/lib/GameProcessMonitor.svelte","kind":"ui","anchor":"onclick={()=>request('game_process_monitor_enable')}"},
+      {"path":"src/lib/GameProcessMonitor.svelte","kind":"ui","anchor":"onclick={()=>request('game_process_monitor_cancel')}"}
+    ]
+  },
+  {
     "workflow": "Choose/crop/reset game artwork",
     "tools": ["game_artwork_list", "game_artwork_preview", "game_background_save", "operation_status", "operation_cancel"],
     "tests": [

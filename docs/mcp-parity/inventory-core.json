@@ -254,12 +254,12 @@
   {
     "workflow": "Enable/cancel game process monitoring", "status": "supported",
     "ui": "src/lib/GameProcessMonitor.svelte",
-    "native": "game_process_monitor_enable/cancel",
-    "mcp": "game_process_monitor_enable; game_process_monitor_cancel",
-    "input": "Observed registered X-Plane/Assetto gameId", "output": "Permission/helper progress and game state",
-    "effect": "Requests Windows permission for temporary notifications helper; cancel withdraws telemetry authority", "guard": "Native platform/consent/current-session gates; no installed service or simulator command",
-    "lifecycle": "May await Windows consent; cancel closes helper and removes session authority",
-    "scenario": "Enable fixture monitoring, inspect UI/MCP progress and cancel; ensure telemetry authority withdrawn."
+    "native": "src-tauri/src/gateways/process_monitor.rs; src-tauri/src/games/process_monitor.rs; src-tauri/src/xplane/permissions.rs",
+    "mcp": "game_process_monitor_enable; game_process_monitor_cancel; operation_status; operation_cancel",
+    "input": "Observed registered X-Plane/Assetto gameId and operationId", "output": "Approval status and native permission progress",
+    "effect": "Requests Windows permission for a temporary notifications helper after desktop approval; cancel withdraws telemetry authority", "guard": "Native platform and consent; exact observed process identity, requester and monitor cancel generation",
+    "lifecycle": "Poll or cancel pending Cockpit approval by operation ID. Urgent monitor cancellation withdraws session authority even while Windows consent is pending.",
+    "scenario": "Reject forged confirmation and unobserved processes, cancel a pending Cockpit approval, and discard late helper startup after cancellation."
   },
   {
     "workflow": "Inspect incoming game telemetry", "status": "supported",

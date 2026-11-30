@@ -226,6 +226,11 @@ where
     security::authenticate_child(&pipe, child_exit.process())?;
     check_external_cancel(&external_cancel)?;
     let startup = async {
+        // Consent can take arbitrarily long. Reopen and verify the exact
+        // selected PID, creation epoch, and image immediately before granting
+        // the helper access to native process notifications.
+        let selected_after_consent = Handle::process(&expected)?;
+        selected_after_consent.running()?;
         protocol::write(&mut pipe, &Frame::begin(&request, &expected, scope)).await?;
         match protocol::read(&mut pipe, &request.nonce).await? {
             Frame::Ready { .. } => Ok(()),

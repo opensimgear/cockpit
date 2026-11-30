@@ -87,6 +87,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameArtworkReset => (ApprovalAction::GameArtworkReset, "games", "Game artwork reset"),
         TargetEvidence::DesktopOutputSettings(_) => (ApprovalAction::DesktopOutputSettings, "configuration", "Desktop output settings change"),
+        TargetEvidence::ProcessMonitor(_) => (ApprovalAction::ProcessMonitorEnable, "configuration", "Game process monitoring"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
@@ -158,6 +159,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",
         ApprovalAction::DesktopOutputSettings => "Native admission generation",
+        ApprovalAction::ProcessMonitorEnable => "Monitor cancel generation",
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());

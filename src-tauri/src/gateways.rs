@@ -7,6 +7,7 @@ use crate::{
 use serde_json::{json, Value};
 #[path = "gateways/process_monitor.rs"]
 mod process_monitor;
+pub(crate) use process_monitor::ProcessMonitorApproval;
 #[path = "gateways/profile_samples.rs"]
 mod sample_observations;
 #[path = "gateways/debug_input.rs"]
@@ -1059,7 +1060,10 @@ impl GatewayManager {
             None => { clients.insert(client.into(), McpClientAuthorization { enabled: authorized, epoch: 1 }); }
         }
         drop(clients);
-        if !authorized { self.companion_host.retire_pairing_intent(Some(client)); }
+        if !authorized {
+            self.companion_host.retire_pairing_intent(Some(client));
+            crate::xplane::permissions::cancel_approval_client(client);
+        }
     }
     fn capture_mcp_authorization(&self, client: &str) -> Result<Option<McpAuthorization>, String> {
         let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
@@ -1347,6 +1351,9 @@ impl GatewayManager {
         }
         if command == "game_process_monitor_cancel" {
             return self.process_monitor_cancel_request(&request, native_authorization.as_ref());
+        }
+        if command == "game_process_monitor_enable" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP process monitoring requires desktop approval.", None);
         }
         if matches!(command, "game_get_state" | "game_discovery_start") {
             return self.request_inner_at(request, None, native_authorization.as_ref(), passive_profile_reads);
@@ -2017,6 +2024,10 @@ impl GatewayManager {
             // Fence backup removal while leaving adapter shutdown free to interrupt requests.
             let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
             self.closed.store(true, Ordering::Release);
+        }
+        let clients = self.mcp_clients.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect::<Vec<_>>();
+        for client in clients {
+            crate::xplane::permissions::cancel_approval_client(&client);
         }
         if let Some(publisher) = &self.debug_inputs_observation { self.observations.broker().retire(publisher); }
         self.games.read_model_signal().wake_launch();

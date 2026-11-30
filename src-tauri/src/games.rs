@@ -103,6 +103,7 @@ mod metadata_api;
 #[path="games/metadata_read.rs"]
 mod metadata_read;
 mod process_monitor;
+pub(crate) use process_monitor::ProcessMonitorTarget;
 mod prepared_sources;
 pub(crate) use prepared_sources::watch::Watch as ExactFileWatch;
 mod read_model;

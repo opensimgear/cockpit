@@ -337,6 +337,18 @@ request and its exact responder. Use `companion_pair_cancel` with the receipt's
 ID to cancel that offer and its undecided responder. Revocation of the
 initiating credential retires its outstanding offer.
 
+### External game process monitoring
+
+`game_process_monitor_enable` requests Cockpit approval for the observed
+X-Plane or Assetto process. The proposal binds the process identity and the
+monitor's cancel generation. Once Cockpit accepts the request, Windows can
+show a separate consent dialog. Check `games_list` for the native monitor
+state after submission.
+
+Use the original operation ID to poll or cancel pending Cockpit approval.
+`game_process_monitor_cancel` also withdraws pending and active monitoring for
+the game. A Windows consent dialog can stay open until the OS call returns.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

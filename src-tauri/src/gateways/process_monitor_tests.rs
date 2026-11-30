@@ -1,4 +1,17 @@
 #[test]
+fn process_monitor_enable_cannot_bypass_approval_on_raw_mcp_routes() {
+    let manager = GatewayManager::mcp_test_manager();
+    let client = "native-monitor-approval-test";
+    let request = json!({"command":"game_process_monitor_enable","clientId":client,"gameId":"x-plane-12"});
+    let denied = manager.mcp_request(request.clone());
+    assert!(denied["error"].as_str().unwrap().contains("desktop approval"), "{denied}");
+    manager.mcp_authorize_client(client, true);
+    let denied = manager.request(request);
+    assert!(denied["error"].as_str().unwrap().contains("desktop approval"), "{denied}");
+    manager.shutdown();
+}
+
+#[test]
 fn process_monitor_cancel_bypasses_takeover_and_never_claims_outputs() {
     let (manager, provider) = setup();
     manager.games.seed_test_catalogue(vec![json!({"id":"x-plane-12","name":"X-Plane 12",

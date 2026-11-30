@@ -54,6 +54,7 @@ mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
 mod desktop_settings_approval;
+mod process_monitor_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -468,7 +469,7 @@ impl Tools {
                 Ok(data)
             }
             "game_vehicles_list" => self.game_vehicles(args, client),
-            "game_process_monitor_enable" | "game_process_monitor_cancel" => forward(name, &["gameId"], Some("games")),
+            "game_process_monitor_cancel" => forward(name, &["gameId"], Some("games")),
             "game_integration_check" | "game_integration_setup"
             | "game_integration_cancel" | "game_integration_recover" => {
                 let fields: &[&str] = match name {

@@ -88,7 +88,16 @@ fn desktop_local_settings_require_trusted_mcp_approval() {
 }
 
 #[test]
-fn process_monitor_tasks_validate_and_forward_only_the_typed_game_identity() {
+fn elevated_process_monitor_enable_requires_desktop_approval() {
+    let (tools, backend) = tools();
+    let args = json!({"gameId":"x-plane-12","operationId":operation()});
+    let result = tools.call("game_process_monitor_enable", args, "monitor-client");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn process_monitor_tools_require_typed_identity_and_cancellation_stays_direct() {
     let (tools, backend) = tools();
     let client = "authenticated-monitor-client";
     for command in ["game_process_monitor_enable", "game_process_monitor_cancel"] {
@@ -106,6 +115,10 @@ fn process_monitor_tasks_validate_and_forward_only_the_typed_game_identity() {
         let game_id = "x-plane-12";
         let args = json!({"gameId":game_id,"operationId":operation()});
         let result = tools.call(command, args.clone(), client);
+        if command == "game_process_monitor_enable" {
+            assert_eq!(result["error"]["code"], "approval_required", "{result}");
+            continue;
+        }
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["data"]["monitor"]["gameId"], game_id);
         assert_eq!(result["data"]["monitor"]["command"], command);
@@ -113,17 +126,14 @@ fn process_monitor_tasks_validate_and_forward_only_the_typed_game_identity() {
     }
 
     let requests = backend.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2, "retries replay the retained result");
+    assert_eq!(requests.len(), 1, "retries replay the retained cancellation result");
     for request in requests.iter() {
         assert_eq!(request.as_object().unwrap().len(), 3);
         assert_eq!(
             request["clientId"],
             native_client("authenticated-monitor-client")
         );
-        assert!(matches!(
-            request["command"].as_str(),
-            Some("game_process_monitor_enable" | "game_process_monitor_cancel")
-        ));
+        assert_eq!(request["command"], "game_process_monitor_cancel");
         assert_eq!(request["gameId"], "x-plane-12");
     }
 }
@@ -136,6 +146,7 @@ fn process_monitor_arguments_fail_closed_before_native_dispatch() {
         json!({"operationId":operation()}),
         json!({"gameId":"X-Plane 12","operationId":operation()}),
         json!({"gameId":"x-plane-12","operationId":operation(),"pid":42}),
+        json!({"gameId":"x-plane-12","operationId":operation(),"confirmed":true}),
         json!({"gameId":"x-plane-12"}),
     ] {
         let result = tools.call("game_process_monitor_enable", args, client);

@@ -42,6 +42,7 @@ impl Cached {
                 error: None,
                 monitor: Some(monitor),
                 cancel: cancel.clone(),
+                approval_client: None,
             },
         );
         Self {
