@@ -39,6 +39,10 @@ fn http_resources_tool_results_and_capacity_remain_bounded_and_authenticated() {
     assert_eq!(info["result"]["serverInfo"]["name"], "opensimgear-cockpit");
     assert_ne!(info["result"]["capabilities"]["resources"]["subscribe"], true);
     assert!(rpc(&endpoint, token, "tools/list", json!({"cursor":"unexpected"}))["error"].is_object());
+    let catalogue = rpc(&endpoint, token, "tools/list", json!({}));
+    let listed_tools = catalogue["result"]["tools"].as_array().unwrap();
+    let restore = listed_tools.iter().find(|tool| tool["name"] == "storage_restore").unwrap();
+    assert_eq!(restore["_meta"]["opensimgear.org/effect"]["default"], "destructive");
     assert!(rpc(&endpoint, token, "resources/list", json!({"cursor":"unexpected"}))["error"].is_object());
     let resources = rpc(&endpoint, token, "resources/list", json!({}));
     let listed = resources["result"]["resources"].as_array().unwrap();

@@ -216,6 +216,10 @@ pub fn catalogue() -> Vec<Value> {
     tools.extend(hid_catalogue::catalogue());
     tools.extend(vjoy_debug_catalogue::catalogue());
     tools.extend(super::hid_query::catalogue());
+    for tool in &mut tools {
+        let policy = tool["name"].as_str().and_then(super::effects::policy);
+        tool["_meta"] = json!({"opensimgear.org/effect":policy});
+    }
     tools
 }
 

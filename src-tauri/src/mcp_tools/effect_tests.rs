@@ -1,0 +1,65 @@
+use super::{policy, Effect};
+use serde_json::json;
+
+#[test]
+fn native_policy_resolves_arguments_for_shared_tools() {
+    use Effect::*;
+
+    for tool in ["gateway_config_change", "usb_module_config_change"] {
+        let policy = policy(tool).unwrap();
+        assert_eq!(policy.resolve(&json!({"action":"apply_save"})), LiveDevice);
+        assert_eq!(policy.resolve(&json!({"action":"reset"})), Destructive);
+        assert_eq!(policy.resolve(&json!({"action":"discard"})), Destructive);
+    }
+
+    let local = policy("local_settings_save").unwrap();
+    for scope in ["selection-mode", "game-rule", "game-preference"] {
+        assert_eq!(local.resolve(&json!({"scope":scope})), Automatic);
+    }
+    assert_eq!(local.resolve(&json!({"scope":"desktop"})), Access);
+    assert_eq!(
+        local.resolve(&json!({"scope":"game-provider"})),
+        Configuration
+    );
+
+    let publication = policy("companion_publish_commit").unwrap();
+    assert_eq!(
+        publication.resolve(&json!({"saveAsLatest":false})),
+        Configuration
+    );
+    assert_eq!(
+        publication.resolve(&json!({"saveAsLatest":true})),
+        LiveDevice
+    );
+
+    let background = policy("game_background_save").unwrap();
+    assert_eq!(background.resolve(&json!({"path":null})), Destructive);
+    assert_eq!(background.resolve(&json!({})), Filesystem);
+}
+
+#[test]
+fn tool_effects_are_independent_of_write_scope_and_caller_confirmation() {
+    use Effect::*;
+
+    for (tool, expected) in [
+        ("companion_certificate_get", Read),
+        ("profile_status", Read),
+        ("profile_import", Configuration),
+        ("workspace_client_renew", Configuration),
+        ("profile_stop", LiveDevice),
+        ("companion_usb_scan", LiveDevice),
+        ("companion_usb_update_prepare", LiveDevice),
+        ("game_integration_setup", Filesystem),
+        ("storage_restore", Destructive),
+        ("mcp_credential_rotate", Access),
+    ] {
+        let policy = policy(tool).unwrap();
+        assert_eq!(policy.resolve(&json!({})), expected, "{tool}");
+        assert_eq!(
+            policy.resolve(&json!({"confirmed":true})),
+            expected,
+            "{tool}"
+        );
+    }
+    assert!(crate::mcp_tools::is_mutation("companion_certificate_get"));
+}

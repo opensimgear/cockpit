@@ -96,6 +96,12 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     evidence.server = writer.getServerVersion();
     evidence.protocolVersion = writer.transport.protocolVersion;
     const writeTools = (await writer.listTools()).tools, readTools = (await reader.listTools()).tools;
+    const effect = name => writeTools.find(tool => tool.name === name)?._meta?.['opensimgear.org/effect'];
+    assert.equal(effect('profile_status')?.default, 'read');
+    assert.equal(effect('storage_restore')?.default, 'destructive');
+    assert.deepEqual(effect('gateway_config_change')?.overrides.find(rule => rule.equals === 'reset'),
+      {path:['action'], equals:'reset', effect:'destructive'});
+    assert.ok(!readTools.some(tool => tool.name === 'companion_certificate_get'));
     assert.ok(writeTools.some(tool => tool.name === 'profile_save_prepared')); assert.ok(!readTools.some(tool => tool.name === 'profile_create'));
     assert.ok(readTools.every(tool => tool.annotations.readOnlyHint));
     assert.ok(writeTools.some(tool => tool.name === 'controller_update'));

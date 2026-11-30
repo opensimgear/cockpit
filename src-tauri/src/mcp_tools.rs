@@ -24,6 +24,8 @@ mod integration_settings;
 mod game_library;
 #[path = "mcp_tools/catalogue.rs"]
 mod definitions;
+#[path = "mcp_tools/effects.rs"]
+mod effects;
 #[path = "mcp_tools/hid_read.rs"]
 mod hid_read;
 #[path = "mcp_tools/hid_query.rs"]
@@ -167,7 +169,14 @@ impl Tools {
         if let Err(error) = definitions::validate(&schema["inputSchema"], &args, "arguments") {
             return failure("invalid_arguments", &error, false);
         }
-        let mutation = is_mutation(name) && !definitions::is_streaming(name);
+        let Some(effect) = effects::policy(name).map(|policy| policy.resolve(&args)) else {
+            return failure("policy_unavailable", "The tool has no native effect policy.", false);
+        };
+        let requires_write_scope = is_mutation(name);
+        if effect != effects::Effect::Read && !requires_write_scope {
+            return failure("policy_unavailable", "The tool's effect requires write scope.", false);
+        }
+        let mutation = requires_write_scope && !definitions::is_streaming(name);
         let operation = args["operationId"].as_str().unwrap_or("");
         if mutation {
             if !canonical_uuid(operation) {

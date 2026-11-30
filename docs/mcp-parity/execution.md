@@ -37,6 +37,20 @@ their real native outcome. Readback uses saved revision, runtime owner, device a
 installer result as appropriate. Audit only operation IDs, workflow, safe target metadata, decisions
 and terminal outcome. Omit prompt bodies, credential material, pairing payloads and uploaded bytes.
 
+### Effect discovery
+
+Registered tools publish their native policy at `_meta["opensimgear.org/effect"]`.
+The `default` class applies unless an ordered `overrides` entry matches. Each
+entry supplies a field `path`, an exact `equals` value and the resulting
+`effect`. For example, a gateway configuration reset is `destructive`,
+while applying a configuration is `live-device`.
+
+The dispatcher evaluates the policy against typed arguments before dispatch.
+Write scope is independent of the effect classification. A tool can require
+write scope to inspect hardware or export a certificate. The policy describes
+effects and cannot grant approval. Human proposals and decision enforcement
+are still required before the shared approval contract is complete.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

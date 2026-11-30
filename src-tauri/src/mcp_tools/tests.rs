@@ -149,6 +149,13 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
     assert_eq!(names.len(), definitions.len());
     assert!(names.len() > 35);
     for tool in &definitions {
+        let name = tool["name"].as_str().unwrap();
+        let effect = &tool["_meta"]["opensimgear.org/effect"];
+        assert!(effect["default"].is_string(), "Missing effect policy for {name}");
+        if !is_mutation(name) {
+            assert_eq!(effect["default"], "read", "{name} needs write scope");
+            assert!(effect.get("overrides").is_none(), "{name} has argument-dependent effects");
+        }
         assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
         assert_eq!(
             tool["annotations"]["readOnlyHint"],
