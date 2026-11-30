@@ -7,7 +7,7 @@ use tokio::sync::OwnedSemaphorePermit;
 const REVIEW_EVENT: &str = "mcp-usb-provision-review";
 
 pub(super) struct Review {
-    principal: Principal,
+    caller: Caller,
     authorization: McpAuthorization,
     prompt: ApprovalPrompt,
     needs_password: bool,
@@ -18,7 +18,7 @@ impl Server {
     pub(super) fn show_usb_provision_review(
         self: &Arc<Self>,
         app: &tauri::AppHandle,
-        principal: Principal,
+        caller: Caller,
         authorization: McpAuthorization,
         prompt: ApprovalPrompt,
         permit: OwnedSemaphorePermit,
@@ -34,21 +34,27 @@ impl Server {
         let payload = json!({
             "proposalId":proposal,
             "summary":prompt.name,
-            "requester":principal.id,
+            "requester":caller.requester(),
             "needsPassword":needs_password,
             "expiresAtMs":expires_at
         });
         let review = Review {
-            principal,
+            caller,
             authorization,
             prompt,
             needs_password,
             _permit: permit,
         };
-        *self
-            .usb_provision_review
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = Some(review);
+        {
+            let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !state.permits(&review.caller, true) {
+                return;
+            }
+            *self
+                .usb_provision_review
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()) = Some(review);
+        }
         let shown = app.get_webview_window("main").is_some_and(|window| {
             let _ = window.show();
             let _ = window.set_focus();
@@ -56,7 +62,7 @@ impl Server {
         });
         if !shown {
             if let Some(review) = self.take_usb_provision_review(&proposal) {
-                let client = format!("mcp-{}", review.principal.id);
+                let client = review.caller.client_key();
                 self.tools
                     .retire_proposal(&client, &review.prompt.operation, &proposal, true);
             }
@@ -82,17 +88,18 @@ impl Server {
             .flatten()
     }
 
-    pub(super) fn dismiss_cancelled_usb_provision_review(
+    pub(super) fn dismiss_usb_provision_review(
         &self,
-        principal: &Principal,
-        operation: &str,
+        client: &str,
+        operation: Option<&str>,
     ) {
         let mut slot = self
             .usb_provision_review
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         if !slot.as_ref().is_some_and(|review| {
-            review.principal.id == principal.id && review.prompt.operation == operation
+            review.caller.client_key() == client
+                && operation.is_none_or(|operation| review.prompt.operation == operation)
         }) {
             return;
         }
@@ -138,14 +145,14 @@ impl Server {
             return Err("The local Wi-Fi password must be at most 64 bytes.".into());
         }
         let Review {
-            principal,
+            caller,
             authorization,
             prompt,
             ..
         } = slot.take().unwrap();
         drop(slot);
         self.resolve_approval_with_password(
-            principal,
+            caller,
             authorization,
             &prompt.operation,
             proposal,

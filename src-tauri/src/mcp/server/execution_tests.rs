@@ -1,6 +1,101 @@
 use super::*;
-use crate::{gateways::GatewayManager, mcp::SettingsUpdate};
-use serde_json::json;
+use crate::{
+    gateways::GatewayManager,
+    mcp::{RunProvider, SettingsUpdate},
+};
+use serde_json::{json, Map};
+
+fn arguments(value: Value) -> Map<String, Value> {
+    let Value::Object(arguments) = value else {
+        panic!("Tool arguments must be an object");
+    };
+    arguments
+}
+
+#[tokio::test]
+async fn assistant_run_uses_desktop_approval_without_http_and_cannot_replay_after_switch() {
+    let root = crate::test_directory();
+    let server = Server::open(
+        Arc::new(GatewayManager::mcp_test_manager()),
+        Some(root.path().join("mcp-v1.json")),
+    );
+    let call = |name: &str, args: Value| {
+        Invocation::new(name.into(), arguments(args))
+    };
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let create = server.execute_assistant_tool(&run, "profile_create".into(), arguments(json!({
+        "operationId": uuid::Uuid::new_v4(), "name": "Assistant fixture"
+    }))).await;
+    assert_eq!(create["ok"], true, "{create}");
+    let document = &create["data"]["document"];
+    let operation = uuid::Uuid::new_v4().to_string();
+    let args = json!({
+        "id": document["id"], "expectedRevision": document["revision"], "operationId": operation
+    });
+    let proposal = server.execute_tool(run.clone().into(), call("profile_delete", args.clone())).await;
+    assert_eq!(proposal["data"]["state"], "awaiting-approval", "{proposal}");
+    let caller: Caller = run.clone().into();
+    let authority = server.manager.mcp_approval_authorization(
+        &mcp_tools::native_client(&caller.client_key())
+    ).unwrap();
+
+    let replacement = server.start_assistant_run(RunProvider::ManagedAcp, 2).unwrap();
+    server.retire_assistant_run(&run);
+    server.resolve_approval_with_password(
+        caller.clone(), authority, &operation, proposal["data"]["proposalId"].as_str().unwrap(), true, None
+    );
+    assert_eq!(
+        server.execute_tool(caller, call("profile_delete", args.clone())).await["error"]["code"],
+        "access_denied"
+    );
+    let hidden = server.execute_tool(replacement.clone().into(), call("operation_status", json!({
+        "operationId": operation
+    }))).await;
+    assert_eq!(hidden["error"]["code"], "operation_unknown", "{hidden}");
+    let profile = call("profile_get", json!({"id":document["id"]}));
+    assert_eq!(server.execute_tool(replacement.clone().into(), profile).await["ok"], true);
+    let reserved = mcp_tools::native_client(&Caller::from(run).client_key());
+    assert!(server.manager.mcp_approval_authorization(&reserved).is_err());
+    let rejected = server.manager.mcp_request(json!({
+        "command": "profile_create", "clientId": reserved, "name": "Retired run"
+    }));
+    assert_eq!(rejected["ok"], false, "{rejected}");
+
+    server.retire_assistant_run(&replacement);
+    let stopped = server.execute_assistant_tool(&replacement, "profile_list".into(), Map::new()).await;
+    assert_eq!(stopped["error"]["code"], "access_denied");
+    server.shutdown();
+    assert!(server.start_assistant_run(RunProvider::Embedded, 3).is_err());
+}
+
+#[tokio::test]
+async fn managed_agent_can_request_credential_approval_without_receiving_token() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::ManagedAcp, 1).unwrap();
+    let caller: Caller = run.clone().into();
+    let client = mcp_tools::native_client(&caller.client_key());
+    let authority = server.manager.mcp_approval_authorization(&client).unwrap();
+    let operation = uuid::Uuid::new_v4().to_string();
+    let args = arguments(json!({
+        "name": "Approved reader", "scope": "read", "expectedSettingsRevision": 0,
+        "operationId": operation
+    }));
+    let pending = server.execute_assistant_tool(&run, "mcp_credential_create".into(), args.clone()).await;
+    assert_eq!(pending["data"]["state"], "awaiting-approval", "{pending}");
+    assert_eq!(server.status()["settingsRevision"], 0);
+
+    server.resolve_approval(
+        caller, authority, &operation, pending["data"]["proposalId"].as_str().unwrap(), true
+    );
+    let reply = server.execute_assistant_tool(&run, "mcp_credential_create".into(), args).await;
+    assert_eq!(reply["data"]["tokenDelivery"], "desktop", "{reply}");
+    assert!(reply["data"].get("token").is_none());
+    let id = reply["data"]["credential"]["id"].as_str().unwrap();
+    assert_eq!(server.desktop_status()["approvedTokenId"], id);
+    let desktop = server.take_approved_token(id).unwrap();
+    assert!(desktop["token"].as_str().unwrap().starts_with("osg_mcp_"));
+    server.shutdown();
+}
 
 #[test]
 fn native_calls_classify_approval_and_urgent_work_independently() {
@@ -40,7 +135,7 @@ async fn native_dispatch_rechecks_revoked_callers_before_invoking_tools() {
         .authenticate(credential["token"].as_str().unwrap(), generation)
         .unwrap();
     let read = || Invocation::new("mcp_settings_get".into(), Default::default());
-    assert_eq!(server.execute_tool(caller.clone(), read()).await["ok"], true);
+    assert_eq!(server.execute_tool(caller.clone().into(), read()).await["ok"], true);
 
     server.revoke_credential(&caller.id, 2).unwrap();
     let operation = Invocation::new(
@@ -51,11 +146,11 @@ async fn native_dispatch_rechecks_revoked_callers_before_invoking_tools() {
             .clone(),
     );
     assert_eq!(
-        server.execute_tool(caller.clone(), operation).await["error"]["code"],
+        server.execute_tool(caller.clone().into(), operation).await["error"]["code"],
         "access_denied"
     );
     assert_eq!(
-        server.execute_tool(caller, read()).await["error"]["code"],
+        server.execute_tool(caller.into(), read()).await["error"]["code"],
         "access_denied"
     );
     server.shutdown();

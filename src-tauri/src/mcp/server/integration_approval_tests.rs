@@ -63,9 +63,9 @@ fn external_access_changes_require_desktop_approval_and_recheck_settings_revisio
     let generation = server.state.lock().unwrap().generation;
     let current_principal = server.authenticate(token, generation).unwrap();
     let now = std::time::Instant::now();
-    assert!(server.revoke_credential_approved(other_id, revision(), &old_principal, now + Duration::from_secs(10))
+    assert!(server.revoke_credential_approved(other_id, revision(), &old_principal.into(), now + Duration::from_secs(10))
         .unwrap_err().contains("authorization"));
-    assert!(server.revoke_credential_approved(other_id, revision(), &current_principal, now)
+    assert!(server.revoke_credential_approved(other_id, revision(), &current_principal.into(), now)
         .unwrap_err().contains("expired"));
     assert!(server.status()["credentials"].as_array().unwrap().iter().any(|entry| entry["id"] == other_id));
     let audit = server.manager.test_activity_events(&["mcp_approval_completed"]);

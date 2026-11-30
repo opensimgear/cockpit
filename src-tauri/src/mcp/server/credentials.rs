@@ -34,17 +34,17 @@ impl Server {
         name: String,
         scope: String,
         expected_revision: u64,
-        principal: &Principal,
+        caller: &Caller,
         expires: std::time::Instant,
     ) -> Result<Value, String> {
-        self.create_credential_with_approval(name, scope, expected_revision, Some((principal, expires)))
+        self.create_credential_with_approval(name, scope, expected_revision, Some((caller, expires)))
     }
     fn create_credential_with_approval(
         &self,
         name: String,
         scope: String,
         expected_revision: u64,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<Value, String> {
         let _activity_guard=self.manager.activity_mutation();
         let before=Value::Null;
@@ -54,7 +54,7 @@ impl Server {
         self.manager.record_external_change("mcp_credential_create",id,name,&before,&after,result.as_ref().err().map(String::as_str),"mcp");
         result
     }
-    fn create_credential_inner(&self,name:String,scope:String,expected_revision:u64,approval:Option<(&Principal,std::time::Instant)>)->Result<Value,String>{
+    fn create_credential_inner(&self,name:String,scope:String,expected_revision:u64,approval:Option<(&Caller,std::time::Instant)>)->Result<Value,String>{
         let _control=self.controls.lock().unwrap_or_else(|p|p.into_inner());
         let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
         if state.closed{return Err("Cockpit is shutting down.".into());}
@@ -82,16 +82,16 @@ impl Server {
         &self,
         id: &str,
         expected_revision: u64,
-        principal: &Principal,
+        caller: &Caller,
         expires: std::time::Instant,
     ) -> Result<Value, String> {
-        self.revoke_credential_with_approval(id, expected_revision, Some((principal, expires)))
+        self.revoke_credential_with_approval(id, expected_revision, Some((caller, expires)))
     }
     fn revoke_credential_with_approval(
         &self,
         id: &str,
         expected_revision: u64,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<Value, String> {
         let _activity_guard=self.manager.activity_mutation();
         let before=self.credential_metadata(id).unwrap_or(Value::Null);
@@ -102,7 +102,7 @@ impl Server {
         self.manager.record_external_change("mcp_credential_revoke",credential_id,name,&before,&after,result.as_ref().err().map(String::as_str),"mcp");
         result
     }
-    fn revoke_credential_inner(&self,id:&str,expected_revision:u64,approval:Option<(&Principal,std::time::Instant)>)->Result<Value,String>{
+    fn revoke_credential_inner(&self,id:&str,expected_revision:u64,approval:Option<(&Caller,std::time::Instant)>)->Result<Value,String>{
         let _control=self.controls.lock().unwrap_or_else(|p|p.into_inner());
         let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
         if state.closed{return Err("Cockpit is shutting down.".into());}
@@ -126,16 +126,16 @@ impl Server {
         &self,
         id: &str,
         expected_revision: u64,
-        principal: &Principal,
+        caller: &Caller,
         expires: std::time::Instant,
     ) -> Result<Value, String> {
-        self.rotate_credential_with_approval(id, expected_revision, Some((principal, expires)))
+        self.rotate_credential_with_approval(id, expected_revision, Some((caller, expires)))
     }
     fn rotate_credential_with_approval(
         &self,
         id: &str,
         expected_revision: u64,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<Value, String> {
         let _activity_guard=self.manager.activity_mutation();
         let before=self.credential_metadata(id).unwrap_or(Value::Null);
@@ -151,7 +151,7 @@ impl Server {
         self.refresh_credentials(&mut state).ok()?;
         state.store.settings.credentials.iter().find(|credential|credential.id==id).map(Credential::metadata).and_then(|value|safe_credential_metadata(&value))
     }
-    fn rotate_credential_inner(&self,id:&str,expected_revision:u64,approval:Option<(&Principal,std::time::Instant)>)->Result<Value,String>{
+    fn rotate_credential_inner(&self,id:&str,expected_revision:u64,approval:Option<(&Caller,std::time::Instant)>)->Result<Value,String>{
         let _control=self.controls.lock().unwrap_or_else(|p|p.into_inner());
         let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
         if state.closed{return Err("Cockpit is shutting down.".into());}
@@ -175,7 +175,7 @@ impl Server {
         Ok(result)
     }
 
-    fn check_token_delivery(&self, state: &State, approval: Option<(&Principal, std::time::Instant)>) -> Result<(), String> {
+    fn check_token_delivery(&self, state: &State, approval: Option<(&Caller, std::time::Instant)>) -> Result<(), String> {
         if approval.is_some() && state.approved_token.is_some() {
             return Err("Collect the pending token in desktop settings before issuing another credential.".into());
         }

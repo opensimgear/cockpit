@@ -10,20 +10,11 @@ impl Server {
     pub(super) fn check_admin_approval(
         &self,
         state: &State,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<(), String> {
-        let Some((principal, expires)) = approval else { return Ok(()); };
+        let Some((caller, expires)) = approval else { return Ok(()); };
         Self::check_admin_deadline(Some(expires))?;
-        let authorized = !state.closed
-            && state.store.settings.enabled
-            && state.listener.as_ref().is_some_and(|listener| listener.generation == principal.generation)
-            && principal.scope == "write"
-            && state.store.settings.credentials.iter().any(|credential| {
-                credential.id == principal.id
-                    && credential.scope == principal.scope
-                    && credential.hash == principal.credential_hash
-            });
-        if !authorized {
+        if !state.permits(caller, true) {
             return Err("MCP approval authorization changed before settings commit.".into());
         }
         Ok(())
@@ -96,19 +87,14 @@ impl Server {
             })
     }
     pub(super) fn authorized(&self, principal: &Principal, mutate: bool) -> bool {
+        self.caller_authorized(&Caller::Http(principal.clone()), mutate)
+    }
+
+    pub(super) fn caller_authorized(&self, caller: &Caller, mutate: bool) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if self.refresh_credentials(&mut state).is_err(){return false;}
-        !state.closed
-            && state.store.settings.enabled
-            && state
-                .listener
-                .as_ref()
-                .is_some_and(|l| l.generation == principal.generation)
-            && state.store.settings.credentials.iter().any(|c| {
-                c.id == principal.id
-                    && c.scope == principal.scope
-                    && c.hash == principal.credential_hash
-                    && (!mutate || c.scope == "write")
-            })
+        if matches!(caller, Caller::Http(_)) && self.refresh_credentials(&mut state).is_err() {
+            return false;
+        }
+        state.permits(caller, mutate)
     }
 }

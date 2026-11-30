@@ -349,21 +349,23 @@ impl Runtime {
         generation: &str,
         capability_revision: &str,
     ) -> Result<Value, String> {
-        self.start_at(
+        self.start_at_admitted(
             resource_id,
             generation,
             capability_revision,
             self.epoch.load(Ordering::Acquire),
+            || Ok(()),
         )
     }
     /// Admission is proved by Manager before releasing its lock for baseline
     /// capture. An intervening output request cannot renew that proof here.
-    pub(crate) fn start_at(
+    pub(crate) fn start_at_admitted<G>(
         &self,
         resource_id: &str,
         generation: &str,
         capability_revision: &str,
         expected_epoch: u64,
+        authorize: impl Fn() -> Result<G, String>,
     ) -> Result<Value, String> {
         if self.stopped.load(Ordering::Acquire)
             || self
@@ -389,6 +391,7 @@ impl Runtime {
             return Err("Input learning admission changed before native capture.".into());
         }
         let serial = {
+            let _authorized = authorize()?;
             let mut state = self.shared.0.lock().unwrap_or_else(|p| p.into_inner());
             state.serial = state
                 .serial
@@ -412,6 +415,7 @@ impl Runtime {
         let learner = osg_mapping_host::Learn::new(snapshot)?;
         let status=Status{schema_version:1,learn_id:uuid::Uuid::new_v4().to_string(),resource_id:pin.resource_id.clone(),generation:pin.generation.clone(),capability_revision:pin.capability_revision.clone(),phase:"listening".into(),reason:"Move one physical control deliberately. Choose a candidate explicitly; no profile was changed.".into(),captured_us:at.to_string(),until_us:until.to_string(),candidates:vec![]};
         let result = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+        let _authorized = authorize()?;
         let mut state = self.shared.0.lock().unwrap_or_else(|p| p.into_inner());
         if state.serial != serial
             || self.epoch.load(Ordering::Acquire) != epoch

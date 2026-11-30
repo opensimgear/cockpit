@@ -199,7 +199,7 @@ impl ServerHandler for Handler {
         let hid = name.starts_with("controller_hid_") || name.starts_with("controller_vjoy_debug_");
         let invocation = Invocation::new(name, request.arguments.unwrap_or_default());
         let (server, principal) = self.principal(&context, invocation.requires_write())?;
-        let value = server.execute_tool(principal, invocation).await;
+        let value = server.execute_tool(principal.into(), invocation).await;
         let mut reply = if value["ok"] == false { CallToolResult::structured_error(value) }
             else { CallToolResult::structured(value) };
         if hid && serde_json::to_vec(&reply).map_or(true, |v|v.len()>1_040_000) {

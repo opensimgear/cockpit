@@ -636,7 +636,11 @@ impl GatewayManager {
         )
         .0)
     }
-    pub(super) fn profile_activation_request(&self, request: &Value) -> Value {
+    pub(super) fn profile_activation_request(
+        &self,
+        request: &Value,
+        authorization: Option<&super::McpAuthorization>,
+    ) -> Value {
         let result = (|| {
             if self.closed.load(Ordering::Acquire) {
                 return Err("Cockpit has closed.".into());
@@ -665,6 +669,7 @@ impl GatewayManager {
                 .filter(|id| operation_id(id))
                 .ok_or("Choose an exact activation operation.")?;
             if request["command"] == "profile_activation_cancel" {
+                let _authorized = self.mcp_authorization_guard(authorization)?;
                 self.profile_activations
                     .cancel(id, &self.profile_admission_epoch)?;
                 self.games.read_model_signal().wake_profile_admission();

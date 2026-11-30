@@ -128,12 +128,16 @@ impl GatewayManager {
         {
             return json!({"ok":false,"error":"Invalid process monitoring client or closed Cockpit."});
         }
-        if let Err(error) = self.check_mcp_authorization(authorization) {
-            return json!({"ok":false,"error":error});
-        }
         // Cancel never waits for profile takeover, game metadata admission or
         // the controller coordinator. The permission service revokes first.
-        match self.games.request(request) {
+        let cancelled = {
+            let _authorized = match self.mcp_authorization_guard(authorization) {
+                Ok(guard) => guard,
+                Err(error) => return json!({"ok":false,"error":error}),
+            };
+            self.games.request(request)
+        };
+        match cancelled {
             Ok(()) => json!({"ok":true,"state":{"games":self.games.status()}}),
             Err(error) => json!({"ok":false,"error":error.chars().take(512).collect::<String>()}),
         }

@@ -930,18 +930,30 @@ impl GatewayManager {
         if !self.configuration_claims().is_empty()||!self.module_usb.configuration_claims().is_empty(){return Err("Release independent device configuration ownership before input learning.".into());}
         Ok(())
     }
-    fn learning_request(&self,request:&Value)->Result<Value,String>{
+    fn learning_request(&self,request:&Value, authorization: Option<&McpAuthorization>)->Result<Value,String>{
         let command=request["command"].as_str().ok_or("Choose an input-learning operation.")?;
         let fields:&[&str]=match command{"profile_input_learn_start"=>&["resourceId","generation","capabilityRevision"],"profile_input_learn_status"|"profile_input_learn_cancel"=>&["learnId"],_=>return Err("Unknown input-learning operation.".into())};
         if request.as_object().ok_or("Input learning requires an object.")?.keys().any(|key|key!="command"&&key!="clientId"&&!fields.contains(&key.as_str())){return Err("Unknown field in input-learning request.".into());}
         let text=|key:&str|request[key].as_str().ok_or_else(||format!("Input learning requires {key}."));
         match command{
             "profile_input_learn_start"=>{
-                let epoch={let _admission=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());if self.closed.load(Ordering::Acquire){return Err("Cockpit has closed.".into());}self.guard_learning()?;self.profile_admission_epoch.load(Ordering::Acquire)};
-                self.profile_learning.start_at(text("resourceId")?,text("generation")?,text("capabilityRevision")?,epoch)
+                let epoch = {
+                    let _admission = self.profile_admission.write().unwrap_or_else(|p| p.into_inner());
+                    self.check_mcp_authorization(authorization)?;
+                    if self.closed.load(Ordering::Acquire) { return Err("Cockpit has closed.".into()); }
+                    self.guard_learning()?;
+                    self.profile_admission_epoch.load(Ordering::Acquire)
+                };
+                self.profile_learning.start_at_admitted(
+                    text("resourceId")?, text("generation")?, text("capabilityRevision")?, epoch,
+                    || self.mcp_authorization_guard(authorization),
+                )
             },
             "profile_input_learn_status"=>self.profile_learning.status(text("learnId")?),
-            _=>self.profile_learning.cancel(text("learnId")?),
+            _=>{
+                let _authorized = self.mcp_authorization_guard(authorization)?;
+                self.profile_learning.cancel(text("learnId")?)
+            },
         }
     }
     fn guard_game_registration(&self, request: &Value) -> Result<(), String> {
@@ -1043,6 +1055,14 @@ impl GatewayManager {
         self.set_mcp_authorization_admitted(client, authorized);
         if !authorized { self.controllers.release_hid_client(client); }
     }
+
+    pub(crate) fn mcp_retire_assistant_client(&self, client: &str) {
+        assert!(client.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX));
+        let _admission = self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
+        self.set_mcp_authorization_admitted(client, false);
+        self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner()).remove(client);
+        self.controllers.release_hid_client(client);
+    }
     // The caller owns profile admission for this policy transition. Keeping the
     // registry update separate also permits deterministic queued-writer tests.
     fn set_mcp_authorization_admitted(&self, client: &str, authorized: bool) {
@@ -1068,7 +1088,9 @@ impl GatewayManager {
     fn capture_mcp_authorization(&self, client: &str) -> Result<Option<McpAuthorization>, String> {
         let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
         let current = clients.get(client);
-        if current.is_some_and(|current|!current.enabled) {
+        if current.is_some_and(|current| !current.enabled)
+            || (current.is_none() && client.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX))
+        {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
         Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false, approved_tag_removal: false, approved_game_artwork_reset: false }))
@@ -1077,14 +1099,30 @@ impl GatewayManager {
         Self::check_mcp_registry(&self.mcp_clients, captured)
     }
     fn check_mcp_registry(clients: &Mutex<BTreeMap<String, McpClientAuthorization>>, captured: Option<&McpAuthorization>) -> Result<(), String> {
-        let Some(captured) = captured else { return Ok(()); };
+        Self::lock_mcp_registry(clients, captured).map(drop)
+    }
+
+    fn mcp_authorization_guard(
+        &self,
+        captured: Option<&McpAuthorization>,
+    ) -> Result<Option<std::sync::MutexGuard<'_, BTreeMap<String, McpClientAuthorization>>>, String> {
+        Self::lock_mcp_registry(&self.mcp_clients, captured)
+    }
+
+    // Short, early mutations can use the registry without waiting for profile
+    // admission. Drop this guard before acquiring profile or game admission.
+    fn lock_mcp_registry<'a>(
+        clients: &'a Mutex<BTreeMap<String, McpClientAuthorization>>,
+        captured: Option<&McpAuthorization>,
+    ) -> Result<Option<std::sync::MutexGuard<'a, BTreeMap<String, McpClientAuthorization>>>, String> {
+        let Some(captured) = captured else { return Ok(None); };
         if captured.deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
             return Err("MCP approval expired before native admission.".into());
         }
         let clients = clients.lock().unwrap_or_else(|p|p.into_inner());
         match (captured.epoch, clients.get(&captured.client)) {
-            (None, None) => Ok(()),
-            (Some(epoch), Some(current)) if current.enabled && current.epoch == epoch => Ok(()),
+            (None, None) => Ok(Some(clients)),
+            (Some(epoch), Some(current)) if current.enabled && current.epoch == epoch => Ok(Some(clients)),
             _ => Err("MCP authorization was revoked or changed before native admission.".into()),
         }
     }
@@ -1309,7 +1347,7 @@ impl GatewayManager {
         // Activation progress and cancellation remain responsive while takeover
         // owns the admission/coordinator locks. These APIs never claim outputs.
         if matches!(command,"profile_activation_status"|"profile_activation_cancel"|"profile_activation_current") {
-            return self.profile_activation_request(&request);
+            return self.profile_activation_request(&request, native_authorization.as_ref());
         }
         // Passive state and client-library discovery retain request validation
         // without holding profile/game admission during metadata reads.
@@ -1431,20 +1469,44 @@ impl GatewayManager {
             "profile_desktop_configure" => "profile_stop",
             "profile_desktop_recover" => "profile_recover", other => other,
         };
-        let _policy=self.profile_automatic.begin_control(automatic_control);
-        self.profile_automatic.control(automatic_control);
         let staging = editor_save || panel_save || matches!(request["command"].as_str(), Some("profile_apply" | "profile_game_launch"));
         let learning_start=request["command"]=="profile_input_learn_start";
         let learning_passive=matches!(request["command"].as_str(),Some("profile_input_learn_status"|"profile_input_learn_cancel"));
-        let _pending=if staging&&!panel_save{self.profile_pending.fetch_add(1,Ordering::AcqRel);Some(PendingProfileApply(&self.profile_pending))}else{None};
         let interrupt=save_running || learning_interrupt(&request);
         let tracked_activation=command=="profile_apply"&&request.get("activationId").is_some();
-        let arrival_epoch=if tracked_activation {
-            match self.begin_profile_activation(&request) {Ok(epoch)=>Some(epoch),Err(error)=>return self.error(&error,None)}
-        } else if interrupt {Some(self.invalidate_learning())} else if editor_save||panel_save {Some(self.profile_admission_epoch.load(Ordering::Acquire))} else {None};
-        if matches!(command,"profile_stop"|"profile_recover") {
-            let epoch=arrival_epoch.unwrap_or_else(||self.profile_admission_epoch.load(Ordering::Acquire));
-            let operation=self.begin_profile_cleanup(&mut request,epoch);
+        let cleanup = matches!(command, "profile_stop" | "profile_recover");
+        let (_policy, _pending, arrival_epoch, cleanup) = {
+            let _authorized = match self.mcp_authorization_guard(native_authorization.as_ref()) {
+                Ok(guard) => guard,
+                Err(error) => return self.error(&error, None),
+            };
+            let policy = self.profile_automatic.begin_control(automatic_control);
+            self.profile_automatic.control(automatic_control);
+            let pending = if staging && !panel_save {
+                self.profile_pending.fetch_add(1, Ordering::AcqRel);
+                Some(PendingProfileApply(&self.profile_pending))
+            } else {
+                None
+            };
+            let arrival_epoch = if tracked_activation {
+                match self.begin_profile_activation(&request) {
+                    Ok(epoch) => Some(epoch),
+                    Err(error) => return self.error(&error, None),
+                }
+            } else if interrupt {
+                Some(self.invalidate_learning())
+            } else if editor_save || panel_save {
+                Some(self.profile_admission_epoch.load(Ordering::Acquire))
+            } else {
+                None
+            };
+            let cleanup = cleanup.then(|| {
+                let epoch = arrival_epoch.unwrap_or_else(|| self.profile_admission_epoch.load(Ordering::Acquire));
+                (epoch, self.begin_profile_cleanup(&mut request, epoch))
+            });
+            (policy, pending, arrival_epoch, cleanup)
+        };
+        if let Some((epoch, operation)) = cleanup {
             let response={
                 let _profile=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
                 if let Err(error)=self.check_mcp_authorization(native_authorization.as_ref()) {
@@ -1475,7 +1537,9 @@ impl GatewayManager {
                 return response;
             }
         }
-        if learning_start||learning_passive{return self.request_inner(request);}
+        if learning_start||learning_passive {
+            return self.request_inner_at(request, None, native_authorization.as_ref(), passive_profile_reads);
+        }
         let _profile_write = (profile_mutation && !staging).then(|| self.profile_admission.write().unwrap_or_else(|p| p.into_inner()));
         let _profile_read = (!profile_mutation&&!publication_transport).then(|| self.profile_admission.read().unwrap_or_else(|p| p.into_inner()));
         if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) {
@@ -1573,7 +1637,7 @@ impl GatewayManager {
         if command.starts_with("mapping_") || command=="companion_feedback_routes" {
             return json!({"ok":false,"error":"Independent mapping authoring, starts and companion feedback routes are retired. Use unified Profiles; retained ownership cleanup remains explicit."});
         }
-        if command.starts_with("profile_input_learn_"){return match self.learning_request(&request){Ok(learning)=>json!({"ok":true,"state":{"profileLearning":learning}}),Err(error)=>json!({"ok":false,"error":error.chars().take(512).collect::<String>()})};}
+        if command.starts_with("profile_input_learn_"){return match self.learning_request(&request,native_authorization){Ok(learning)=>json!({"ok":true,"state":{"profileLearning":learning}}),Err(error)=>json!({"ok":false,"error":error.chars().take(512).collect::<String>()})};}
         let recovery_transport = if let Some(operation) = profile_guard_operation(&command) {
             let coordinator = self.profile_session.lock().unwrap_or_else(|p| p.into_inner());
             if let Err(error) = coordinator.guard_request(operation) {
@@ -2075,6 +2139,10 @@ impl Drop for GatewayManager {
         self.shutdown();
     }
 }
+
+#[cfg(test)]
+#[path = "gateways/mcp_run_fencing_tests.rs"]
+mod mcp_run_fencing_tests;
 
 #[cfg(test)]
 mod tests {

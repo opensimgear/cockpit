@@ -1,4 +1,4 @@
-use super::{mcp_tools, Arc, Duration, Principal, Server, Value, RESPONSE_LIMIT};
+use super::{mcp_tools, Arc, Caller, Duration, Server, Value, RESPONSE_LIMIT};
 use serde_json::Map;
 
 pub(super) struct Invocation {
@@ -35,7 +35,7 @@ impl Invocation {
 impl Server {
     pub(super) async fn execute_tool(
         self: &Arc<Self>,
-        principal: Principal,
+        caller: Caller,
         invocation: Invocation,
     ) -> Value {
         let queue = if invocation.is_urgent() {
@@ -54,33 +54,32 @@ impl Server {
         let server = self.clone();
         let work = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            bounded(server.dispatch_tool(principal, invocation))
+            bounded(server.dispatch_tool(caller, invocation))
         });
         await_native_work(work, operation_id, Duration::from_secs(130)).await
     }
 
-    fn dispatch_tool(self: &Arc<Self>, principal: Principal, invocation: Invocation) -> Value {
-        if !self.authorized(&principal, invocation.requires_write()) {
+    fn dispatch_tool(self: &Arc<Self>, caller: Caller, invocation: Invocation) -> Value {
+        if !self.caller_authorized(&caller, invocation.requires_write()) {
             return mcp_tools::failure(
                 "access_denied",
-                "Credential revoked or integration disabled before dispatch.",
+                "The requester is no longer authorized to dispatch tools.",
                 false,
             );
         }
         let Invocation { name, arguments } = invocation;
         if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &arguments) {
-            return self.request_approval(principal, action, arguments);
+            return self.request_approval(caller, action, arguments);
         }
         let cancelled_operation = (name == "operation_cancel")
             .then(|| arguments["operationId"].as_str().map(str::to_owned))
             .flatten();
-        let reply = self
-            .tools
-            .call(&name, arguments, &format!("mcp-{}", principal.id));
+        let client = caller.client_key();
+        let reply = self.tools.call(&name, arguments, &client);
         if let Some(operation) =
             cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled")
         {
-            self.dismiss_cancelled_usb_provision_review(&principal, &operation);
+            self.dismiss_usb_provision_review(&client, Some(&operation));
         }
         reply
     }

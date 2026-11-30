@@ -48,7 +48,7 @@ pub(super) struct Journal {
 
 impl Journal {
     pub(super) fn open(anchor: &Path, live_clients: &[String]) -> Result<Self, String> {
-        if live_clients.len() > 256 || live_clients.iter().any(|client| !valid_client(client)) {
+        if live_clients.len() > 256 || live_clients.iter().any(|client| !credential_client(client)) {
             return Err("Invalid MCP journal credential inventory.".into());
         }
         let repository = Repository::new(
@@ -118,6 +118,11 @@ fn canonical_uuid(value: &str) -> bool {
 }
 
 fn valid_client(value: &str) -> bool {
+    credential_client(value)
+        || value.strip_prefix(super::ASSISTANT_RUN_PREFIX).is_some_and(canonical_uuid)
+}
+
+fn credential_client(value: &str) -> bool {
     value.strip_prefix("mcp-").is_some_and(canonical_uuid)
 }
 

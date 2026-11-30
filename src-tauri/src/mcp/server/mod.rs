@@ -30,8 +30,11 @@ use std::{
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+mod caller;
 mod execution;
 mod settings_observation;
+use caller::{AssistantRun, Caller};
+pub(crate) use caller::RunProvider;
 
 const BODY_LIMIT: usize = 2_097_152;
 // SDK structured results also include a text representation for older clients.
@@ -63,10 +66,12 @@ struct State {
     closed: bool,
     observation: Option<settings_observation::Observation>,
     approved_token: Option<credentials::ApprovedToken>,
+    assistant_run: Option<AssistantRun>,
 }
 pub struct Server {
     state: Mutex<State>,
     controls: Mutex<()>,
+    assistant_control: Mutex<()>,
     manager: Arc<GatewayManager>,
     tools: Arc<Tools>,
     calls: Arc<Semaphore>,
@@ -115,8 +120,10 @@ impl Server {
                 closed: false,
                 observation: None,
                 approved_token: None,
+                assistant_run: None,
             }),
             controls: Mutex::new(()),
+            assistant_control: Mutex::new(()),
             tools: Arc::new(tools),
             manager,
             calls: Arc::new(Semaphore::new(12)),
@@ -147,15 +154,15 @@ impl Server {
     fn configure_approved(
         self: &Arc<Self>,
         update: SettingsUpdate,
-        principal: &Principal,
+        caller: &Caller,
         expires: std::time::Instant,
     ) -> Result<Value, String> {
-        self.configure_with_approval(update, Some((principal, expires)))
+        self.configure_with_approval(update, Some((caller, expires)))
     }
     fn configure_with_approval(
         self: &Arc<Self>,
         update: SettingsUpdate,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<Value, String> {
         let _activity_guard = self.manager.activity_mutation();
         let before = {
@@ -180,7 +187,7 @@ impl Server {
     fn configure_inner(
         self: &Arc<Self>,
         update: SettingsUpdate,
-        approval: Option<(&Principal, std::time::Instant)>,
+        approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<Value, String> {
         let _control = self.controls.lock().unwrap_or_else(|p| p.into_inner());
         if update.port < 1024 {
@@ -260,9 +267,11 @@ impl Server {
     pub fn shutdown(&self) {
         self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).take();
         self.usb_provision_review.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let assistant = self.assistant_control.lock().unwrap_or_else(|p| p.into_inner());
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.closed = true;
         state.approved_token = None;
+        let run = state.assistant_run.take();
         for credential in &state.store.settings.credentials {
             self.native_authorization(&credential.id, false);
         }
@@ -270,6 +279,10 @@ impl Server {
             listener.cancellation.cancel();
         }
         drop(state);
+        if let Some(run) = run {
+            self.retire_run(run);
+        }
+        drop(assistant);
         // Desktop shutdown stops Activity after this returns. Drain callbacks
         // that may still be recording the outcome of a native commit.
         let _drained = self.approval_lifecycle.write().unwrap_or_else(|p| p.into_inner());

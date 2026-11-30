@@ -162,10 +162,10 @@ pub(super) fn show(
     };
     let requester = bounded_display(requester, 80);
     let message = if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
-        format!("An MCP client is requesting approval.\n\n{summary}\nRequester: {requester}\n\n{consequence}")
+        format!("Cockpit received a request for approval.\n\n{summary}\nRequester: {requester}\n\n{consequence}")
     } else {
         format!(
-        "An MCP client is requesting approval.\n\n{target}: {summary}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {requester}\n\n{consequence}",
+        "Cockpit received a request for approval.\n\n{target}: {summary}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {requester}\n\n{consequence}",
         bounded_display(id, match action {
             ApprovalAction::HidRecordingDiscard => 128,
             ApprovalAction::UsbConfiguration { .. } => 256,

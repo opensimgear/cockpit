@@ -926,8 +926,16 @@ fn digest(value: &Value) -> String {
         Sha256::digest(serde_json::to_vec(value).expect("JSON value"))
     )
 }
+pub(crate) const ASSISTANT_RUN_PREFIX: &str = "assistant-run-";
+pub(crate) const NATIVE_ASSISTANT_CLIENT_PREFIX: &str = "cockpit-mcp-run-";
+
 pub(crate) fn native_client(client: &str) -> String {
-    format!("cockpit-mcp-{}", &digest(&json!(client))[..48])
+    let prefix = if client.starts_with(ASSISTANT_RUN_PREFIX) {
+        NATIVE_ASSISTANT_CLIENT_PREFIX
+    } else {
+        "cockpit-mcp-"
+    };
+    format!("{prefix}{}", &digest(&json!(client))[..48])
 }
 fn canonical_uuid(value: &str) -> bool {
     uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value)
