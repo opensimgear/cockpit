@@ -11,6 +11,8 @@ mod process_monitor;
 mod sample_observations;
 #[path = "gateways/debug_input.rs"]
 mod debug_input;
+#[path = "gateways/discovery_approval.rs"]
+mod discovery_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -244,6 +246,7 @@ pub(crate) struct McpAuthorization {
     deadline: Option<std::time::Instant>,
     storage_epoch: Option<String>,
     approved_game_remove: bool,
+    approved_discovery_apply: bool,
 }
 impl McpAuthorization {
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
@@ -915,7 +918,11 @@ impl GatewayManager {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn game_metadata_request(&self, request: &Value, native_authorization: Option<&McpAuthorization>) -> Value {
+        self.game_metadata_request_at(request,native_authorization,native_authorization.is_some())
+    }
+    fn game_metadata_request_at(&self, request: &Value, native_authorization: Option<&McpAuthorization>, mcp_request: bool) -> Value {
         if self.closed.load(Ordering::Acquire) { return self.error("Cockpit gateway manager has closed.", None); }
         if !request.is_object() || request.to_string().len() > GAME_METADATA_REQUEST_LIMIT
             || !request["clientId"].as_str().is_some_and(|id| crate::protocol::identifier(id, 16, 80)) {
@@ -928,7 +935,10 @@ impl GatewayManager {
         {
             return self.error("MCP game removal requires an explicit approved request.", None);
         }
-        let prepared: crate::games::PreparedMetadata = match self.games.prepare_metadata(request) {
+        let preparation=if mcp_request {
+            self.games.prepare_metadata_for_mcp(request,native_authorization.is_some_and(|authorization|authorization.approved_discovery_apply))
+        }else{self.games.prepare_metadata(request)};
+        let prepared: crate::games::PreparedMetadata = match preparation {
             Ok(prepared) => prepared,
             Err(error) => return self.error(&error, None),
         };
@@ -939,6 +949,12 @@ impl GatewayManager {
                 Err("Cockpit gateway manager has closed.".into())
             } else {
                 self.check_mcp_authorization(native_authorization)
+                    .and_then(|()| {
+                        if mcp_request && prepared.destructive_discovery_count>0
+                            && !native_authorization.is_some_and(|authorization| authorization.approved_discovery_apply) {
+                            Err("MCP destructive discovery changes require an explicit approved request.".into())
+                        } else {Ok(())}
+                    })
                     .and_then(|()| self.guard_game_registration(request)).and_then(|()| {
                     if learning_interrupt(request) { self.invalidate_learning(); }
                     self.games.commit_metadata(prepared)
@@ -1002,7 +1018,7 @@ impl GatewayManager {
         if current.is_some_and(|current|!current.enabled) {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };
@@ -1221,7 +1237,7 @@ impl GatewayManager {
             return self.request_inner_at(request, None, native_authorization.as_ref(), passive_profile_reads);
         }
         if matches!(command, "game_tag_definitions_save" | "game_tags_save" | "game_add" | "game_save"|"game_rescan" | "game_remove" | "game_background_save" | "game_discovery_apply" | "game_installation_select") {
-            return self.game_metadata_request(&request, native_authorization.as_ref());
+            return self.game_metadata_request_at(&request, native_authorization.as_ref(), passive_profile_reads || native_authorization.is_some());
         }
         // Passive game inspection cannot delay profile takeover or emergency
         // cleanup while a large installed SDK catalogue is being paged.

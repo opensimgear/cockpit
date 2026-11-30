@@ -113,7 +113,7 @@ impl Tools {
             Ok(effect) => effect,
             Err(error) => return error,
         };
-        if ApprovalAction::from_tool(name).is_some() {
+        if ApprovalAction::from_tool(name).is_some_and(|action| !matches!(action, ApprovalAction::DiscoveryApply)) {
             return failure("approval_required", "This operation requires a trusted desktop decision.", false);
         }
         if name == "operation_cancel" {
@@ -888,32 +888,35 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
         _=>"Inspect the error and current native state before changing the request.",
     }}})
 }
+fn native_error(message: &str) -> Value {
+    let lower = message.to_lowercase();
+    let code = if lower.contains("authorization") {
+        "access_denied"
+    } else if lower.contains("companion panel references") {
+        "resource_changed"
+    } else if lower.contains("revision") || lower.contains("changed") {
+        "revision_conflict"
+    } else if lower.contains("owner") || lower.contains("owns") || lower.contains("claimed") {
+        "ownership_conflict"
+    } else if lower.contains("expired") || lower.contains("no longer") {
+        "expired"
+    } else if lower.contains("read-only") {
+        "read_only"
+    } else if lower.contains("cancel") {
+        "cancelled"
+    } else if lower.contains("not found") {
+        "not_found"
+    } else {
+        "native_rejected"
+    };
+    failure(code, message, false)
+}
 fn native_result(response: Value, section: Option<&str>) -> Result<Value, Value> {
     if response["ok"] != true {
         let message = response["error"]
             .as_str()
             .unwrap_or("Native operation failed.");
-        let lower = message.to_lowercase();
-        let code = if lower.contains("authorization") {
-            "access_denied"
-        } else if lower.contains("companion panel references") {
-            "resource_changed"
-        } else if lower.contains("revision") || lower.contains("changed") {
-            "revision_conflict"
-        } else if lower.contains("owner") || lower.contains("owns") || lower.contains("claimed") {
-            "ownership_conflict"
-        } else if lower.contains("expired") || lower.contains("no longer") {
-            "expired"
-        } else if lower.contains("read-only") {
-            "read_only"
-        } else if lower.contains("cancel") {
-            "cancelled"
-        } else if lower.contains("not found") {
-            "not_found"
-        } else {
-            "native_rejected"
-        };
-        return Err(failure(code, message, false));
+        return Err(native_error(message));
     }
     let state = response.get("state").unwrap_or(&response);
     Ok(section

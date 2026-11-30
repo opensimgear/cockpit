@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdir,writeFile,rm,rmdir} from 'node:fs/promises';
 import {resolve,relative,isAbsolute} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -104,16 +104,27 @@ test('native game discovery MCP scans, pages, applies and replays fixture action
     assert.equal(selected.gameId,target);assert.equal(selected.selectedInstallationId,nextInstallation);
     evidence.checks.push('MCP rename and installation selection are reflected by the same native catalogue state.');
 
-    const {libraryRevision}=await call(client,'games_list',{limit:1});
-    const remove=mutation({gameId:target,expectedRevision:libraryRevision});
-    const proposal=await call(client,'game_remove',remove);
+    await rm(resolve(installs[0],'FixtureGame.exe'));
+    await rmdir(installs[0]);
+    const missingScan=await call(client,'game_discovery_start',mutation({paths:[fixtures]}));
+    await pauseUntilReady(client,missingScan.scanId);
+    let missing;
+    let offset=0;
+    while(offset!==null&&!missing){
+      const pageResult=await call(client,'game_discovery_status',{scanId:missingScan.scanId,offset,limit:32});
+      missing=pageResult.entries.find(entry=>entry.action==='remove'&&entry.gameId===target&&normalize(entry.installPath)===normalize(installs[0]));
+      offset=pageResult.nextOffset;
+    }
+    assert.ok(missing,'The missing fixture installation must be offered for removal.');
+    const remove=mutation({scanId:missingScan.scanId,actions:[{id:missing.id,selected:true}]});
+    const proposal=await call(client,'game_discovery_apply',remove);
     assert.equal(proposal.state,'awaiting-approval');
-    assert.deepEqual(await call(client,'game_remove',remove),proposal);
+    assert.deepEqual(await call(client,'game_discovery_apply',remove),proposal);
     assert.equal((await call(client,'operation_cancel',{operationId:remove.operationId})).state,'cancelled');
-    after=await snapshot();assert.ok(after.catalogue.some(item=>item.id===target),'Cancelling approval must preserve the registration.');
+    after=await snapshot();assert.equal(after.catalogue.find(item=>item.id===target)?.installations.length,2,'Cancelling approval must preserve both registrations.');
     await native({command:'game_remove',gameId:target});createdGameId=undefined;
     assert.ok(!(await snapshot()).catalogue.some(item=>item.id===target));
-    evidence.checks.push('External game removal waited for desktop approval, replayed the same proposal, and cancellation preserved the fixture. Desktop removal then cleared the registration.');
+    evidence.checks.push('Discovery Apply waited for approval before removing a missing installation. Replay returned the same proposal, and cancellation preserved both registrations.');
     evidence.completed=true;evidence.checkedAt=new Date().toISOString();
   }catch(error){evidence.failure=String(error);throw error;}
   finally{

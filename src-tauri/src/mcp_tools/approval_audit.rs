@@ -26,6 +26,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
+        TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (
             ApprovalAction::Backup(BackupAction::Remove), "configuration", "Backup removal",
         ),

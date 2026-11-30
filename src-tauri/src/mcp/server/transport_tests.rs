@@ -156,6 +156,9 @@ fn game_removal_requires_desktop_approval_for_the_observed_library_revision() {
     assert!(!audit.to_string().contains("Renamed simulator"));
 }
 
+#[path = "discovery_approval_tests.rs"]
+mod discovery_approval_tests;
+
 #[test]
 fn mcp_shutdown_drains_an_admitted_approval_before_activity_stops() {
     let manager = Arc::new(GatewayManager::mcp_test_manager());

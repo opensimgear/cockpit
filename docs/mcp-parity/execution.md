@@ -94,6 +94,12 @@ the game and library revision. If the library changes before the approved
 commit, the proposal becomes stale. Approval removes the registration and
 its saved installations from Cockpit. The installed files stay on disk.
 
+External `game_discovery_apply` also requires approval when its native plan
+removes or replaces a saved installation. The approval covers the complete
+batch, the exact scan and saved library revision. A changed scan, library or
+effective plan makes the proposal stale. The prompt shows the total and up to
+four affected installations from the MCP plan. Add-only batches apply directly.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

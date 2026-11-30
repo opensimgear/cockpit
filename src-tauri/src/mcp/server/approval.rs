@@ -31,7 +31,17 @@ impl Server {
                 )
             }
         };
-        let (reply, prompt) = match self.tools.prepare_approval(action, &args, &client) {
+        let prepared = if matches!(action, ApprovalAction::DiscoveryApply) {
+            match self.tools.prepare_discovery_approval(&self.manager, &authorization, &args, &client) {
+                Ok(Some(prepared)) => Ok(prepared),
+                Ok(None) if self.authorized(&principal, true) => return self.tools.call("game_discovery_apply", args, &client),
+                Ok(None) => return mcp_tools::failure("access_denied", "The requesting credential or listener changed.", false),
+                Err(error) => Err(error),
+            }
+        } else {
+            self.tools.prepare_approval(action, &args, &client)
+        };
+        let (reply, prompt) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return error,
         };

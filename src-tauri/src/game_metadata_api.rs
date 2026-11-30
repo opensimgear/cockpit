@@ -3,9 +3,11 @@ use super::*;
 use std::fs;
 #[path="games/manual_registration.rs"] mod manual_registration;
 #[path="games/refresh.rs"] mod refresh;
+#[path="game_discovery_approval.rs"] mod discovery_approval;
 pub(crate) struct PreparedMetadata {
     runtime:Arc<Inner>,captured:crate::game_installations::Settings,next:crate::game_installations::Settings,
     catalogue:Vec<Value>,added_game_id:Option<String>,scan_id:Option<String>,staging:crate::game_artwork::Staging,
+    pub(crate) destructive_discovery_count: usize,
 }
 fn fields(request:&Value,allowed:&[&str])->Result<(),String> {
     if !known(request,&[&["command","clientId"][..],allowed].concat()) {return Err("Unknown game library request field.".into());}Ok(())
@@ -19,16 +21,41 @@ pub(super) fn unique_executable(catalogue:&[Value],id:&str,executable:Option<&st
     }Ok(())
 }
 impl GamesRuntime {
+    pub(crate) fn discovery_approval_preview(&self,request:&Value)->Result<Option<(u64,usize,String,Vec<String>)>,String> {
+        if self.inner.closed.load(Ordering::Acquire) || !request.is_object()
+            || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {
+            return Err("Invalid discovery preview or closed game runtime.".into());
+        }
+        self.inner.guard_installation_metadata()?;
+        let saved=self.inner.settings.lock().unwrap_or_else(|p|p.into_inner()).saved.clone();
+        let review=self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone();
+        let (next,count,plan)=discovery_approval::plan(&saved,&review,request)?;
+        let summaries=discovery_approval::affected_summaries(&saved,&next);
+        Ok((count>0).then_some((saved.revision,count,plan,summaries)))
+    }
     pub(super) fn metadata_request(&self,request:&Value)->Result<(),String> {
         let prepared=self.prepare_metadata(request)?;self.commit_metadata(prepared)?;self.finish_metadata();Ok(())
     }
     pub(crate) fn prepare_metadata(&self,request:&Value)->Result<PreparedMetadata,String> {
+        self.prepare_metadata_at(request,false)
+    }
+    pub(crate) fn prepare_metadata_for_mcp(&self,request:&Value,approved_discovery:bool)->Result<PreparedMetadata,String> {
+        self.prepare_metadata_at(request,!approved_discovery)
+    }
+    fn prepare_metadata_at(&self,request:&Value,require_discovery_approval:bool)->Result<PreparedMetadata,String> {
         if self.inner.closed.load(Ordering::Acquire) {return Err("The game metadata runtime has closed.".into());}
         if !request.is_object() || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {return Err("Invalid game metadata request.".into());}
         self.inner.guard_installation_metadata()?;
-        let staging=crate::game_artwork::staging(self.inner.installations.root())?;
         let (captured,catalogue)={let settings=self.inner.settings.lock().unwrap_or_else(|p|p.into_inner());(settings.saved.clone(),settings.catalogue.clone())};
-        let mut next=captured.clone();let mut added=None;let mut scan_id=None;
+        // Destructive MCP plans are rejected before staging or importing artwork.
+        let discovery_plan=if request["command"]=="game_discovery_apply" {
+            let review=self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone();
+            let (next,count,_)=discovery_approval::plan(&captured,&review,request)?;
+            if require_discovery_approval && count>0 {return Err("MCP destructive discovery changes require an explicit approved request.".into());}
+            Some((review,next,count))
+        }else{None};
+        let staging=crate::game_artwork::staging(self.inner.installations.root())?;
+        let mut next=captured.clone();let mut added=None;let mut scan_id=None;let mut destructive_discovery_count=0;
         match request["command"].as_str().unwrap_or("") {
             "game_rescan"=>{
                 fields(request,&["gameId"])?;
@@ -47,9 +74,8 @@ impl GamesRuntime {
                 added=Some(id);
             }
             "game_discovery_apply"=>{
-                fields(request,&["scanId","actions"])?;
-                let review=self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone();
-                next=discovery_review::apply(&captured,&review,request)?;
+                let (review,planned,count)=discovery_plan.expect("discovery request was planned before staging");
+                next=planned;destructive_discovery_count=count;
                 for entry in &review.entries {
                     if entry.action=="remove" || !request["actions"].as_array().and_then(|actions|actions.iter().find(|action|action["id"]==entry.id)).map_or(entry.selected,|action|action["selected"]==true) {continue;}
                     let Some(path)=entry.artwork.as_ref() else {continue;};
@@ -156,7 +182,7 @@ impl GamesRuntime {
         next.revision=captured.revision.checked_add(1).ok_or("Game library revision exhausted.")?;
         next.validate()?;
         let catalogue=crate::game_discovery::merged_catalogue(self.inner.platform.as_ref(),&next);
-        Ok(PreparedMetadata{runtime:self.inner.clone(),captured,next,catalogue,added_game_id:added,scan_id,staging})
+        Ok(PreparedMetadata{runtime:self.inner.clone(),captured,next,catalogue,added_game_id:added,scan_id,staging,destructive_discovery_count})
     }
     pub(crate) fn commit_metadata(&self,prepared:PreparedMetadata)->Result<(),String> {
         if !Arc::ptr_eq(&prepared.runtime,&self.inner) {return Err("The prepared game metadata belongs to another runtime.".into());}

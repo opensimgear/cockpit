@@ -23,6 +23,10 @@ pub(super) fn show(
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
         ),
+        ApprovalAction::DiscoveryApply => (
+            "Approve discovery changes?", "Apply changes", "Keep library", "Discovery scan", "Library revision",
+            "This approval applies the complete MCP discovery batch, including the removal or replacement of saved installations.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",
@@ -32,9 +36,14 @@ pub(super) fn show(
             "Cockpit will stop native workers. On the next restart, this backup will replace saved settings and content and invalidate previous credentials.",
         ),
     };
+    let summary = if matches!(action, ApprovalAction::DiscoveryApply) {
+        name.lines().take(6).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
+    } else {
+        bounded_display(name, 120)
+    };
     let message = format!(
         "An MCP client is requesting approval.\n\n{target}: {}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {}\n\n{consequence}",
-        bounded_display(name, 120),
+        summary,
         bounded_display(id, 120),
         bounded_display(requester, 80),
     );
