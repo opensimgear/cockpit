@@ -14,11 +14,35 @@ fn arguments(schema:&Value)->Value {
         else {match property["type"].as_str().unwrap(){"boolean"=>json!(true),"integer"=>property["minimum"].clone(),"array"=>json!([]),_=>json!("native-value")}};
     }args
 }
+
+#[test]
+fn mcp_pairing_approval_never_dispatches_without_a_desktop_decision() {
+    let (tools, backend) = fixture();
+    let args = json!({
+        "operationId":uuid::Uuid::new_v4().to_string(),
+        "requestId":"pending-companion-request","companionId":"fixture-companion"
+    });
+    let result = tools.call("companion_approve", args.clone(), "operator");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    let mut forged = args;
+    forged["confirmed"] = json!(true);
+    let result = tools.call("companion_approve", forged, "operator");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    let offer = json!({"operationId":uuid::Uuid::new_v4().to_string(),"kind":"browser","autoApprove":true});
+    let result = tools.call("companion_pair_offer", offer, "operator");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
 #[test]
 fn every_companion_tool_has_a_fixed_native_route_typed_fields_stable_client_and_replay(){
     let (tools,backend)=fixture();let catalogue=catalogue();let mut names=std::collections::BTreeSet::new();
     for tool in catalogue.iter().filter(|tool|handles(tool["name"].as_str().unwrap())) {
         let name=tool["name"].as_str().unwrap();assert!(names.insert(name));let args=arguments(&tool["inputSchema"]);let before=backend.requests.lock().unwrap().len();
+        if name=="companion_approve" {
+            assert_eq!(tools.call(name,args,"operator")["error"]["code"],"approval_required");
+            assert_eq!(backend.requests.lock().unwrap().len(),before);
+            continue;
+        }
         let result=tools.call(name,args.clone(),"operator");assert_eq!(result["ok"],true,"{name}: {result}");
         let request=backend.requests.lock().unwrap().last().unwrap().clone();assert_eq!(request["clientId"],native_client("operator"));assert!(request["companion"].get("operationId").is_none());assert!(request["companion"].get("command").is_none());
         assert_eq!(request["command"],match name{"companion_certificate_get"=>"companion_browser_certificate","companion_usb_status"=>"companion_inventory",_=>name});

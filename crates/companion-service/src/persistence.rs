@@ -19,11 +19,19 @@ pub trait HostSnapshotStore:Send+Sync {
     fn read_host_snapshot(&self)->Result<HostSnapshot,String>;
     fn write_host_snapshot(&self,state:&[u8],content:&[u8])->Result<(),String>;
     fn write_host_record(&self,state:&[u8])->Result<(),String>;
+    /// Runs the trusted local admission after SQLite has acquired its writer and
+    /// staged the state change, immediately before the transaction commits.
+    fn write_host_record_admitted(&self,state:&[u8],admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        admit()?;self.write_host_record(state)
+    }
     fn retained_publications(&self)->Result<std::collections::BTreeSet<String>,String>;
 }
 pub trait StateStorage: Send + Sync {
     fn read(&self) -> Result<Option<Vec<u8>>, String>;
     fn write(&self, bytes: &[u8]) -> Result<(), String>;
+    fn write_admitted(&self,bytes:&[u8],admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
+        admit()?;self.write(bytes)
+    }
     fn host_snapshot_store(&self)->Option<&dyn HostSnapshotStore>{None}
     /// Explicitly supplied adapters are trusted native boundaries, never web storage.
     fn available(&self) -> Result<(), String> {

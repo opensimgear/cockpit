@@ -38,6 +38,9 @@ impl HostSnapshotStore for SealedSqliteStore {
         match self.database(false)?{Some(database)=>Ok(profile_references(database)?.1),None=>Ok(BTreeSet::new())}
     }
     fn write_host_record(&self,state:&[u8])->Result<(),String>{
+        self.write_host_record_admitted(state,&mut ||Ok(()))
+    }
+    fn write_host_record_admitted(&self,state:&[u8],admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
         if state.is_empty()||state.len()>STATE_BYTES{return Err("Protected state exceeds budget.".into());}
         let mut expected=self.0.revision.lock().map_err(|_|"Protected-store access failed.")?;
         let expected_content=self.0.content_revision.lock().map_err(|_|"Protected-store access failed.")?;
@@ -53,8 +56,8 @@ impl HostSnapshotStore for SealedSqliteStore {
         if cipher.len()>STATE_BYTES{return Err("Protected SQLite state exceeds budget.".into());}
         // Unchanged media bytes are not fetched, encoded or rewritten. The
         // archive version still participates in this same writer transaction.
-        let revisions=database.commit_checked(&[Change{domain:"secrets",key:self.key()?,expected_revision:revision,payload:Some(&cipher)}],
-            &[RevisionCheck{domain:"companion",key:"publications",expected_revision:content_revision}])?;
+        let revisions=database.commit_admitted(&[Change{domain:"secrets",key:self.key()?,expected_revision:revision,payload:Some(&cipher)}],
+            &[RevisionCheck{domain:"companion",key:"publications",expected_revision:content_revision}],&[],||admit())?;
         *expected=Some(revisions[0]);Ok(())
     }
     fn read_host_snapshot(&self)->Result<HostSnapshot,String>{

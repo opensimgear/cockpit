@@ -25,6 +25,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "activity-retention".into()
     } else if matches!(proposal.evidence, TargetEvidence::RetiredOutput { .. }) {
         "retained-output".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionPairing(_)) {
+        "companion-pairing".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -37,6 +39,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
         TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
+        TargetEvidence::CompanionPairing(_) => (ApprovalAction::CompanionPairing, "companions", "Companion pairing"),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),

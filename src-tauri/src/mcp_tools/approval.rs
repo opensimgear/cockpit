@@ -13,6 +13,7 @@ pub(crate) enum BackupAction {
 pub(crate) enum ApprovalAction {
     ProfileDelete,
     RetiredOutputAcknowledge,
+    CompanionPairing,
     GameRemove,
     GameIntegrationRemove,
     DiscoveryApply,
@@ -28,6 +29,7 @@ impl ApprovalAction {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
             "profile_retired_recovery_acknowledge" => Some(Self::RetiredOutputAcknowledge),
+            "companion_approve" => Some(Self::CompanionPairing),
             "game_remove" => Some(Self::GameRemove),
             "game_integration_remove" => Some(Self::GameIntegrationRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
@@ -52,6 +54,7 @@ impl ApprovalAction {
         match self {
             Self::ProfileDelete => "profile_delete",
             Self::RetiredOutputAcknowledge => "profile_retired_recovery_acknowledge",
+            Self::CompanionPairing => "companion_approve",
             Self::GameRemove => "game_remove",
             Self::GameIntegrationRemove => "game_integration_remove",
             Self::DiscoveryApply => "game_discovery_apply",
@@ -69,6 +72,7 @@ impl ApprovalAction {
 pub(super) enum TargetEvidence {
     Profile { owner: Value },
     RetiredOutput { reference: crate::profile_retired_recovery::JournalRef },
+    CompanionPairing(osg_companion_service::PairingApproval),
     Game,
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
@@ -112,6 +116,9 @@ impl Tools {
         if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
             return self.prepare_retired_output_acknowledgement(manager, authorization, args, client, operation);
         }
+        if matches!(action, ApprovalAction::CompanionPairing) {
+            return self.prepare_companion_pairing(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::ActivityClear) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -145,7 +152,7 @@ impl Tools {
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
             ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
-            | ApprovalAction::RetiredOutputAcknowledge =>
+            | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
@@ -402,6 +409,9 @@ impl Tools {
                 let mut request = retired_recovery_approval::native_request(client, &reference);
                 request["target"] = json!(proposal.target);
                 (manager.mcp_approved_retired_recovery_acknowledgement(request, authorization), "retiredRecovery")
+            }
+            TargetEvidence::CompanionPairing(plan) => {
+                (manager.mcp_approved_companion_pairing(plan, authorization), "companions")
             }
             TargetEvidence::Discovery { actions, plan } => {
                 request["command"] = json!("game_discovery_apply");

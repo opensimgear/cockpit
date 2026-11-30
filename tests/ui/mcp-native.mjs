@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { softwareScenarios } from './mcp-software-scenarios.mjs';
-import { companionScenarios } from './mcp-companion-scenarios.mjs';
+import { companionScenarios, pairingApprovalScenario } from './mcp-companion-scenarios.mjs';
 import { uiPreferenceScenarios } from './mcp-ui-preference-scenarios.mjs';
 import { integrationObservation } from './mcp-integration-observation.mjs';
 import { controlParity } from './mcp-control-parity.mjs';
@@ -75,6 +75,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   const credentials = [], clients = [], profiles = new Set(), evidence = { client: '@modelcontextprotocol/sdk 1.32.1', hardwareValidation: 'Software acceptance; no physical-device qualification' };
   const artifacts = resolve('.research/mcp-native', String(Date.now())); await mkdir(artifacts, { recursive: true });
   const recoveryApprovalOnly = process.env.OSG_MCP_RETIRED_RECOVERY_APPROVAL_ONLY === '1';
+  const pairingApprovalOnly = process.env.OSG_MCP_PAIRING_APPROVAL_ONLY === '1';
   let settings, writer, endpoint, initialCompanionState, initialCompanionCa, fixtureGameId;
   try {
     if(process.env.OSG_MCP_EXPECT_NO_COMPANIONS){
@@ -86,7 +87,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
-    if (recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+    if (pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
       assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
       const storage = await page.invoke('persistence_status');
       assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
@@ -113,6 +114,12 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     assert.ok(writeTools.some(tool => tool.name === 'controller_update'));
     assert.ok(!readTools.some(tool => tool.name === 'controller_update'));
     evidence.tools = { write: writeTools.length, read: readTools.length };
+    if (pairingApprovalOnly) {
+      evidence.companionPairing = await pairingApprovalScenario({page,reader,writer,ok,call,mutation,until});
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     if (recoveryApprovalOnly) {
       const name = 'profile_retired_recovery_acknowledge';
       const before = await ok(reader, 'profile_retired_recovery_status');

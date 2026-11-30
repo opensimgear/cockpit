@@ -23,6 +23,10 @@ pub(super) fn show(
             "Approve dismissing retained output recovery?", "Dismiss recovery record", "Keep recovery record", "Retained output", "Owner generation",
             "Cockpit will acknowledge this uncertain record and stop offering it for recovery. This action sends no output. Review the device state before dismissing the record.",
         ),
+        ApprovalAction::CompanionPairing => (
+            "Approve companion pairing?", "Pair companion", "Keep pending", "Pairing request", "Companion host revision",
+            "Cockpit will grant this installation a companion credential.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -80,6 +84,8 @@ pub(super) fn show(
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
         bounded_display(name, 180)
+    } else if matches!(action, ApprovalAction::CompanionPairing) {
+        name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)
     };

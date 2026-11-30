@@ -2,9 +2,21 @@ use super::*;
 
 impl Runtime {
     pub fn request(&self, request: &Value) -> Result<Value, String> {
+        self.request_from(request, false)
+    }
+
+    /// Origin is selected by native gateway admission, never request fields.
+    pub(crate) fn request_external(&self, request: &Value) -> Result<Value, String> {
+        self.request_from(request, true)
+    }
+
+    fn request_from(&self, request: &Value, external: bool) -> Result<Value, String> {
         let command = request["command"]
             .as_str()
             .ok_or("Missing companion command.")?;
+        if external && matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve") {
+            return Err("MCP companion pairing requires desktop approval.".into());
+        }
         if command=="companion_game_capture" {
             return Err("Independent game companion capture is retired; edit the unified profile.".into());
         }
@@ -344,7 +356,7 @@ impl Runtime {
             "companion_pair_offer" => {
                 if payload["kind"] == "browser" {
                     let browser = services.server.browser_url()?;
-                    let offer=services.hub.command(&json!({"command":"companion_pair_offer","kind":"browser","autoApprove":true}))?;
+                    let offer=services.hub.command(&json!({"command":"companion_pair_offer","kind":"browser","autoApprove":!external}))?;
                     let url=format!("{}#pair={}",browser,offer["secret"].as_str().ok_or("Missing pairing secret")?);
                     let mut state=self.status(services)?;
                     state["pairing"]=json!({"browserUrl":url,"ttlMs":60_000,"qrMatrix":[],"manualPayload":""});
@@ -352,7 +364,7 @@ impl Runtime {
                 }
                 let offer = services
                     .hub
-                    .command(&json!({"command":"companion_pair_offer","kind":payload["kind"].as_str().unwrap_or("desktop"),"autoApprove":true}))?;
+                    .command(&json!({"command":"companion_pair_offer","kind":payload["kind"].as_str().unwrap_or("desktop"),"autoApprove":!external}))?;
                 let secret = offer["secret"]
                     .as_str()
                     .ok_or("Pairing offer did not contain a secret.")?;

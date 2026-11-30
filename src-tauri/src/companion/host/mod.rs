@@ -460,5 +460,6 @@ impl Runtime {
 pub(crate) mod game_owner;
 
 mod commands;
+mod pairing_approval;
 #[cfg(test)]
 mod tests;

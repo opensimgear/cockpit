@@ -43,3 +43,7 @@ pub mod tls;
 
 #[cfg(test)]
 mod transport_tests;
+
+#[cfg(test)]
+#[path = "pairing_approval_tests.rs"]
+mod pairing_approval_tests;

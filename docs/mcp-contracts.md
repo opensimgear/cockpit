@@ -78,6 +78,9 @@ clients use `profiles.activation` and the activation tools for progress and
 cancellation. The desktop can open the browser companion or save its certificate
 through a file dialog. A Configure client can obtain the pairing URL through
 `companion_pair_offer` and export the public CA through `companion_certificate_get`.
+The installation responding to an MCP offer waits for trusted desktop approval.
+Use `companion_inventory` to find the pending request and `companion_approve`
+to request approval for its exact request and installation IDs.
 
 ## Tools to native commands
 

@@ -178,6 +178,19 @@ token once using the same display and copy controls as a manually issued token.
 Cockpit can hold one approved token awaiting display. Revoking or replacing its
 credential, or closing Cockpit, clears the pending token.
 
+### External companion pairing
+
+An MCP `companion_pair_offer` leaves the responding installation pending.
+Use `companion_inventory` to inspect the request and send its exact
+`requestId` and `companionId` to `companion_approve`. The trusted desktop
+prompt identifies the installation and says when approval will replace an
+existing credential. Cockpit checks the pending request, host revision,
+expiry and requester authority at credential commit.
+
+Use the original `operationId` to poll or cancel the MCP approval. Cancelling
+preserves the unpaired request until the pairing flow itself is cancelled or
+expires. Credentials are delivered through the native companion handshake.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

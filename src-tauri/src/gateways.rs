@@ -18,6 +18,7 @@ mod game_tag_approval;
 #[path = "gateways/retired_recovery_approval.rs"]
 mod retired_recovery_approval;
 mod integration_removal;
+mod companion_pairing_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1127,6 +1128,10 @@ impl GatewayManager {
                 Err(error) => return self.error(&error, None),
             },
         };
+        if matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve")
+            && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP companion pairing requires desktop approval.", None);
+        }
         if command == "profile_retired_recovery_acknowledge"
             && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP acknowledgement of uncertain retained output requires native human approval.", None);
@@ -1680,7 +1685,12 @@ impl GatewayManager {
             if let Err(error) = self.games.guard_request(&request) {
                 return json!({"ok":false,"error":error});
             }
-            let result = self.companion_request(&request).map(|mut state|{
+            let result = if command == "companion_pair_offer"
+                && (passive_profile_reads || native_authorization.is_some()) {
+                self.companion_host.request_external(&request)
+            } else {
+                self.companion_request(&request)
+            }.map(|mut state|{
                 if command=="companion_publish_commit"&&state["panelSaved"].is_object(){self.apply_saved_panel(&mut state,native_arrival_epoch);}
                 state
             });

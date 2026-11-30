@@ -20,10 +20,10 @@
     "status": "supported",
     "input": "kind browser/desktop/mobile; exact requestId and companionId for approval",
     "output": "Short-lived one-use link/manual payload or cancellation result",
-    "effect": "Creates/cancels offer and approves exact request",
-    "guard": "Configure/write authority; one-use secret returned only to requesting operator; mobile authentication remains independently gated Android/iOS auth is gated pending protected-store/lifecycle qualification #55/#56 unless debug assertions and mobile-qualification feature; see crates/companion-service/src/client.rs:795-822.",
-    "lifecycle": "Offer expires; UI secondsLeft and pairing observation retire view; never persist offer into authoring",
-    "scenario": "Create browser offer, pair once, verify reuse/expired offer fails; cancel offer and observe removal. Behavioral source: tests/ui/companion-qr-lifecycle.mjs (not executed by this audit)."
+    "effect": "Creates or cancels an offer; grants access after a trusted desktop approval",
+    "guard": "Configure/write authority; exact pending request and host revision, expiry and requester authority at credential commit; existing mobile authentication qualification",
+    "lifecycle": "Offer expires; poll or cancel an MCP approval by operationId; the native pairing handshake delivers credentials",
+    "scenario": "Open an MCP browser offer, verify pending without a credential, cancel and preserve unpaired state, then pair through a trusted desktop decision. Behavioral source: tests/ui/mcp-companion-scenarios.mjs."
   },
   {
     "workflow": "ESP32 new pairing availability",

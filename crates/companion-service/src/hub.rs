@@ -20,6 +20,9 @@ mod presence;
 
 #[path="hub_deadlines.rs"]
 mod deadlines;
+#[path="hub_pairing_approval.rs"]
+mod pairing_approval;
+pub use pairing_approval::PairingApproval;
 
 #[path="host_content/mod.rs"]
 mod content;
@@ -505,17 +508,17 @@ impl Hub {
             .clone()
     }
     fn persist(&self, record: &Record) -> Result<(), String> {
+        self.persist_admitted(record, &mut || Ok(()))
+    }
+    fn persist_admitted(&self, record:&Record, admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
         // Even an uncertain attempted native edit expires in-flight metadata
         // proofs. This fence grants no ownership and is never a wire field.
         self.record_revision.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.record_changes.notify();
         if let Some(storage) = &self.storage {
             let bytes = Zeroizing::new(serde_json::to_vec(record).map_err(|e| e.to_string())?);
-            let result = if let Some(store)=storage.host_snapshot_store(){store.write_host_record(&bytes)}else{storage.write(&bytes)};
-            result
-        } else {
-            Ok(())
-        }
+            if let Some(store)=storage.host_snapshot_store(){store.write_host_record_admitted(&bytes,admit)}else{storage.write_admitted(&bytes,admit)}
+        }else{admit()}
     }
     fn persist_content(&self,record:&Record,inner:&Inner)->Result<(),String>{
         self.record_revision.fetch_add(1,std::sync::atomic::Ordering::AcqRel);
@@ -636,6 +639,15 @@ impl Hub {
         request_id: &str,
         expected: Option<&str>,
     ) -> Result<Value, String> {
+        self.approve_pending_admitted(inner, request_id, expected, || Ok(()))
+    }
+    fn approve_pending_admitted(
+        &self,
+        inner: &mut Inner,
+        request_id: &str,
+        expected: Option<&str>,
+        mut admit: impl FnMut() -> Result<(), String>,
+    ) -> Result<Value, String> {
         let pending = inner
             .pending
             .get(request_id)
@@ -665,7 +677,7 @@ impl Hub {
             "Paired companion budget exhausted.",
         )?;
         record.credentials.push(credential.clone());
-        self.persist(&record)?;
+        self.persist_admitted(&record, &mut admit)?;
         let sessions: Vec<_> = inner
             .sessions
             .iter()

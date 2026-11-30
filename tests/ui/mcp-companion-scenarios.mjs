@@ -1,5 +1,60 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:net';
+import {redactDiagnostic, verifiedServerKey} from './native/browser-trust.mjs';
+
+export async function pairingApprovalScenario({page,reader,writer,ok,call,mutation,until}) {
+ const native = async (command, companion={}) => (await page.native({command,companion})).companions;
+ const initial = await native('companion_inventory');
+ assert.equal(initial.listener.configuredEnabled,false);
+ assert.deepEqual(initial.host.clients,[]);
+ const reservation=createServer();
+ await new Promise(resolve=>reservation.listen(0,'127.0.0.1',resolve));
+ const port=reservation.address().port;
+ await new Promise(resolve=>reservation.close(resolve));
+ let browser, enabled=false, pairedId;
+ try {
+  const state=await native('companion_enable',{address:'127.0.0.1',advertisedHost:'127.0.0.1',port,
+   discovery:false,expectedSettingsRevision:initial.listener.settingsRevision});
+  enabled=true;
+  assert.equal(state.listener.enabled,true);
+  const offer=await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
+  const certificate=(await native('companion_browser_certificate')).certificatePem;
+  const serverKey=await verifiedServerKey(offer.pairing.browserUrl,certificate);
+  const {chromium}=createRequire(import.meta.url)(process.env.OSG_PLAYWRIGHT_MODULE??
+   'C:/Users/ivang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+  browser=await chromium.launch({headless:true,channel:'msedge',args:['--ignore-certificate-errors-spki-list='+serverKey]});
+  const context=await browser.newContext(), companion=await context.newPage();
+  await companion.goto(offer.pairing.browserUrl);
+  const inventory=()=>ok(reader,'companion_inventory');
+  const request=await until(async()=>{
+   const status=await inventory();
+   assert.deepEqual(status.host.clients,[]);
+   return status.host.pending.find(item=>item.approved===false);
+  },'The MCP offer did not leave a pending browser pairing request');
+  const args=mutation({requestId:request.requestId,companionId:request.companionId});
+  const pending=await ok(writer,'companion_approve',args);
+  assert.equal(pending.state,'awaiting-approval');
+  assert.deepEqual(await ok(writer,'companion_approve',args),pending);
+  const forged=await call(writer,'companion_approve',{...args,confirmed:true});
+  assert.equal(forged.error.code,'invalid_arguments');
+  assert.equal((await ok(writer,'operation_cancel',{operationId:args.operationId})).state,'cancelled');
+  assert.deepEqual((await inventory()).host.clients,[]);
+  await native('companion_approve',{requestId:request.requestId,companionId:request.companionId});
+  pairedId=request.companionId;
+  await until(async()=>(await inventory()).host.clients.some(client=>client.companionId===pairedId),
+   'The trusted desktop approval did not pair the waiting browser');
+  return {externalOfferWaitedForApproval:true,cancellationPreservedUnpairedState:true,desktopApprovalPairedBrowser:true};
+ } catch (error) {
+  throw new Error(redactDiagnostic(error.message));
+ } finally {
+  await browser?.close();
+  if(pairedId)await native('companion_revoke',{companionId:pairedId});
+  if(enabled)await native('companion_disable');
+ }
+}
+
 export async function companionScenarios({page,reader,connect,endpoint,ok,call,mutation,evidence}){
  const credential=await page.invokeMcp('mcp_credential_create',{name:'Live companion acceptance',scope:'write'});
  let client,uploadId,retained=[];
