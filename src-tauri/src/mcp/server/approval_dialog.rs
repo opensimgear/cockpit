@@ -31,6 +31,10 @@ pub(super) fn show(
             "Approve companion revocation?", "Revoke access", "Keep access", "Companion", "Companion host revision",
             "Cockpit will revoke this installation’s credential, remove its saved assignments, and disconnect its sessions.",
         ),
+        ApprovalAction::CompanionListener => (
+            "Approve companion listener change?", "Apply change", "Keep settings", "Companion listener", "Settings revision",
+            "Enabling the listener allows companion connections at the approved endpoint. Disabling it disconnects active companions.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -90,6 +94,8 @@ pub(super) fn show(
         bounded_display(name, 180)
     } else if matches!(action, ApprovalAction::CompanionPairing | ApprovalAction::CompanionRevocation) {
         name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
+    } else if matches!(action, ApprovalAction::CompanionListener) {
+        name.lines().take(6).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)
     };

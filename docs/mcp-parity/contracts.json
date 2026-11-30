@@ -7,7 +7,7 @@
     ],
     "tests": [
       {
-        "path": "src-tauri/src/mcp_tools/host_settings.rs",
+        "path": "src-tauri/src/mcp/server/companion_listener_approval_tests.rs",
         "anchor": "mcp_listener_settings_use_exact_revisions_and_disable_the_real_listener"
       }
     ],
@@ -18,6 +18,32 @@
         "anchor": "onclick={() => toggle(!enabled)}"
       }
     ]
+  },
+  {
+    "workflow": "Browser/desktop/mobile pairing offer and cancellation",
+    "tools": ["companion_pair_offer", "companion_pair_cancel", "companion_approve"],
+    "tests": [{
+      "path": "src-tauri/src/mcp/server/companion_pairing_approval_tests.rs",
+      "anchor": "mcp_companion_pairing_requires_a_live_trusted_decision_for_the_exact_request"
+    }],
+    "actions": [{
+      "path": "src-tauri/src/gateways/companion_pairing_approval.rs",
+      "kind": "dispatch",
+      "anchor": "companion_approve"
+    }]
+  },
+  {
+    "workflow": "Rename/revoke paired companion",
+    "tools": ["companion_update", "companion_revoke"],
+    "tests": [{
+      "path": "src-tauri/src/mcp/server/companion_revocation_tests.rs",
+      "anchor": "mcp_companion_revocation_preserves_cancelled_and_stale_installations"
+    }],
+    "actions": [{
+      "path": "src-tauri/src/gateways/companion_pairing_approval.rs",
+      "kind": "dispatch",
+      "anchor": "companion_revoke"
+    }]
   },
   {
     "workflow": "Widget source library creation/edit/import/export",

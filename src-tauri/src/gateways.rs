@@ -20,6 +20,7 @@ mod retired_recovery_approval;
 mod integration_removal;
 mod companion_pairing_approval;
 mod companion_revocation;
+mod companion_listener_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1135,6 +1136,10 @@ impl GatewayManager {
         }
         if command == "companion_revoke" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion revocation requires desktop approval.", None);
+        }
+        if matches!(command, "companion_enable" | "companion_disable" | "companion_listener_save" | "companion_server_start" | "companion_server_stop")
+            && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP companion listener settings require desktop approval.", None);
         }
         if command == "profile_retired_recovery_acknowledge"
             && (passive_profile_reads || native_authorization.is_some()) {

@@ -27,8 +27,6 @@ impl Runtime {
     }
 
     pub(super) fn notify_listener(&self, services: Result<&Services, &str>) {
-        let mut observation = self.listener_observation.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(observation) = observation.as_mut() else { return; };
         let stamp = match services {
             Ok(services) => {
                 let (revision, _) = services.saved_listener.snapshot();
@@ -37,6 +35,16 @@ impl Runtime {
             }
             Err(error) => json!([error]),
         };
+        self.publish_listener_stamp(stamp);
+    }
+
+    pub(super) fn notify_saved_listener_without_transport(&self, revision: u64, error: Option<&str>) {
+        self.publish_listener_stamp(json!([revision, false, null, "disabled", error, null]));
+    }
+
+    fn publish_listener_stamp(&self, stamp: Value) {
+        let mut observation = self.listener_observation.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(observation) = observation.as_mut() else { return; };
         if observation.previous != stamp && observation.publisher.publish_latest_state(
             observation.publisher.generation(), json!({}), observation.runtime.captured_us(), TOPIC,
         ).is_ok() {

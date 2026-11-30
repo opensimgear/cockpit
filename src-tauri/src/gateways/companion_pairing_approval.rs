@@ -35,7 +35,11 @@ impl GatewayManager {
     }
 
     pub(super) fn check_companion_control_authority(&self, authorization: &McpAuthorization, command: &str) -> Result<(), String> {
-        let action = if command == "companion_approve" { "pairing approval" } else { "revocation" };
+        let action = match command {
+            "companion_approve" => "pairing approval",
+            "companion_revoke" => "revocation",
+            _ => "listener change",
+        };
         if authorization.epoch.is_none() {
             return Err(format!("Companion {action} requires a registered MCP client."));
         }

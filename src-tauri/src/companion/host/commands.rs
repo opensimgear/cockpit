@@ -17,6 +17,9 @@ impl Runtime {
         if external && matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve") {
             return Err("MCP companion pairing requires desktop approval.".into());
         }
+        if external && matches!(command, "companion_enable" | "companion_disable") {
+            return Err("MCP companion listener changes require desktop approval.".into());
+        }
         if external && command == "companion_revoke" {
             return Err("MCP companion revocation requires desktop approval.".into());
         }
@@ -43,6 +46,7 @@ impl Runtime {
         }
         match command {
             "companion_inventory" => return self.inventory(payload["listenerOnly"] == true),
+            "companion_enable" | "companion_disable" => return self.listener_change_native(request),
             "companion_publish_begin" => {
                 let expected = payload["size"]
                     .as_u64()
@@ -322,39 +326,6 @@ impl Runtime {
                 Ok(json!({"usb":services.usb.status()}))
             }
             "companion_status" => self.status(services),
-            "companion_enable" => {
-                let address: IpAddr = payload["address"]
-                    .as_str()
-                    .ok_or("Choose a listen IP address.")?
-                    .parse()
-                    .map_err(|_| "Listen address must be an IP address.")?;
-                let port = payload["port"]
-                    .as_u64()
-                    .filter(|p| (1024..=65535).contains(p))
-                    .ok_or("Choose a port from 1024 to 65535.")? as u16;
-                let advertised_host = payload["advertisedHost"]
-                    .as_str()
-                    .filter(|s| !s.is_empty() && s.len() <= 253)
-                    .ok_or("Choose the address companions can reach.")?
-                    .to_owned();
-                let config=ServerConfig {
-                    bind: SocketAddr::new(address, port),
-                    advertised_host,
-                    discovery: payload["discovery"] == true,
-                };
-                if services.server.status().enabled{return Err("Companion listener is already enabled.".into());}
-                services.saved_listener.save(Some(config),payload.get("expectedSettingsRevision").map(|v|v.as_u64().ok_or("Invalid listener revision.")).transpose()?)?;
-                self.start_saved_listener(services);
-                self.detection.wake.notify();
-                self.notify_listener(Ok(services));
-                self.status(services)
-            }
-            "companion_disable" => {
-                services.saved_listener.save_with_effect(None,payload.get("expectedSettingsRevision").map(|v|v.as_u64().ok_or("Invalid listener revision.")).transpose()?,||services.server.stop())?;
-                self.detection.wake.notify();
-                self.notify_listener(Ok(services));
-                self.status(services)
-            }
             "companion_browser_certificate" => Ok(json!({"certificatePem":services.server.browser_certificate()?})),
             "companion_pair_offer" => {
                 if payload["kind"] == "browser" {

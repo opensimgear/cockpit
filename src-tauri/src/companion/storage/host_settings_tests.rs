@@ -1,4 +1,17 @@
 use super::*;
+// Existing setup fixtures exercise the admitted production writer too.
+impl Listener {
+    pub(crate) fn save(&self,config:Option<ServerConfig>,expected:Option<u64>)->Result<(),String>{
+        self.save_with_effect(config,expected,||{})
+    }
+    pub(crate) fn save_with_effect(&self,config:Option<ServerConfig>,expected:Option<u64>,effect:impl FnOnce())->Result<(),String>{
+        let expected=expected.unwrap_or(self.snapshot().0);
+        let previous=read_observation(self.database.clone())?;
+        if expected!=previous.revision{return Err("Listener revision conflict. Reload before saving.".into());}
+        self.save_admitted(config,&previous,||Ok(()))?;
+        effect();Ok(())
+    }
+}
 fn config()->ServerConfig{ServerConfig{bind:"127.0.0.1:19443".parse().unwrap(),advertised_host:"127.0.0.1".into(),discovery:false}}
 #[test]
 fn listener_sqlite_restart_disable_and_stale_writers_preserve_acknowledged_settings(){
@@ -21,6 +34,21 @@ fn listener_failed_commits_never_apply_effect_or_advance_memory(){
     assert_eq!(listener.with_config(|c|c.unwrap().bind),config().bind);
     let mut bad=config();bad.advertised_host="https://bad".into();assert!(listener.save(Some(bad),None).is_err());
     listener.database.commit(&[Change{domain:"companion",key:"listener",expected_revision:1,payload:Some(b"invalid")}]).unwrap();assert!(Listener::open(dir.path()).is_err());
+}
+#[test]
+fn listener_admission_denial_and_exact_preview_fences_preserve_durable_settings(){
+    let dir=crate::test_directory();
+    let preview=observe_listener(Some(dir.path())).unwrap();assert_eq!(preview.revision,0);
+    assert!(!dir.path().join("cockpit.sqlite3").exists());
+    let listener=Listener::open(dir.path()).unwrap();
+    assert!(listener.save_admitted(Some(config()),&preview,||Err("denied".into())).unwrap_err().contains("denied"));
+    assert_eq!(listener.snapshot().0,0);assert!(listener.refresh().unwrap().1.is_none());
+    listener.save_admitted(Some(config()),&preview,||Ok(())).unwrap();
+    assert_eq!(listener.snapshot().0,1);
+    assert!(listener.save_admitted(None,&preview,||panic!("stale admission must not run")).is_err());
+    let mut tampered=observe_listener(Some(dir.path())).unwrap();tampered.payload=Some(b"null".to_vec());
+    assert!(listener.save_admitted(None,&tampered,||panic!("payload mismatch must not admit")).is_err());
+    assert!(listener.refresh().unwrap().1.is_some());
 }
 #[test]
 fn firmware_observations_are_revisioned_and_invalid_records_remain_errors(){

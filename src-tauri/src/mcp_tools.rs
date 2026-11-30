@@ -179,6 +179,9 @@ impl Tools {
         if let Err(error) = definitions::validate(&schema["inputSchema"], args, "arguments") {
             return Err(failure("invalid_arguments", &error, false));
         }
+        if name == "companion_listener_save" {
+            host_settings::validate_listener_arguments(args)?;
+        }
         effects::policy(name).map(|policy| policy.resolve(args)).ok_or_else(|| {
             failure("policy_unavailable", "The tool has no native effect policy.", false)
         })
@@ -322,7 +325,7 @@ impl Tools {
             "ui_preferences_save"=>forward("ui_preferences_save",&["key","expectedRevision","value"],Some("uiPreferences")),
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
             "mcp_settings_get" => self.integration_status(),
-            "companion_listener_get" | "companion_listener_save" => self.listener_tool(name,args,client),
+            "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),
             "widget_get" => forward("widget_get", &["id"], Some("widgetLibrary")),

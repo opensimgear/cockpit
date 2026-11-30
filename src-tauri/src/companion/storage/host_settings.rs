@@ -1,9 +1,16 @@
 //! Public host setup metadata; protected identity and credentials have separate owners.
 use osg_companion_service::server::ServerConfig;
-use osg_persistence::{Change,Database,Repository};
+use osg_persistence::{Change,Database,PayloadCheck,Repository};
 use serde_json::{json,Value};
 use std::{path::Path,sync::Mutex};
 pub(crate) struct Listener {database:Database,state:Mutex<(u64,Option<ServerConfig>)>}
+#[derive(Clone)]
+pub(crate) struct ListenerObservation {
+    pub revision:u64,
+    pub config:Option<ServerConfig>,
+    database:Option<Database>,
+    payload:Option<Vec<u8>>,
+}
 fn database(directory:&Path)->Result<Database,String>{Database::for_namespace(&directory.join("companion-settings"))}
 fn valid_listener(config:&ServerConfig)->Result<(),String>{
     let host=config.advertised_host.trim();
@@ -11,10 +18,25 @@ fn valid_listener(config:&ServerConfig)->Result<(),String>{
         return Err("Invalid companion listener settings.".into());
     } Ok(())
 }
+pub(crate) fn validate_listener(config:&ServerConfig)->Result<(),String>{valid_listener(config)}
+pub(crate) fn observe_listener(directory:Option<&Path>)->Result<ListenerObservation,String>{
+    let database=directory.map(|directory|Database::existing_for_namespace(&directory.join("companion-settings"))).transpose()?.flatten();
+    let Some(database)=database else{return Ok(ListenerObservation{revision:0,config:None,database:None,payload:None})};
+    read_observation(database)
+}
+fn read_observation(database:Database)->Result<ListenerObservation,String>{
+    let(revision,record)=database.read_with_revision("companion","listener")?;
+    let payload=record.map(|record|record.payload);
+    let config=decode_listener(payload.as_deref())?;
+    Ok(ListenerObservation{revision,config,database:Some(database),payload})
+}
+fn decode_listener(payload:Option<&[u8]>)->Result<Option<ServerConfig>,String>{
+    let config=payload.map(|payload|{if payload.len()>4096{return Err("Companion listener settings exceed budget.");}serde_json::from_slice::<Option<ServerConfig>>(payload).map_err(|_|"Invalid saved companion listener settings.")}).transpose()?.flatten();
+    if let Some(config)=&config{valid_listener(config)?;}Ok(config)
+}
 fn read_listener(database:&Database)->Result<(u64,Option<ServerConfig>),String>{
         let(revision,record)=database.read_with_revision("companion","listener")?;
-        let config=record.map(|r|{if r.payload.len()>4096{return Err("Companion listener settings exceed budget.");}serde_json::from_slice::<Option<ServerConfig>>(&r.payload).map_err(|_|"Invalid saved companion listener settings.")}).transpose()?.flatten();
-        if let Some(config)=&config{valid_listener(config)?;}
+        let config=decode_listener(record.as_ref().map(|record|record.payload.as_slice()))?;
         Ok((revision,config))
 }
 impl Listener {
@@ -31,16 +53,17 @@ impl Listener {
     pub(crate) fn with_config<T>(&self,read:impl FnOnce(Option<ServerConfig>)->T)->T {
         let state=self.state.lock().unwrap_or_else(|p|p.into_inner());read(state.1.clone())
     }
-    pub(crate) fn save(&self,config:Option<ServerConfig>,expected:Option<u64>)->Result<(),String>{
-        self.save_with_effect(config,expected,||{})
-    }
-    pub(crate) fn save_with_effect(&self,config:Option<ServerConfig>,expected:Option<u64>,effect:impl FnOnce())->Result<(),String>{
+    /// Fence the exact preview, including namespace replacement and unversioned
+    /// payload tampering. Admission runs only after SQLite validates the fence.
+    pub(crate) fn save_admitted(&self,config:Option<ServerConfig>,previous:&ListenerObservation,admit:impl FnOnce()->Result<(),String>)->Result<u64,String>{
         if let Some(config)=&config{valid_listener(config)?;}
         let bytes=serde_json::to_vec(&config).map_err(|_|"Cannot encode listener settings.")?;
         let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
-        if expected.is_some_and(|expected|expected!=state.0){return Err("Listener revision conflict. Reload before saving.".into());}
-        let revision=self.database.commit(&[Change{domain:"companion",key:"listener",expected_revision:state.0,payload:Some(&bytes)}])?[0];
-        *state=(revision,config);effect();Ok(())
+        let database=previous.database.as_ref().unwrap_or(&self.database);
+        let revision=database.commit_admitted(
+            &[Change{domain:"companion",key:"listener",expected_revision:previous.revision,payload:Some(&bytes)}],&[],
+            &[PayloadCheck{domain:"companion",key:"listener",expected_revision:previous.revision,expected_payload:previous.payload.as_deref()}],admit)?[0];
+        *state=(revision,config);Ok(revision)
     }
 }
 fn validate_firmware(value:&Value)->Result<(),String>{

@@ -204,6 +204,16 @@ authority at credential commit, then disarms and disconnects the affected
 sessions. Denial or staleness causes no disarm or disconnect. A committed
 revocation can report a cleanup diagnostic in its receipt.
 
+### External companion listener changes
+
+Use the exact `settingsRevision` from `companion_listener_get` as
+`expectedSettingsRevision` when submitting `companion_listener_save`.
+The desktop prompt identifies the binding, advertised host and discovery
+settings under review. Poll or cancel with the original operation ID.
+Approval rechecks the original requester and settings revision when the
+configuration commits, then applies the accepted start or stop. A failed bind
+leaves the approved configuration saved and reports the live listener error.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

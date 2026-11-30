@@ -29,6 +29,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-pairing".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionRevocation(_)) {
         "companion-revocation".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionListener(_)) {
+        "companion-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -43,6 +45,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
         TargetEvidence::CompanionPairing(_) => (ApprovalAction::CompanionPairing, "companions", "Companion pairing"),
         TargetEvidence::CompanionRevocation(_) => (ApprovalAction::CompanionRevocation, "companions", "Companion credential revocation"),
+        TargetEvidence::CompanionListener(_) => (ApprovalAction::CompanionListener, "companions", "Companion listener change"),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),

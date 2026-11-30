@@ -22,6 +22,9 @@ pub(crate) struct ProfilePanelOperation {
 }
 mod presentation;
 mod listener_observation;
+mod listener_lifecycle;
+mod listener_approval;
+pub(crate) use listener_approval::ListenerApproval;
 mod presence_observation;
 mod firmware_observation;
 mod detection;
@@ -57,6 +60,8 @@ pub struct Runtime {
     retained_metadata_ready: AtomicBool,
     metadata_init: Mutex<()>,
     services: OnceLock<Result<Services, String>>,
+    listener_gate: Mutex<()>,
+    listener_owner: String,
     upload: Mutex<Option<Upload>>,
     listener_observation: Mutex<Option<listener_observation::Observation>>,
     presence_observation: Mutex<Option<presence_observation::Observation>>,
@@ -95,6 +100,8 @@ impl Runtime {
             retained_metadata_ready: AtomicBool::new(false),
             metadata_init: Mutex::new(()),
             services: OnceLock::new(),
+            listener_gate: Mutex::new(()),
+            listener_owner: uuid::Uuid::new_v4().to_string(),
             upload: Mutex::new(None),
             listener_observation: Mutex::new(None),
             presence_observation: Mutex::new(None),
@@ -205,49 +212,6 @@ impl Runtime {
     pub(crate) fn observe_panel_operations(&self, wake: Arc<osg_streams::NativeWake>) {
         self.panel_operation_wakes.lock().unwrap_or_else(|p| p.into_inner()).push(Arc::downgrade(&wake));
         if let Some(metadata) = self.metadata.get() { metadata.hub.observe_panel_operations(wake); }
-    }
-    fn services(&self) -> Result<&Services, String> {
-        let initializing = self.services.get().is_none();
-        let result = self.services.get_or_init(|| {
-                let metadata = self.metadata(true)?;
-                let hub = metadata.hub.clone();
-                let directory = metadata.directory.clone();
-                let server = ServerRuntime::with_browser(hub.clone(), directory.clone(), BROWSER_ASSETS)?;
-                let saved_listener=crate::companion_settings::Listener::open(&directory)?;
-                let firmware_observation = self.firmware_observation.clone();
-                let usb_hub = hub.clone();
-                let discovery = self.detection.wake.clone();
-                let services=Services {
-                    hub, server, directory,
-                    saved_listener,
-                    panel_cache:Mutex::new(()),
-                    usb: osg_companion_serial::Manager::with_observers(Arc::new(move |state| {
-                        if let Some(observe) = firmware_observation.get() { observe(state); }
-                    }), move || usb_hub.notify_presence(), move || discovery.notify()),
-                    usb_setup: Mutex::new(()),
-                };
-                self.start_saved_listener(&services);
-                Ok(services)
-            }).as_ref();
-        if initializing {
-            self.notify_listener(result.map_err(String::as_str));
-        }
-        result.map_err(Clone::clone)
-    }
-    fn start_saved_listener(&self, services: &Services) -> bool {
-        if !crate::companion_panels::ready(&services.hub).unwrap_or(false) {
-            return false;
-        }
-        let attempted = services.saved_listener.with_config(|config| {
-            let Some(config) = config else { return false; };
-            if services.server.status().enabled { return false; }
-            if let Err(error) = services.server.start(config) {
-                services.server.record_error(format!("Saved companion listener could not start: {error}"));
-            }
-            true
-        });
-        if attempted && self.services.get().is_some() { self.notify_listener(Ok(services)); }
-        attempted && !services.server.status().enabled
     }
     fn inventory(&self, listener_only: bool)->Result<Value,String>{
         if self.stopped.load(Ordering::SeqCst){return Err("Companion service is stopped.".into());}
@@ -437,6 +401,7 @@ impl Runtime {
         self.stopped.store(true, Ordering::SeqCst);
         self.detection.stop();
         self.presence_observation.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let _listener = self.listener_gate.lock().unwrap_or_else(|p|p.into_inner());
         if let Some(Ok(services)) = self.services.get() {
             services.usb.release();
             services.server.stop();

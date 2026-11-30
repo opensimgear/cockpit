@@ -15,7 +15,7 @@
   {
     "workflow": "Browser/desktop/mobile pairing offer and cancellation",
     "ui": "src/lib/CompanionConnections.svelte offer/cancel",
-    "native": "src-tauri/src/companion/host/commands.rs request; crates/companion-service/src/pairing_code.rs",
+    "native": "src-tauri/src/companion/host/commands.rs request; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/pairing_code.rs",
     "mcp": "companion_pair_offer, companion_pair_cancel, companion_approve",
     "status": "supported",
     "input": "kind browser/desktop/mobile; exact requestId and companionId for approval",
@@ -41,7 +41,7 @@
   {
     "workflow": "Rename/revoke paired companion",
     "ui": "src/lib/CompanionConnections.svelte scheduleSettings/remove",
-    "native": "src-tauri/src/companion/host/commands.rs request; crates/companion-service/src/hub_retirement.rs",
+    "native": "src-tauri/src/companion/host/commands.rs request; src-tauri/src/gateways/companion_revocation.rs; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/hub_retirement.rs",
     "mcp": "companion_update, companion_revoke",
     "status": "supported",
     "input": "companionId, name for rename, expectedHostToken",
@@ -71,11 +71,11 @@
     "mcp": "companion_listener_get, companion_listener_save",
     "status": "supported",
     "input": "enabled, exact expectedSettingsRevision; enable requires bind address (IP), port 1024..65535, advertisedHost and discovery; operationId.",
-    "output": "Configured and live state, exact settings revision and native start error if present",
+    "output": "Pending approval or receipt with configured and live state, exact revision and native start error if present",
     "effect": "Persist listener settings and start or stop the native listener",
-    "guard": "Exact settings revision and Configure access; no private keys exported; bind failures preserve configured intent",
-    "lifecycle": "companion.listener observation; stop sessions on disable without deleting content",
-    "scenario": "Change the port, compare configured and live endpoints, then disable and observe session withdrawal. See tests/ui/companion-listener-observation-native.mjs."
+    "guard": "Trusted desktop approval for the exact listener revision and requested configuration, with requester authority rechecked before commit",
+    "lifecycle": "Poll or cancel by operationId and observe companion.listener. Approved disable stops sessions. A bind failure retains configured intent.",
+    "scenario": "Cancel a pending enable and preserve the prior configuration. Verify approved enable, stale proposals, failed binding and approved disable through native MCP transport."
   },
   {
     "workflow": "Panel draft creation, page/layout/parameter editing and deletion",

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -77,6 +78,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   const recoveryApprovalOnly = process.env.OSG_MCP_RETIRED_RECOVERY_APPROVAL_ONLY === '1';
   const pairingApprovalOnly = process.env.OSG_MCP_PAIRING_APPROVAL_ONLY === '1';
   const revocationApprovalOnly = process.env.OSG_MCP_COMPANION_REVOCATION_ONLY === '1';
+  const companionListenerApprovalOnly = process.env.OSG_MCP_COMPANION_LISTENER_APPROVAL_ONLY === '1';
   let settings, writer, endpoint, initialCompanionState, initialCompanionCa, fixtureGameId;
   try {
     if(process.env.OSG_MCP_EXPECT_NO_COMPANIONS){
@@ -88,7 +90,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
-    if (revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+    if (companionListenerApprovalOnly || revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
       assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
       const storage = await page.invoke('persistence_status');
       assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
@@ -115,6 +117,38 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     assert.ok(writeTools.some(tool => tool.name === 'controller_update'));
     assert.ok(!readTools.some(tool => tool.name === 'controller_update'));
     evidence.tools = { write: writeTools.length, read: readTools.length };
+    if (companionListenerApprovalOnly) {
+      const before = await ok(reader, 'companion_listener_get');
+      assert.equal(before.configuredEnabled, false);
+      const reservation = createServer();
+      await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+      const port = reservation.address().port;
+      await new Promise(resolve => reservation.close(resolve));
+      const settings = {expectedSettingsRevision:before.settingsRevision,
+        address:'127.0.0.1', port, advertisedHost:'127.0.0.1', discovery:false};
+      const args = mutation({...settings, enabled:true});
+      const pending = await ok(writer, 'companion_listener_save', args);
+      assert.equal(pending.state, 'awaiting-approval');
+      assert.deepEqual(await ok(writer, 'companion_listener_save', args), pending);
+      assert.deepEqual(await ok(reader, 'companion_listener_get'), before);
+      assert.equal((await ok(writer, 'operation_cancel', {operationId:args.operationId})).state, 'cancelled');
+      assert.deepEqual(await ok(reader, 'companion_listener_get'), before);
+      try {
+        await page.native({command:'companion_enable',companion:settings});
+        const enabled = await until(async () => (await ok(reader, 'companion_listener_get')).enabled,
+          'The trusted desktop listener did not start');
+        assert.equal(enabled, true);
+        evidence.companionListener = {pendingPreservedConfiguration:true,cancellationPreservedConfiguration:true,
+          desktopEnableStartedListener:true};
+      } finally {
+        const current = await ok(reader, 'companion_listener_get');
+        if(current.configuredEnabled) await page.native({command:'companion_disable',
+          companion:{expectedSettingsRevision:current.settingsRevision}});
+      }
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     if (pairingApprovalOnly || revocationApprovalOnly) {
       const scenario = revocationApprovalOnly ? 'companionRevocation' : 'companionPairing';
       evidence[scenario] = await pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,verifyRevocation:revocationApprovalOnly});
