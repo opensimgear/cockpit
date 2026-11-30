@@ -642,6 +642,27 @@
     ]
   },
   {
+    "workflow": "Change machine-local desktop output permission",
+    "tools": ["local_settings_get", "local_settings_save", "operation_status", "operation_cancel"],
+    "tests": [
+      {
+        "path": "tests/ui/mcp-desktop-settings-approval-native.mjs",
+        "anchor": "running Cockpit asks for desktop permission before saving output settings"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/desktop_settings_approval_tests.rs",
+        "anchor": "desktop_settings_approval_requires_native_cockpit"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/OutputSettings.svelte",
+        "kind": "transport",
+        "anchor": "profile_desktop_configure"
+      }
+    ]
+  },
+  {
     "workflow": "Create, rename and duplicate profile",
     "tools": [
       "profile_duplicate"

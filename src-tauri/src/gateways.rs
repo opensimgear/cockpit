@@ -28,6 +28,8 @@ mod hid_recording_approval;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod companion_firmware_approval;
+mod desktop_settings_approval;
+pub(crate) use desktop_settings_approval::DesktopSettingsApproval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1157,6 +1159,15 @@ impl GatewayManager {
                 Err(error) => return self.error(&error, None),
             },
         };
+        // Desktop capability changes cross a human approval boundary. Keep
+        // the generic MCP route read-only for these commands; trusted native
+        // UI requests continue through the existing desktop dispatcher.
+        if (passive_profile_reads || native_authorization.is_some())
+            && (matches!(command, "profile_desktop_configure" | "profile_desktop_capture_application")
+                || command == "profile_local_settings_save" && request["scope"] == "desktop")
+        {
+            return self.error("Desktop settings changes require an explicit native approval.", None);
+        }
         if matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve")
             && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion pairing requires desktop approval.", None);

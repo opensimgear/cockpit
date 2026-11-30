@@ -187,6 +187,8 @@ mod companion_firmware_approval_tests;
 mod game_artwork_approval_tests;
 #[path = "companion_usb_forget_approval_tests.rs"]
 mod companion_usb_forget_approval_tests;
+#[path = "desktop_settings_approval_tests.rs"]
+mod desktop_settings_approval_tests;
 #[cfg(windows)]
 #[path = "companion_listener_approval_tests.rs"]
 mod companion_listener_approval_tests;

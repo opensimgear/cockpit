@@ -77,6 +77,22 @@ impl GatewayManager {
     /// Called only under Manager's shared profile/game admission locks. Every UI
     /// writer takes the same locks, so revision validation and edit are one turn.
     pub(super) fn local_settings_request(&self, request: &Value) -> Result<Value, String> {
+        self.local_settings_request_inner(request, None)
+    }
+
+    pub(super) fn local_settings_request_approved_desktop(
+        &self,
+        request: &Value,
+        expected_generation: u64,
+    ) -> Result<Value, String> {
+        self.local_settings_request_inner(request, Some(expected_generation))
+    }
+
+    fn local_settings_request_inner(
+        &self,
+        request: &Value,
+        approved_desktop_generation: Option<u64>,
+    ) -> Result<Value, String> {
         let save = request["command"] == "profile_local_settings_save";
         fields(
             request,
@@ -106,6 +122,9 @@ impl GatewayManager {
         if request["expectedSettingsRevision"].as_str() != current["revision"].as_str() {
             return Err("Local settings revision conflict. Read the current settings and review the change again.".into());
         }
+        if scope == "desktop" && current["settings"]["readOnly"] == true {
+            return Err("Existing desktop input settings are invalid; preserve and repair the file before changing enablement.".into());
+        }
         let expected = request
             .get("expectedActiveOwner")
             .ok_or("Local settings writes require the exact observed active owner or null.")?;
@@ -116,11 +135,28 @@ impl GatewayManager {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .check_expected_owner(&expected)?;
+        let settings = &request["settings"];
+        if scope == "desktop" {
+            fields(settings, &["enabled", "scope"])?;
+            if !settings["enabled"].is_boolean() {
+                return Err("Desktop enablement must be a boolean.".into());
+            }
+            serde_json::from_value::<crate::profile_desktop_settings::Scope>(
+                settings["scope"].clone(),
+            )
+            .map_err(|_| "Choose a supported desktop output scope.".to_owned())?;
+        }
         // Reject stale settings/ownership without cancelling a newer native
         // activation. Accepted writes invalidate old preparations while the
         // shared admission locks still prevent their final takeover.
-        self.invalidate_learning();
-        let settings = &request["settings"];
+        if let Some(generation) = approved_desktop_generation {
+            if scope != "desktop" {
+                return Err("Desktop approval does not authorize this local settings scope.".into());
+            }
+            self.claim_desktop_settings_generation(generation)?;
+        } else {
+            self.invalidate_learning();
+        }
         match scope {
             "game-provider" => {
                 fields(settings, &["connection", "userFolder", "aircraftModule"])?;
@@ -131,15 +167,6 @@ impl GatewayManager {
                 self.games.request(&native)?;
             }
             "desktop" => {
-                fields(settings, &["enabled", "scope"])?;
-                // Validate before desktop configuration's explicit revocation.
-                if !settings["enabled"].is_boolean() {
-                    return Err("Desktop enablement must be a boolean.".into());
-                }
-                serde_json::from_value::<crate::profile_desktop_settings::Scope>(
-                    settings["scope"].clone(),
-                )
-                .map_err(|_| "Choose a supported desktop output scope.".to_owned())?;
                 let mut native = settings.clone();
                 native["command"] = json!("profile_desktop_configure");
                 native["expectedSettingsRevision"] = current["revision"].clone();

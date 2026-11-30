@@ -53,6 +53,7 @@ mod hid_recording_approval;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
+mod desktop_settings_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};

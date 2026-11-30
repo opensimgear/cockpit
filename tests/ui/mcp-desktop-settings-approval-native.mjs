@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
+import test from 'node:test';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+
+test('running Cockpit asks for desktop permission before saving output settings', {
+  skip: process.env.OSG_MCP_DESKTOP_SETTINGS_APPROVAL !== '1',
+  timeout: 60000,
+}, async () => {
+  assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
+  const page = await nativePage();
+  const invoke = (command, args={}) => page.evaluate(
+    `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
+  );
+  const client = new Client({name:'Desktop setting approval acceptance',version:'1.0.0'});
+  const call = async (name, args) => {
+    const reply = await client.callTool({name,arguments:args});
+    return reply.structuredContent ?? JSON.parse(reply.content.find(item=>item.type==='text').text);
+  };
+  const read = async () => {
+    const result = await call('local_settings_get',{scope:'desktop'});
+    assert.equal(result.ok,true,JSON.stringify(result.error));
+    return result.data;
+  };
+  try {
+    await until(()=>page.evaluate("typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
+    const database = await invoke('persistence_status');
+    assert.equal(resolve(database.path).toLowerCase(),resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
+    const {settingsRevision} = await invoke('mcp_settings_get');
+    const credential = await invoke('mcp_credential_create', {
+      name:'Desktop setting approval acceptance',scope:'write',expectedSettingsRevision:settingsRevision,
+    });
+    const revisions = await invoke('mcp_settings_get');
+    const settings = await invoke('mcp_settings_update',{settings:{
+      enabled:true,port:revisions.port,expectedSettingsRevision:revisions.settingsRevision,
+    }});
+    await until(async ()=>(await invoke('mcp_settings_get')).running);
+    await client.connect(new StreamableHTTPClientTransport(new URL(settings.endpoint), {
+      requestInit:{headers:{Authorization:`Bearer ${credential.token}`}},
+    }));
+
+    const before = await read();
+    assert.equal(before.settings.enabled,false);
+    const args = {scope:'desktop',operationId:randomUUID(),expectedSettingsRevision:before.revision,
+      expectedActiveOwner:before.profileSession.owner??null,
+      settings:{enabled:true,scope:{kind:'desktop-wide'}}};
+    assert.equal((await call('local_settings_save',{...args,confirmed:true})).error.code,'invalid_arguments');
+    const rejected = await call('local_settings_save',{
+      ...args,operationId:randomUUID(),expectedSettingsRevision:`sha256:${'0'.repeat(64)}`,
+    });
+    assert.equal(rejected.error.code,'revision_conflict',JSON.stringify(rejected));
+    const pending = await call('local_settings_save',args);
+    assert.equal(pending.data.state,'awaiting-approval',JSON.stringify(pending.error));
+    assert.deepEqual(await call('local_settings_save',args),pending);
+    assert.deepEqual((await read()).settings,before.settings);
+    const status = await call('operation_cancel',{operationId:args.operationId});
+    assert.equal(status.data.state,'cancelled');
+    assert.equal((await read()).revision,before.revision);
+
+    const desktop = await invoke('gateway_request',{request:{
+      command:'profile_desktop_configure',clientId:'desktop-approval-live-portal',
+      expectedSettingsRevision:before.revision,enabled:false,scope:{kind:'desktop-wide'},
+    }});
+    assert.equal(desktop.ok,true,desktop.error);
+    const after = await read();
+    assert.equal(after.settings.enabled,false);
+    assert.equal(after.settings.scope.kind,'desktop-wide');
+    assert.notEqual(after.revision,before.revision);
+  } finally {
+    await client.close().catch(()=>{});
+    page.close();
+  }
+});

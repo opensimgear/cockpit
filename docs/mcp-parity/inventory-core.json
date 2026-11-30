@@ -240,6 +240,18 @@
     "scenario": "Change supported provider freshness/settings, verify native UI agreement and unknown-field/stale revision rejection."
   },
   {
+    "workflow": "Change machine-local desktop output permission", "status": "supported",
+    "ui": "src/lib/OutputSettings.svelte",
+    "native": "src-tauri/src/profile_local_settings.rs; src-tauri/src/profile_desktop_gateway.rs",
+    "mcp": "local_settings_get; local_settings_save; operation_status; operation_cancel",
+    "input": "Desktop scope, exact observed settings revision and active owner, enabled and application or desktop-wide scope",
+    "output": "Pending desktop approval followed by revisioned native settings",
+    "effect": "Persist desktop output permission and scope; stop an applied profile before saving",
+    "guard": "Trusted desktop decision, exact settings and owner, native admission generation, platform and output qualification",
+    "lifecycle": "Cancel or poll using the original operation ID; saving never applies a profile",
+    "scenario": "Request desktop-wide output permission in the running dev Cockpit; verify forged confirmation, stale revision, pending approval and cancellation preserve settings."
+  },
+  {
     "workflow": "Enable/cancel game process monitoring", "status": "supported",
     "ui": "src/lib/GameProcessMonitor.svelte",
     "native": "game_process_monitor_enable/cancel",

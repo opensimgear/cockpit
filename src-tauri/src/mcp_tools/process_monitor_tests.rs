@@ -67,6 +67,27 @@ fn retired_output_acknowledgement_requires_trusted_mcp_approval() {
 }
 
 #[test]
+fn desktop_local_settings_require_trusted_mcp_approval() {
+    let (tools, backend) = tools();
+    for enabled in [true, false] {
+        let mut args = json!({"operationId":operation(),"scope":"desktop",
+            "expectedSettingsRevision":format!("sha256:{}", "a".repeat(64)),
+            "expectedActiveOwner":null,"settings":{"enabled":enabled,"scope":{"kind":"desktop-wide"}}});
+        let response = tools.call("local_settings_save", args.clone(), "settings-client");
+        assert_eq!(response["error"]["code"], "approval_required", "{response}");
+        args["confirmed"] = json!(true);
+        let forged = tools.call("local_settings_save", args, "settings-client");
+        assert_eq!(forged["error"]["code"], "invalid_arguments", "{forged}");
+    }
+    assert!(backend.requests.lock().unwrap().is_empty());
+    let ordinary = tools.call("local_settings_save", json!({"operationId":operation(),
+        "scope":"selection-mode","expectedSettingsRevision":"observed",
+        "expectedActiveOwner":null,"settings":{"mode":"manual"}}), "settings-client");
+    assert_eq!(ordinary["ok"], true, "{ordinary}");
+    assert_eq!(backend.requests.lock().unwrap()[0]["scope"], "selection-mode");
+}
+
+#[test]
 fn process_monitor_tasks_validate_and_forward_only_the_typed_game_identity() {
     let (tools, backend) = tools();
     let client = "authenticated-monitor-client";

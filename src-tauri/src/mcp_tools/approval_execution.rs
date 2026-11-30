@@ -119,6 +119,10 @@ impl Tools {
                 manager.mcp_approved_activity_clear(proposal.revision, authorization),
                 "activityDeleted",
             ),
+            TargetEvidence::DesktopOutputSettings(plan) => (
+                manager.mcp_approved_desktop_settings(&plan, authorization),
+                "localSettings",
+            ),
             TargetEvidence::ActivityRetention { days } => (
                 manager.mcp_approved_activity_retention(days, proposal.revision, authorization),
                 "activitySettings",

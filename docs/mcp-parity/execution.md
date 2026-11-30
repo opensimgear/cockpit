@@ -302,6 +302,15 @@ revision. If saved state changes while the proposal is pending, submit a fresh
 request. Use the original operation ID to poll or cancel. An approved reset
 removes the saved override so Cockpit can use the default background.
 
+### External desktop output permission
+
+`local_settings_save` with `scope: "desktop"` requests desktop approval
+before changing keyboard and mouse permission or scope. Use the settings
+revision and active owner from `local_settings_get`. The native gateway
+rechecks them and the admission generation before it can stop the existing
+profile or save settings. Use the original operation ID to poll or cancel.
+Keyboard and mouse output still requires a separate profile application.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

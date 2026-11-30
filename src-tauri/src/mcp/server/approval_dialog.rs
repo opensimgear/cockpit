@@ -59,6 +59,10 @@ pub(super) fn show(
             "Approve resetting game artwork?", "Reset artwork", "Keep artwork", "Game", "Library revision",
             "Cockpit will remove the saved artwork override and use the game's default background.",
         ),
+        ApprovalAction::DesktopOutputSettings => (
+            "Approve changing desktop output settings?", "Save settings", "Keep settings", "Desktop output", "Native admission generation",
+            "Cockpit stops an applied profile before saving. Apply a profile separately to start keyboard and mouse output.",
+        ),
         ApprovalAction::GameIntegrationRemove => (
             "Approve game integration removal?", "Remove integration", "Keep integration", "Game integration", "Library revision",
             "Cockpit will remove the saved provider settings. For DCS, it will also queue removal of Cockpit-managed integration files.",

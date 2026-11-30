@@ -39,6 +39,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-usb-firmware".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionUsbForget(_)) {
         "companion-usb-settings".into()
+    } else if matches!(proposal.evidence, TargetEvidence::DesktopOutputSettings(_)) {
+        "desktop-output-settings".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
@@ -79,6 +81,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameArtworkReset => (ApprovalAction::GameArtworkReset, "games", "Game artwork reset"),
+        TargetEvidence::DesktopOutputSettings(_) => (ApprovalAction::DesktopOutputSettings, "configuration", "Desktop output settings change"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
@@ -149,6 +152,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::HidRecordingDiscard => "Archived entries",
         ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",
+        ApprovalAction::DesktopOutputSettings => "Native admission generation",
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());

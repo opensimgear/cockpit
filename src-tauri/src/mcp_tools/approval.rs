@@ -3,117 +3,9 @@ use super::approval_journal::{Phase, Record};
 use super::durable_approval::store_unavailable;
 use crate::gateways::McpAuthorization;
 
-#[derive(Clone, Copy)]
-pub(crate) enum BackupAction {
-    Remove,
-    Restore,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ApprovalAction {
-    ProfileDelete,
-    RetiredOutputAcknowledge,
-    CompanionPairing,
-    CompanionRevocation,
-    CompanionListener,
-    CompanionAssign,
-    CompanionUnassign,
-    CompanionTakeover,
-    CompanionPrune,
-    CompanionFirmwareFlash,
-    CompanionUsbForget,
-    GameRemove,
-    GameArtworkReset,
-    GameIntegrationRemove,
-    DiscoveryApply,
-    TagDefinitions,
-    ActivityClear,
-    ActivityRetention,
-    Integration(IntegrationAction),
-    Backup(BackupAction),
-    StorageRestart,
-    HidRecordingDiscard,
-    UsbConfiguration { reset: bool },
-    CanConfiguration { reset: bool },
-}
-
-impl ApprovalAction {
-    pub(crate) fn for_call(name: &str, args: &Value) -> Option<Self> {
-        match (name, args["action"].as_str()) {
-            ("usb_module_config_change", Some("reset")) => Some(Self::UsbConfiguration { reset: true }),
-            ("usb_module_config_change", Some("discard")) => Some(Self::UsbConfiguration { reset: false }),
-            ("gateway_config_change", Some("reset")) => Some(Self::CanConfiguration { reset: true }),
-            ("gateway_config_change", Some("discard")) => Some(Self::CanConfiguration { reset: false }),
-            ("game_background_save", _) if args.get("path") == Some(&Value::Null) => Some(Self::GameArtworkReset),
-            _ => Self::from_tool(name),
-        }
-    }
-
-    pub(crate) fn from_tool(name: &str) -> Option<Self> {
-        match name {
-            "profile_delete" => Some(Self::ProfileDelete),
-            "profile_retired_recovery_acknowledge" => Some(Self::RetiredOutputAcknowledge),
-            "companion_approve" => Some(Self::CompanionPairing),
-            "companion_revoke" => Some(Self::CompanionRevocation),
-            "companion_listener_save" => Some(Self::CompanionListener),
-            "companion_assign" => Some(Self::CompanionAssign),
-            "companion_unassign" => Some(Self::CompanionUnassign),
-            "companion_takeover" => Some(Self::CompanionTakeover),
-            "companion_prune" => Some(Self::CompanionPrune),
-            "companion_usb_flash" => Some(Self::CompanionFirmwareFlash),
-            "companion_usb_forget" => Some(Self::CompanionUsbForget),
-            "game_remove" => Some(Self::GameRemove),
-            "game_integration_remove" => Some(Self::GameIntegrationRemove),
-            "game_discovery_apply" => Some(Self::DiscoveryApply),
-            "game_tag_definitions_save" => Some(Self::TagDefinitions),
-            "activity_clear" => Some(Self::ActivityClear),
-            "activity_settings_save" => Some(Self::ActivityRetention),
-            "mcp_settings_update" => Some(Self::Integration(IntegrationAction::Listener)),
-            "mcp_credential_revoke" => Some(Self::Integration(IntegrationAction::Revoke)),
-            "mcp_credential_create" => Some(Self::Integration(IntegrationAction::Create)),
-            "mcp_credential_rotate" => Some(Self::Integration(IntegrationAction::Rotate)),
-            "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
-            "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
-            "storage_restart" => Some(Self::StorageRestart),
-            "controller_hid_record_discard" => Some(Self::HidRecordingDiscard),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn is_conditional(self) -> bool {
-        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention)
-    }
-
-    pub(crate) fn tool(self) -> &'static str {
-        match self {
-            Self::ProfileDelete => "profile_delete",
-            Self::RetiredOutputAcknowledge => "profile_retired_recovery_acknowledge",
-            Self::CompanionPairing => "companion_approve",
-            Self::CompanionRevocation => "companion_revoke",
-            Self::CompanionListener => "companion_listener_save",
-            Self::CompanionAssign => "companion_assign",
-            Self::CompanionUnassign => "companion_unassign",
-            Self::CompanionTakeover => "companion_takeover",
-            Self::CompanionPrune => "companion_prune",
-            Self::CompanionFirmwareFlash => "companion_usb_flash",
-            Self::CompanionUsbForget => "companion_usb_forget",
-            Self::GameRemove => "game_remove",
-            Self::GameArtworkReset => "game_background_save",
-            Self::GameIntegrationRemove => "game_integration_remove",
-            Self::DiscoveryApply => "game_discovery_apply",
-            Self::TagDefinitions => "game_tag_definitions_save",
-            Self::ActivityClear => "activity_clear",
-            Self::ActivityRetention => "activity_settings_save",
-            Self::Integration(action) => action.tool(),
-            Self::Backup(BackupAction::Remove) => "storage_remove",
-            Self::Backup(BackupAction::Restore) => "storage_restore",
-            Self::StorageRestart => "storage_restart",
-            Self::HidRecordingDiscard => "controller_hid_record_discard",
-            Self::UsbConfiguration { .. } => "usb_module_config_change",
-            Self::CanConfiguration { .. } => "gateway_config_change",
-        }
-    }
-}
+#[path = "approval/actions.rs"]
+mod actions;
+pub(crate) use actions::{ApprovalAction, BackupAction};
 
 #[derive(Clone)]
 pub(super) enum TargetEvidence {
@@ -128,6 +20,7 @@ pub(super) enum TargetEvidence {
     CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
     Game,
     GameArtworkReset,
+    DesktopOutputSettings(Arc<crate::gateways::DesktopSettingsApproval>),
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
@@ -207,6 +100,9 @@ impl Tools {
         if matches!(action, ApprovalAction::GameArtworkReset) {
             return self.prepare_game_artwork_reset(manager, authorization, args, client, operation);
         }
+        if matches!(action, ApprovalAction::DesktopOutputSettings) {
+            return self.prepare_desktop_output_settings(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::StorageRestart) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -255,6 +151,7 @@ impl Tools {
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
             ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset
+            | ApprovalAction::DesktopOutputSettings
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
