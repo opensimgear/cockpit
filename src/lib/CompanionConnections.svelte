@@ -32,7 +32,8 @@
       browserOfferAttempted=true;void action(offer);
     }
   });
-  let kind = $state<'' | 'browser' | 'mobile' | 'esp32'>('');
+  let kind = $state<'' | 'browser' | 'desktop' | 'mobile' | 'esp32'>('');
+  let stagedPairingId = $state('');
   let busy = $state(false);
   let selectedId=$state(''), editedName=$state(''), editedPanel=$state('');
   let settingsStates = $state.raw<Record<string, { saving: boolean; pending: boolean; error: string }>>({});
@@ -128,7 +129,10 @@
         else notify('This companion is no longer paired with Cockpit.', 'error');
       }
       if (pairingOpen && newPairingConnected(kind,baseline,hostState)) {
-        pairingOpen=false; pairing=undefined; kind=''; notify('Companion paired and saved.');
+        pairingOpen=false; pairing=undefined; kind=''; stagedPairingId=''; notify('Companion paired and saved.');
+      }
+      if (stagedPairingId && hostState.pairingRequest?.id !== stagedPairingId) {
+        pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
       }
       if (!refreshQueued) rosterCurrent = true;
     } catch (error) { if (currentStatus(epoch)) notify(String(error),'error'); }
@@ -165,18 +169,27 @@
     void settingsAutosave.flush();
     pendingCompanionId = '';
     selectedId='';
+    stagedPairingId='';
     baseline=new Set(clients.map(c=>text(c,'companionId')));
     kind=type; pairing=undefined;browserOfferAttempted=false;pairingOpen=true;
   }
   async function cancel() {
-    await send('companion_pair_cancel'); pairingOpen=false; pairing=undefined; kind='';
+    const pairingId=stagedPairingId;
+    await send('companion_pair_cancel', pairingId ? {pairingId} : {}); pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
   }
   async function offer() {
-    const result=await send('companion_pair_offer',{kind});
+    const result=await send('companion_pair_offer',stagedPairingId ? {pairingId:stagedPairingId} : {kind});
     const ttl = result.pairing?.ttlMs ?? 0;
     expires = Date.now() + ttl;
     secondsLeft = Math.ceil(ttl / 1000);
     pairing=result.pairing;
+  }
+  function reviewPairingRequest() {
+    const request=hostState.pairingRequest;
+    if (!request || request.state!=='awaiting-desktop' || busy) return;
+    void settingsAutosave.flush();
+    pendingCompanionId=''; selectedId=''; baseline=new Set(clients.map(c=>text(c,'companionId')));
+    stagedPairingId=request.id; kind=request.kind; pairing=undefined; browserOfferAttempted=false; pairingOpen=true;
   }
   async function remove(client: Record<string,unknown>) {
     if (!window.confirm('Remove '+(text(client,'name') || 'this companion')+'? It must pair again to reconnect.')) return;
@@ -197,7 +210,7 @@
   export function getCompanionId(): string { return pendingCompanionId || selectedId; }
   export function showCompanion(companionId: string): void {
     void settingsAutosave.flush();
-    pairingOpen=false; pairing=undefined; kind='';
+    pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
     const client=clients.find(client => text(client, 'companionId')===companionId);
     if (client) edit(client, false);
     else { selectedId=''; pendingCompanionId=companionId; void refresh(); }
@@ -227,8 +240,11 @@
       secondsLeft = Math.ceil(remaining / 1000);
       if (remaining > 0) timer = window.setTimeout(tick, remaining % 1000 || 1000);
       else {
+        const staged=!!stagedPairingId;
         pairing = undefined;
-        if (kind === 'browser') browserOfferAttempted = false;
+        stagedPairingId='';
+        if (staged) { pairingOpen=false; kind=''; }
+        else if (kind === 'browser') browserOfferAttempted = false;
       }
     }
     untrack(tick);
@@ -284,24 +300,27 @@
 <section class="companions" aria-label="Companions">
   {#if !pendingCompanionId && !selected}
   <PageHeader title="Companions" eyebrow="YOUR PAIRED SCREENS" subtitle="Your paired screens and their connection state.">{#snippet actions()}
+    {#if !pairingOpen && rosterCurrent && hostState.pairingRequest?.state==='awaiting-desktop'}<button class="primary-button" disabled={busy || updateOpen || updating} onclick={reviewPairingRequest}><Icon name="mobile" size={14} />Review pairing</button>{/if}
     {#if !pairingOpen}<button class="primary-button" disabled={updateOpen || updating} onclick={() => openPair()}><Icon name="plus" size={14} />Pair</button>{/if}
   {/snippet}</PageHeader>
   {/if}
   {#if pairingOpen}
     <section class="pair-form" aria-label="Pair companion">
       <div class="form-heading"><h3>Pair a companion</h3><button class="secondary-button" disabled={busy} onclick={() => action(cancel)}><Icon name="close" size={14} />Cancel</button></div>
-      <fieldset disabled={busy || !!pairing}><legend>Companion type</legend><div class="types">
+      {#if !stagedPairingId}<fieldset disabled={busy || !!pairing}><legend>Companion type</legend><div class="types">
         {#each [{id:'browser',name:'Browser',description:'Any browser on your network'}, {id:'mobile',name:'Mobile',description:'Scan a QR code or enter a code'}, {id:'esp32',name:'ESP32',description:'Pairing is temporarily unavailable.'}] as type}
           <label class:chosen={kind===type.id} class:unavailable={type.id==='esp32'}><input type="radio" name="companion-type" value={type.id} checked={kind===type.id} disabled={type.id==='esp32'} onchange={() => {kind=type.id as typeof kind;browserOfferAttempted=false;}} /><Icon name={icon(type.id)} size={24} /><strong>{type.name}</strong><span>{type.description}</span></label>
         {/each}
-      </div></fieldset>
+      </div></fieldset>{:else}<p>Review the {kind} pairing request. Create a one-time offer for this device.</p>{/if}
       {#if kind === 'esp32'}
         <p>ESP32 pairing is temporarily unavailable.</p>
       {:else if kind}
         {#if !pairing}
-          <p>{kind==='browser'?(busy?'Creating pairing link…':'Open the pairing link in any browser on your network. That browser pairs automatically and remembers this Cockpit host.'):'Open the mobile companion and scan the QR code generated here. You can also use the eight-character code.'}</p>
+          <p>{kind==='browser'
+            ? (busy ? 'Creating pairing link…' : 'Open the pairing link in the browser you want to pair.')
+            : 'Open the companion and use the QR code or eight-character code to request pairing.'}</p>
           <div class="pair-actions">
-            {#if kind==='mobile'}<button class="secondary-button" disabled={busy || !hostState.listener?.enabled} onclick={() => action(offer)}><Icon name="link" size={14} />Generate pairing QR code</button>{/if}
+            {#if kind==='mobile' || kind==='desktop'}<button class="secondary-button" disabled={busy || !hostState.listener?.enabled} onclick={() => action(offer)}><Icon name="link" size={14} />Generate pairing QR code</button>{/if}
             {#if !hostState.listener?.enabled}
               <div class="listener-actions">
                 <CompanionMessage kind="warning" message="Enable the companion listener in Settings before pairing over the network."/>
@@ -312,10 +331,10 @@
         {:else}
           <div class="pair-offer">
             {#if kind==='browser'}
-              <div class="browser-link"><p>Open this one-use link in the browser you want to pair. Expires in {secondsLeft}s.</p><input aria-label="Browser pairing link" readonly value={pairing.browserUrl} /><div class="pair-actions"><button class="secondary-button" onclick={()=>action(async()=>{await navigator.clipboard.writeText(pairing!.browserUrl!);notify('Pairing link copied.');})}><Icon name="copy" size={14} />Copy link</button><button class="secondary-button" onclick={()=>action(async()=>{if(pairing?.browserUrl)await invoke('open_companion_browser',{url:pairing.browserUrl});})}><Icon name="link" size={14} />Open in browser</button></div><p>The receiving browser must trust Cockpit’s HTTPS certificate. Export it from Settings → Companion listener and verify its fingerprint before trusting it. After pairing, install the browser app for quick access.</p></div>
+              <div class="browser-link"><p>Open this one-use link in the browser you want to pair. Expires in {secondsLeft}s.</p>{#if stagedPairingId}<p>Cockpit asks for approval after the browser responds.</p>{/if}<input aria-label="Browser pairing link" readonly value={pairing.browserUrl} /><div class="pair-actions"><button class="secondary-button" onclick={()=>action(async()=>{await navigator.clipboard.writeText(pairing!.browserUrl!);notify('Pairing link copied.');})}><Icon name="copy" size={14} />Copy link</button><button class="secondary-button" onclick={()=>action(async()=>{if(pairing?.browserUrl)await invoke('open_companion_browser',{url:pairing.browserUrl});})}><Icon name="link" size={14} />Open in browser</button></div><p>The receiving browser must trust Cockpit’s HTTPS certificate. Export it from Settings → Companion listener and verify its fingerprint before trusting it. After pairing, install the browser app for quick access.</p></div>
             {:else}
-            {#if kind==='mobile'}<svg aria-label="Companion pairing QR code" role="img" viewBox={'-4 -4 '+(pairing.qrMatrix.length+8)+' '+(pairing.qrMatrix.length+8)}><rect x="-4" y="-4" width={pairing.qrMatrix.length+8} height={pairing.qrMatrix.length+8} fill="white" />{#each pairing.qrMatrix as row,y}{#each row as dark,x}{#if dark==='1'}<rect {x} {y} width="1" height="1" fill="black" />{/if}{/each}{/each}</svg>{/if}
-            <div><p>Enter this code on the mobile companion:</p><output class="pair-code" aria-label="Pairing code">{pairing.code}</output><p>Choose this Cockpit host: <strong>{hostState.listener?.endpoint}</strong></p><p>Expires in {secondsLeft}s. Pairing completes automatically and is saved on both devices.</p></div>
+            {#if kind==='mobile' || kind==='desktop'}<svg aria-label="Companion pairing QR code" role="img" viewBox={'-4 -4 '+(pairing.qrMatrix.length+8)+' '+(pairing.qrMatrix.length+8)}><rect x="-4" y="-4" width={pairing.qrMatrix.length+8} height={pairing.qrMatrix.length+8} fill="white" />{#each pairing.qrMatrix as row,y}{#each row as dark,x}{#if dark==='1'}<rect {x} {y} width="1" height="1" fill="black" />{/if}{/each}{/each}</svg>{/if}
+            <div><p>Enter this code on the {kind==='desktop'?'companion':'mobile companion'}:</p><output class="pair-code" aria-label="Pairing code">{pairing.code}</output><p>Choose this Cockpit host: <strong>{hostState.listener?.endpoint}</strong></p><p>Expires in {secondsLeft}s. {stagedPairingId ? 'Cockpit asks for approval after the companion responds.' : 'Pairing is saved on both devices.'}</p></div>
             {/if}
           </div>
         {/if}

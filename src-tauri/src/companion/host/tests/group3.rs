@@ -63,7 +63,7 @@ use super::*;
         let offer = call(&runtime, "companion_pair_offer", json!({})).unwrap();
         let rows = offer["pairing"]["qrMatrix"].as_array().unwrap();
         assert!((21..=177).contains(&rows.len()));
-        let original = qrcode_matrix(offer["pairing"]["manualPayload"].as_str().unwrap()).unwrap();
+        let original = osg_companion_service::qrcode_matrix(offer["pairing"]["manualPayload"].as_str().unwrap()).unwrap();
         for (row, expected) in rows.iter().zip(original) {
             let bits = row.as_str().unwrap();
             assert_eq!(bits.len(), rows.len());

@@ -1,6 +1,6 @@
 //! Local operator controls. The WSS endpoint never exposes these commands.
 use osg_companion_service::server::{ServerConfig, ServerRuntime};
-use osg_companion_service::{qrcode_matrix, Hub};
+use osg_companion_service::Hub;
 use osg_mapping_host::companions::CompanionProvider;
 use serde_json::{json, Value};
 use std::{
@@ -33,6 +33,7 @@ mod usb_forget_approval;
 pub(crate) use usb_forget_approval::UsbForgetApproval;
 mod usb_provision_approval;
 pub(crate) use usb_provision_approval::UsbProvisionApproval;
+mod pairing_intent;
 mod detection;
 use presentation::*;
 
@@ -68,6 +69,7 @@ pub struct Runtime {
     services: OnceLock<Result<Services, String>>,
     listener_gate: Mutex<()>,
     listener_owner: String,
+    pairing_intent: Mutex<Option<pairing_intent::Intent>>,
     upload: Mutex<Option<Upload>>,
     listener_observation: Mutex<Option<listener_observation::Observation>>,
     presence_observation: Mutex<Option<presence_observation::Observation>>,
@@ -108,6 +110,7 @@ impl Runtime {
             services: OnceLock::new(),
             listener_gate: Mutex::new(()),
             listener_owner: uuid::Uuid::new_v4().to_string(),
+            pairing_intent: Mutex::default(),
             upload: Mutex::new(None),
             listener_observation: Mutex::new(None),
             presence_observation: Mutex::new(None),
@@ -405,6 +408,7 @@ impl Runtime {
 
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+        self.retire_pairing_intent(None);
         self.detection.stop();
         self.presence_observation.lock().unwrap_or_else(|p| p.into_inner()).take();
         let _listener = self.listener_gate.lock().unwrap_or_else(|p|p.into_inner());

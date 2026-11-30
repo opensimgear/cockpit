@@ -1058,6 +1058,8 @@ impl GatewayManager {
             Some(_) => {}
             None => { clients.insert(client.into(), McpClientAuthorization { enabled: authorized, epoch: 1 }); }
         }
+        drop(clients);
+        if !authorized { self.companion_host.retire_pairing_intent(Some(client)); }
     }
     fn capture_mcp_authorization(&self, client: &str) -> Result<Option<McpAuthorization>, String> {
         let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
@@ -1768,7 +1770,7 @@ impl GatewayManager {
             if let Err(error) = self.games.guard_request(&request) {
                 return json!({"ok":false,"error":error});
             }
-            let result = if command == "companion_pair_offer"
+            let result = if matches!(command.as_str(), "companion_pair_offer" | "companion_pair_cancel" | "companion_inventory" | "companion_status")
                 && (passive_profile_reads || native_authorization.is_some()) {
                 self.companion_host.request_external(&request)
             } else {

@@ -117,6 +117,7 @@ impl Runtime {
             if self.stopped.load(Ordering::SeqCst) { return Err("Companion service is stopped.".into()); }
             admit()
         })?;
+        self.retire_pairing_intent(None);
         // Commit is the admission boundary. The same gate covers its live effect;
         // detection/native commands cannot start the old settings in between.
         let services = if plan.requested.is_some() { self.services_locked(false) }

@@ -29,6 +29,8 @@ pub use revocation::CompanionRevocation;
 #[path="hub_usb_forget.rs"]
 mod usb_forget;
 pub use usb_forget::UsbProvisionAuthorization;
+#[path="hub_pairing_offer.rs"]
+mod pairing_offer;
 #[path="hub_assignment_change.rs"]
 mod assignment_change;
 pub use assignment_change::CompanionAssignmentChange;
@@ -89,12 +91,14 @@ fn unknown_kind() -> String {
     "unknown".into()
 }
 struct CodeOffer {
+    offer_id: Option<String>,
     code: Zeroizing<String>,
     payload: Value,
     expires: u64,
     attempts: u8,
 }
 struct Offer {
+    id: String,
     secret_hash: String,
     expires: u64,
     consumed: bool,
@@ -110,6 +114,7 @@ struct UsbProvisionOffer {
     authorize: UsbProvisionAuthorization,
 }
 struct Pending {
+    offer_id: String,
     kind: String,
     companion_id: String,
     name: String,
@@ -786,8 +791,10 @@ impl Hub {
             "companion_status" => Ok(self.status(&inner)),
             "companion_pair_offer" => {
                 let secret = random_secret()?;
+                let offer_id = uuid::Uuid::new_v4().to_string();
                 let expires = now.saturating_add(PAIRING_MS);
                 inner.offer = Some(Offer {
+                    id: offer_id.clone(),
                     secret_hash: hash(secret.as_bytes()),
                     expires,
                     consumed: false,
@@ -796,7 +803,7 @@ impl Hub {
                     provision: None,
                 });
                 Ok(
-                    json!({"secret":secret,"expiresAtMs":expires,"ttlMs":PAIRING_MS,"hostId":inner.record.host_id}),
+                    json!({"secret":secret,"expiresAtMs":expires,"ttlMs":PAIRING_MS,"hostId":inner.record.host_id,"offerId":offer_id}),
                 )
             }
             "companion_approve" | "companion_pair_approve" => {
@@ -804,9 +811,11 @@ impl Hub {
             }
             "companion_pair_code" => {
                 let payload = request["payload"].clone();
-                ensure(payload["secret"].as_str().is_some_and(secret_valid), "Create a pairing offer first.")?;
+                let secret = payload["secret"].as_str().filter(|secret| secret_valid(secret)).ok_or("Create a pairing offer first.")?;
+                let offer_id = inner.offer.as_ref().filter(|offer| equal_hash(&offer.secret_hash, &hash(secret.as_bytes())))
+                    .map(|offer| offer.id.clone());
                 let code = crate::pairing_code::new_code()?;
-                inner.code_offer = Some(CodeOffer { code: Zeroizing::new(code.clone()), payload, expires: now.saturating_add(PAIRING_MS), attempts: 0 });
+                inner.code_offer = Some(CodeOffer { offer_id, code: Zeroizing::new(code.clone()), payload, expires: now.saturating_add(PAIRING_MS), attempts: 0 });
                 Ok(json!({"code":code,"ttlMs":PAIRING_MS}))
             }
             "companion_pair_cancel" => {
@@ -1195,6 +1204,7 @@ impl Hub {
                 offer.consumed = true;
                 let auto_approve = offer.auto_approve;
                 let pending = Pending {
+                    offer_id: offer.id.clone(),
                     kind: offer.kind.clone(),
                     companion_id: companion.into(),
                     name: name.into(),

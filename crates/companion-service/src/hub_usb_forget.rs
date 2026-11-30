@@ -26,6 +26,7 @@ impl Hub {
         let secret = random_secret()?;
         let expires = now.saturating_add(PAIRING_MS);
         inner.offer = Some(Offer {
+            id: uuid::Uuid::new_v4().to_string(),
             secret_hash: hash(secret.as_bytes()), expires, consumed: false, auto_approve: true,
             kind: "esp32".into(),
             provision: Some(UsbProvisionOffer {

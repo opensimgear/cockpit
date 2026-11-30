@@ -325,6 +325,18 @@ Use the original operation ID to poll or cancel approval. A submission receipt
 means Cockpit sent the setup record. Check `companion_usb_status` to verify
 the device completed setup.
 
+### External companion pairing
+
+`companion_pair_offer` starts a request for the selected companion type and
+returns an ID in `pairingRequest.id`. In Cockpit, open Companions and
+choose **Review pairing** to display the one-time link, QR code, or setup code.
+The installation still requires a trusted desktop decision after it responds.
+
+Use `companion_inventory` with the initiating credential to read the current
+request and its exact responder. Use `companion_pair_cancel` with the receipt's
+ID to cancel that offer and its undecided responder. Revocation of the
+initiating credential retires its outstanding offer.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

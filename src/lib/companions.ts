@@ -12,6 +12,7 @@ export interface CompanionOperation {
   diagnostic?:{widget:string;definition:string;layer:string;field:string;required:number;available:number};
 }
 export interface CompanionHostState {
+  pairingRequest?: { id: string; kind: 'browser' | 'desktop' | 'mobile'; state: 'awaiting-desktop' | 'presented' | 'cancelled'; ttlMs: number } | null;
   selectionCommitted?: boolean;
   panelSaved?: {panelId:string;publicationHash:string};
   panelSaveApplication?: {state:'inactive'|'applied'|'failed';error:string|null};

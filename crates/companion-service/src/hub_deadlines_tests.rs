@@ -96,9 +96,10 @@ fn next_deadline_is_the_minimum_across_pairing_and_session_leases() {
     let hub = Hub::new("deadline-host".into(), Arc::new(crate::hub::NullSourceSink));
     {
         let mut inner = hub.inner.lock().unwrap();
-        inner.offer = Some(Offer { secret_hash: String::new(), expires: 90, consumed: false, auto_approve: false, kind: "desktop".into(), provision: None });
-        inner.code_offer = Some(CodeOffer { code: Zeroizing::new("code".into()), payload: json!({}), expires: 80, attempts: 0 });
+        inner.offer = Some(Offer { id: "offer".into(), secret_hash: String::new(), expires: 90, consumed: false, auto_approve: false, kind: "desktop".into(), provision: None });
+        inner.code_offer = Some(CodeOffer { offer_id: Some("offer".into()), code: Zeroizing::new("code".into()), payload: json!({}), expires: 80, attempts: 0 });
         inner.pending.insert("pending".into(), Pending {
+            offer_id: "offer".into(),
             kind: "desktop".into(), companion_id: "companion".into(), name: "Screen".into(),
             secret_hash: String::new(), expires: 70, token: None,
         });

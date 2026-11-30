@@ -15,15 +15,15 @@
   {
     "workflow": "Browser/desktop/mobile pairing offer and cancellation",
     "ui": "src/lib/CompanionConnections.svelte offer/cancel",
-    "native": "src-tauri/src/companion/host/commands.rs request; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/pairing_code.rs",
-    "mcp": "companion_pair_offer, companion_pair_cancel, companion_approve",
+    "native": "src-tauri/src/companion/host/pairing_intent.rs; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/hub_pairing_offer.rs",
+    "mcp": "companion_pair_offer, companion_inventory, companion_pair_cancel, companion_approve",
     "status": "supported",
-    "input": "kind browser/desktop/mobile; exact requestId and companionId for approval",
-    "output": "Short-lived one-use link/manual payload or cancellation result",
-    "effect": "Creates or cancels an offer; grants access after a trusted desktop approval",
-    "guard": "Configure/write authority; exact pending request and host revision, expiry and requester authority at credential commit; existing mobile authentication qualification",
-    "lifecycle": "Offer expires; poll or cancel an MCP approval by operationId; the native pairing handshake delivers credentials",
-    "scenario": "Open an MCP browser offer, verify pending without a credential, cancel and preserve unpaired state, then pair through a trusted desktop decision. Behavioral source: tests/ui/mcp-companion-scenarios.mjs."
+    "input": "kind browser/desktop/mobile; exact pairingId for offer cancellation; exact requestId and companionId for approval",
+    "output": "Opaque request identity, expiry, and exact responder state; the local review displays the short-lived link or code",
+    "effect": "Stages a request for local review, mints an offer on review, and grants access after a trusted desktop approval",
+    "guard": "Write authority, initiating credential, matching offer, exact pending responder and host revision, expiry, and native platform qualification",
+    "lifecycle": "Inspect the request with companion_inventory, cancel the exact pairingId, or poll companion approval by operationId. The native pairing handshake delivers credentials.",
+    "scenario": "Open Review pairing in Cockpit, verify the link remains local and the browser remains pending until approved, and reject cross-client cancellation. Behavioral source: tests/ui/mcp-companion-scenarios.mjs."
   },
   {
     "workflow": "ESP32 new pairing availability",

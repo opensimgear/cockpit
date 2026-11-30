@@ -56,6 +56,7 @@ def main():
     targets[0][3].extend(root / f"crates/companion-service/src/publication/{name}.rs"
                          for name in ["compiled", "compiled/artifact", "compiled/behavior", "widget_source", "widget_design", "widget_design/helpers"])
     targets[0][3].append(root / "crates/companion-service/src/hub_usb_forget.rs")
+    targets[0][3].append(root / "crates/companion-service/src/hub_pairing_offer.rs")
     targets.append(("serial", root / "crates/companion-serial/Cargo.toml", "", [root / f"crates/companion-serial/src/{name}.rs" for name in ["boot_wait", "wire", "pairing", "flash_approval", "forget_approval", "provision_approval"]]))
     if not options.service_only:
         # Profile publication, authoring and lifecycle tests call this host from

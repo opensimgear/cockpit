@@ -19,16 +19,31 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
    discovery:false,expectedSettingsRevision:initial.listener.settingsRevision});
   enabled=true;
   assert.equal(state.listener.enabled,true);
-  const offer=mode!=='pairing'
-   ? await native('companion_pair_offer',{kind:'browser'})
-   : await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
+  let browserUrl;
+  if(mode==='pairing'){
+   const args=mutation({kind:'browser'});
+   const intent=await ok(writer,'companion_pair_offer',args);
+   assert.equal(intent.pairingRequest.state,'awaiting-desktop');
+   assert.equal(intent.pairing,undefined);
+   assert.deepEqual(await ok(writer,'companion_pair_offer',args),intent);
+   assert.equal((await ok(reader,'companion_inventory')).pairingRequest,undefined);
+   assert.equal((await ok(writer,'companion_inventory')).pairingRequest.id,intent.pairingRequest.id);
+   await page.evaluate(()=>document.querySelector('nav[aria-label="Main navigation"] button[title="Companions"]').click());
+   await until(()=>page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent.trim()==='Review pairing')),'Cockpit did not show the pairing request without exposing its link');
+   assert.equal(await page.evaluate(()=>document.querySelector('input[aria-label="Browser pairing link"]')?.value),undefined);
+   await page.evaluate(()=>Array.from(document.querySelectorAll('button')).find(button=>button.textContent.trim()==='Review pairing').click());
+   browserUrl=await until(()=>page.evaluate(()=>document.querySelector('input[aria-label="Browser pairing link"]')?.value),'Cockpit did not render the locally reviewed pairing link');
+   assert.equal((await ok(writer,'companion_inventory')).pairingRequest.state,'presented');
+  }else{
+   browserUrl=(await native('companion_pair_offer',{kind:'browser'})).pairing.browserUrl;
+  }
   const certificate=(await native('companion_browser_certificate')).certificatePem;
-  const serverKey=await verifiedServerKey(offer.pairing.browserUrl,certificate);
+  const serverKey=await verifiedServerKey(browserUrl,certificate);
   const {chromium}=createRequire(import.meta.url)(process.env.OSG_PLAYWRIGHT_MODULE??
    'C:/Users/ivang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
   browser=await chromium.launch({headless:true,channel:'msedge',args:['--ignore-certificate-errors-spki-list='+serverKey]});
   const context=await browser.newContext(), companion=await context.newPage();
-  await companion.goto(offer.pairing.browserUrl);
+  await companion.goto(browserUrl);
   const inventory=()=>ok(reader,'companion_inventory');
   if(mode!=='pairing'){
    const observed=await until(async()=>{
@@ -82,6 +97,8 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
    assert.deepEqual(status.host.clients,[]);
    return status.host.pending.find(item=>item.approved===false);
   },'The MCP offer did not leave a pending browser pairing request');
+  const responder=(await ok(writer,'companion_inventory')).pairingRequest.responder;
+  assert.deepEqual(responder,{requestId:request.requestId,companionId:request.companionId,state:'awaiting-approval'});
   const args=mutation({requestId:request.requestId,companionId:request.companionId});
   const pending=await ok(writer,'companion_approve',args);
   assert.equal(pending.state,'awaiting-approval');
@@ -94,7 +111,14 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
   pairedId=request.companionId;
   await until(async()=>(await inventory()).host.clients.some(client=>client.companionId===pairedId),
    'The trusted desktop approval did not pair the waiting browser');
-  return {externalOfferWaitedForApproval:true,cancellationPreservedUnpairedState:true,desktopApprovalPairedBrowser:true};
+  const next=await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
+  await until(()=>page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent.trim()==='Review pairing')),'Cockpit did not show a new request after pairing');
+  await page.evaluate(()=>Array.from(document.querySelectorAll('button')).find(button=>button.textContent.trim()==='Review pairing').click());
+  await until(()=>page.evaluate(()=>document.querySelector('input[aria-label="Browser pairing link"]')?.value),'Cockpit did not present the second pairing offer');
+  const cancelled=await ok(writer,'companion_pair_cancel',mutation({pairingId:next.pairingRequest.id}));
+  assert.equal(cancelled.pairingRequest.state,'cancelled');
+  await until(()=>page.evaluate(()=>document.querySelector('input[aria-label="Browser pairing link"]')===null),'Cockpit kept displaying a cancelled pairing link');
+  return {offerLinkStayedInCockpit:true,externalOfferWaitedForApproval:true,cancellationPreservedUnpairedState:true,desktopApprovalPairedBrowser:true,cancelledOfferClosedInCockpit:true};
  } catch (error) {
   throw new Error(redactDiagnostic(error.message));
  } finally {
@@ -115,8 +139,10 @@ export async function companionScenarios({page,reader,connect,endpoint,ok,call,m
   assert.ok((await client.listTools()).tools.some(t=>t.name==='companion_publish_commit'));
   assert.ok(!(await reader.listTools()).tools.some(t=>t.name==='companion_publish_commit'));
   await assert.rejects(()=>reader.callTool({name:'companion_pair_offer',arguments:mutation({kind:'browser'})}));
-  const offer=await ok(client,'companion_pair_offer',mutation({kind:'browser'}));assert.ok(offer.pairing.browserUrl.includes('#pair='));
-  await ok(client,'companion_pair_cancel',mutation({}));
+  const offer=await ok(client,'companion_pair_offer',mutation({kind:'browser'}));
+  assert.equal(offer.pairingRequest.state,'awaiting-desktop');
+  assert.equal(offer.pairing,undefined);
+  assert.equal((await ok(client,'companion_pair_cancel',mutation({pairingId:offer.pairingRequest.id}))).pairingRequest.state,'cancelled');
   const begin=await ok(client,'companion_publish_begin',mutation({size:bytes.length}));uploadId=begin.uploadId;
   const wrong=await call(client,'companion_publish_chunk',mutation({uploadId,offset:1,base64:bytes.subarray(0,10).toString('base64')}));assert.equal(wrong.ok,false);
   for(let offset=0;offset<bytes.length;offset+=8192)await ok(client,'companion_publish_chunk',mutation({uploadId,offset,base64:bytes.subarray(offset,offset+8192).toString('base64')}));

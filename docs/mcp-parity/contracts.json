@@ -80,15 +80,25 @@
   },
   {
     "workflow": "Browser/desktop/mobile pairing offer and cancellation",
-    "tools": ["companion_pair_offer", "companion_pair_cancel", "companion_approve"],
+    "tools": ["companion_pair_offer", "companion_inventory", "companion_pair_cancel", "companion_approve"],
     "tests": [{
       "path": "src-tauri/src/mcp/server/companion_pairing_approval_tests.rs",
       "anchor": "mcp_companion_pairing_requires_a_live_trusted_decision_for_the_exact_request"
+    }, {
+      "path": "src-tauri/src/companion/host/tests/pairing_origin.rs",
+      "anchor": "pairing_offer_auto_approval_comes_only_from_native_origin"
+    }, {
+      "path": "tests/ui/mcp-companion-scenarios.mjs",
+      "anchor": "pairingApprovalScenario"
     }],
     "actions": [{
       "path": "src-tauri/src/gateways/companion_pairing_approval.rs",
       "kind": "dispatch",
       "anchor": "companion_approve"
+    }, {
+      "path": "src/lib/CompanionConnections.svelte",
+      "kind": "ui",
+      "anchor": "onclick={reviewPairingRequest}"
     }]
   },
   {

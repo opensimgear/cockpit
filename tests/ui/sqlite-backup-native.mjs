@@ -40,7 +40,7 @@ test('running Cockpit backup and restart restore reject historical MCP credentia
   let hostBefore=null,publication=null;
   if(process.env.OSG_SQLITE_BACKUP_PUBLICATION==='1'){
     const listener=await call(writer,'companion_listener_get');assert.equal(listener.ok,true);if(!listener.data.enabled){const enabled=await native({command:'companion_enable',companion:{expectedSettingsRevision:listener.data.settingsRevision,address:'127.0.0.1',port:54449,advertisedHost:'127.0.0.1',discovery:false}});assert.equal(enabled.companions.listener.enabled,true);}
-    const offer=await call(writer,'companion_pair_offer',{kind:'browser',operationId:randomUUID()});assert.equal(offer.ok,true,JSON.stringify(offer));const cancelled=await call(writer,'companion_pair_cancel',{operationId:randomUUID()});assert.equal(cancelled.ok,true);
+    const offer=await call(writer,'companion_pair_offer',{kind:'browser',operationId:randomUUID()});assert.equal(offer.ok,true,JSON.stringify(offer));const cancelled=await call(writer,'companion_pair_cancel',{pairingId:offer.data.pairingRequest.id,operationId:randomUUID()});assert.equal(cancelled.ok,true);
     publication=JSON.parse(await readFile(new URL('../../crates/companion-service/tests/fixtures/compiled-toggle-publication.json',import.meta.url),'utf8'));const bytes=Buffer.from(JSON.stringify(publication));
     const begin=await call(writer,'companion_publish_begin',{size:bytes.length,operationId:randomUUID()});assert.equal(begin.ok,true);const uploadId=begin.data.uploadId;
     for(let offset=0;offset<bytes.length;offset+=8192){const chunk=await call(writer,'companion_publish_chunk',{uploadId,offset,base64:bytes.subarray(offset,offset+8192).toString('base64'),operationId:randomUUID()});assert.equal(chunk.ok,true);}

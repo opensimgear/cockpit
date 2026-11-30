@@ -217,7 +217,7 @@ impl ServerHandler for Handler {
         let urgent = matches!(
             name.as_str(),
             "profile_stop" | "activation_cancel" | "profile_recover" | "operation_cancel"
-                | "companion_usb_flash_cancel"
+                | "companion_usb_flash_cancel" | "companion_pair_cancel"
         );
         let permit = (if urgent {
             server.urgent.clone()

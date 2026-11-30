@@ -63,6 +63,12 @@ impl Runtime {
             hub.observe_presence(observation.wake.clone());
         }
     }
+
+    pub(super) fn wake_pairing_intent(&self) {
+        if let Some(observation) = self.presence_observation.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+            observation.wake.notify();
+        }
+    }
 }
 
 impl Drop for Observation {

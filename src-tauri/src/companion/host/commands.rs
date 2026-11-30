@@ -60,7 +60,13 @@ impl Runtime {
             return Err("ESP32 pairing is temporarily unavailable.".into());
         }
         match command {
-            "companion_inventory" => return self.inventory(payload["listenerOnly"] == true),
+            "companion_inventory" => {
+                let mut state = self.inventory(payload["listenerOnly"] == true)?;
+                if payload["listenerOnly"] != true {
+                    self.add_pairing_intent(&mut state, external.then_some(owner));
+                }
+                return Ok(state);
+            }
             "companion_enable" | "companion_disable" => return self.listener_change_native(request),
             "companion_publish_begin" => {
                 let expected = payload["size"]
@@ -340,47 +346,17 @@ impl Runtime {
                 services.usb.provision(record, id)?;
                 Ok(json!({"usb":services.usb.status()}))
             }
-            "companion_status" => self.status(services),
-            "companion_browser_certificate" => Ok(json!({"certificatePem":services.server.browser_certificate()?})),
-            "companion_pair_offer" => {
-                if payload["kind"] == "browser" {
-                    let browser = services.server.browser_url()?;
-                    let offer=services.hub.command(&json!({"command":"companion_pair_offer","kind":"browser","autoApprove":!external}))?;
-                    let url=format!("{}#pair={}",browser,offer["secret"].as_str().ok_or("Missing pairing secret")?);
-                    let mut state=self.status(services)?;
-                    state["pairing"]=json!({"browserUrl":url,"ttlMs":60_000,"qrMatrix":[],"manualPayload":""});
-                    return Ok(state);
-                }
-                let offer = services
-                    .hub
-                    .command(&json!({"command":"companion_pair_offer","kind":payload["kind"].as_str().unwrap_or("desktop"),"autoApprove":!external}))?;
-                let secret = offer["secret"]
-                    .as_str()
-                    .ok_or("Pairing offer did not contain a secret.")?;
-                let expires = offer["expiresAtMs"]
-                    .as_u64()
-                    .ok_or("Pairing offer did not contain an expiry.")?;
-                let payload = services.server.pairing_payload(secret, expires)?;
-                let code = services
-                    .hub
-                    .command(&json!({"command":"companion_pair_code","payload":payload}))?;
-                let manual = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-                // Dense binary rows preserve every QR module without a boolean
-                // JSON array exceeding the bounded private-service reply frame.
-                let matrix: Vec<String> = qrcode_matrix(&manual)?
-                    .into_iter()
-                    .map(|row| {
-                        row.into_iter()
-                            .map(|dark| if dark { '1' } else { '0' })
-                            .collect()
-                    })
-                    .collect();
+            "companion_status" => {
                 let mut state = self.status(services)?;
-                state["pairing"] = json!({"manualPayload":manual,"qrMatrix":matrix,"ttlMs":60_000,"code":code["code"]});
+                self.add_pairing_intent(&mut state, external.then_some(owner));
                 Ok(state)
             }
-            "companion_pair_cancel"
-            | "companion_feedback"
+            "companion_browser_certificate" => Ok(json!({"certificatePem":services.server.browser_certificate()?})),
+            "companion_pair_offer" => {
+                self.pairing_offer(services, owner, &payload, external)
+            }
+            "companion_pair_cancel" => self.pairing_cancel(services, owner, &payload, external),
+            "companion_feedback"
             | "companion_approve"
             | "companion_update"
             | "companion_revoke"

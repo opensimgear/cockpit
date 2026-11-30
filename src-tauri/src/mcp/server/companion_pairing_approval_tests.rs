@@ -1,5 +1,45 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn pairing_intent_is_visible_and_cancellable_only_by_its_mcp_owner() {
+    let manager = Arc::new(GatewayManager::mcp_test_manager());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let companion_port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let enabled = manager.request(json!({"command":"companion_enable","clientId":"native-test-window",
+        "companion":{"address":"127.0.0.1","port":companion_port,"advertisedHost":"127.0.0.1",
+        "discovery":false,"expectedSettingsRevision":0}}));
+    assert_eq!(enabled["ok"],true,"{enabled}");
+    let server = Server::open(manager, None);
+    let owner = server.create_credential("Pairing initiator".into(), "write".into(), 0).unwrap();
+    let foreign = server.create_credential("Other pairing operator".into(), "write".into(), 1).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    server.configure(SettingsUpdate {enabled:true,port,expected_settings_revision:2}).unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let call = |credential: &Value, name, args| rpc(&endpoint, credential["token"].as_str().unwrap(), "tools/call",
+        json!({"name":name,"arguments":args}))["result"]["structuredContent"].clone();
+    let started = call(&owner,"companion_pair_offer",json!({"kind":"desktop","operationId":uuid::Uuid::new_v4().to_string()}));
+    assert_eq!(started["data"]["pairingRequest"]["state"],"awaiting-desktop","{started}");
+    assert!(started["data"].get("pairing").is_none());
+    let id = started["data"]["pairingRequest"]["id"].clone();
+    assert!(call(&foreign,"companion_inventory",json!({}))["data"].get("pairingRequest").is_none());
+    let cancel = || json!({"pairingId":id,"operationId":uuid::Uuid::new_v4().to_string()});
+    assert_eq!(call(&foreign,"companion_pair_cancel",cancel())["ok"],false);
+    assert_eq!(call(&owner,"companion_inventory",json!({}))["data"]["pairingRequest"]["id"],id);
+    assert_eq!(call(&owner,"companion_pair_cancel",cancel())["data"]["pairingRequest"]["state"],"cancelled");
+    assert!(call(&owner,"companion_inventory",json!({}))["data"].get("pairingRequest").is_none());
+
+    let another = call(&owner,"companion_pair_offer",json!({"kind":"desktop","operationId":uuid::Uuid::new_v4().to_string()}));
+    assert_eq!(another["ok"],true,"{another}");
+    let disabled = server.manager.request(json!({"command":"companion_disable","clientId":"native-test-window",
+        "companion":{"expectedSettingsRevision":enabled["state"]["companions"]["listener"]["settingsRevision"]}}));
+    assert_eq!(disabled["ok"],true,"{disabled}");
+    assert!(call(&owner,"companion_inventory",json!({}))["data"].get("pairingRequest").is_none());
+}
+
 #[test]
 fn mcp_companion_pairing_requires_a_live_trusted_decision_for_the_exact_request() {
     let (manager, request_id, companion_id) =
