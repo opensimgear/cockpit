@@ -1,5 +1,9 @@
-use super::{mcp_tools, Principal, Server, State, Value};
-use std::borrow::Cow;
+use super::{
+    mcp_tools,
+    provider::{ProviderCallIds, RunIdentity},
+    Principal, Server, State, Value,
+};
+use std::{borrow::Cow, sync::Arc};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9,12 +13,26 @@ pub(crate) enum RunProvider {
 }
 
 /// Issued by native Cockpit code and never decoded from provider or MCP input.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) struct AssistantRun {
     key: String,
     provider: RunProvider,
-    provider_generation: u64,
+    identity: RunIdentity,
+    pub(super) provider_calls: Arc<ProviderCallIds>,
 }
+
+impl AssistantRun {
+    pub(crate) fn identity(&self) -> RunIdentity {
+        self.identity
+    }
+}
+
+impl PartialEq for AssistantRun {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity == other.identity
+    }
+}
+impl Eq for AssistantRun {}
 
 #[derive(Clone)]
 pub(super) enum Caller {
@@ -96,10 +114,15 @@ impl Server {
         if let Some(previous) = previous {
             self.retire_run(previous, false);
         }
+        let run_id = Uuid::new_v4();
         let run = AssistantRun {
-            key: format!("{}{}", mcp_tools::ASSISTANT_RUN_PREFIX, Uuid::new_v4()),
+            key: format!("{}{run_id}", mcp_tools::ASSISTANT_RUN_PREFIX),
             provider,
-            provider_generation,
+            identity: RunIdentity {
+                run_id,
+                provider_generation,
+            },
+            provider_calls: Arc::default(),
         };
         let client = mcp_tools::native_client(&run.key);
         self.manager.mcp_authorize_client(&client, true);
@@ -148,7 +171,8 @@ impl Server {
         }
     }
 
-    pub(crate) async fn execute_assistant_tool(
+    #[cfg(test)]
+    pub(super) async fn execute_assistant_tool(
         self: &std::sync::Arc<Self>,
         run: &AssistantRun,
         tool: String,

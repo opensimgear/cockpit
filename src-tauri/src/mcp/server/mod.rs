@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 mod caller;
 mod execution;
+pub(crate) mod provider;
 mod settings_observation;
 use caller::Caller;
 pub(crate) use caller::{AssistantRun, RunProvider};

@@ -379,6 +379,16 @@ Subscription OAuth, API-key endpoints, local Ollama and ACP implement these same
 Each advertises its actual capabilities and errors. A provider change requires a new generation.
 Credentials remain in protected native storage. The client receives identifiers and safe status only.
 
+A provider adapter can list the native tool index by name prefix in pages of 12
+and fetch the full schema for a selected tool by exact name. The schemas come
+from the same catalogue used by the loopback MCP transport. The adapter submits
+each provider call ID once within a native run. Results carry that call ID, the
+run UUID and provider generation. A run accepts up to 256 regular calls and
+reserves 16 additional call IDs for urgent tools.
+A retired run cannot deliver a late result.
+To recover a mutation outcome, use the native operation ID with
+`operation_status` or the retained run receipt.
+
 ## Events and acceptance
 
 Each event carries a run or operation ID, generation, monotonically increasing sequence, kind and

@@ -18,7 +18,7 @@ impl Invocation {
         mcp_tools::is_mutation(&self.name)
     }
 
-    fn is_urgent(&self) -> bool {
+    pub(super) fn is_urgent(&self) -> bool {
         matches!(
             self.name.as_str(),
             "profile_stop"
