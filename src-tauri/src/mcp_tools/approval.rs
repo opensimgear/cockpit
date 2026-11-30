@@ -1,0 +1,168 @@
+use super::{operation_ledger::Proposal, *};
+use crate::gateways::McpAuthorization;
+
+#[derive(Clone, Copy)]
+pub(crate) enum BackupAction {
+    Remove,
+    Restore,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ApprovalAction {
+    ProfileDelete,
+    Backup(BackupAction),
+}
+
+impl ApprovalAction {
+    pub(crate) fn from_tool(name: &str) -> Option<Self> {
+        match name {
+            "profile_delete" => Some(Self::ProfileDelete),
+            "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
+            "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
+            _ => None,
+        }
+    }
+
+    fn tool(self) -> &'static str {
+        match self {
+            Self::ProfileDelete => "profile_delete",
+            Self::Backup(BackupAction::Remove) => "storage_remove",
+            Self::Backup(BackupAction::Restore) => "storage_restore",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum TargetEvidence {
+    Profile { owner: Value },
+    Backup { action: BackupAction, epoch: String },
+}
+
+pub(crate) struct ApprovalPrompt {
+    pub(crate) action: ApprovalAction,
+    pub(crate) operation: String,
+    pub(crate) proposal: String,
+    pub(crate) target: String,
+    pub(crate) name: String,
+    pub(crate) revision: u64,
+}
+
+impl Tools {
+    pub(crate) fn prepare_approval(
+        &self,
+        action: ApprovalAction,
+        args: &Value,
+        client: &str,
+    ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+        let tool = action.tool();
+        Self::validate_call(tool, args, client)?;
+        let operation = text(args, "operationId")?;
+        let target = text(args, "id")?;
+        if !canonical_uuid(operation) || !canonical_uuid(target) {
+            return Err(failure("invalid_arguments", "Use canonical lowercase UUIDs for id and operationId.", false));
+        }
+        let revision = args["expectedRevision"].as_u64()
+            .ok_or_else(|| failure("invalid_arguments", "An exact revision is required.", false))?;
+        let signature = digest(&json!([tool, target, revision]));
+        if let Some(reply) = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).replay(client, operation, &signature)? {
+            return Ok((reply, None));
+        }
+        let (name, evidence) = match action {
+            ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
+            ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
+        };
+        let proposal = Proposal {
+            id: uuid::Uuid::new_v4().to_string(),
+            target: target.into(),
+            revision,
+            evidence,
+            expires: Instant::now() + Duration::from_secs(120),
+        };
+        let prompt = ApprovalPrompt {
+            action, operation: operation.into(), proposal: proposal.id.clone(), target: target.into(), name, revision,
+        };
+        let (reply, fresh) = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).submit(client, operation, signature, proposal)?;
+        Ok((reply, fresh.then_some(prompt)))
+    }
+
+    fn inspect_profile_delete(&self, profile: &str, revision: u64, client: &str) -> Result<(String, TargetEvidence), Value> {
+        if profile == osg_profiles::DEFAULT_PROFILE_ID {
+            return Err(failure("invalid_arguments", "The Default profile cannot be deleted.", false));
+        }
+        let data = self.native("profile_assignments_get", json!({"id":profile}), client, Some("profiles"))?;
+        let document = &data["document"];
+        if document["id"] != profile || document["revision"] != revision {
+            return Err(failure("revision_conflict", "The saved profile changed. Read its current revision before requesting approval.", false));
+        }
+        let name = text(document, "name")?.to_owned();
+        let state = self.native("profile_status", json!({}), client, Some("profiles"))?;
+        let owner = state["profileSession"].get("owner").cloned()
+            .ok_or_else(|| failure("native_rejected", "The active profile owner could not be verified.", false))?;
+        Ok((name, TargetEvidence::Profile { owner }))
+    }
+
+    fn inspect_backup(&self, action: BackupAction, backup: &str, revision: u64, client: &str) -> Result<(String, TargetEvidence), Value> {
+        let status = self.native("storage_status", json!({}), client, Some("storage"))?;
+        if status["revision"] != revision {
+            return Err(failure("revision_conflict", "The backup inventory changed. Read its current revision before requesting approval.", false));
+        }
+        if status["restartRequired"] == true {
+            return Err(failure("native_rejected", "A restore is already queued. Restart Cockpit to continue.", false));
+        }
+        if !status["backups"].as_array().is_some_and(|entries| entries.iter().any(|entry| entry["id"] == backup)) {
+            return Err(failure("not_found", "The saved backup no longer exists.", false));
+        }
+        let epoch = status["epoch"].as_str().filter(|epoch| {
+            epoch.len() == 32 && epoch.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+            .ok_or_else(|| failure("native_rejected", "The backup database incarnation could not be verified.", false))?;
+        Ok(("Saved backup".into(), TargetEvidence::Backup { action, epoch: epoch.into() }))
+    }
+
+    pub(crate) fn retire_approvals(&self, client: &str) {
+        self.ledger.lock().unwrap_or_else(|p| p.into_inner()).retire_approvals(client);
+    }
+
+    pub(crate) fn retire_proposal(&self, client: &str, operation: &str, proposal: &str, busy: bool) -> Value {
+        self.ledger.lock().unwrap_or_else(|p| p.into_inner()).retire_proposal(client, operation, proposal, busy)
+    }
+
+    pub(crate) fn decide_approval(
+        &self,
+        manager: &GatewayManager,
+        authorization: McpAuthorization,
+        client: &str,
+        operation: &str,
+        proposal_id: &str,
+        approved: bool,
+    ) {
+        let proposal = self.ledger.lock().unwrap_or_else(|p| p.into_inner()).decide(client, operation, proposal_id, approved);
+        let Some(proposal) = proposal else { return; };
+        let authorization = authorization.valid_until(proposal.expires);
+        let mut request = json!({"clientId":native_client(client),"id":proposal.target,"expectedRevision":proposal.revision});
+        let (response, section, restore) = match proposal.evidence {
+            TargetEvidence::Profile { owner } => {
+                request["command"] = json!("profile_delete");
+                (manager.mcp_approved_profile_delete(request, owner, authorization), "profiles", false)
+            }
+            TargetEvidence::Backup { action, epoch } => {
+                request["command"] = json!(ApprovalAction::Backup(action).tool());
+                let restore = matches!(action, BackupAction::Restore);
+                if restore {
+                    request["confirmed"] = json!(true);
+                }
+                (manager.mcp_approved_storage(request, json!(epoch), authorization), "storage", restore)
+            }
+        };
+        let mut result = match native_result(response, Some(section)) {
+            Ok(data) => json!({"ok":true,"data":data}),
+            Err(error) => error,
+        };
+        result["operationId"] = json!(operation);
+        let mut ledger = self.ledger.lock().unwrap_or_else(|p| p.into_inner());
+        ledger.finish_approval(client, operation, &result);
+        if restore && result["ok"] == true {
+            ledger.retire_for_restore();
+        }
+    }
+}

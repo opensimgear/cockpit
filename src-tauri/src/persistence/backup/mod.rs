@@ -57,6 +57,9 @@ impl Runtime {
     fn database(&self) -> Result<&Database, String> {
         self.database.as_ref().map_err(Clone::clone)
     }
+    pub(crate) fn epoch(&self) -> Result<&str, String> {
+        Ok(self.database()?.epoch())
+    }
     fn index(&self) -> Result<(u64, Index), String> {
         let (revision, record) = self.database()?.read_with_revision("storage", "backups")?;
         let index = if let Some(record) = record {
@@ -253,14 +256,27 @@ impl Runtime {
         Ok(())
     }
     pub fn queue(&self, id: &str, expected: u64) -> Result<Value, String> {
+        self.queue_admitted(id, expected, || Ok(()), || Ok(()))
+    }
+    /// Keep inventory stable from verification through native cleanup and the
+    /// durable intent. Admission guards returned by the caller cover commit.
+    pub(crate) fn queue_admitted<G>(
+        &self, id: &str, expected: u64,
+        prepare: impl FnOnce() -> Result<(), String>,
+        admit: impl FnOnce() -> Result<G, String>,
+    ) -> Result<Value, String> {
         let _lock = self
             .controls
             .lock()
             .map_err(|_| "Backup controls are unavailable.")?;
         self.verified(id, expected)?;
+        if self.index()?.1.entries.len() >= MAX_BACKUPS {
+            return Err("Remove a backup to reserve space for the rollback snapshot.".into());
+        }
         if self.pending()?.is_some() {
             return Err("A restore is already queued. Restart Cockpit.".into());
         }
+        prepare()?;
         let database = self.database()?;
         let pending = Pending {
             id: id.into(),
@@ -269,6 +285,7 @@ impl Runtime {
             recovery_fingerprint: database.recovery_fingerprint()?,
         };
         let bytes = serde_json::to_vec(&pending).map_err(|_| "Cannot encode restore intent.")?;
+        let _admission = admit()?;
         database.commit_checked(
             &[Change {
                 domain: "storage",
@@ -287,6 +304,9 @@ impl Runtime {
         )
     }
     pub fn remove(&self, id: &str, expected: u64) -> Result<Value, String> {
+        self.remove_admitted(id, expected, || Ok(()))
+    }
+    pub(crate) fn remove_admitted<G>(&self, id: &str, expected: u64, admit: impl FnOnce() -> Result<G, String>) -> Result<Value, String> {
         let _lock = self
             .controls
             .lock()
@@ -300,6 +320,7 @@ impl Runtime {
         }
         self.observe_operation("removing", || {
             index.entries.retain(|entry| entry.id != id);
+            let _admission = admit()?;
             self.save(expected, &index)?;
             self.publish_observation("cleaning-up");
             // Retire authority before physical cleanup. If cleanup fails, the unreferenced
@@ -332,4 +353,31 @@ fn remove_bundle(directory: &Path) -> Result<(), String> {
         }
     }
     fs::remove_dir(directory).map_err(|_| "Cannot remove retired backup directory.".into())
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    #[test]
+    fn restore_pins_verified_inventory_through_preparation_and_checks_final_admission() {
+        let directory = crate::test_directory();
+        let database = Database::open(directory.path().join("cockpit.sqlite3")).unwrap();
+        let runtime = Runtime::fixture(database.clone(), directory.path().to_owned());
+        let created = runtime.create(0).unwrap();
+        let id = created["backup"]["id"].as_str().unwrap();
+        let prepared = std::cell::Cell::new(false);
+        assert!(runtime.queue_admitted(id, 0, || { prepared.set(true); Ok(()) }, || Ok(())).is_err());
+        assert!(!prepared.get(), "stale inventory cannot stop the runtime");
+        let denied = runtime.queue_admitted(id, 1, || {
+            assert!(runtime.controls.try_lock().is_err(), "verified inventory remains reserved during cleanup");
+            prepared.set(true);
+            Ok(())
+        }, || -> Result<(), String> { Err("approval expired during cleanup".into()) });
+        assert_eq!(denied.unwrap_err(), "approval expired during cleanup");
+        assert!(prepared.get());
+        assert!(database.read("storage", "pending-restore").unwrap().is_none());
+        assert_eq!(runtime.status().unwrap()["revision"], 1);
+        runtime.queue_admitted(id, 1, || Ok(()), || Ok(())).unwrap();
+        assert!(database.read("storage", "pending-restore").unwrap().is_some());
+    }
 }

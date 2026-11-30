@@ -242,6 +242,7 @@ pub(crate) struct McpAuthorization {
     client: String,
     epoch: Option<u64>,
     deadline: Option<std::time::Instant>,
+    storage_epoch: Option<String>,
 }
 impl McpAuthorization {
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
@@ -269,6 +270,7 @@ pub struct GatewayManager {
     profile_samples: crate::profile_samples::Runtime,
     activity: crate::activity::Runtime,
     storage:crate::persistence::backup::Runtime,
+    storage_commit: Mutex<()>,
     widget_library: crate::widget_library::Runtime,
     profiles: Arc<Mutex<osg_profiles::service::Service>>,
     profile_resources: Arc<crate::profile_resources::Runtime>,
@@ -356,6 +358,13 @@ impl GatewayManager {
         }
         let directory = crate::test_directory().keep();
         Self::with_options_at(Arc::new(NoDevices), false, Some(directory.join("config.json")))
+    }
+    #[cfg(test)]
+    pub(crate) fn mcp_test_manager_with_backup(database: osg_persistence::Database, directory: std::path::PathBuf) -> Self {
+        let mut manager = Self::mcp_test_manager();
+        manager.storage = crate::persistence::backup::Runtime::fixture(database, directory);
+        manager.storage.bind_observation(&manager.observations).unwrap();
+        manager
     }
     fn with_options_at(provider: Arc<dyn Provider>, native: bool, game_anchor: Option<std::path::PathBuf>) -> Self {
         let controllers = Arc::new(osg_controller_input::ControllerService::new(
@@ -628,6 +637,7 @@ impl GatewayManager {
             profile_automatic: automatic::Runtime::new(native.then(||crate::config_paths::config_path().with_file_name("profiles-activation-v1.json"))),
             profile_automatic_worker: Mutex::new(None),
             storage:crate::persistence::backup::Runtime::new(native),
+            storage_commit: Mutex::new(()),
             profiles: Arc::new(Mutex::new(osg_profiles::service::Service::new(native.then(|| {
                 crate::config_paths::config_path().with_file_name("profiles-v2")
             })))),
@@ -983,7 +993,7 @@ impl GatewayManager {
         if current.is_some_and(|current|!current.enabled) {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };
@@ -1015,6 +1025,19 @@ impl GatewayManager {
             Err(_) => return self.error("Provide the exact observed active owner or null.", None),
         };
         self.request_checked(request, Some(expected), true, Some(authorization))
+    }
+    /// Protected storage calls retain the original native approval ticket and
+    /// exact database incarnation observed when the request was proposed.
+    pub(crate) fn mcp_approved_storage(&self, request: Value, expected_epoch: Value, mut authorization: McpAuthorization) -> Value {
+        if !matches!(request["command"].as_str(), Some("storage_remove" | "storage_restore"))
+            || request["clientId"].as_str() != Some(authorization.client.as_str()) {
+            return self.error("MCP approval does not authorize this command or client.", None);
+        }
+        let Some(epoch) = expected_epoch.as_str().filter(|epoch| !epoch.is_empty()) else {
+            return self.error("Provide the exact observed backup database epoch.", None);
+        };
+        authorization.storage_epoch = Some(epoch.into());
+        self.request_checked(request, None, true, Some(authorization))
     }
     /// Native MCP adapters use the same admission boundary as the UI. The
     /// observed owner is compared while admission remains held through dispatch.
@@ -1827,8 +1850,12 @@ impl GatewayManager {
     }
 
     pub fn shutdown(&self) {
+        {
+            // Fence backup removal while leaving adapter shutdown free to interrupt requests.
+            let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
+            self.closed.store(true, Ordering::Release);
+        }
         if let Some(publisher) = &self.debug_inputs_observation { self.observations.broker().retire(publisher); }
-        self.closed.store(true,Ordering::Release);
         self.games.read_model_signal().wake_launch();
         self.workspace.shutdown();
         self.system_inventory.shutdown();
@@ -1838,7 +1865,6 @@ impl GatewayManager {
         self.game_read_models.shutdown();
         self.observations.close();
         self.can_input_observations.close();
-        self.closed.store(true, Ordering::Release);
         self.advance_profile_admission();
         self.profile_closed.store(true,Ordering::Release);
         self.profile_wake.notify();

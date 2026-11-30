@@ -1,13 +1,14 @@
 use super::{compact_operation_result, failure, Value, MAX_CLIENTS, MAX_OPERATIONS};
+use super::approval::TargetEvidence;
 use serde_json::json;
 use std::{collections::BTreeMap, time::Instant};
 
 #[derive(Clone)]
 pub(super) struct Proposal {
     pub(super) id: String,
-    pub(super) profile: String,
+    pub(super) target: String,
     pub(super) revision: u64,
-    pub(super) owner: Value,
+    pub(super) evidence: TargetEvidence,
     pub(super) expires: Instant,
 }
 
@@ -226,6 +227,14 @@ impl Ledger {
         }
     }
 
+    pub(super) fn retire_for_restore(&mut self) {
+        for entry in self.clients.values_mut().flat_map(|operations| operations.values_mut()) {
+            if matches!(entry.state, State::Approval(_)) {
+                entry.retire("stale", "approval_stale", "A backup restore was queued. Restart Cockpit and request a new approval.");
+            }
+        }
+    }
+
     pub(super) fn finish(&mut self, client: &str, id: &str, result: &Value) {
         if let Some(entry) = self.entry(client, id) {
             entry.state = State::Terminal("completed", compact_operation_result(result, id));
@@ -267,9 +276,9 @@ mod tests {
     fn proposal(deadline: Instant) -> Proposal {
         Proposal {
             id: "proposal".into(),
-            profile: "saved".into(),
+            target: "saved".into(),
             revision: 7,
-            owner: Value::Null,
+            evidence: TargetEvidence::Profile { owner: Value::Null },
             expires: deadline,
         }
     }

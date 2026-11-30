@@ -33,10 +33,10 @@ mod hid_query;
 mod schema;
 #[path = "mcp_tools/operation_ledger.rs"]
 mod operation_ledger;
-#[path = "mcp_tools/profile_delete_approval.rs"]
-mod profile_delete_approval;
+#[path = "mcp_tools/approval.rs"]
+mod approval;
 use operation_ledger::{Admission, Ledger};
-pub(crate) use profile_delete_approval::DeletePrompt;
+pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
 pub use definitions::{catalogue, is_mutation, resources};
 
 const MAX_REQUEST: usize = osg_profiles::MAX_EDITOR_REQUEST_BYTES;
@@ -97,8 +97,8 @@ impl Tools {
             Ok(effect) => effect,
             Err(error) => return error,
         };
-        if name == "profile_delete" {
-            return failure("approval_required", "Profile deletion requires a trusted desktop decision.", false);
+        if ApprovalAction::from_tool(name).is_some() {
+            return failure("approval_required", "This operation requires a trusted desktop decision.", false);
         }
         if name == "operation_cancel" {
             let operation = args["operationId"].as_str().filter(|id| canonical_uuid(id));
@@ -278,7 +278,7 @@ impl Tools {
             "activity_clear" => forward("activity_clear",&[],Some("activityDeleted")),
             "activity_settings_get" => forward("activity_settings_get",&[],Some("activitySettings")),
             "activity_settings_save" => forward("activity_settings_save",&["retentionDays"],Some("activitySettings")),
-            "storage_status" | "storage_create" | "storage_cancel_create" | "storage_remove" | "storage_restore" | "storage_restart"=>forward(name,&["id","expectedRevision","confirmed","createId"],Some("storage")),
+            "storage_status" | "storage_create" | "storage_cancel_create" | "storage_restart"=>forward(name,&["expectedRevision","createId"],Some("storage")),
             "ui_preferences_get"=>forward("ui_preferences_get",&["key"],Some("uiPreferences")),
             "ui_preferences_save"=>forward("ui_preferences_save",&["key","expectedRevision","value"],Some("uiPreferences")),
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),

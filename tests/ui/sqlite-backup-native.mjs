@@ -56,9 +56,13 @@ test('running Cockpit backup and restart restore reject historical MCP credentia
   const extra=await call(writer,'storage_create',{expectedRevision:captured.revision,operationId:randomUUID()});assert.equal(extra.ok,true,JSON.stringify(extra));
   const extraRow=section.locator(`[data-backup-id="${extra.data.backup.id}"]`);
   await extraRow.waitFor({state:'visible'});
-  const removed=await call(writer,'storage_remove',{id:extra.data.backup.id,expectedRevision:extra.data.status.revision,operationId:randomUUID()});assert.equal(removed.ok,true);assert.equal(removed.data.filesRemoved,true);
+  const removeArgs={id:extra.data.backup.id,expectedRevision:extra.data.status.revision,operationId:randomUUID()};
+  const request=await call(writer,'storage_remove',removeArgs);assert.equal(request.ok,true);assert.equal(request.data.state,'awaiting-approval');
+  assert.equal((await call(writer,'operation_cancel',{operationId:removeArgs.operationId})).data.state,'cancelled');
+  assert.equal((await call(writer,'storage_remove',removeArgs)).error.code,'approval_cancelled');await extraRow.waitFor({state:'visible'});
+  const removed=(await native({command:'storage_remove',id:removeArgs.id,expectedRevision:removeArgs.expectedRevision})).storage;assert.equal(removed.filesRemoved,true);
   await extraRow.waitFor({state:'detached'});
-  assert.deepEqual(await readBackupState(),{phase:'complete',status:removed.data.status});
+  assert.deepEqual(await readBackupState(),{phase:'complete',status:removed.status});
   const stale=await call(writer,'storage_create',{expectedRevision:captured.revision,operationId:randomUUID()});assert.equal(stale.ok,false);
   await native({command:'profile_rename',id:original.id,expectedRevision:original.revision,name:'After the saved backup'});
   await section.getByRole('button',{name:'Refresh',exact:true}).click();await section.locator('[data-backup-id="'+id+'"]').getByRole('button',{name:'Restore',exact:true}).click();

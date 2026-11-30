@@ -44,7 +44,7 @@ fn profile_delete_waits_for_desktop_and_cannot_be_replayed_after_cancel() {
     let principal = server.authenticate(token, generation).unwrap();
     let client = format!("mcp-{}", principal.id);
     let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
-    server.resolve_profile_delete(principal.clone(), authority.clone(), &operation, pending["data"]["proposalId"].as_str().unwrap(), true);
+    server.resolve_approval(principal.clone(), authority.clone(), &operation, pending["data"]["proposalId"].as_str().unwrap(), true);
     assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
 
     let next = uuid::Uuid::new_v4().to_string();
@@ -52,9 +52,9 @@ fn profile_delete_waits_for_desktop_and_cannot_be_replayed_after_cancel() {
     delete["operationId"] = json!(next);
     let pending = call("profile_delete", delete.clone());
     let proposal = pending["data"]["proposalId"].as_str().unwrap();
-    server.resolve_profile_delete(principal.clone(), authority.clone(), &next, &operation, true);
+    server.resolve_approval(principal.clone(), authority.clone(), &next, &operation, true);
     assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
-    server.resolve_profile_delete(principal, authority, &next, proposal, true);
+    server.resolve_approval(principal, authority, &next, proposal, true);
     assert_eq!(call("profile_delete", delete)["ok"], true);
     assert_eq!(call("profile_get", json!({"id":id}))["ok"], false);
 }
@@ -77,6 +77,54 @@ pub(super) fn listen_observations(endpoint: &str, token: &str, uris: &[&str]) ->
         let line = line.unwrap();
         line.strip_prefix("data:").map(|data| serde_json::from_str(data).unwrap())
     })
+}
+
+#[test]
+fn backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_desktop_decision() {
+    let root = crate::test_directory();
+    let database = osg_persistence::Database::open(root.path().join("cockpit.sqlite3")).unwrap();
+    let manager = GatewayManager::mcp_test_manager_with_backup(database.clone(), root.path().to_owned());
+    let server = Server::open(Arc::new(manager), None);
+    let writer = server.create_credential("Backup editor".into(), "write".into(), 0).unwrap();
+    let token = writer["token"].as_str().unwrap();
+    let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = reservation.local_addr().unwrap().port();
+    drop(reservation);
+    server.configure(SettingsUpdate { expected_settings_revision: 1, enabled: true, port }).unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let call = |name, arguments| rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":arguments}))["result"]["structuredContent"].clone();
+    let make_id = || uuid::Uuid::new_v4().to_string();
+    let created = call("storage_create", json!({"expectedRevision":0,"operationId":make_id()}));
+    assert_eq!(created["ok"], true, "{created}");
+    let backup = &created["data"]["backup"]["id"];
+    let revision = &created["data"]["status"]["revision"];
+    let forged = call("storage_restore", json!({"id":backup,"expectedRevision":revision,"operationId":make_id(),"confirmed":true}));
+    assert_eq!(forged["error"]["code"], "invalid_arguments");
+
+    let remove_id = make_id();
+    let remove = json!({"id":backup,"expectedRevision":revision,"operationId":remove_id});
+    let pending_remove = call("storage_remove", remove.clone());
+    assert_eq!(pending_remove["data"]["state"], "awaiting-approval", "{pending_remove}");
+    let restore_id = make_id();
+    let restore = json!({"id":backup,"expectedRevision":revision,"operationId":restore_id});
+    let proposed = call("storage_restore", restore.clone());
+    assert_eq!(proposed["data"]["state"], "awaiting-approval", "{proposed}");
+    assert_eq!(call("storage_restore", restore.clone()), proposed);
+    assert!(database.read("storage", "pending-restore").unwrap().is_none());
+    assert_eq!(call("storage_status", json!({}))["data"]["backups"][0]["id"], *backup);
+
+    let generation = server.state.lock().unwrap().generation;
+    let principal = server.authenticate(token, generation).unwrap();
+    let client = format!("mcp-{}", principal.id);
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    server.resolve_approval(principal.clone(), authority.clone(), &restore_id, proposed["data"]["proposalId"].as_str().unwrap(), true);
+    assert!(database.read("storage", "pending-restore").unwrap().is_some());
+    assert_eq!(call("storage_status", json!({}))["data"]["pendingRestore"], *backup);
+    let retained = call("storage_restore", restore);
+    assert_eq!(retained["data"]["restartRequired"], true, "{retained}");
+    assert_eq!(call("operation_status", json!({"operationId":remove_id}))["data"]["state"], "stale");
+    server.resolve_approval(principal, authority, &remove_id, pending_remove["data"]["proposalId"].as_str().unwrap(), true);
+    assert_eq!(call("storage_status", json!({}))["data"]["backups"][0]["id"], *backup);
 }
 
 #[test]

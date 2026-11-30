@@ -1,42 +1,53 @@
-//! Native confirmation shown for MCP profile deletion requests.
+//! Native confirmation for protected MCP operations.
 
+use crate::mcp_tools::{ApprovalAction, BackupAction};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
 
-const APPROVE: &str = "Delete profile";
-const DENY: &str = "Keep profile";
-const CANCEL: &str = "Cancel";
-
 pub(super) fn show(
     app: &tauri::AppHandle,
-    profile_name: &str,
-    profile_id: &str,
+    action: ApprovalAction,
+    name: &str,
+    id: &str,
     revision: u64,
     requester: &str,
     decide: impl FnOnce(bool) + Send + 'static,
 ) {
+    let (title, approve, deny, target, revision_label, consequence) = match action {
+        ApprovalAction::ProfileDelete => (
+            "Approve profile deletion?", "Delete profile", "Keep profile", "Profile", "Saved revision",
+            "Deleting this profile cannot be undone.",
+        ),
+        ApprovalAction::Backup(BackupAction::Remove) => (
+            "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
+            "Cockpit will remove this saved backup. It will no longer be available to restore.",
+        ),
+        ApprovalAction::Backup(BackupAction::Restore) => (
+            "Approve backup restore?", "Queue restore", "Keep current data", "Backup", "Inventory revision",
+            "Cockpit will stop native workers. On the next restart, this backup will replace saved settings and content and invalidate previous credentials.",
+        ),
+    };
     let message = format!(
-        "An MCP client is requesting a profile deletion.\n\nProfile: {}\nProfile ID: {}\nRevision: {}\nRequester: {}\n\nDeleting this profile cannot be undone. Allow this request?",
-        bounded_display(profile_name, 120),
-        bounded_display(profile_id, 120),
-        revision,
+        "An MCP client is requesting approval.\n\n{target}: {}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {}\n\n{consequence}",
+        bounded_display(name, 120),
+        bounded_display(id, 120),
         bounded_display(requester, 80),
     );
 
     app.dialog()
         .message(message)
-        .title("Approve profile deletion?")
+        .title(title)
         .kind(MessageDialogKind::Warning)
         // The dialog plugin has no default-button option. Put the deny choice
         // first so platforms that default to the first button fail closed.
         .buttons(MessageDialogButtons::YesNoCancelCustom(
-            DENY.to_owned(),
-            APPROVE.to_owned(),
-            CANCEL.to_owned(),
+            deny.to_owned(),
+            approve.to_owned(),
+            "Cancel".to_owned(),
         ))
         .show_with_result(move |result| {
-            decide(result == MessageDialogResult::Custom(APPROVE.to_owned()));
+            decide(matches!(result, MessageDialogResult::Custom(label) if label == approve));
         });
 }
 

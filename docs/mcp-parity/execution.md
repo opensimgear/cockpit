@@ -66,6 +66,21 @@ The server displays one dialog at a time. Cancellation or expiry invalidates
 the pending request immediately at admission. A native dialog can remain on
 screen until a person dismisses it, and its callback cannot revive the request.
 
+### External backup removal and restore
+
+The same proposal lifecycle protects `storage_remove` and `storage_restore`.
+The desktop prompt identifies the saved backup and inventory revision. An
+approved restore also describes when saved data and credential authority will
+change. MCP restore arguments contain the backup ID and exact revision and
+cannot supply a confirmation flag. Native execution supplies confirmation
+only after the desktop approves the exact proposal.
+
+The commit path rechecks the captured database incarnation, backup inventory
+revision, requester epoch and decision deadline. Restore still requires
+stopped profiles and cleared recovery and queues replacement for the next
+restart. A successfully queued restore makes other pending MCP approval
+proposals stale. Ordinary desktop backup controls retain their native review.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

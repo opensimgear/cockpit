@@ -284,7 +284,7 @@ pub async fn mcp_credential_rotate(id:String,expected_settings_revision:u64,stat
 
 mod auth;
 mod approval_dialog;
-mod profile_delete_approval;
+mod approval;
 mod observation_uri;
 mod credentials;
 mod transport;

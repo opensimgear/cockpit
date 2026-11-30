@@ -1,6 +1,6 @@
 use super::*;
 use crate::gateways::McpAuthorization;
-use crate::mcp_tools::DeletePrompt;
+use crate::mcp_tools::{ApprovalAction, ApprovalPrompt};
 
 impl Server {
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
@@ -10,9 +10,10 @@ impl Server {
             .unwrap_or_else(|p| p.into_inner()) = Some(app);
     }
 
-    pub(super) fn request_profile_delete(
+    pub(super) fn request_approval(
         self: &Arc<Self>,
         principal: Principal,
+        action: ApprovalAction,
         args: Value,
     ) -> Value {
         let client = format!("mcp-{}", principal.id);
@@ -29,7 +30,7 @@ impl Server {
                 )
             }
         };
-        let (reply, prompt) = match self.tools.prepare_profile_delete(&args, &client) {
+        let (reply, prompt) = match self.tools.prepare_approval(action, &args, &client) {
             Ok(prepared) => prepared,
             Err(error) => return error,
         };
@@ -40,46 +41,48 @@ impl Server {
             .clone();
         if let (Some(app), Some(prompt)) = (app, prompt) {
             let Ok(permit) = self.approval_prompt.clone().try_acquire_owned() else {
-                return self.tools.retire_delete_proposal(
+                return self.tools.retire_proposal(
                     &client,
                     &prompt.operation,
                     &prompt.proposal,
                     true,
                 );
             };
-            self.show_delete_prompt(&app, principal, authorization, prompt, permit);
+            self.show_approval_prompt(&app, principal, authorization, prompt, permit);
         }
         reply
     }
 
-    fn show_delete_prompt(
+    fn show_approval_prompt(
         self: &Arc<Self>,
         app: &tauri::AppHandle,
         principal: Principal,
         authorization: McpAuthorization,
-        prompt: DeletePrompt,
+        prompt: ApprovalPrompt,
         permit: tokio::sync::OwnedSemaphorePermit,
     ) {
         let server = Arc::downgrade(self);
         let requester = principal.id.clone();
-        let DeletePrompt {
+        let ApprovalPrompt {
+            action,
             operation,
             proposal,
-            profile,
+            target,
             name,
             revision,
         } = prompt;
         approval_dialog::show(
             app,
+            action,
             &name,
-            &profile,
+            &target,
             revision,
             &requester,
             move |approved| {
                 drop(permit);
                 if let Some(server) = server.upgrade() {
                     tauri::async_runtime::spawn_blocking(move || {
-                        server.resolve_profile_delete(
+                        server.resolve_approval(
                             principal,
                             authorization,
                             &operation,
@@ -92,7 +95,7 @@ impl Server {
         );
     }
 
-    pub(super) fn resolve_profile_delete(
+    pub(super) fn resolve_approval(
         &self,
         principal: Principal,
         authorization: McpAuthorization,
@@ -103,10 +106,10 @@ impl Server {
         let client = format!("mcp-{}", principal.id);
         if !self.authorized(&principal, true) {
             self.tools
-                .retire_delete_proposal(&client, operation, proposal, false);
+                .retire_proposal(&client, operation, proposal, false);
             return;
         }
-        self.tools.decide_profile_delete(
+        self.tools.decide_approval(
             &self.manager,
             authorization,
             &client,
