@@ -228,17 +228,34 @@ impl Database {
         Ok(deleted)
     }
     pub fn activity_clear(&self) -> Result<usize, String> {
+        self.activity_clear_through(i64::MAX as u64, || Ok(()))
+    }
+    pub fn activity_clear_snapshot(&self) -> Result<(u64, u64), String> {
+        let mut connection = self.connection()?;
+        let tx = connection.transaction().map_err(failure)?;
+        self.verify_epoch(&tx)?;
+        tx.query_row("SELECT coalesce(max(id),0), count(*) FROM activity_events", [], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64))
+        }).map_err(failure)
+    }
+    pub fn activity_clear_through(
+        &self,
+        through: u64,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<usize, String> {
+        let through = i64::try_from(through).map_err(|_| "Invalid activity event boundary.")?;
         let mut connection = self.connection()?;
         let tx = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failure)?;
         self.verify_epoch(&tx)?;
-        tx.execute("DELETE FROM activity_fts", [])
+        admit()?;
+        tx.execute("DELETE FROM activity_fts WHERE rowid<=?1", [through])
             .map_err(failure)?;
-        tx.execute("DELETE FROM activity_identity", [])
+        tx.execute("DELETE FROM activity_identity WHERE event_id<=?1", [through])
             .map_err(failure)?;
         let deleted = tx
-            .execute("DELETE FROM activity_events", [])
+            .execute("DELETE FROM activity_events WHERE id<=?1", [through])
             .map_err(failure)?;
         tx.commit().map_err(failure)?;
         Ok(deleted)

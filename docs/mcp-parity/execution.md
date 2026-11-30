@@ -106,6 +106,14 @@ assignments would be removed. Changing the saved library after the proposal make
 it stale, including assignment changes that leave the taxonomy itself unchanged.
 Adding or renaming tags applies directly.
 
+### External Activity clear
+
+`activity_clear` returns a pending proposal for the retained Activity history.
+The desktop prompt shows the number of events included and the last included
+event ID. The approved native transaction removes only events up to that ID.
+Events collected while the prompt is open, including its own approval audit,
+remain available. Cancelling preserves the original history.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

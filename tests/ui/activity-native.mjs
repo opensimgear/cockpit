@@ -19,8 +19,10 @@ test('Activity captures native changes, searches, filters, paginates, persists s
   const require=createRequire(import.meta.url),module=process.env.OSG_PLAYWRIGHT_MODULE??'C:/Users/ivang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright';
   const {chromium}=require(module),{expect}=require(module+'/test');
   const browser=await chromium.connectOverCDP(process.env.OSG_NATIVE_CDP_URL??'http://127.0.0.1:9232');
-  const page=browser.contexts().flatMap(context=>context.pages()).find(page=>/127\.0\.0\.1:142[01]/.test(page.url())&&!page.url().includes('profile-activation-window'));
-  assert.ok(page,'Run the native Cockpit with the isolated database.');page.setDefaultTimeout(20_000);
+  const findPage=()=>browser.contexts().flatMap(context=>context.pages()).find(page=>/127\.0\.0\.1:142[01]/.test(page.url())&&!page.url().includes('profile-activation-window'));
+  try{await expect.poll(()=>Boolean(findPage()),{timeout:15_000}).toBe(true);}
+  catch(error){await browser.close();throw error;}
+  const page=findPage();page.setDefaultTimeout(20_000);
   const invoke=(command,args={})=>page.evaluate(({command,args})=>window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
   const storage=await invoke('persistence_status');
   assert.equal(resolve(storage.path).toLowerCase(),resolve(expectedDatabase).toLowerCase(),'Refuse to change a shared or unexpected database.');
@@ -74,17 +76,22 @@ test('Activity captures native changes, searches, filters, paginates, persists s
     for(const name of ['activity_list','activity_clear','activity_settings_get','activity_settings_save'])assert.ok((await client.listTools()).tools.some(tool=>tool.name===name));
     assert.ok((await call('activity_list',{search:unique,limit:2})).events.length>0);
     await call('activity_settings_save',{operationId:randomUUID(),retentionDays:7});assert.equal((await call('activity_settings_get')).retentionDays,7);
-    const clearing={operationId:randomUUID()};await call('activity_clear',clearing);
-    profile=(await native({command:'profile_rename',id:profile.id,name:unique+' after clear',expectedRevision:profile.revision})).profiles.document;
-    await call('activity_clear',clearing);assert.ok((await list({search:unique})).total>0,'An old clear replay preserves later events.');
-    evidence.checks.push('Actual MCP lists/searches activity, saves retention and replays clear idempotently.');
+    evidence.checks.push('Actual MCP lists and searches activity and saves retention.');
 
     for(let index=0;index<102;index++)profile=(await native({command:'profile_rename',id:profile.id,name:unique+' page '+index,expectedRevision:profile.revision})).profiles.document;
     await activity();await expect(log.getByRole('button',{name:'Older',exact:true})).toBeEnabled();await log.getByRole('button',{name:'Older',exact:true}).click();await expect(log).toContainText('Live updates paused on older pages');await log.getByRole('button',{name:'Newer',exact:true}).click();
     await page.getByRole('button',{name:'Clear all',exact:true}).click();let dialog=page.getByRole('dialog',{name:'Clear all activity?',exact:true});await dialog.getByRole('button',{name:'Cancel',exact:true}).click();assert.ok((await list()).total>0);
     await page.getByRole('button',{name:'Clear all',exact:true}).click();dialog=page.getByRole('dialog',{name:'Clear all activity?',exact:true});await dialog.getByRole('button',{name:'Clear all',exact:true}).click();await expect(dialog).toHaveCount(0);assert.equal((await list()).total,0);await expect(log.getByText('No activity recorded yet',{exact:true})).toBeVisible();
     evidence.checks.push('More than 100 real metadata changes paginate; clear-all cancellation works and confirmation deletes only isolated test history.');
-    await page.screenshot({path:resolve(artifacts,'cleared.png')});assert.deepEqual(errors,[]);evidence.completed=true;
+    await page.screenshot({path:resolve(artifacts,'cleared.png')});
+    await native({command:'profile_rename',id:profile.id,name:unique+' approval fixture',expectedRevision:profile.revision});
+    const clearing={operationId:randomUUID()},pending=await call('activity_clear',clearing);
+    assert.equal(pending.state,'awaiting-approval');
+    assert.deepEqual(await call('activity_clear',clearing),pending);
+    assert.equal((await call('operation_cancel',clearing)).state,'cancelled');
+    assert.ok((await list({search:unique})).total>0,'Cancelling an MCP clear preserves retained events.');
+    evidence.checks.push('Actual MCP clear waits for desktop approval, replays the pending request and preserves Activity after cancellation.');
+    assert.deepEqual(errors,[]);evidence.completed=true;
   }catch(error){evidence.failure=String(error);await page.screenshot({path:resolve(artifacts,'failure.png')}).catch(()=>{});throw error;}
   finally{if(client)await client.close().catch(()=>{});await writeFile(resolve(artifacts,'evidence.json'),JSON.stringify(evidence,null,2)+'\n');await browser.close();}
 });

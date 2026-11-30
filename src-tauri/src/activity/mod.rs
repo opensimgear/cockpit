@@ -176,6 +176,15 @@ impl Runtime {
             _ => Err("Unknown activity command.".into()),
         }
     }
+    pub(crate) fn clear_preview(&self) -> Result<(u64, u64), String> {
+        self.flush()?;
+        self.database.as_ref().map_err(Clone::clone)?.activity_clear_snapshot()
+    }
+    pub(crate) fn clear_through(&self, through: u64, admit: impl FnOnce() -> Result<(), String>) -> Result<usize, String> {
+        let deleted = self.database.as_ref().map_err(Clone::clone)?.activity_clear_through(through, admit)?;
+        if deleted > 0 { self.revision.changed(); }
+        Ok(deleted)
+    }
     pub(crate) fn shutdown(&self) {
         let mut worker = self.worker.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(worker) = worker.take() {

@@ -321,7 +321,11 @@ impl GatewayManager {
         &self,
         request: &Value,
         authorization: Option<&McpAuthorization>,
+        mcp: bool,
     ) -> Value {
+        if request["command"] == "activity_clear" && (mcp || authorization.is_some()) {
+            return self.error("MCP activity clear requires desktop approval.", None);
+        }
         if self.closed.load(Ordering::Acquire)
             || request.to_string().len() > 16384
             || !request["clientId"]
@@ -341,6 +345,28 @@ impl GatewayManager {
             Ok(state) => json!({"ok":true,"state":state}),
             Err(error) => self.error(&error, None),
         }
+    }
+
+    pub(crate) fn mcp_activity_clear_preview(&self, authorization: &McpAuthorization) -> Result<(u64, u64), String> {
+        let _admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        self.check_activity_approval(authorization)?;
+        self.activity.clear_preview()
+    }
+
+    pub(crate) fn mcp_approved_activity_clear(&self, through: u64, authorization: McpAuthorization) -> Value {
+        let _admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        let admit = || self.check_activity_approval(&authorization);
+        match admit().and_then(|()| self.activity.clear_through(through, admit)) {
+            Ok(deleted) => json!({"ok":true,"state":{"activityDeleted":deleted}}),
+            Err(error) => self.error(&error, None),
+        }
+    }
+
+    fn check_activity_approval(&self, authorization: &McpAuthorization) -> Result<(), String> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err("Cockpit is closed for shutdown or restore.".into());
+        }
+        self.check_mcp_authorization(Some(authorization))
     }
 }
 #[cfg(test)]

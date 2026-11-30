@@ -54,6 +54,28 @@ fn persisted_reopen_facets_and_clear_keep_ids_monotonic() {
 }
 
 #[test]
+fn clear_snapshot_preserves_later_inserts_and_checks_admission_inside_the_transaction() {
+    let (_dir, db) = setup();
+    let older = event("Approvalsnapshot");
+    db.activity_append(std::slice::from_ref(&older)).unwrap();
+    let (through, count) = db.activity_clear_snapshot().unwrap();
+    assert_eq!((through, count), (all(&db).events[0].id, 1));
+    let mut later = event("Arrivedlater");
+    later.occurred_at = older.occurred_at - 1;
+    db.activity_append(std::slice::from_ref(&later)).unwrap();
+    assert!(db.activity_clear_through(through, || Err("Expired.".into())).is_err());
+    assert_eq!(all(&db).total, 2);
+    assert_eq!(db.activity_clear_through(through, || Ok(())).unwrap(), 1);
+    assert_eq!(db.activity_clear_through(through, || Ok(())).unwrap(), 0);
+    db.activity_append(&[later]).unwrap();
+    let search = |term: &str| db.activity_query(&ActivityQuery {
+        search: term.into(), ..ActivityQuery::default()
+    }).unwrap().total;
+    assert_eq!(search("Approvalsnapshot"), 0);
+    assert_eq!(search("Arrivedlater"), 1);
+}
+
+#[test]
 fn retention_settings_read_is_passive_and_retention_prunes_on_schedule() {
     let (_dir, db) = setup();
     assert_eq!(db.activity_settings().unwrap(), ActivitySettings::default());

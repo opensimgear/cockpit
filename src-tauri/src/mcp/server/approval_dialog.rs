@@ -31,6 +31,10 @@ pub(super) fn show(
             "Approve tag deletion?", "Apply tag changes", "Keep tags", "Game taxonomy", "Library revision",
             "This change deletes saved tag definitions and removes their assignments from games.",
         ),
+        ApprovalAction::ActivityClear => (
+            "Approve clearing activity?", "Clear activity", "Keep activity", "Activity history", "Last event included",
+            "This deletes the activity saved when the request was made. Newer events stay in the log.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",

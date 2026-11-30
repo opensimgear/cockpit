@@ -39,7 +39,7 @@ impl Server {
                 Err(error) => Err(error),
             }
         } else {
-            self.tools.prepare_approval(action, &args, &client)
+            self.tools.prepare_approval(&self.manager, &authorization, action, &args, &client)
         };
         let (reply, prompt) = match prepared {
             Ok(prepared) => prepared,

@@ -18,7 +18,9 @@ pub(super) enum Stage {
 pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
     let operation = Uuid::parse_str(operation).ok()?;
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
-    let target = if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::TagDefinitions { .. }) {
+    let target = if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
+        "activity-history".into()
+    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
         Uuid::parse_str(&proposal.target).ok()?.to_string()
@@ -28,6 +30,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
+        TargetEvidence::ActivityClear => (ApprovalAction::ActivityClear, "system", "Activity clear"),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (
             ApprovalAction::Backup(BackupAction::Remove), "configuration", "Backup removal",
         ),

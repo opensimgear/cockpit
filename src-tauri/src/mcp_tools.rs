@@ -284,7 +284,6 @@ impl Tools {
                 fields["activityFilter"] = selected(&["search","categories","levels","eventTypes","entityId","since","until","throughId","offset","limit"]);
                 self.native("activity_query",fields,client,Some("activity"))
             },
-            "activity_clear" => forward("activity_clear",&[],Some("activityDeleted")),
             "activity_settings_get" => forward("activity_settings_get",&[],Some("activitySettings")),
             "activity_settings_save" => forward("activity_settings_save",&["retentionDays"],Some("activitySettings")),
             "storage_status" | "storage_create" | "storage_cancel_create" | "storage_restart"=>forward(name,&["expectedRevision","createId"],Some("storage")),

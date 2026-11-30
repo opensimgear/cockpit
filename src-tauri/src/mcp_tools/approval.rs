@@ -13,6 +13,7 @@ pub(crate) enum ApprovalAction {
     GameRemove,
     DiscoveryApply,
     TagDefinitions,
+    ActivityClear,
     Backup(BackupAction),
 }
 
@@ -23,6 +24,7 @@ impl ApprovalAction {
             "game_remove" => Some(Self::GameRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
             "game_tag_definitions_save" => Some(Self::TagDefinitions),
+            "activity_clear" => Some(Self::ActivityClear),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             _ => None,
@@ -39,6 +41,7 @@ impl ApprovalAction {
             Self::GameRemove => "game_remove",
             Self::DiscoveryApply => "game_discovery_apply",
             Self::TagDefinitions => "game_tag_definitions_save",
+            Self::ActivityClear => "activity_clear",
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
         }
@@ -51,6 +54,7 @@ pub(super) enum TargetEvidence {
     Game,
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
+    ActivityClear,
     Backup { action: BackupAction, epoch: String },
 }
 
@@ -66,6 +70,8 @@ pub(crate) struct ApprovalPrompt {
 impl Tools {
     pub(crate) fn prepare_approval(
         &self,
+        manager: &GatewayManager,
+        authorization: &McpAuthorization,
         action: ApprovalAction,
         args: &Value,
         client: &str,
@@ -73,11 +79,27 @@ impl Tools {
         let tool = action.tool();
         Self::validate_call(tool, args, client)?;
         let operation = text(args, "operationId")?;
-        let game = matches!(action, ApprovalAction::GameRemove);
-        let target = text(args, if game { "gameId" } else { "id" })?;
         if !canonical_uuid(operation) {
             return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for operationId.", false));
         }
+        if matches!(action, ApprovalAction::ActivityClear) {
+            let signature = digest(&json!([tool, args]));
+            if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
+                return Ok((reply, None));
+            }
+            let (through, count) = manager.mcp_activity_clear_preview(authorization)
+                .map_err(|error| super::native_error(&error))?;
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: "activity-history".into(),
+                revision: through,
+                evidence: TargetEvidence::ActivityClear,
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            return self.submit_approval(client, operation, signature, action, format!("Events included {count}"), proposal);
+        }
+        let game = matches!(action, ApprovalAction::GameRemove);
+        let target = text(args, if game { "gameId" } else { "id" })?;
         if !game && !canonical_uuid(target) {
             return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for id.", false));
         }
@@ -91,7 +113,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
@@ -263,6 +285,9 @@ impl Tools {
                 request["expectedTags"] = arguments["expectedTags"].clone();
                 (manager.mcp_approved_tag_definitions(request, authorization), "games", false)
             }
+            TargetEvidence::ActivityClear => (
+                manager.mcp_approved_activity_clear(proposal.revision, authorization), "activityDeleted", false,
+            ),
             TargetEvidence::Backup { action, epoch } => {
                 request["command"] = json!(ApprovalAction::Backup(action).tool());
                 request["id"] = json!(proposal.target);
