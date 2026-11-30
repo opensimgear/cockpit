@@ -19,6 +19,7 @@ mod game_tag_approval;
 mod retired_recovery_approval;
 mod integration_removal;
 mod companion_pairing_approval;
+mod companion_revocation;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1131,6 +1132,9 @@ impl GatewayManager {
         if matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve")
             && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP companion pairing requires desktop approval.", None);
+        }
+        if command == "companion_revoke" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP companion revocation requires desktop approval.", None);
         }
         if command == "profile_retired_recovery_acknowledge"
             && (passive_profile_reads || native_authorization.is_some()) {

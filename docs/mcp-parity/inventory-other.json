@@ -45,11 +45,11 @@
     "mcp": "companion_update, companion_revoke",
     "status": "supported",
     "input": "companionId, name for rename, expectedHostToken",
-    "output": "Updated inventory snapshot or stale-token error",
+    "output": "Updated inventory for rename; pending proposal or native receipt for revocation",
     "effect": "Persist name or revoke identity/assignments",
-    "guard": "Exact observed snapshotToken; revocation is explicit UI remove action; Authenticated loopback MCP; read/write credential scope; mutations require canonical operationId and exact replay arguments (src-tauri/src/mcp_tools/catalogue.rs, mcp_tools.rs).",
-    "lifecycle": "operation_status reconciles retained per-client results during current MCP server lifetime; restart requires fresh native state reconciliation.",
-    "scenario": "Rename through MCP and inspect tile; revoke and verify reconnect requires pairing. Behavioral source: tests/ui/mcp-companion-scenarios.mjs (not executed by this audit)."
+    "guard": "Exact observed snapshotToken; trusted desktop approval for revocation, with the credential, assignments, affected sessions and requesting authority checked at commit.",
+    "lifecycle": "Poll or cancel revocation by operationId; after approval observe the updated inventory and any native cleanup diagnostic.",
+    "scenario": "Cancel a pending MCP revocation and preserve the connected browser; verify authorized revocation removes the credential and a stale proposal cannot apply. Behavioral source: tests/ui/mcp-companion-scenarios.mjs and native MCP transport tests."
   },
   {
     "workflow": "Direct panel assignment, unassignment and takeover",

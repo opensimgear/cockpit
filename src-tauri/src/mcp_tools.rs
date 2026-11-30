@@ -47,7 +47,7 @@ mod integration_approval;
 #[path = "mcp_tools/integration_removal.rs"]
 mod integration_removal;
 mod retired_recovery_approval;
-mod companion_pairing_approval;
+mod companion_approvals;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};

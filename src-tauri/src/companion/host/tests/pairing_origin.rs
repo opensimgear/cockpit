@@ -8,6 +8,8 @@ fn external_approval_aliases_and_esp32_offers_are_rejected_before_service_initia
             "origin":"desktop","companion":{"origin":"desktop","approved":true}})).unwrap_err();
         assert!(error.contains("desktop approval"));
     }
+    assert!(runtime.request_external(&json!({"command":"companion_revoke","clientId":"external",
+        "companionId":"screen","expectedHostToken":"stale"})).unwrap_err().contains("desktop approval"));
     assert_eq!(runtime.request_external(&json!({"command":"companion_pair_offer","clientId":"external",
         "companion":{"kind":"esp32","autoApprove":true}})).unwrap_err(), "ESP32 pairing is temporarily unavailable.");
     assert!(runtime.services.get().is_none());

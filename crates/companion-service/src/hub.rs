@@ -23,6 +23,9 @@ mod deadlines;
 #[path="hub_pairing_approval.rs"]
 mod pairing_approval;
 pub use pairing_approval::PairingApproval;
+#[path="hub_revocation.rs"]
+mod revocation;
+pub use revocation::CompanionRevocation;
 
 #[path="host_content/mod.rs"]
 mod content;
@@ -529,11 +532,16 @@ impl Hub {
         }else{Ok(())}
     }
     fn disarm(&self, inner: &mut Inner, session_id: &str, reason: &str, remove: bool) {
+        let _ = self.disarm_cleanup(inner, session_id, reason, remove);
+    }
+    fn disarm_cleanup(&self, inner: &mut Inner, session_id: &str, reason: &str, remove: bool) -> Option<String> {
+        let mut cleanup_error = None;
         if let Some(mut session) = inner.sessions.remove(session_id) {
             if let Some(wake) = session.feedback_wake.take().and_then(|wake| wake.upgrade()) { wake.notify(); }
             if session.armed {
                 if let Err(error) = self.sink.loss(&session.token) {
                     inner.diagnostic = Some(format!("Source cleanup failed: {error}"));
+                    cleanup_error = Some(error);
                 }
             }
             if let Some(feedback) = inner.feedback.get_mut(&session.token.source_id) {
@@ -557,6 +565,7 @@ impl Hub {
             }
             self.notify_presence();
         }
+        cleanup_error
     }
     fn expire(&self, inner: &mut Inner, now: u64) -> Result<(), String> {
         // Native workers may sample the monotonic clock before contending for this lock.
@@ -714,18 +723,7 @@ impl Hub {
                 record.credentials.retain(|c| c.companion_id != companion);
                 record.instances.retain(|a| a.companion_id != companion);
                 self.commit_instance_removal(inner, &record, "revoked")?;
-                let sessions = inner.sessions.iter().filter(|(_, s)| s.companion_id == companion)
-                    .map(|(id, _)| id.clone()).collect::<Vec<_>>();
-                for session in sessions { self.disarm(inner, &session, "revoked", true); }
-                inner.connections.retain(|_, c| c != companion);
-                let connected=inner.connections.keys().cloned().collect::<BTreeSet<_>>();
-                inner.display_reports.retain(|connection,_|connected.contains(connection));
-                inner.render_profiles.retain(|connection,_|connected.contains(connection));
-                let pairings=inner.pending.iter().filter(|(_, p)| p.companion_id == companion).map(|(id,_)|id.clone()).collect::<Vec<_>>();
-                for id in pairings { Self::notify_pairing(inner, &id, Some("Pairing approval was revoked.")); inner.pending.remove(&id); }
-                inner.record = record;
-                let retained=inner.record.instances.iter().map(|a|a.instance_id.clone()).collect::<BTreeSet<_>>();
-                inner.feedback.retain(|id,_|retained.contains(id));
+                let _ = self.finish_revocation(inner, record, companion);
         Ok(())
     }
 

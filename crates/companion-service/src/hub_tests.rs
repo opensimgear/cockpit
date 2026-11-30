@@ -19,6 +19,8 @@ mod session_lease_tests;
 mod profile_latest_tests;
 #[path = "compiled_hub_tests.rs"]
 mod compiled_hub_tests;
+#[path = "revocation_tests.rs"]
+mod revocation_tests;
 
 #[derive(Default)]
 struct Sink {

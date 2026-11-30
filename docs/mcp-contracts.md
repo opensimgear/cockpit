@@ -81,6 +81,9 @@ through a file dialog. A Configure client can obtain the pairing URL through
 The installation responding to an MCP offer waits for trusted desktop approval.
 Use `companion_inventory` to find the pending request and `companion_approve`
 to request approval for its exact request and installation IDs.
+Use `companion_revoke` with the exact installation ID and observed host
+snapshot token to request desktop approval before removing its credential and
+assignments.
 
 ## Tools to native commands
 

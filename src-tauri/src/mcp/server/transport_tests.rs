@@ -171,6 +171,8 @@ mod integration_removal_approval_tests;
 mod retired_recovery_approval_tests;
 #[path = "companion_pairing_approval_tests.rs"]
 mod companion_pairing_approval_tests;
+#[path = "companion_revocation_tests.rs"]
+mod companion_revocation_tests;
 #[path = "durable_approval_tests.rs"]
 mod durable_approval_tests;
 

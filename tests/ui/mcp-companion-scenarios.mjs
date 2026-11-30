@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:net';
 import {redactDiagnostic, verifiedServerKey} from './native/browser-trust.mjs';
 
-export async function pairingApprovalScenario({page,reader,writer,ok,call,mutation,until}) {
+export async function pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,verifyRevocation=false}) {
  const native = async (command, companion={}) => (await page.native({command,companion})).companions;
  const initial = await native('companion_inventory');
  assert.equal(initial.listener.configuredEnabled,false);
@@ -19,7 +19,9 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
    discovery:false,expectedSettingsRevision:initial.listener.settingsRevision});
   enabled=true;
   assert.equal(state.listener.enabled,true);
-  const offer=await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
+  const offer=verifyRevocation
+   ? await native('companion_pair_offer',{kind:'browser'})
+   : await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
   const certificate=(await native('companion_browser_certificate')).certificatePem;
   const serverKey=await verifiedServerKey(offer.pairing.browserUrl,certificate);
   const {chromium}=createRequire(import.meta.url)(process.env.OSG_PLAYWRIGHT_MODULE??
@@ -28,6 +30,27 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
   const context=await browser.newContext(), companion=await context.newPage();
   await companion.goto(offer.pairing.browserUrl);
   const inventory=()=>ok(reader,'companion_inventory');
+  if(verifyRevocation){
+   const observed=await until(async()=>{
+    const {host}=await inventory();
+    const paired=host.clients.find(client=>client.connected);
+    return paired&&{paired,token:host.snapshotToken};
+   },'A trusted desktop offer did not pair the browser');
+   pairedId=observed.paired.companionId;
+   const args=mutation({companionId:pairedId,expectedHostToken:observed.token});
+   const pending=await ok(writer,'companion_revoke',args);
+   assert.equal(pending.state,'awaiting-approval');
+   assert.deepEqual(await ok(writer,'companion_revoke',args),pending);
+   assert.equal((await call(writer,'companion_revoke',{...args,confirmed:true})).error.code,'invalid_arguments');
+   assert.equal((await ok(writer,'operation_cancel',{operationId:args.operationId})).state,'cancelled');
+   const after=await inventory();
+   assert.equal(after.host.snapshotToken,observed.token);
+   assert.equal(after.host.clients.find(client=>client.companionId===pairedId)?.connected,true);
+   await native('companion_revoke',{companionId:pairedId});
+   assert.equal((await inventory()).host.clients.some(client=>client.companionId===pairedId),false);
+   pairedId=undefined;
+   return {requestedDesktopApproval:true,cancellationPreservedConnectedBrowser:true,desktopRevocationRemovedBrowser:true};
+  }
   const request=await until(async()=>{
    const status=await inventory();
    assert.deepEqual(status.host.clients,[]);

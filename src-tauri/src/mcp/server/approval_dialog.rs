@@ -27,6 +27,10 @@ pub(super) fn show(
             "Approve companion pairing?", "Pair companion", "Keep pending", "Pairing request", "Companion host revision",
             "Cockpit will grant this installation a companion credential.",
         ),
+        ApprovalAction::CompanionRevocation => (
+            "Approve companion revocation?", "Revoke access", "Keep access", "Companion", "Companion host revision",
+            "Cockpit will revoke this installation’s credential, remove its saved assignments, and disconnect its sessions.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -84,7 +88,7 @@ pub(super) fn show(
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
         bounded_display(name, 180)
-    } else if matches!(action, ApprovalAction::CompanionPairing) {
+    } else if matches!(action, ApprovalAction::CompanionPairing | ApprovalAction::CompanionRevocation) {
         name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)

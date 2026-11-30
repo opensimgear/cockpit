@@ -7,7 +7,7 @@ impl GatewayManager {
     ) -> Result<PairingApproval, String> {
         let _profile = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
         let _game = self.game_admission.read().unwrap_or_else(|p| p.into_inner());
-        self.check_companion_pairing_authority(authorization)?;
+        self.check_companion_control_authority(authorization, "companion_approve")?;
         let plan = self.companion_host.pairing_approval_preview(request_id, companion_id)?;
         check_available(&plan)?;
         Ok(plan)
@@ -21,7 +21,7 @@ impl GatewayManager {
             let _game = self.game_admission.read().unwrap_or_else(|p| p.into_inner());
             // Shutdown and restore use this gate to close native effects.
             let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
-            self.check_companion_pairing_authority(&authorization)?;
+            self.check_companion_control_authority(&authorization, "companion_approve")?;
             check_available(&plan)?;
             self.companion_host.pairing_approve_admitted(&plan, || {
                 // Runs inside the service's durable credential transaction.
@@ -34,17 +34,18 @@ impl GatewayManager {
         }
     }
 
-    fn check_companion_pairing_authority(&self, authorization: &McpAuthorization) -> Result<(), String> {
+    pub(super) fn check_companion_control_authority(&self, authorization: &McpAuthorization, command: &str) -> Result<(), String> {
+        let action = if command == "companion_approve" { "pairing approval" } else { "revocation" };
         if authorization.epoch.is_none() {
-            return Err("Companion pairing approval requires a registered MCP client.".into());
+            return Err(format!("Companion {action} requires a registered MCP client."));
         }
         if self.closed.load(Ordering::Acquire) {
-            return Err("Cockpit closed before companion pairing approval.".into());
+            return Err(format!("Cockpit closed before companion {action}."));
         }
         self.check_mcp_authorization(Some(authorization))?;
         self.profile_session.lock().unwrap_or_else(|p| p.into_inner())
-            .guard_request("companion_approve")?;
-        self.games.guard_request(&json!({"command":"companion_approve"}))
+            .guard_request(command)?;
+        self.games.guard_request(&json!({"command":command}))
     }
 
     #[cfg(test)]

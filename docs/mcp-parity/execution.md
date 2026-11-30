@@ -191,6 +191,19 @@ Use the original `operationId` to poll or cancel the MCP approval. Cancelling
 preserves the unpaired request until the pairing flow itself is cancelled or
 expires. Credentials are delivered through the native companion handshake.
 
+### External companion revocation
+
+Use the exact `companionId` and `snapshotToken` from
+`companion_inventory` to request `companion_revoke`. The desktop prompt
+identifies the saved installation and the number of assignments to remove.
+Approval binds the credential, assignments and affected sessions. A changed
+host snapshot or affected session makes the proposal stale.
+
+Poll or cancel with the original `operationId`. Cockpit rechecks requester
+authority at credential commit, then disarms and disconnects the affected
+sessions. Denial or staleness causes no disarm or disconnect. A committed
+revocation can report a cleanup diagnostic in its receipt.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

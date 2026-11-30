@@ -1,0 +1,110 @@
+use super::{approval::TargetEvidence, operation_ledger::Proposal, *};
+use crate::gateways::McpAuthorization;
+
+impl Tools {
+    pub(super) fn prepare_companion_pairing(
+        &self,
+        manager: &GatewayManager,
+        authorization: &McpAuthorization,
+        args: &Value,
+        client: &str,
+        operation: &str,
+    ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+        let action = ApprovalAction::CompanionPairing;
+        let signature = digest(&json!([action.tool(), args]));
+        if let Some(reply) =
+            self.with_ledger(|ledger| ledger.replay(client, operation, &signature))?
+        {
+            return Ok((reply, None));
+        }
+        let request_id = text(args, "requestId")?;
+        let companion_id = text(args, "companionId")?;
+        let plan = manager
+            .mcp_companion_pairing_preview(request_id, companion_id, authorization)
+            .map_err(|error| native_error(&error))?;
+        let mut prompt = format!(
+            "Reported name {}\nInstallation {}\nType {}",
+            safe_label(plan.name()),
+            safe_label(plan.companion_id()),
+            safe_label(plan.kind()),
+        );
+        if plan.replaces_credential() {
+            prompt
+                .push_str("\nReplaces the existing credential and disconnects that installation.");
+        }
+        self.submit_approval(
+            client,
+            operation,
+            signature,
+            action,
+            prompt,
+            Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: plan.request_id().to_owned(),
+                revision: plan.revision(),
+                expires: Instant::now() + plan.remaining().min(Duration::from_secs(120)),
+                evidence: TargetEvidence::CompanionPairing(plan),
+            },
+        )
+    }
+
+    pub(super) fn prepare_companion_revocation(
+        &self,
+        manager: &GatewayManager,
+        authorization: &McpAuthorization,
+        args: &Value,
+        client: &str,
+        operation: &str,
+    ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+        let action = ApprovalAction::CompanionRevocation;
+        let signature = digest(&json!([action.tool(), args]));
+        if let Some(reply) =
+            self.with_ledger(|ledger| ledger.replay(client, operation, &signature))?
+        {
+            return Ok((reply, None));
+        }
+        let plan = manager
+            .mcp_companion_revocation_preview(
+                text(args, "companionId")?,
+                text(args, "expectedHostToken")?,
+                authorization,
+            )
+            .map_err(|error| native_error(&error))?;
+        let prompt = format!(
+            "Saved name {}\nAssignments to remove {}",
+            safe_label(plan.name()),
+            plan.assignment_count()
+        );
+        self.submit_approval(
+            client,
+            operation,
+            signature,
+            action,
+            prompt,
+            Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: plan.companion_id().to_owned(),
+                revision: plan.revision(),
+                expires: Instant::now() + Duration::from_secs(120),
+                evidence: TargetEvidence::CompanionRevocation(plan),
+            },
+        )
+    }
+}
+
+fn safe_label(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_control()
+                || character.is_whitespace()
+                || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}'
+                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}

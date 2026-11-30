@@ -17,6 +17,9 @@ impl Runtime {
         if external && matches!(command, "companion_approve" | "companion_pair_approve" | "pair_approve") {
             return Err("MCP companion pairing requires desktop approval.".into());
         }
+        if external && command == "companion_revoke" {
+            return Err("MCP companion revocation requires desktop approval.".into());
+        }
         if command=="companion_game_capture" {
             return Err("Independent game companion capture is retired; edit the unified profile.".into());
         }
