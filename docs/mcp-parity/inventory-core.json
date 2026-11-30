@@ -203,11 +203,11 @@
     "workflow": "Choose/crop/reset game artwork", "status": "supported",
     "ui": "src/lib/GameArtworkPicker.svelte; GameBackgroundCropDialog.svelte; GameBackgroundSettings.svelte",
     "native": "game_artwork_list/preview; game_background_save",
-    "mcp": "game_artwork_list; game_artwork_preview; game_background_save",
+    "mcp": "game_artwork_list; game_artwork_preview; game_background_save; operation_status; operation_cancel",
     "input": "gameId and issued artworkId; bounded imageData/normalized crop or reset path:null", "output": "Cached thumbnail/full preview and saved background receipt",
-    "effect": "Preview is read only; explicit save persists image/crop", "guard": "Exact game artwork identity; bounded image and normalized 16:9 crop",
+    "effect": "Preview is read only; explicit save persists image/crop; reset removes the saved override", "guard": "Exact game artwork identity; bounded image and normalized 16:9 crop; desktop approval tied to the saved library revision for path:null",
     "lifecycle": "Full preview precedes alignment/save; cancellation leaves saved image",
-    "scenario": "Preview artwork, crop/save and reset; verify UI persisted background matches MCP receipt."
+    "scenario": "Save a crop while an older reset is pending and verify the stale approval cannot remove the new crop. Verify cancellation preserves the saved override and an approved reset replays its receipt."
   },
   {
     "workflow": "Launch game with matching profile and remembered choice", "status": "missing",

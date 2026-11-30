@@ -51,16 +51,29 @@ impl GamesRuntime {
         let prepared=self.prepare_metadata(request)?;self.commit_metadata(prepared)?;self.finish_metadata();Ok(())
     }
     pub(crate) fn prepare_metadata(&self,request:&Value)->Result<PreparedMetadata,String> {
-        self.prepare_metadata_at(request,false,false)
+        self.prepare_metadata_at(request,false,false,false)
     }
-    pub(crate) fn prepare_metadata_for_mcp(&self,request:&Value,approved_discovery:bool,approved_tag_removal:bool)->Result<PreparedMetadata,String> {
-        self.prepare_metadata_at(request,!approved_discovery,!approved_tag_removal)
+    pub(crate) fn prepare_metadata_for_mcp(&self,request:&Value,approved_discovery:bool,approved_tag_removal:bool,approved_artwork_reset:bool)->Result<PreparedMetadata,String> {
+        self.prepare_metadata_at(request,!approved_discovery,!approved_tag_removal,approved_artwork_reset)
     }
-    fn prepare_metadata_at(&self,request:&Value,require_discovery_approval:bool,require_tag_approval:bool)->Result<PreparedMetadata,String> {
+    pub(crate) fn artwork_reset_preview(&self,game_id:&str)->Result<(u64,String),String> {
+        if self.inner.closed.load(Ordering::Acquire) {return Err("The game metadata runtime has closed.".into());}
+        self.inner.guard_installation_metadata()?;
+        let settings=self.inner.settings.lock().unwrap_or_else(|p|p.into_inner());
+        let game=settings.saved.games.get(game_id).ok_or("Choose an existing game background.")?;
+        Ok((settings.saved.revision,game.name.clone()))
+    }
+    fn prepare_metadata_at(&self,request:&Value,require_discovery_approval:bool,require_tag_approval:bool,approved_artwork_reset:bool)->Result<PreparedMetadata,String> {
         if self.inner.closed.load(Ordering::Acquire) {return Err("The game metadata runtime has closed.".into());}
         if !request.is_object() || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {return Err("Invalid game metadata request.".into());}
         self.inner.guard_installation_metadata()?;
         let (captured,catalogue)={let settings=self.inner.settings.lock().unwrap_or_else(|p|p.into_inner());(settings.saved.clone(),settings.catalogue.clone())};
+        if request["command"]=="game_background_save" && request.get("path")==Some(&Value::Null) {
+            if approved_artwork_reset {
+                let expected=request["expectedRevision"].as_u64().ok_or("Provide the exact observed game library revision.")?;
+                if expected!=captured.revision {return Err("The game library changed after this artwork reset was approved. Refresh and retry.".into());}
+            }
+        }
         // Destructive MCP plans are rejected before staging or importing artwork.
         let discovery_plan=if request["command"]=="game_discovery_apply" {
             let review=self.inner.discovery.lock().unwrap_or_else(|p|p.into_inner()).clone();
@@ -149,7 +162,7 @@ impl GamesRuntime {
                 game.selected_installation=Some(id.into());
             }
             "game_background_save" => {
-                fields(request, &["gameId", "path", "positionX", "positionY", "imageData", "crop"])?;
+                fields(request, &["gameId", "path", "positionX", "positionY", "imageData", "crop", "expectedRevision"])?;
                 let id = request["gameId"]
                     .as_str()
                     .filter(|id| catalogue.iter().any(|game| game["id"] == *id))

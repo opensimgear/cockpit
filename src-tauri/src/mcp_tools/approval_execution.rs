@@ -34,6 +34,21 @@ impl Tools {
                     "games",
                 )
             }
+            TargetEvidence::GameArtworkReset => {
+                request["command"] = json!(ApprovalAction::GameArtworkReset.tool());
+                request["gameId"] = json!(proposal.target);
+                request["path"] = Value::Null;
+                let result = manager.mcp_approved_game_artwork_reset(request, authorization);
+                return match native_result(result, Some("games"))
+                    .and_then(|state| game_library::metadata_receipt(&state, &proposal.target))
+                {
+                    Ok(mut data) => {
+                        data["reset"] = json!(true);
+                        json!({"ok":true,"data":data})
+                    }
+                    Err(error) => error,
+                };
+            }
             TargetEvidence::GameIntegrationRemoval { plan, folder } => {
                 let request = integration_removal::integration_removal_request(
                     client,

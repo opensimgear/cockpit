@@ -19,7 +19,7 @@ MODULES = [f"games/library/{name}.rs" for name in ["mod", "steam", "epic", "batt
     "game_metadata_api.rs", "game_discovery_approval.rs", "game_discovery.rs", "games.rs",
     "game_context_runtime.rs", "games/integration/mod.rs", "games/integration/requests.rs",
     "games/integration/inspection.rs", "games/integration/provider_settings.rs",
-    "mcp_tools/game_library.rs", "profile_local_settings.rs"]
+    "mcp_tools/game_library.rs", "gateways/game_artwork_approval.rs", "profile_local_settings.rs"]
 TEST_FILTERS = ["game_library", "game_artwork", "game_discovery", "games::discovery_review", "games::metadata_api",
                 "game_installations", "local_settings", "games::tests", "game_context", "games::context_runtime",
                 "game_integration_setup", "discovery_apply", "game_get_state", "mcp_tools::game_library::tests", "game_metadata", "games::metadata_read",

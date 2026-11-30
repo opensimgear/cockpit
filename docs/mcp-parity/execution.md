@@ -285,6 +285,14 @@ result. `companion_usb_flash_cancel` can stop the worker during the boot wait.
 If the worker reports an uncertain write, inspect the device before approving
 another installation.
 
+### External game artwork reset
+
+The `path:null` form of `game_background_save` requests desktop approval.
+Supply the game ID and operation ID. The proposal binds the saved game library
+revision. If saved state changes while the proposal is pending, submit a fresh
+request. Use the original operation ID to poll or cancel. An approved reset
+removes the saved override so Cockpit can use the default background.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

@@ -55,6 +55,10 @@ pub(super) fn show(
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
         ),
+        ApprovalAction::GameArtworkReset => (
+            "Approve resetting game artwork?", "Reset artwork", "Keep artwork", "Game", "Library revision",
+            "Cockpit will remove the saved artwork override and use the game's default background.",
+        ),
         ApprovalAction::GameIntegrationRemove => (
             "Approve game integration removal?", "Remove integration", "Keep integration", "Game integration", "Library revision",
             "Cockpit will remove the saved provider settings. For DCS, it will also queue removal of Cockpit-managed integration files.",

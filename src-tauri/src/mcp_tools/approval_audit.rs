@@ -47,7 +47,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
         "mcp-credentials".into()
-    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
+    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameArtworkReset | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
         Uuid::parse_str(&proposal.target).ok()?.to_string()
@@ -73,6 +73,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
             ApprovalAction::CompanionFirmwareFlash, "companions", "Companion firmware installation",
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
+        TargetEvidence::GameArtworkReset => (ApprovalAction::GameArtworkReset, "games", "Game artwork reset"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),

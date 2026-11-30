@@ -238,7 +238,7 @@ impl Tools {
     }
 }
 
-fn metadata_receipt(data: &Value, game_id: &str) -> Result<Value, Value> {
+pub(super) fn metadata_receipt(data: &Value, game_id: &str) -> Result<Value, Value> {
     let catalogue = data["catalogue"].as_array().ok_or_else(|| {
         failure(
             "invalid_native_result",

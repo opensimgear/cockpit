@@ -52,6 +52,7 @@ mod companion_approvals;
 mod hid_recording_approval;
 mod usb_configuration_approval;
 mod can_configuration_approval;
+mod game_artwork_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -185,6 +186,11 @@ impl Tools {
         }
         if name == "companion_listener_save" {
             host_settings::validate_listener_arguments(args)?;
+        }
+        if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
+            && ["imageData", "crop", "positionX", "positionY"].iter().any(|key| args.get(key).is_some())
+        {
+            return Err(failure("invalid_arguments", "A game artwork reset accepts only the game ID and operation ID with path:null.", false));
         }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. }))
             && args.get("config").is_some()

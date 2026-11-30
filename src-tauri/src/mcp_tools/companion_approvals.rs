@@ -1,6 +1,12 @@
 use super::{approval::TargetEvidence, operation_ledger::Proposal, *};
 use crate::gateways::McpAuthorization;
 
+impl ApprovalAction {
+    pub(crate) fn is_companion_assignment(self) -> bool {
+        matches!(self, Self::CompanionAssign | Self::CompanionUnassign | Self::CompanionTakeover)
+    }
+}
+
 impl Tools {
     pub(super) fn prepare_companion_firmware_flash(
         &self,

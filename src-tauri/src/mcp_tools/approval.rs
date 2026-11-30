@@ -22,6 +22,7 @@ pub(crate) enum ApprovalAction {
     CompanionPrune,
     CompanionFirmwareFlash,
     GameRemove,
+    GameArtworkReset,
     GameIntegrationRemove,
     DiscoveryApply,
     TagDefinitions,
@@ -42,6 +43,7 @@ impl ApprovalAction {
             ("usb_module_config_change", Some("discard")) => Some(Self::UsbConfiguration { reset: false }),
             ("gateway_config_change", Some("reset")) => Some(Self::CanConfiguration { reset: true }),
             ("gateway_config_change", Some("discard")) => Some(Self::CanConfiguration { reset: false }),
+            ("game_background_save", _) if args.get("path") == Some(&Value::Null) => Some(Self::GameArtworkReset),
             _ => Self::from_tool(name),
         }
     }
@@ -80,10 +82,6 @@ impl ApprovalAction {
         matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention)
     }
 
-    pub(crate) fn is_companion_assignment(self) -> bool {
-        matches!(self, Self::CompanionAssign | Self::CompanionUnassign | Self::CompanionTakeover)
-    }
-
     pub(crate) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",
@@ -97,6 +95,7 @@ impl ApprovalAction {
             Self::CompanionPrune => "companion_prune",
             Self::CompanionFirmwareFlash => "companion_usb_flash",
             Self::GameRemove => "game_remove",
+            Self::GameArtworkReset => "game_background_save",
             Self::GameIntegrationRemove => "game_integration_remove",
             Self::DiscoveryApply => "game_discovery_apply",
             Self::TagDefinitions => "game_tag_definitions_save",
@@ -124,6 +123,7 @@ pub(super) enum TargetEvidence {
     CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
     CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
     Game,
+    GameArtworkReset,
     GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
@@ -200,6 +200,9 @@ impl Tools {
         if let ApprovalAction::CanConfiguration { reset } = action {
             return self.prepare_can_configuration_approval(manager, authorization, reset, args, client, operation);
         }
+        if matches!(action, ApprovalAction::GameArtworkReset) {
+            return self.prepare_game_artwork_reset(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::StorageRestart) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -247,7 +250,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener

@@ -607,6 +607,27 @@
     ]
   },
   {
+    "workflow": "Choose/crop/reset game artwork",
+    "tools": ["game_artwork_list", "game_artwork_preview", "game_background_save", "operation_status", "operation_cancel"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/game_artwork_approval_tests.rs",
+        "anchor": "game_artwork_reset_approval_binds_saved_revision_and_replays_receipt"
+      },
+      {
+        "path": "tests/ui/game-artwork-approval-native.mjs",
+        "anchor": "running Cockpit keeps saved artwork until a desktop decision"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/GameBackgroundSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={()=>save({command:'game_background_save',gameId:game.id,path:null})}"
+      }
+    ]
+  },
+  {
     "workflow": "Create, rename and duplicate profile",
     "tools": [
       "profile_duplicate"

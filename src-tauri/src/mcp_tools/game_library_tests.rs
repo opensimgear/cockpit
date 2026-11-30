@@ -149,7 +149,7 @@ fn artwork_tools_forward_exact_ids_and_save_bounded_replayable_receipts() {
     assert!(!is_mutation("game_artwork_preview"));
     assert!(is_mutation("game_background_save"));
     *backend.response.lock().unwrap() = json!({"ok":true,"state":{"games":{"catalogue":[{"id":"game-fixture","name":"Fixture","background":{"image":"large image bytes"}}]}}});
-    let args = json!({"operationId":"394545e5-b5b1-4ca7-8e44-80609e47972b","gameId":"game-fixture","path":null});
+    let args = json!({"operationId":"394545e5-b5b1-4ca7-8e44-80609e47972b","gameId":"game-fixture","positionX":10.0});
     let saved = tools.call("game_background_save", args.clone(), "writer");
     assert_eq!(saved["ok"], true, "{saved}");
     assert_eq!(saved["data"]["gameId"], "game-fixture");
@@ -159,6 +159,25 @@ fn artwork_tools_forward_exact_ids_and_save_bounded_replayable_receipts() {
     assert_eq!(backend.requests.lock().unwrap().len(), calls);
     assert_eq!(backend.requests.lock().unwrap()[1]["artworkId"], "a".repeat(64));
     assert!(backend.requests.lock().unwrap()[2].get("operationId").is_none());
+}
+
+#[test]
+fn game_artwork_reset_requires_desktop_approval() {
+    let (tools, backend) = fixture(json!({"ok":true,"state":{"games":{"catalogue":[
+        {"id":"game-fixture","name":"Fixture"}
+    ]}}}));
+    let mut args = json!({"operationId":"b28f686b-8ee8-4d3e-83af-0060361c584c",
+        "gameId":"game-fixture","path":null});
+    let result = tools.call("game_background_save", args.clone(), "writer");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    let mut mixed = args.clone();
+    mixed["positionX"] = json!(50);
+    let ambiguous = tools.call("game_background_save", mixed, "writer");
+    assert_eq!(ambiguous["error"]["code"], "invalid_arguments", "{ambiguous}");
+    args["confirmed"] = json!(true);
+    let forged = tools.call("game_background_save", args, "writer");
+    assert_eq!(forged["error"]["code"], "invalid_arguments", "{forged}");
+    assert!(backend.requests.lock().unwrap().is_empty());
 }
 
 #[test]
