@@ -58,7 +58,9 @@ test('the DCS example uses standard controls and broken inventory references can
   assert.equal(saved.desktopOutputs.find(item=>item.id==='dcs-keyboard').actions[0].action.downMs,65);
   const pointer=saved.desktopOutputs.find(item=>item.id==='partial-mouse');assert.equal(pointer.actions.length,2);assert.equal(pointer.actions.find(item=>item.portId==='pointer-x').action.speed,1400);assert.equal(pointer.actions.find(item=>item.portId==='pointer-y').action.speed,700);
   await page.evaluate(()=>{const editor=window.__blockStore.state.editor,document=structuredClone(editor.document),assignments=structuredClone(editor.assignments);document.name+=' checked';document.resources.push({id:'removed-controller',name:'Deleted controller',kind:'device',required:false,ports:[]});document.editor.positions.push({nodeId:'removed-controller',x:0,y:0});assignments.push({resourceId:'removed-controller',sourceId:'removed-native-controller',ports:[]});window.__blockStore.update(document,assignments);});
-  await expect(save).toBeDisabled();await expect(page.locator('[data-node-id=removed-controller]')).toContainText('Broken');
+  await expect(save).toBeDisabled();
+  const removedBlock=page.locator('[data-node-id=removed-controller]');
+  await expect(removedBlock.getByRole('img',{name:'Source removed from inventory',exact:true})).toBeVisible();
   await page.locator('[data-node-id=removed-controller] .block-heading').dispatchEvent('click');
   const inspector=page.getByRole('region',{name:'Block settings',exact:true});await expect(inspector).toContainText('Remove this block before saving');
   await expect(inspector.getByRole('region',{name:'Live inputs',exact:true})).toBeVisible();

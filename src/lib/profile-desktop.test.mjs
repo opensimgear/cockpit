@@ -14,7 +14,15 @@ const blank=()=>({...structuredClone(fixture),bindings:[],processingNodes:[],des
 test('desktop-only portable document roundtrips exact actions without joystick or local enablement',()=>{
  const document=parseProfileDocument(JSON.stringify(fixture));assert.deepEqual(JSON.parse(exportProfileDocument(document)),fixture);assert.equal(document.virtualOutputs.length,0);assert.equal(document.resources.length,0);
  assert.equal(profileDocumentError({...fixture,enabled:true}).length>0,true);assert.equal(profileDocumentError({...fixture,scope:{kind:'desktop-wide'}}).length>0,true);
- const nodes=canvasNodes(document,[],[]);assert.equal(nodes.find(node=>node.kind==='desktop').name,'Keyboard and mouse');assert.equal(graphPorts(document,'desktop').length,2);assert.equal(canvasMove(document,'desktop',{x:50,y:70}).editor.positions[0].nodeId,'desktop');
+ const nodes=canvasNodes(document,[],[]);
+ assert.equal(nodes.find(node=>node.kind==='desktop').name,'Keyboard and mouse');
+ const ports=graphPorts(document,'desktop');
+ assert.equal(ports.length,105);
+ assert.equal(new Set(ports.map(port=>port.id)).size,105);
+ assert.equal(ports.find(port=>port.id==='hold').contract.delivery,'state');
+ assert.equal(ports.find(port=>port.id==='tap').contract.delivery,'event');
+ assert.equal(document.desktopOutputs[0].ports.length,2);
+ assert.equal(canvasMove(document,'desktop',{x:50,y:70}).editor.positions[0].nodeId,'desktop');
 });
 test('desktop presets keep exact action contracts and every conversion visible',()=>{
  for(const[kind]of DESKTOP_PRESETS){const preset=desktopPreset(kind,'desktop');let graph=graphSetDesktop({document:blank(),assignments:[]},preset.output);for(const node of preset.nodes){assert.equal(processingNodeError(node),'',`${kind}: ${node.id}`);graph=graphSetProcessing(graph,node);}for(const route of preset.routes)graph=graphConnect(graph,route.from,route.to);assert.equal(profileDocumentError(graph.document),'');assert.equal(graph.document.virtualOutputs.length,0);assert.equal(graph.document.desktopOutputs.length,1);for(const definition of preset.output.actions)assert.deepEqual(preset.output.ports.find(port=>port.id===definition.portId).contract,desktopActionContract(definition.action));

@@ -82,7 +82,9 @@ class ComponentPublication(unittest.TestCase):
         self.notes = self.root / "notes.md"
         self.notes.write_text("## 1.2.3\n\nRelease changes.\n", encoding="utf-8")
         self.github = FakeGitHub(self.root / "github", self.notes.read_text(encoding="utf-8"))
-        self.environment = patch.dict(os.environ, {"GITHUB_SHA": SOURCE})
+        # Replacing the mapping avoids clearing/restoring the process environment:
+        # Windows drops empty values, which can corrupt inherited Git config.
+        self.environment = patch.object(publisher.os, "environ", {**os.environ, "GITHUB_SHA": SOURCE})
         self.environment.start()
         self.addCleanup(self.environment.stop)
         self.commands = patch.object(publisher.subprocess, "run", side_effect=self.github.run)

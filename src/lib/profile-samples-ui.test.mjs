@@ -22,6 +22,35 @@ test('virtual preview subscribes only for exact applied owner and loss clears li
  h.samples.send(h.sampleObservers[1],{status:'lost',error:'gap'});assert.equal(h.handlers.mode,'unavailable');assert.equal(h.handlers.controls()[0].value,null);
  h.runtime.send({status:'ready',value:{profileSession:applied(false)}});assert.equal(target.stopped,true);assert.equal(h.handlers.mode,'preview');cleanup();assert.equal(h.events.size,0);
 });
+
+test('virtual controls show the declared fallback layout until the exact saved revision supplies samples', async () => {
+ const h = await harness();
+ const values = () => Array.from(h.handlers.controls(), control => [control.capability.id, control.value?.normalized ?? null]);
+ const preview = [['steer', 12], ['view', null], ['fire', 0]];
+ assert.deepEqual(values(), preview);
+
+ const stop = h.handlers.mount();
+ const runtime = applied(true);
+ h.runtime.send({status:'ready',value:{profileSession:{...runtime,appliedSnapshot:{...runtime.appliedSnapshot,revision:3}}}});
+ assert.equal(h.sampleObservers.length, 0);
+ assert.deepEqual(values(), preview);
+
+ h.runtime.send({status:'ready',value:{profileSession:runtime}});
+ const samples = sample('steer');
+ const axis = samples.ports[0];
+ for (const [portId, schema, fallback, value] of [['view', {type:'integer',min:-1,max:7,unit:null}, -1, 2], ['fire', {type:'boolean'}, false, true]]) {
+  samples.ports.push({...axis,endpoint:{...axis.endpoint,portId},contract:{...axis.contract,schema,fallback},sample:{status:'known',value:{kind:'scalar',value}}});
+ }
+ const observer = h.sampleObservers[0];
+ h.samples.send(observer,{status:'ready',value:samples});
+ assert.deepEqual(values(), [['steer', -123], ['view', 2], ['fire', 1]]);
+
+ h.runtime.send({status:'ready',value:{profileSession:{...runtime,owner:{...owner,profileRevision:3}}}});
+ assert.equal(observer.stopped, true);
+ observer.listener({status:'ready',value:samples});
+ assert.deepEqual(values(), preview);
+ stop();
+});
 test('visibility and inactive lifecycle detach streams and a visible return needs fresh runtime data',async()=>{
  const h=await harness(),cleanup=h.handlers.mount();h.runtime.send({status:'ready',value:{profileSession:applied(true)}});const first=h.sampleObservers[0];
  h.document.hidden=true;h.events.get('visibilitychange')();assert.equal(first.stopped,true);assert.equal(h.handlers.mode,'preview');

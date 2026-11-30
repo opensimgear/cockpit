@@ -64,6 +64,7 @@
   {
     "workflow": "Author profile resources, routes, processing and vehicle tabs",
     "tools": [
+      "profile_get",
       "profile_prepare_changes",
       "compilation_inspect",
       "profile_save_prepared"
@@ -72,14 +73,44 @@
       {
         "path": "tests/ui/mcp-software-scenarios.mjs",
         "anchor": "export async function softwareScenarios"
-      }
+      },
+      {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"axis range and neutral edits are bounded and keep the same logical input"},
+      {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"count growth uses the existing graph layout mutation and protects connected inputs on shrink"},
+      {"path":"src/lib/profile-signal-lanes-ui.test.mjs","anchor":"transform chips delete only with middle-click and never expose a hover delete button"},
+      {"path":"tests/ui/profile-control-connections-native.mjs","anchor":"control connection badges expose labeled routes without actuating controls or saving"},
+      {"path":"tests/ui/profile-key-transforms-native.mjs","anchor":"keyboard behavior belongs to independent editable transforms in the running cockpit overview"},
+      {"path":"tests/ui/desktop-output-native.mjs","anchor":"running native Cockpit authors and roundtrips a desktop endpoint without output activation"},
+      {"path":"src-tauri/src/mcp_tools/authoring.rs","anchor":"typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics"}
     ],
     "actions": [
       {
         "path": "src/lib/ProfileProcessingEditor.svelte",
         "kind": "ui",
         "anchor": "onchange={event=>field('clamp',event.currentTarget.checked)}"
-      }
+      },
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onblur={()=>{focused=false;leave();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onclick={event=>{event.stopPropagation();void show();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onclick={event=>event.stopPropagation()}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onfocus={()=>{focused=true;void show();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onkeydown={escape}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onpointerdown={event=>event.stopPropagation()}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onpointerenter={()=>{hovered=true;void show();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onpointerenter={()=>{popupHovered=true;clearHide();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onpointerleave={()=>{hovered=false;leave();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"onpointerleave={()=>{popupHovered=false;leave();}}"},
+      {"path":"src/lib/profile-inspector/ControlConnectionBadge.svelte","kind":"ui","anchor":"ontoggle={event=>{if(event.newState==='closed')hide();}}"},
+      {"path":"src/lib/ProfileDesktopEditor.svelte","kind":"ui","anchor":"onchange={event=>numeric('delayMs',event.currentTarget)}"},
+      {"path":"src/lib/ProfileDesktopEditor.svelte","kind":"ui","anchor":"onchange={event=>numeric('intervalMs',event.currentTarget)}"},
+      {"path":"src/lib/ProfileProcessingEditor.svelte","kind":"ui","anchor":"onchange={event=>ruleField('edge',event.currentTarget.value)}"},
+      {"path":"src/lib/ProfileProcessingEditor.svelte","kind":"ui","anchor":"oninput={event=>ruleField('frequencyHz',event.currentTarget.value.trim()?Number(event.currentTarget.value):NaN)}"},
+      {"path":"src/lib/ProfileSignalLanes.svelte","kind":"ui","anchor":"onauxclick={event=>deleteOnMiddleClick(event,id,lane.id)}"},
+      {"path":"src/lib/ProfileSignalLanes.svelte","kind":"ui","anchor":"onpointerdown={middlePress}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onchange={event => axis(index, 'fallback', event.currentTarget)}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onchange={event => axis(index, 'range', event.currentTarget)}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onchange={event => resize(kind.key, event.currentTarget)}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onchange={event => update({ name: event.currentTarget.value })}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onchange={event => update({ required: event.currentTarget.checked })}"},
+      {"path":"src/lib/ProfileVirtualEditor.svelte","kind":"ui","anchor":"onclick={remove}"}
     ]
   },
   {
@@ -418,6 +449,39 @@
         "path": "src/lib/gateway.ts",
         "kind": "transport",
         "anchor": "controller_vjoy_debug_close"
+      }
+    ]
+  },
+  {
+    "workflow": "Create, rename and duplicate profile",
+    "tools": [
+      "profile_duplicate"
+    ],
+    "proposedTools": [
+      {
+        "name": "profile_editor_begin",
+        "input": "Operation & {binding:'independent'|'visible-editor',source:{kind:'copy',profileId:Uuid,expectedRevision:Revision},expectedEditor:{sessionId:Uuid,revision:Revision}|null,replace?:{sessionId:Uuid,revision:Revision}}; see core-contracts.md",
+        "output": "New editor session/document identity, baseRevision:null, empty local assignments, saved:false, applied:false",
+        "effect": "Begin an unsaved copy without consuming a durable library slot or applying outputs",
+        "guard": "Authenticated client ownership, exact source revision, dirty-editor replacement identity and bounded editor capacity",
+        "lifecycle": "Proposed only; begin/abandon/save visible-editor parity remains partial. Session idle expiry is 30 minutes; durable profile_duplicate is a separate existing behavior."
+      }
+    ],
+    "tests": [
+      {
+        "path": "src/lib/profile-editor.test.mjs",
+        "anchor": "duplicate drafts choose the first available copy name and retain the 80 character limit"
+      },
+      {
+        "path": "src/lib/profile-workspace-ui.test.mjs",
+        "anchor": "copy editor preserves mixed graph/layout without standalone transform blocks and leaves machine resources unassigned"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/ProfilesPanel.svelte",
+        "kind": "ui",
+        "anchor": "onclick={duplicate}"
       }
     ]
   }

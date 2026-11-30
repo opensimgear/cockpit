@@ -123,6 +123,10 @@ test('App child imports follow only the current test stubs', t => {
   write('src/mixed.test.mjs', `async function component(name) { for (const match of code.matchAll(/from/g)) await component(match[1]); } const app = readFile(new URL('./App.svelte', import.meta.url)); compile(app); function require(name) { if (name.endsWith('.svelte')) return { default() {} }; }`);
   const mixed = plugin._private.sourceClosure(fixture, ['src/mixed.test.mjs']);
   assert.ok(mixed.includes('src/lib/Child.svelte'), 'a generic stub elsewhere in the test cannot hide recursive real children');
+  write('src/normalized.test.mjs', `async function component(name) { for (const match of code.matchAll(/from/g)) await component(libModuleName(match[1], filename)); } const app = readFile(new URL('./App.svelte', import.meta.url)); compile(app); function require(name) { if (name.endsWith('.svelte')) return { default() {} }; }`);
+  const normalized = plugin._private.sourceClosure(fixture, ['src/normalized.test.mjs']);
+  assert.ok(normalized.includes('src/lib/Child.svelte'), 'normalizing a recursive component path must preserve real child inputs');
+  assert.ok(normalized.includes('src/lib/child-state.ts'));
 });
 
 test('closure includes cwd reads and unresolved import candidates for added or deleted files', t => {

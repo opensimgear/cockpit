@@ -10,6 +10,7 @@ import * as svelte from 'svelte';
 import { loadModules, libModuleName } from './test-module-loader.mjs';
 
 const modules = await loadModules(['./profile-canvas/device-identity','./profile-palette','./profile-control-connections','./profile-overview-routing','./profile-editor', './profile-canvas', './profile-diagram', './profile-processing', './profile-port-browser','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview']);
+const {PROFILE_BLOCK_WIDTH,PROFILE_BLOCK_HEIGHT}=modules.get('./profile-editor');
 const plain = value => JSON.parse(JSON.stringify(value));
 const port = (id, direction, name = id) => ({ id, direction, name, contract: { delivery: 'state', schema: { type: 'boolean' }, freshnessMs: 1000, fallback: null } });
 const resource = (id, ports = []) => ({ id, name: id, kind: 'device', required: false, ports });
@@ -190,9 +191,9 @@ test('selecting blocks focuses the unobscured left canvas and deselection restor
   for(const readOnly of [false,true]){
     const h=harness({readOnly}),overview={x:77,y:-33,zoom:.42};h.handlers.setView(overview);h.handlers.setInspector({offsetWidth:400});
     h.handlers.choose('source');h.handlers.syncSelectionFocus();let focused=plain(h.handlers.state.view);
-    assert.ok(Math.abs(focused.x+(20+144)*focused.zoom-300)<1e-8);assert.ok(Math.abs(focused.y+(40+94)*focused.zoom-400)<1e-8);assert.ok(Math.abs(288*focused.zoom-300)<1e-8);
+    assert.ok(Math.abs(focused.x+(20+PROFILE_BLOCK_WIDTH/2)*focused.zoom-300)<1e-8);assert.ok(Math.abs(focused.y+(40+PROFILE_BLOCK_HEIGHT/2)*focused.zoom-400)<1e-8);assert.ok(Math.abs(PROFILE_BLOCK_WIDTH*focused.zoom-300)<1e-8);
     assert.deepEqual(plain(h.handlers.state.selectionView),overview);
-    h.handlers.choose('target');h.handlers.syncSelectionFocus();focused=plain(h.handlers.state.view);assert.ok(Math.abs(focused.x+(400+144)*focused.zoom-300)<1e-8);assert.deepEqual(plain(h.handlers.state.selectionView),overview);
+    h.handlers.choose('target');h.handlers.syncSelectionFocus();focused=plain(h.handlers.state.view);assert.ok(Math.abs(focused.x+(400+PROFILE_BLOCK_WIDTH/2)*focused.zoom-300)<1e-8);assert.deepEqual(plain(h.handlers.state.selectionView),overview);
     const manual={x:200,y:80,zoom:1.3};h.handlers.setView(manual);h.handlers.syncSelectionFocus();assert.deepEqual(plain(h.handlers.state.view),manual,'The same selection must not recenter after a view or property change.');
     h.handlers.setSelection('');h.handlers.syncSelectionFocus();assert.deepEqual(plain(h.handlers.state.view),overview);assert.equal(h.handlers.state.selectionView,null);assert.equal(h.handlers.state.focusedSelectionId,'');assert.deepEqual(h.edits,[]);assert.deepEqual(plain(h.document),h.before);
   }
@@ -282,7 +283,7 @@ test('blocks show discovered input and output counts while loading/error handles
   const waiting = harness({ discoveryBusy: ['empty'] });
   assert.ok(waiting.body.includes('Discovering inputs and outputs'));assert.doesNotMatch(button(waiting.body, 'data-connection-target', 'empty'), /\sdisabled(?:\s|>|=)/);
   const failed = harness({ discoveryErrors: { empty: 'Provider unavailable' } });
-  assert.ok(failed.body.includes('Port discovery failed'));assert.doesNotMatch(button(failed.body, 'data-connection-source', 'empty'), /\sdisabled(?:\s|>|=)/, 'Failed discovery must allow opening its retry UI.');
+  assert.match(failed.body,/role="img" aria-label="Provider unavailable"/);assert.doesNotMatch(button(failed.body, 'data-connection-source', 'empty'), /\sdisabled(?:\s|>|=)/, 'Failed discovery must allow opening its retry UI.');
   const locked = harness({ readOnly: true, discoveredPorts });
   for (const id of ['source', 'target', 'empty']) for (const attribute of ['data-connection-source', 'data-connection-target']) assert.match(button(locked.body, attribute, id), /\sdisabled(?:\s|>|=)/);
   locked.handlers.beginWire(pointer(), 'source', 'output');locked.handlers.wireClick(click(0), 'source', 'output');
@@ -422,7 +423,7 @@ test('horizontal and vertical segment gestures preview without edits, keep endpo
 
 test('segment cancellation, lost capture, insignificant movement and blocked moves never create history',()=>{
   for(const cancel of ['pointer','escape','capture','undo','tiny','blocked']){
-    const document=orthogonalDocument();if(cancel==='blocked'){const obstacle=document.editor.positions.find(position=>position.nodeId==='empty');obstacle.x=310;obstacle.y=260;}
+    const document=orthogonalDocument();if(cancel==='blocked'){const baseline=harness({document,selectedEdgeId:'route'},'orthogonal').handlers.state.routes[0];const obstacle=document.editor.positions.find(position=>position.nodeId==='empty');obstacle.x=310;obstacle.y=baseline.points[0].y+50;}
     const h=harness({document,selectedEdgeId:'route',undo(){}},'orthogonal');h.handlers.beginSegment(pointer(500,300),'route',0);
     h.handlers.move(pointer(500,cancel==='tiny'?302:cancel==='blocked'?370:335));
     if(cancel==='pointer')h.handlers.finish(pointer(500,335),true);

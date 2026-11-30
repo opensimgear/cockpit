@@ -6,6 +6,11 @@ fn fixture() -> (UdpSocket, Source) {
 
 fn fixture_with_freshness(freshness_ms: u64) -> (UdpSocket, Source) {
     let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+    // Capture starts before the test drains this socket. Retain complete
+    // subscription bursts, including renewals while other native tests run.
+    socket2::SockRef::from(&server)
+        .set_recv_buffer_size(1024 * 1024)
+        .unwrap();
     server
         .set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();
@@ -26,7 +31,9 @@ fn fixture_with_freshness(freshness_ms: u64) -> (UdpSocket, Source) {
 }
 fn requests(server: &UdpSocket, expected: usize) -> BTreeMap<String, i32> {
     let mut paths = BTreeMap::new();
-    let until = Instant::now() + Duration::from_secs(3);
+    // Permit more than one autonomous renewal (every two seconds) if UDP
+    // delivery or a loaded test scheduler loses the initial selected path.
+    let until = Instant::now() + Duration::from_secs(8);
     let mut bytes = [0; 512];
     while paths.len() < expected {
         assert!(

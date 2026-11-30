@@ -204,8 +204,9 @@ test('named transform ports retain distinct row anchors while compact obstacles 
   const bindings=[{id:'value',from:{nodeId:'source',portId:'out'},to:{nodeId:'gate',portId:'value'}},{id:'enabled',from:{nodeId:'source',portId:'out'},to:{nodeId:'gate',portId:'enabled'}},{id:'result',from:{nodeId:'gate',portId:'result'},to:{nodeId:'sink',portId:'in'}}];
   const routes=verifyRoutes([{id:'source',position:{x:0,y:0}},gate,{id:'sink',position:{x:900,y:0}}],bindings);
   assert.notEqual(routes[0].points.at(-1).y,routes[1].points.at(-1).y);assert.deepEqual(plain(routes[2].points[0]),{x:664,y:172});
-  const unobstructed=verifyRoutes([{id:'source',position:{x:0,y:100}},{id:'small-transform',position:{x:430,y:100},width:224,height:114},{id:'sink',position:{x:860,y:100}}],[edge('source','sink')]);
-  assert.ok(unobstructed[0].points.every(point=>point.y===268),'A route may pass beneath the compact transform without an obsolete full-card obstacle');
+  const endpointHeight=160;
+  const unobstructed=verifyRoutes([{id:'source',position:{x:0,y:100},height:endpointHeight},{id:'small-transform',position:{x:430,y:100},width:224,height:114},{id:'sink',position:{x:860,y:100},height:endpointHeight}],[edge('source','sink')]);
+  assert.ok(unobstructed[0].points.every(point=>point.y===100+endpointHeight-20),'A route may pass beneath the compact transform without an obsolete full-card obstacle');
 });
 
 test('Feature Lab geometry preserves every route and block clearance in both styles',async()=>{
@@ -307,18 +308,19 @@ test('coordinated Feature Lab routing reduces crossings and shared tracks agains
 });
 
 test('incremental routing repairs moved obstacles and preserves unrelated route geometry',()=>{
+  const obstacleY=height-40;
   const nodes=[{id:'upper-source',position:{x:0,y:0}},{id:'upper-target',position:{x:1000,y:0}},{id:'lower-source',position:{x:0,y:900}},{id:'lower-target',position:{x:1000,y:900}},{id:'obstacle',position:{x:500,y:400},width:100,height:100}];
   const bindings=[edge('upper-source','upper-target'),edge('lower-source','lower-target')];
   for(const style of ['smooth','orthogonal']){
     const router=createDiagramRouter(),initial=router(nodes,bindings,width,height,{style});
-    const moved=nodes.map(node=>node.id==='obstacle'?{...node,position:{x:500,y:120}}:node),updated=router(moved,bindings,width,height,{style});
+    const moved=nodes.map(node=>node.id==='obstacle'?{...node,position:{x:500,y:obstacleY}}:node),updated=router(moved,bindings,width,height,{style});
     assert.equal(updated.length,2);assert.notEqual(updated[0].path,initial[0].path,'A wire intersected by the moved obstacle is repaired');
     assert.strictEqual(updated[1].points,initial[1].points,'An unrelated chain retains the exact same geometry');
     assert.equal(updated[1].path,initial[1].path);
     assert.strictEqual(router(nodes,bindings,width,height,{style}),initial,'Undo returns the original complete route snapshot');
     for(const route of updated)for(let index=1;index<route.points.length;index++){
       const a=route.points[index-1],b=route.points[index];
-      assert.ok(!(a.x===b.x?a.x>500&&a.x<600&&Math.max(a.y,b.y)>120&&Math.min(a.y,b.y)<220:a.y>120&&a.y<220&&Math.max(a.x,b.x)>500&&Math.min(a.x,b.x)<600));
+      assert.ok(!(a.x===b.x?a.x>500&&a.x<600&&Math.max(a.y,b.y)>obstacleY&&Math.min(a.y,b.y)<obstacleY+100:a.y>obstacleY&&a.y<obstacleY+100&&Math.max(a.x,b.x)>500&&Math.min(a.x,b.x)<600));
     }
   }
 });
@@ -442,14 +444,15 @@ test('generated ELK corridors remain automatic and use both minimal arrow styles
 });
 
 test('a newly obstructed generated corridor repairs itself and returns when clear',()=>{
+  const obstacleY=height-40;
   const binding=edge('source','target'),nodes=[{id:'source',position:{x:0,y:0}},{id:'target',position:{x:900,y:0}},{id:'obstacle',position:{x:500,y:400},width:100,height:100}],router=createDiagramRouter();
   const points=[{x:width,y:height-20},{x:900,y:height-20}],wireRoutes=[{bindingId:binding.id,points,automatic:true}];
   const initial=router(nodes,[binding],width,height,{wireRoutes})[0];assert.equal(initial.manual,false);
-  const moved=nodes.map(node=>node.id==='obstacle'?{...node,position:{x:500,y:120}}:node);
+  const moved=nodes.map(node=>node.id==='obstacle'?{...node,position:{x:500,y:obstacleY}}:node);
   const blocked=router(moved,[binding],width,height,{wireRoutes})[0];
   assert.equal(blocked.manual,false);assert.equal(blocked.customBlocked,true);assert.notEqual(blocked.path,initial.path);
   for(const curve of cubics(blocked.path))for(let step=0;step<=100;step++){
-    const point=sample(curve,step/100);assert.ok(!(point.x>500&&point.x<600&&point.y>120&&point.y<220));
+    const point=sample(curve,step/100);assert.ok(!(point.x>500&&point.x<600&&point.y>obstacleY&&point.y<obstacleY+100));
   }
   const clear=router(nodes,[binding],width,height,{wireRoutes})[0];
   assert.equal(clear.manual,false);assert.equal(clear.customBlocked,false);assert.deepEqual(plain(clear.points),points);

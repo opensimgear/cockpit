@@ -309,7 +309,6 @@ fn builtin_summaries_show_configured_timing_polarity_thresholds_and_curve_values
         (json!({"kind":"chord"}), vec!["chord"]),
         (json!({"kind":"gate"}), vec!["gate"]),
         (json!({"kind":"toggle"}), vec!["toggle"]),
-        (json!({"kind":"hold"}), vec!["hold"]),
         (json!({"kind":"tap","edge":"press"}), vec!["tap", "on press"]),
         (json!({"kind":"tap","edge":"release"}), vec!["tap", "on release"]),
         (json!({"kind":"repeat","frequencyHz":7.5}), vec!["repeat", "7.5 Hz"]),

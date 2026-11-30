@@ -1,0 +1,62 @@
+# Profile action registrations
+
+The post-baseline profile handlers are registered under the existing authoring
+and copy workflows in `contracts.json`. The baseline and discovery rules are
+unchanged. Registration records existing support and acknowledged gaps; it
+does not upgrade either partial workflow to supported.
+
+## Typed authoring behavior
+
+`src-tauri/src/mcp_tools/authoring.rs` accepts a full typed document or its
+strict `Edit` union through `profile_prepare_changes`. Inspect the compilation
+with `compilation_inspect`, then persist with `profile_save_prepared`.
+Preparation does not save or apply, and prepared save does not replace the
+visible editor's working copy or apply its active run.
+
+| UI handlers | Existing typed edit and behavior | Existing evidence |
+| --- | --- | --- |
+| Desktop repeat delay and interval | `replace_desktop_outputs` carries the complete `DesktopOutput` array with `DesktopAction::Repeat` delayMs/intervalMs; preserve stable port identity and action bounds. | `tests/ui/desktop-output-native.mjs` authors a repeat delay and checks native saved readback. |
+| Processing tap edge and repeat frequency | `upsert_processing_node` carries the complete typed builtin operation rule, including edge/frequencyHz and matching input/output contracts. | `tests/ui/profile-key-transforms-native.mjs` edits tap edge and repeat frequency, copies the transform and checks saved values. |
+| Virtual label, required, counts, axis range/fallback and remove | `replace_virtual_outputs` carries the complete output array, including layout and exact derived ports; omit the selected output to remove it. Include binding edits when removing connected controls. | `src/lib/profile-virtual-layout-editor-ui.test.mjs` checks IDs, count bounds, axis bounds and connected-input protection; `src/lib/profile-graph.test.mjs` checks exact typed virtual port contracts. |
+| Transform middle-click deletion | `remove_processing_node` plus `remove_binding`/`upsert_binding` edits represents the resulting rewired graph; a full typed document replacement can express the same result. It is an authoring mutation, even though the gesture is UI-specific. | `src/lib/profile-signal-lanes-ui.test.mjs` checks left/right clicks do nothing, middle-click forwards the exact transform/lane, propagation is contained, and read-only prevents deletion. |
+
+`tests/ui/mcp-software-scenarios.mjs#softwareScenarios` supplies actual MCP
+prepare/save/readback, compiler agreement and competing-writer evidence for
+the common authoring transport. It exercises a Boolean graph, not every
+desktop, virtual or timing variant. The focused UI tests above provide the
+variant evidence; their presence must not be read as direct MCP coverage of
+each variant. `authoring.rs#typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics`
+checks strict edits and retained diagnostics rather than silently repairing
+every removed-node binding.
+
+## Presentation and gestures
+
+All eleven distinct `ControlConnectionBadge.svelte` anchors only open, close,
+position or retain a tooltip, or stop pointer/click propagation. They do not
+change routes, save a document, activate a profile or invoke a control.
+`onpointerdown={middlePress}` likewise suppresses browser behavior; deletion
+occurs separately through `onauxclick` as mapped above. No new MCP tooltip or
+pointer-gesture tool is needed. The underlying saved endpoint graph is
+available through `profile_get`; unsaved changes retain the documented
+visible-editor lifecycle gap.
+
+`tests/ui/profile-control-connections-native.mjs` verifies actual tooltip
+labels, focus/Enter/Escape, hover retention, viewport bounds and immediate
+route-update recomputation without saving or actuating controls.
+`src/lib/profile-control-connections.test.mjs` independently checks endpoint
+labels, fan-out, converging paths and offline controls without graph mutation.
+
+## Duplicate remains partial
+
+`ProfilesPanel.svelte#duplicate` calls `ProfileEditorStore.beginCopy`, creating
+a local unsaved copy with cleared assignments. Existing `profile_duplicate`
+persists immediately, so it does not implement that lifecycle. The registered
+`profile_editor_begin` proposal repeats the bounded typed copy contract from
+`core-contracts.md`; it remains absent and unimplemented.
+
+`src/lib/profile-editor.test.mjs` checks available copy names, new draft base
+revision, cleared assignments and unchanged saved-library size.
+`src/lib/profile-workspace-ui.test.mjs` checks the mixed copied graph and
+unassigned machine resources. These are evidence of the current UI behavior
+and the remaining difference, not tests of an implemented editor-session MCP
+tool. No assistant implementation or additional scope is introduced here.

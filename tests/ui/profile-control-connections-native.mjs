@@ -60,7 +60,11 @@ test('control connection badges expose labeled routes without actuating controls
   await select('keys');await inspect('keys','key-4',['Connected from','Test signals','Button 2']);await expect(badge('keys','key-5')).toHaveCount(0);await page.screenshot({path:resolve(artifacts,'keyboard-badges.png')});
   await select('mouse');await inspect('mouse','pointer-x',['Offline stick','Axis 1']);
   await select('stick');await inspect('stick','button-1',['Flight output','Button 1']);await inspect('stick','axis-1',['Mouse','Pointer X']);await page.screenshot({path:resolve(artifacts,'physical-badges.png')});
-  await select('panel');await page.locator('.ports-section > summary').click();const outputs=page.getByRole('button',{name:/Outputs \(/});if(await outputs.getAttribute('aria-expanded')==='false')await outputs.click();await inspect('panel','switch',['Flight output','Button 2']);
+  await select('panel');
+  await expect(page.getByRole('region',{name:'Companion outputs',exact:true})).toContainText('Panel switch');
+  await inspect('panel','switch',['Flight output','Button 2']);
+  await expect(page.getByRole('region',{name:'Companion inputs',exact:true})).toContainText('Landing lamp');
+  await inspect('panel','lamp',['Connected from','Test signals','Button 3']);
   // Route edits recompute the same mounted badge immediately without a save.
   await select('keys');await page.evaluate(()=>{const store=window.__connectionStore,editor=store.state.editor,document=structuredClone(editor.document);document.bindings=document.bindings.filter(binding=>binding.to.nodeId!=='keys');store.update(document,structuredClone(editor.assignments));});await expect(badge('keys','key-4')).toHaveCount(0);
   await page.evaluate(async runtime=>{

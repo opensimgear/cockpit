@@ -111,7 +111,7 @@ function sourceClosure(root, testFiles) {
     const exactStubs = new Set(exactStubMatches.map(match => match[2]));
     // A test with a recursive component loader can also contain a separate stubbed
     // harness. A file-wide suffix stub cannot prove which loader reads each child.
-    const recursivelyLoadsComponents = /\b(?:component|load)\s*\(\s*match\[1\]\s*\)/.test(testSource);
+    const recursivelyLoadsComponents = /\b(?:component|load)\s*\(\s*(?:libModuleName\s*\(\s*)?match\[1\]\s*[,)]/.test(testSource);
     const suffixStubs = recursivelyLoadsComponents ? [] : [...testSource.matchAll(/if\s*\(\s*(?:name|request|specifier)\.endsWith\s*\(\s*(['"])([^'"\r\n]+)\1\s*\)\s*\)\s*return\s*\{/g)].map(match => match[2]);
     const directLoads = new Set();
     for (const block of testSource.matchAll(/loadModules\s*\(\s*\[([\s\S]*?)\]\s*\)/g)) {

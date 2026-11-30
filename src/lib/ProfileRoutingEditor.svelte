@@ -370,8 +370,8 @@
       {#if node.resource?.kind==='companion'}<ProfileCompanionEditor {graph} {inventory} resourceId={node.id} readOnly={readOnly} {active} client={companionDiscovery} {change}/>{/if}
       {#if physicalController}
         {@const controllerResource=assignmentSource?assignmentResources.find(item=>item.id===assignmentSource):node.observation}
-        {@const controllerAssignment=node.assignment?.sourceId===controllerResource?.id?node.assignment:undefined}
-        <ProfileControllerInputs nodeId={controllerAssignment?node.id:''} resource={controllerResource} ports={assignmentPage&&assignmentPage.resource.id===controllerResource?.id?assignmentPage.ports.map(port=>port.descriptor):discoveries[controllerResource?.id??'']?.details?.ports.map(port=>port.descriptor)??node.resource?.ports??[]} assignment={controllerAssignment} {active}/>
+        {@const showingDraftControls=!assignmentSource||node.assignment?.sourceId===assignmentSource}
+        <ProfileControllerInputs nodeId={showingDraftControls?node.id:''} resource={controllerResource} ports={assignmentPage&&assignmentPage.resource.id===controllerResource?.id?assignmentPage.ports.map(port=>port.descriptor):discoveries[controllerResource?.id??'']?.details?.ports.map(port=>port.descriptor)??node.resource?.ports??[]} assignment={showingDraftControls?node.assignment:undefined} {active}/>
       {/if}
       {#if node.resource?.kind==='game'}
         {@const catalogueSource=catalogueSources.get(node.id)}
