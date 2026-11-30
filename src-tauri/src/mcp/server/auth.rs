@@ -1,6 +1,33 @@
 use super::*;
 
 impl Server {
+    pub(super) fn check_admin_deadline(expires: Option<std::time::Instant>) -> Result<(), String> {
+        if expires.is_some_and(|expires| std::time::Instant::now() >= expires) {
+            return Err("MCP approval expired before settings commit.".into());
+        }
+        Ok(())
+    }
+    pub(super) fn check_admin_approval(
+        &self,
+        state: &State,
+        approval: Option<(&Principal, std::time::Instant)>,
+    ) -> Result<(), String> {
+        let Some((principal, expires)) = approval else { return Ok(()); };
+        Self::check_admin_deadline(Some(expires))?;
+        let authorized = !state.closed
+            && state.store.settings.enabled
+            && state.listener.as_ref().is_some_and(|listener| listener.generation == principal.generation)
+            && principal.scope == "write"
+            && state.store.settings.credentials.iter().any(|credential| {
+                credential.id == principal.id
+                    && credential.scope == principal.scope
+                    && credential.hash == principal.credential_hash
+            });
+        if !authorized {
+            return Err("MCP approval authorization changed before settings commit.".into());
+        }
+        Ok(())
+    }
     pub(super) fn refresh_credentials(&self,state:&mut State)->Result<(),String>{
         let previous=state.store.settings.clone();let was_error=state.store.error.is_some();
         let previous_revision = state.store.revision;

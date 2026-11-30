@@ -6,10 +6,8 @@ impl Tools {
         let revision=||args["expectedSettingsRevision"].as_u64().ok_or_else(||failure("invalid_arguments","Provide the exact settings revision.",false));
         let result=match name {
             "mcp_settings_get"=>Ok(server.status()),
-            "mcp_settings_update"=>server.configure(crate::mcp::SettingsUpdate{expected_settings_revision:revision()?,enabled:args["enabled"]==true,port:args["port"].as_u64().unwrap() as u16}),
             "mcp_credential_create"=>server.create_credential(args["name"].as_str().unwrap().into(),args["scope"].as_str().unwrap().into(),revision()?),
             "mcp_credential_rotate"=>server.rotate_credential(args["id"].as_str().unwrap(),revision()?),
-            "mcp_credential_revoke"=>server.revoke_credential(args["id"].as_str().unwrap(),revision()?),
             _=>return Err(failure("unknown_tool","Unknown integration settings tool.",false)),
         };
         match result {Ok(value)=>Ok(value),Err(error)=>native_result(json!({"ok":false,"error":error}),None)}
@@ -27,8 +25,8 @@ mod tests {
         let created=tools.call("mcp_credential_create",args.clone(),client);assert_eq!(created["ok"],true,"{created}");assert_eq!(tools.call("mcp_credential_create",args,client),created);
         let id=created["data"]["credential"]["id"].as_str().unwrap();let rotated=tools.call("mcp_credential_rotate",json!({"operationId":uuid::Uuid::new_v4().to_string(),"id":id,"expectedSettingsRevision":1}),client);
         assert_eq!(rotated["data"]["status"]["credentials"].as_array().unwrap().len(),1);assert_ne!(rotated["data"]["credential"]["id"],id);
-        assert_eq!(tools.call("mcp_credential_revoke",json!({"operationId":uuid::Uuid::new_v4().to_string(),"id":rotated["data"]["credential"]["id"],"expectedSettingsRevision":1}),client)["error"]["code"],"revision_conflict");
-        let deleted=tools.call("mcp_credential_revoke",json!({"operationId":uuid::Uuid::new_v4().to_string(),"id":rotated["data"]["credential"]["id"],"expectedSettingsRevision":2}),client);assert_eq!(deleted["data"]["credentials"],json!([]));
+        let revoke_args=json!({"operationId":uuid::Uuid::new_v4().to_string(),"id":rotated["data"]["credential"]["id"],"expectedSettingsRevision":2});
+        assert_eq!(tools.call("mcp_credential_revoke",revoke_args,client)["error"]["code"],"approval_required");
         assert!(!server.status().to_string().contains(created["data"]["token"].as_str().unwrap()));server.shutdown();
     }
 }

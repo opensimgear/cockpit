@@ -131,6 +131,21 @@ impl Server {
         status
     }
     pub fn configure(self: &Arc<Self>, update: SettingsUpdate) -> Result<Value, String> {
+        self.configure_with_approval(update, None)
+    }
+    fn configure_approved(
+        self: &Arc<Self>,
+        update: SettingsUpdate,
+        principal: &Principal,
+        expires: std::time::Instant,
+    ) -> Result<Value, String> {
+        self.configure_with_approval(update, Some((principal, expires)))
+    }
+    fn configure_with_approval(
+        self: &Arc<Self>,
+        update: SettingsUpdate,
+        approval: Option<(&Principal, std::time::Instant)>,
+    ) -> Result<Value, String> {
         let _activity_guard = self.manager.activity_mutation();
         let before = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -138,7 +153,7 @@ impl Server {
             json!({"enabled":state.store.settings.enabled,"port":state.store.settings.port})
         };
         let after = json!({"enabled":update.enabled,"port":update.port});
-        let result = self.configure_inner(update);
+        let result = self.configure_inner(update, approval);
         let actual_after = if result.is_ok() { after } else { before.clone() };
         self.manager.record_external_change(
             "mcp_settings_update",
@@ -151,7 +166,11 @@ impl Server {
         );
         result
     }
-    fn configure_inner(self: &Arc<Self>, update: SettingsUpdate) -> Result<Value, String> {
+    fn configure_inner(
+        self: &Arc<Self>,
+        update: SettingsUpdate,
+        approval: Option<(&Principal, std::time::Instant)>,
+    ) -> Result<Value, String> {
         let _control = self.controls.lock().unwrap_or_else(|p| p.into_inner());
         if update.port < 1024 {
             return Err("Choose a TCP port between 1024 and 65535.".into());
@@ -161,6 +180,7 @@ impl Server {
             return Err("Cockpit is shutting down.".into());
         }
         self.refresh_credentials(&mut state)?;
+        self.check_admin_approval(&state, approval)?;
         state.store.check_revision(update.expected_settings_revision)?;
         let unchanged = update.enabled
             && state
@@ -190,7 +210,10 @@ impl Server {
         let mut next = state.store.settings.clone();
         next.enabled = update.enabled;
         next.port = update.port;
-        if next!=state.store.settings {state.store.save(next)?;}
+        self.check_admin_approval(&state, approval)?;
+        if next!=state.store.settings {
+            state.store.save_admitted(next, || Self::check_admin_deadline(approval.map(|(_, expires)| expires)))?;
+        }
         if !unchanged && state.listener.is_some() {
             for credential in &state.store.settings.credentials {
                 self.native_authorization(&credential.id, false);

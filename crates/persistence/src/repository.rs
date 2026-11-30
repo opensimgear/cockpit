@@ -65,6 +65,13 @@ impl<T: Serialize + DeserializeOwned> Repository<T> {
     /// Cache advances only after successful commit. A failed save leaves the
     /// last read revision unchanged and cannot hide a concurrent writer.
     pub fn save(&self, value: &T) -> Result<(), String> {
+        self.save_admitted(value, || Ok(()))
+    }
+    pub fn save_admitted(
+        &self,
+        value: &T,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         (self.validate)(value)?;
         let payload =
             serde_json::to_vec(value).map_err(|_| "Cannot encode persistence document.")?;
@@ -79,12 +86,12 @@ impl<T: Serialize + DeserializeOwned> Repository<T> {
             Some(revision) => revision,
             None => self.hydrate()?.0,
         };
-        let revisions = self.database.commit(&[Change {
+        let revisions = self.database.commit_admitted(&[Change {
             domain: &self.domain,
             key: &self.key,
             expected_revision: revision,
             payload: Some(&payload),
-        }])?;
+        }], &[], &[], admit)?;
         *expected = Some(revisions[0]);
         Ok(())
     }

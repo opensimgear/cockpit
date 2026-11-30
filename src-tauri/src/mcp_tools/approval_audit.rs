@@ -1,4 +1,4 @@
-use super::{approval::TargetEvidence, operation_ledger::Proposal, ApprovalAction, BackupAction};
+use super::{approval::TargetEvidence, operation_ledger::Proposal, ApprovalAction, BackupAction, IntegrationChange};
 use osg_persistence::NewActivityEvent;
 use uuid::Uuid;
 
@@ -21,6 +21,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
     let target = if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
         "activity-history".into()
+    } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
+        "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
@@ -32,6 +34,14 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
         TargetEvidence::ActivityClear => (ApprovalAction::ActivityClear, "system", "Activity clear"),
+        TargetEvidence::Integration(change) => (
+            ApprovalAction::Integration(change.action()),
+            "configuration",
+            match change {
+                IntegrationChange::Listener { .. } => "MCP listener change",
+                IntegrationChange::Revoke => "MCP credential revocation",
+            },
+        ),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (
             ApprovalAction::Backup(BackupAction::Remove), "configuration", "Backup removal",
         ),

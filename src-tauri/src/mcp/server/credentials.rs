@@ -32,23 +32,44 @@ impl Server {
         Ok(json!({"credential":metadata,"token":token,"status":self.status()}))
     }
     pub fn revoke_credential(&self,id:&str,expected_revision:u64)->Result<Value,String>{
+        self.revoke_credential_with_approval(id, expected_revision, None)
+    }
+    pub(super) fn revoke_credential_approved(
+        &self,
+        id: &str,
+        expected_revision: u64,
+        principal: &Principal,
+        expires: std::time::Instant,
+    ) -> Result<Value, String> {
+        self.revoke_credential_with_approval(id, expected_revision, Some((principal, expires)))
+    }
+    fn revoke_credential_with_approval(
+        &self,
+        id: &str,
+        expected_revision: u64,
+        approval: Option<(&Principal, std::time::Instant)>,
+    ) -> Result<Value, String> {
         let _activity_guard=self.manager.activity_mutation();
         let before=self.credential_metadata(id).unwrap_or(Value::Null);
         let credential_id=before["id"].as_str();
         let name=before["name"].as_str();
-        let result=self.revoke_credential_inner(id,expected_revision);
+        let result=self.revoke_credential_inner(id,expected_revision,approval);
         let after=if result.is_ok(){Value::Null}else{before.clone()};
         self.manager.record_external_change("mcp_credential_revoke",credential_id,name,&before,&after,result.as_ref().err().map(String::as_str),"mcp");
         result
     }
-    fn revoke_credential_inner(&self,id:&str,expected_revision:u64)->Result<Value,String>{
+    fn revoke_credential_inner(&self,id:&str,expected_revision:u64,approval:Option<(&Principal,std::time::Instant)>)->Result<Value,String>{
         let _control=self.controls.lock().unwrap_or_else(|p|p.into_inner());
         let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
         if state.closed{return Err("Cockpit is shutting down.".into());}
-        self.refresh_credentials(&mut state)?;state.store.check_revision(expected_revision)?;
+        self.refresh_credentials(&mut state)?;
+        self.check_admin_approval(&state,approval)?;
+        state.store.check_revision(expected_revision)?;
         let mut next=state.store.settings.clone();next.credentials.retain(|credential|credential.id!=id);
         if next.credentials.len()==state.store.settings.credentials.len(){return Err("That MCP credential no longer exists. Refresh the list.".into());}
-        state.store.save(next)?;drop(state);self.native_authorization(id,false);Ok(self.status())
+        self.check_admin_approval(&state,approval)?;
+        state.store.save_admitted(next, || Self::check_admin_deadline(approval.map(|(_, expires)| expires)))?;
+        drop(state);self.native_authorization(id,false);Ok(self.status())
     }
     pub fn rotate_credential(&self,id:&str,expected_revision:u64)->Result<Value,String>{
         let _activity_guard=self.manager.activity_mutation();

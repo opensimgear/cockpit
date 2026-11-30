@@ -35,6 +35,11 @@ fn stale_reader_and_invalid_edits_cannot_replace_an_acknowledged_commit() {
     first.load().unwrap();
     stale.load().unwrap();
     first.save(&json!({"a":1})).unwrap();
+    let denied = first.save_admitted(&json!({"denied":true}), || {
+        Err("Approval expired before commit.".into())
+    });
+    assert_eq!(denied.unwrap_err(), "Approval expired before commit.");
+    assert_eq!(repository(&db).load_snapshot().unwrap(), (1, Some(json!({"a":1}))));
     assert!(stale
         .save(&json!({"b":2}))
         .unwrap_err()

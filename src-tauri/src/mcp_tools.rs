@@ -38,6 +38,9 @@ mod operation_ledger;
 mod approval_audit;
 #[path = "mcp_tools/approval.rs"]
 mod approval;
+#[path = "mcp_tools/integration_approval.rs"]
+mod integration_approval;
+pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
 pub use definitions::{catalogue, is_mutation, resources};
@@ -303,7 +306,7 @@ impl Tools {
             "ui_preferences_get"=>forward("ui_preferences_get",&["key"],Some("uiPreferences")),
             "ui_preferences_save"=>forward("ui_preferences_save",&["key","expectedRevision","value"],Some("uiPreferences")),
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
-            "mcp_settings_get" | "mcp_settings_update" | "mcp_credential_create" | "mcp_credential_revoke" | "mcp_credential_rotate" => self.integration_tool(name,args),
+            "mcp_settings_get" | "mcp_credential_create" | "mcp_credential_rotate" => self.integration_tool(name,args),
             "companion_listener_get" | "companion_listener_save" => self.listener_tool(name,args,client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),

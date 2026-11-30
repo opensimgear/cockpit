@@ -70,11 +70,14 @@ impl Store {
         if expected!=self.revision{return Err("MCP settings revision conflict. Reload before saving.".into());}Ok(())
     }
     pub fn save(&mut self,settings:Settings)->Result<(),String>{
+        self.save_admitted(settings, || Ok(()))
+    }
+    pub fn save_admitted(&mut self,settings:Settings,admit:impl FnOnce()->Result<(),String>)->Result<(),String>{
         if self.error.is_some(){return Err("Repair the existing SQLite MCP settings before changing them.".into());}
         validate(&settings)?;
         if serde_json::to_vec(&settings).map_err(|_|"Cannot encode MCP settings.")?.len()>LIMIT{return Err("MCP settings exceed 64 KiB.".into());}
         let next=self.revision.checked_add(1).ok_or("MCP settings revision exhausted.")?;
-        if let Some(repository)=&self.repository{repository.save(&settings)?;}
+        if let Some(repository)=&self.repository{repository.save_admitted(&settings,admit)?;}else{admit()?;}
         self.settings=settings;self.revision=next;Ok(())
     }
 }

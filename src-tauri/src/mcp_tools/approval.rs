@@ -14,6 +14,7 @@ pub(crate) enum ApprovalAction {
     DiscoveryApply,
     TagDefinitions,
     ActivityClear,
+    Integration(IntegrationAction),
     Backup(BackupAction),
 }
 
@@ -25,6 +26,8 @@ impl ApprovalAction {
             "game_discovery_apply" => Some(Self::DiscoveryApply),
             "game_tag_definitions_save" => Some(Self::TagDefinitions),
             "activity_clear" => Some(Self::ActivityClear),
+            "mcp_settings_update" => Some(Self::Integration(IntegrationAction::Listener)),
+            "mcp_credential_revoke" => Some(Self::Integration(IntegrationAction::Revoke)),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             _ => None,
@@ -42,6 +45,7 @@ impl ApprovalAction {
             Self::DiscoveryApply => "game_discovery_apply",
             Self::TagDefinitions => "game_tag_definitions_save",
             Self::ActivityClear => "activity_clear",
+            Self::Integration(action) => action.tool(),
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
         }
@@ -55,6 +59,7 @@ pub(super) enum TargetEvidence {
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
     ActivityClear,
+    Integration(IntegrationChange),
     Backup { action: BackupAction, epoch: String },
 }
 
@@ -81,6 +86,9 @@ impl Tools {
         let operation = text(args, "operationId")?;
         if !canonical_uuid(operation) {
             return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for operationId.", false));
+        }
+        if let ApprovalAction::Integration(action) = action {
+            return self.prepare_integration_approval(action, args, client, operation);
         }
         if matches!(action, ApprovalAction::ActivityClear) {
             let signature = digest(&json!([tool, args]));
@@ -113,7 +121,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::Integration(_) => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
@@ -182,7 +190,7 @@ impl Tools {
         self.submit_approval(client, operation, signature, action, name, proposal).map(Some)
     }
 
-    fn submit_approval(&self, client: &str, operation: &str, signature: String, action: ApprovalAction, name: String, proposal: Proposal) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+    pub(super) fn submit_approval(&self, client: &str, operation: &str, signature: String, action: ApprovalAction, name: String, proposal: Proposal) -> Result<(Value, Option<ApprovalPrompt>), Value> {
         let prompt = ApprovalPrompt {
             action, operation: operation.into(), proposal: proposal.id.clone(), target: proposal.target.clone(), name, revision: proposal.revision,
         };
@@ -251,9 +259,10 @@ impl Tools {
         operation: &str,
         proposal_id: &str,
         approved: bool,
+        execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) {
         self.decide_and_execute_approval(client, operation, proposal_id, approved, |proposal| {
-            Self::execute_native_approval(manager, authorization, client, proposal)
+            Self::execute_native_approval(manager, authorization, client, proposal, execute_integration)
         });
     }
 
@@ -283,6 +292,7 @@ impl Tools {
         authorization: McpAuthorization,
         client: &str,
         proposal: Proposal,
+        execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) -> Value {
         let authorization = authorization.valid_until(proposal.expires);
         let mut request = json!({"clientId":native_client(client),"expectedRevision":proposal.revision});
@@ -318,6 +328,12 @@ impl Tools {
             TargetEvidence::ActivityClear => (
                 manager.mcp_approved_activity_clear(proposal.revision, authorization), "activityDeleted",
             ),
+            TargetEvidence::Integration(change) => {
+                return match execute_integration(change, &proposal.target, proposal.revision, proposal.expires) {
+                    Ok(data) => json!({"ok":true,"data":data}),
+                    Err(error) => super::native_error(&error),
+                };
+            }
             TargetEvidence::Backup { action, epoch } => {
                 request["command"] = json!(ApprovalAction::Backup(action).tool());
                 request["id"] = json!(proposal.target);

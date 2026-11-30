@@ -1,6 +1,6 @@
 use super::*;
 use crate::gateways::McpAuthorization;
-use crate::mcp_tools::{ApprovalAction, ApprovalPrompt};
+use crate::mcp_tools::{ApprovalAction, ApprovalPrompt, IntegrationChange};
 
 impl Server {
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
@@ -113,7 +113,7 @@ impl Server {
     }
 
     pub(super) fn resolve_approval(
-        &self,
+        self: &Arc<Self>,
         principal: Principal,
         authorization: McpAuthorization,
         operation: &str,
@@ -134,6 +134,16 @@ impl Server {
             operation,
             proposal,
             approved,
+            |change, target, revision, expires| match change {
+                IntegrationChange::Listener { enabled, port } => self.configure_approved(
+                    SettingsUpdate { enabled, port, expected_settings_revision: revision },
+                    &principal,
+                    expires,
+                ),
+                IntegrationChange::Revoke => self.revoke_credential_approved(
+                    target, revision, &principal, expires,
+                ),
+            },
         );
     }
 }

@@ -243,6 +243,17 @@ impl Database {
         checks: &[RevisionCheck<'_>],
         payloads: &[PayloadCheck<'_>],
     ) -> Result<Vec<u64>, String> {
+        self.commit_admitted(changes, checks, payloads, || Ok(()))
+    }
+    /// Admission runs inside the writer transaction after validation and before
+    /// commit. A denied admission rolls back every staged change.
+    pub fn commit_admitted(
+        &self,
+        changes: &[Change<'_>],
+        checks: &[RevisionCheck<'_>],
+        payloads: &[PayloadCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Vec<u64>, String> {
         if changes.is_empty() || changes.len() + checks.len() + payloads.len() > 1024 {
             return Err("Invalid persistence transaction size.".into());
         }
@@ -251,6 +262,7 @@ impl Database {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failure)?;
         let revisions = self.apply_exact(&tx, changes, checks, payloads)?;
+        admit()?;
         tx.commit().map_err(failure)?;
         Ok(revisions)
     }

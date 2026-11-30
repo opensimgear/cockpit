@@ -1,6 +1,6 @@
 //! Native confirmation for protected MCP operations.
 
-use crate::mcp_tools::{ApprovalAction, BackupAction};
+use crate::mcp_tools::{ApprovalAction, BackupAction, IntegrationAction};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
@@ -34,6 +34,14 @@ pub(super) fn show(
         ApprovalAction::ActivityClear => (
             "Approve clearing activity?", "Clear activity", "Keep activity", "Activity history", "Last event included",
             "This deletes the activity saved when the request was made. Newer events stay in the log.",
+        ),
+        ApprovalAction::Integration(IntegrationAction::Listener) => (
+            "Approve MCP listener change?", "Apply change", "Keep settings", "MCP listener", "Settings revision",
+            "Changing the port or disabling the listener disconnects existing MCP clients.",
+        ),
+        ApprovalAction::Integration(IntegrationAction::Revoke) => (
+            "Approve MCP credential revocation?", "Revoke credential", "Keep credential", "MCP credential", "Settings revision",
+            "Revoking this credential ends its access and retires work waiting for its approval.",
         ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",

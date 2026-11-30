@@ -128,6 +128,15 @@ event ID. The approved native transaction removes only events up to that ID.
 Events collected while the prompt is open, including its own approval audit,
 remain available. Cancelling preserves the original history.
 
+### External MCP listener changes and credential revocation
+
+`mcp_settings_update` and `mcp_credential_revoke` require desktop approval
+for the exact settings revision. The prompt shows the proposed listener state
+and port or the credential that would lose access. Native commit rechecks the
+requester's credential, listener generation, revision and deadline. After an
+approved port change, reconnect at the approved port with a current credential
+to inspect the original operation.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

@@ -108,11 +108,28 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     assert.ok(!readTools.some(tool => tool.name === 'controller_update'));
     evidence.tools = { write: writeTools.length, read: readTools.length };
     const integration=await ok(writer,'mcp_settings_get');assert.ok(Number.isSafeInteger(integration.settingsRevision));assert.doesNotMatch(JSON.stringify(integration),/osg_mcp_/);
+    const accessApproval = process.env.OSG_MCP_ACCESS_APPROVAL_ONLY;
+    if (accessApproval === 'revoke' || accessApproval === 'listener') {
+      const revoke = accessApproval === 'revoke';
+      const tool = revoke ? 'mcp_credential_revoke' : 'mcp_settings_update';
+      const target = revoke ? {id: read.credential.id} : {enabled: false, port: integration.port};
+      const args = mutation({...target, expectedSettingsRevision: integration.settingsRevision});
+      const pending = await ok(writer, tool, args);
+      assert.equal(pending.state, 'awaiting-approval');
+      assert.deepEqual(await ok(writer, tool, args), pending);
+      assert.equal((await ok(writer, 'operation_cancel', {operationId: args.operationId})).state, 'cancelled');
+      assert.equal((await page.invoke('mcp_settings_get')).settingsRevision, integration.settingsRevision);
+      assert.ok((await reader.listTools()).tools.length > 0);
+      evidence.accessApproval = {tool, awaitedDesktopDecision: true, cancelledWithoutChanges: true};
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     const temporary=await ok(writer,'mcp_credential_create',mutation({name:'SDK-managed reader',scope:'read',expectedSettingsRevision:integration.settingsRevision}));credentials.push(temporary.credential.id);
     const replaced=await ok(writer,'mcp_credential_rotate',mutation({id:temporary.credential.id,expectedSettingsRevision:temporary.status.settingsRevision}));credentials.splice(credentials.indexOf(temporary.credential.id),1);credentials.push(replaced.credential.id);
     assert.ok(!replaced.status.credentials.some(c=>c.id===temporary.credential.id));await assert.rejects(()=>connect(endpoint,temporary.token));
     const managed=await connect(endpoint,replaced.token);clients.push(managed);assert.ok((await managed.listTools()).tools.every(tool=>tool.annotations.readOnlyHint));
-    const revoked=await ok(writer,'mcp_credential_revoke',mutation({id:replaced.credential.id,expectedSettingsRevision:replaced.status.settingsRevision}));credentials.splice(credentials.indexOf(replaced.credential.id),1);assert.ok(!revoked.credentials.some(c=>c.id===replaced.credential.id));await assert.rejects(()=>managed.listTools());
+    const revoked=await page.invokeMcp('mcp_credential_revoke',{id:replaced.credential.id});credentials.splice(credentials.indexOf(replaced.credential.id),1);assert.ok(!revoked.credentials.some(c=>c.id===replaced.credential.id));await assert.rejects(()=>managed.listTools());
     evidence.integrationSettings={sameNativeRevision:true,credentialCreation:true,atomicReplacement:true,revocation:true,hashOnlyStatus:true};
     // The pinned JS client negotiates 2025-11-25. Also exercise modern
     // per-request metadata/header semantics directly against the same server.

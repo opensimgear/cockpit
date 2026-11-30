@@ -162,6 +162,8 @@ mod discovery_approval_tests;
 mod tag_approval_tests;
 #[path = "activity_approval_tests.rs"]
 mod activity_approval_tests;
+#[path = "integration_approval_tests.rs"]
+mod integration_approval_tests;
 
 #[test]
 fn mcp_shutdown_drains_an_admitted_approval_before_activity_stops() {
