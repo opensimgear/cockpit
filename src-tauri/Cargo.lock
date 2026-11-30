@@ -3500,7 +3500,7 @@ dependencies = [
 
 [[package]]
 name = "osg-cockpit"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "axum",
  "base64 0.22.1",

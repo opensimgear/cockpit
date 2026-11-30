@@ -1,5 +1,18 @@
 # Cockpit changelog
 
+## 0.1.1-alpha - 2026-11-30
+
+### Added
+- None.
+
+### Modified
+- Desktop and gateway development builds now keep their database beside the executable in the build folder.
+
+### Fixed
+- The Windows portable ZIP now creates `cockpit.sqlite3` beside `osg-cockpit.exe`. Extract the entire ZIP into a writable folder and keep the included `cockpit.portable` marker. A fresh extraction starts with zero saved games and only the built-in Default profile. Existing installed data stays in its original location.
+- Connecting to the gateway and loading the first workspace and profile snapshots no longer trigger red startup alerts. Connection failures still appear.
+- The sidebar now displays the packaged Cockpit version, including its prerelease suffix.
+
 ## 0.1.0-alpha - 2026-11-29
 
 ### Added
