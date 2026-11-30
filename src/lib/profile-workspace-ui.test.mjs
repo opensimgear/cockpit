@@ -2,6 +2,7 @@ import {installGameReadModelFixture,prepareProfileGameSource} from './game-read-
 import {readModelFixture} from './profile-read-models/test-fixture.mjs';
 import {discoveredGames} from './game-test-fixtures.mjs';
 import {webcrypto} from 'node:crypto';
+import packageInfo from '../../package.json' with {type:'json'};
 import assert from 'node:assert/strict';import test from 'node:test';import{readFile}from'node:fs/promises';import vm from'node:vm';import ts from'typescript';import{compile}from'svelte/compiler';import{render}from'svelte/server';import * as server from'svelte/internal/server';import * as svelte from'svelte';import{loadModules,libModuleName}from'./test-module-loader.mjs';
 const modules=await loadModules(['./profile-canvas/device-identity','./profile-control-connections','./profile-game-source','./profile-virtual-slots','./profile-chain-edit','./profile-connection-draft','./profile-overview-routing','./controllers','./controller-inputs','./persistence/ui-preferences','./ui-settings-guard','./profile-discovery','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview','./profile-game-context','./profile-retired-recovery','./profile-desktop-preview','./profile-desktop-runtime','./runtime-config','./panel-input-metadata','./games','./game-telemetry','./game-settings-navigation','./cockpit-history','./profiles','./profile-library','./profile-inventory','./profile-graph','./profile-companion-authoring','./profile-debug-graph','./profile-graph-history','./profile-processing','./profile-transform-drafts','./profile-canvas-construction','./profile-learning','./profile-learning-controller','./profile-automatic','./profile-automatic-controller','./profile-compilation','./profile-runtime','./profile-runtime-controller','./profile-inspection','./profile-inspection-controller','./profile-activity','./profile-activity-controller','./profile-editor','./profile-canvas','./profile-port-browser','./profile-vehicle-conflicts']);
 modules.get('./games').updateGameCatalogue(discoveredGames);
@@ -244,6 +245,7 @@ async function appHarness() {
   const history={pushState(_state,_unused,url){location=new URL(url,location);},replaceState(_state,_unused,url){location=new URL(url,location);}};
   const Icon=await component('./Icon.svelte');
   vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,URL,window,history,crypto:webcrypto,CustomEvent:class{constructor(type,{detail}){this.type=type;this.detail=detail;}},captureAppNavigation(value){navigation=value;},require(name){name=libModuleName(name,filename);
+    if(name==='./json')return packageInfo;
     if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;
     if(name.endsWith('/Icon.svelte'))return{default:Icon};
     if(name.endsWith('/ProfilesPanel.svelte'))return{default:()=>{throw new Error('Profiles mounted before its section was opened.');}};

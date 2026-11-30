@@ -11,6 +11,7 @@ import {render} from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules} from './test-module-loader.mjs';
+import packageInfo from '../../package.json' with {type:'json'};
 
 const modules=await loadModules(['./game-discovery','./persistence/ui-preferences','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-telemetry','./game-provider-settings','./game-settings-navigation','./cockpit-history','./gateway-capabilities','./controller-lifecycle','./devices','./system-inventory',]);
 modules.get('./games').updateGameCatalogue(discoveredGames);
@@ -45,6 +46,7 @@ async function appView(view='games',selectedGameId=''){
   const {js}=compile(source,{filename:filename.pathname,generate:'server'}),GamesPanel=await component('./GamesPanel.svelte'),Icon=await component('./Icon.svelte');let props;const debugPanels=[];
   const game={...discoveredGames.find(game=>game.id==='dcs'),installed:true,launchSupported:true,executable:'C:\\DCS\\bin\\DCS.exe',integrationSetup:{state:'setup-required',message:'Fixture provider has not been set up.',providerSetupRevision:`sha256:${'1'.repeat(64)}`,connection:modules.get('./game-provider-settings').defaultProviderConnection('dcs')},integrationContext:{status:'waiting-profile',message:'No verified matching game context.',processVerified:false,contextSession:null,providerSetupRevision:null,catalogueRevision:null}};
   const App=evaluate(js.code,filename.pathname,name=>{
+    if(name==='../package.json')return packageInfo;
     if(name==='svelte/internal/server')return server;
     if(name==='svelte')return svelte;
     if(name.endsWith('/Icon.svelte'))return{default:Icon};

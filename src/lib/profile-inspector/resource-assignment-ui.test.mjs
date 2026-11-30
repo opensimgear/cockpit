@@ -1,3 +1,4 @@
+import {readModelFixture} from '../profile-read-models/test-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -9,7 +10,13 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules,libModuleName} from '../test-module-loader.mjs';
 
-const modules=await loadModules(['./profile-control-connections','./profile-virtual-slots','./controllers','./controller-inputs','./ui-settings-guard','./profile-runtime','./profile-desktop-runtime','./profile-desktop-preview','./profiles','./runtime-config','./panel-input-metadata','./games','./game-telemetry','./profile-inventory','./profile-game-source','./profile-graph','./profile-companion-authoring','./profile-debug-graph','./profile-graph-history','./profile-processing','./profile-transform-drafts','./profile-canvas-construction','./profile-connection-draft','./profile-chain-edit','./profile-overview-routing','./profile-learning','./profile-learning-controller','./profile-compilation','./profile-editor','./profile-canvas','./profile-palette','./profile-port-browser','./profile-discovery','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview','./profile-inspection-controller','./profile-activity-controller','./profile-retired-recovery']);
+const modules=await loadModules(['./hid-inspector/model','./controller-hid','./profile-game-context','./profile-canvas/device-identity','./profile-control-connections','./profile-virtual-slots','./controllers','./controller-inputs','./ui-settings-guard','./profile-runtime','./profile-desktop-runtime','./profile-desktop-preview','./profiles','./runtime-config','./panel-input-metadata','./games','./game-telemetry','./profile-inventory','./profile-game-source','./profile-graph','./profile-companion-authoring','./profile-debug-graph','./profile-graph-history','./profile-processing','./profile-transform-drafts','./profile-canvas-construction','./profile-connection-draft','./profile-chain-edit','./profile-overview-routing','./profile-learning','./profile-learning-controller','./profile-compilation','./profile-editor','./profile-canvas','./profile-palette','./profile-port-browser','./profile-discovery','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview','./profile-inspection-controller','./profile-activity-controller','./profile-retired-recovery']);
+modules.set('./profile-read-models/shared',readModelFixture());
+modules.set('./profile-samples/shared',{observeProfileNodeSamples:()=>()=>{}});
+modules.set('./profile-activation-observation',{observeProfileActivation:()=>()=>{}});
+modules.set('./streams/shared',{SharedObservations:class {
+  constructor(){throw new Error('Server rendering must not open an observation.');}
+}});
 const plain=value=>JSON.parse(JSON.stringify(value)),hash=`sha256:${'1'.repeat(64)}`;
 const contract={delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:false};
 const port=id=>({id,name:id,direction:'output',contract});

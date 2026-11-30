@@ -10,6 +10,7 @@ import {render} from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules,libModuleName} from './test-module-loader.mjs';
+import packageInfo from '../../package.json' with {type:'json'};
 
 const modules=await loadModules(['./persistence/ui-preferences','./ui-settings-guard','./system-inventory','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./games','./game-provider-settings','./game-settings-navigation','./cockpit-history','./runtime-config','./panel-input-metadata','./gateway-capabilities','./controller-lifecycle','./devices','./device-actions']);
 modules.get('./games').updateGameCatalogue(discoveredGames);
@@ -114,6 +115,7 @@ async function mountedApp(send) {
   };
   window.history = history;
   const App = evaluate(js.code, filename.pathname, name => {
+    if (name === '../package.json') return packageInfo;
     if (name === 'svelte/internal/server') return server;
     if (name === 'svelte') return {...svelte, onMount(fn){mounts.push(fn);}};
     if (name.endsWith('.svelte')) return {default:()=>{}};
