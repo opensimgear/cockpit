@@ -25,17 +25,30 @@ const MANIFEST_LIMIT: u64 = 512 * 1024;
 pub(crate) struct Runtime {
     database: Result<Database, String>,
     root: PathBuf,
-    controls: Mutex<()>,
+    controls: Mutex<ControlState>,
     creating: Mutex<Option<create_operation::CreateOperation>>,
     observation: Mutex<Option<observation::Observation>>,
 }
+
+#[derive(Default)]
+struct ControlState {
+    restart_scheduled: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct RestartApproval {
+    pub(crate) backup_id: String,
+    pub(crate) revision: u64,
+    epoch: String,
+}
+
 impl Runtime {
     #[cfg(test)]
     pub(crate) fn fixture(database: Database, root: PathBuf) -> Self {
         Self {
             database: Ok(database),
             root,
-            controls: Mutex::new(()),
+            controls: Mutex::default(),
             creating: Mutex::new(None),
             observation: Mutex::new(None),
         }
@@ -49,7 +62,7 @@ impl Runtime {
                 Err("Backups require the native Cockpit.".into())
             },
             root: anchor.parent().unwrap_or(Path::new("")).to_owned(),
-            controls: Mutex::new(()),
+            controls: Mutex::default(),
             creating: Mutex::new(None),
             observation: Mutex::new(None),
         }
@@ -75,9 +88,11 @@ impl Runtime {
         Ok((revision, index))
     }
     fn pending(&self) -> Result<Option<Pending>, String> {
-        let value = self
-            .database()?
-            .read("storage", "pending-restore")?
+        self.pending_with_revision().map(|(_, pending)| pending)
+    }
+    fn pending_with_revision(&self) -> Result<(u64, Option<Pending>), String> {
+        let (revision, record) = self.database()?.read_with_revision("storage", "pending-restore")?;
+        let pending = record
             .map(|r| -> Result<Pending, String> {
                 if r.payload.len() > 4096 {
                     return Err("Invalid pending restore.".into());
@@ -88,7 +103,7 @@ impl Runtime {
                 Ok(value)
             })
             .transpose()?;
-        Ok(value)
+        Ok((revision, pending))
     }
     fn directory(&self, id: &str) -> Result<PathBuf, String> {
         if !model::id(id) {
@@ -99,10 +114,40 @@ impl Runtime {
         Ok(directory)
     }
     pub fn restart(&self) -> Result<Value, String> {
-        if self.pending()?.is_none() {
+        self.restart_admitted(None, || Ok(()))
+    }
+    pub(crate) fn restart_preview(&self) -> Result<RestartApproval, String> {
+        self.restart_target()?.ok_or_else(|| "Queue a restore before restarting through storage controls.".into())
+    }
+    fn restart_target(&self) -> Result<Option<RestartApproval>, String> {
+        let (revision, pending) = self.pending_with_revision()?;
+        let epoch = self.epoch()?;
+        Ok(pending.map(|pending| RestartApproval {
+            backup_id: pending.id,
+            revision,
+            epoch: epoch.into(),
+        }))
+    }
+    pub(crate) fn restart_admitted<G>(
+        &self,
+        expected: Option<&RestartApproval>,
+        admit: impl FnOnce() -> Result<G, String>,
+    ) -> Result<Value, String> {
+        let mut controls = self.controls.lock().map_err(|_| "Backup controls are unavailable.")?;
+        let actual = self.restart_target()?;
+        if expected.is_some_and(|expected| actual.as_ref() != Some(expected)) {
+            return Err("Queued restore revision conflict. Request a new approval.".into());
+        }
+        if actual.is_none() {
             return Err("Queue a restore before restarting through storage controls.".into());
         }
-        startup::restart()
+        let _admission = admit()?;
+        if controls.restart_scheduled {
+            return Ok(json!({"restartScheduled":true}));
+        }
+        let receipt = startup::restart()?;
+        controls.restart_scheduled = true;
+        Ok(receipt)
     }
     pub fn status(&self) -> Result<Value, String> {
         let (revision, index) = self.index()?;

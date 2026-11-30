@@ -208,61 +208,8 @@ fn mcp_shutdown_drains_an_admitted_approval_before_activity_stops() {
     shutdown.join().unwrap();
 }
 
-#[test]
-fn backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_desktop_decision() {
-    let root = crate::test_directory();
-    let database = osg_persistence::Database::open(root.path().join("cockpit.sqlite3")).unwrap();
-    let manager = GatewayManager::mcp_test_manager_with_backup(database.clone(), root.path().to_owned());
-    let server = Server::open(Arc::new(manager), None);
-    let writer = server.create_credential("Backup editor".into(), "write".into(), 0).unwrap();
-    let token = writer["token"].as_str().unwrap();
-    let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = reservation.local_addr().unwrap().port();
-    drop(reservation);
-    server.configure(SettingsUpdate { expected_settings_revision: 1, enabled: true, port }).unwrap();
-    let endpoint = format!("http://127.0.0.1:{port}/mcp");
-    let call = |name, arguments| rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":arguments}))["result"]["structuredContent"].clone();
-    let make_id = || uuid::Uuid::new_v4().to_string();
-    let created = call("storage_create", json!({"expectedRevision":0,"operationId":make_id()}));
-    assert_eq!(created["ok"], true, "{created}");
-    let backup = &created["data"]["backup"]["id"];
-    let revision = &created["data"]["status"]["revision"];
-    let forged = call("storage_restore", json!({"id":backup,"expectedRevision":revision,"operationId":make_id(),"confirmed":true}));
-    assert_eq!(forged["error"]["code"], "invalid_arguments");
-
-    let remove_id = make_id();
-    let remove = json!({"id":backup,"expectedRevision":revision,"operationId":remove_id});
-    let pending_remove = call("storage_remove", remove.clone());
-    assert_eq!(pending_remove["data"]["state"], "awaiting-approval", "{pending_remove}");
-    let restore_id = make_id();
-    let restore = json!({"id":backup,"expectedRevision":revision,"operationId":restore_id});
-    let proposed = call("storage_restore", restore.clone());
-    assert_eq!(proposed["data"]["state"], "awaiting-approval", "{proposed}");
-    assert_eq!(call("storage_restore", restore.clone()), proposed);
-    assert!(database.read("storage", "pending-restore").unwrap().is_none());
-    assert_eq!(call("storage_status", json!({}))["data"]["backups"][0]["id"], *backup);
-
-    let generation = server.state.lock().unwrap().generation;
-    let principal = server.authenticate(token, generation).unwrap();
-    let client = format!("mcp-{}", principal.id);
-    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
-    server.resolve_approval(principal.clone(), authority.clone(), &restore_id, proposed["data"]["proposalId"].as_str().unwrap(), true);
-    assert!(database.read("storage", "pending-restore").unwrap().is_some());
-    assert_eq!(call("storage_status", json!({}))["data"]["pendingRestore"], *backup);
-    let retained = call("storage_restore", restore);
-    assert_eq!(retained["data"]["restartRequired"], true, "{retained}");
-    assert_eq!(call("operation_status", json!({"operationId":remove_id}))["data"]["state"], "stale");
-    let audit = server.manager.test_activity_events(&["mcp_approval_completed", "mcp_approval_stale"]);
-    let events = audit.as_array().unwrap();
-    assert_eq!(events.len(), 2, "{audit}");
-    assert!(events.iter().any(|event| event["eventType"] == "mcp_approval_completed"
-        && event["message"] == "Backup restore was queued for restart."
-        && event["detail"].as_str().unwrap().contains(restore_id.as_str())));
-    assert!(events.iter().any(|event| event["eventType"] == "mcp_approval_stale"
-        && event["detail"].as_str().unwrap().contains(remove_id.as_str())));
-    server.resolve_approval(principal, authority, &remove_id, pending_remove["data"]["proposalId"].as_str().unwrap(), true);
-    assert_eq!(call("storage_status", json!({}))["data"]["backups"][0]["id"], *backup);
-}
+#[path = "storage_approval_tests.rs"]
+mod storage_approval_tests;
 
 #[test]
 fn http_resources_tool_results_and_capacity_remain_bounded_and_authenticated() {

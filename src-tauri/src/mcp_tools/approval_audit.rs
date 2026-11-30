@@ -78,6 +78,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Backup { action: BackupAction::Restore, .. } => (
             ApprovalAction::Backup(BackupAction::Restore), "configuration", "Backup restore",
         ),
+        TargetEvidence::StorageRestart(_) => (
+            ApprovalAction::StorageRestart, "configuration", "Restart for queued backup restore",
+        ),
     };
     let (kind, level, outcome) = match stage {
         Stage::Proposed => ("proposed", "info", "requested desktop approval"),
@@ -89,6 +92,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Stage::Busy => ("busy", "warning", "could not open a second approval prompt"),
         Stage::Completed if matches!(action, ApprovalAction::Backup(BackupAction::Restore)) => {
             ("completed", "info", "was queued for restart")
+        }
+        Stage::Completed if matches!(action, ApprovalAction::StorageRestart) => {
+            ("completed", "info", "was scheduled")
         }
         Stage::Completed if matches!(&proposal.evidence, TargetEvidence::GameIntegrationRemoval { plan, .. } if plan.queues_job()) => {
             ("completed", "info", "was accepted as a native job")

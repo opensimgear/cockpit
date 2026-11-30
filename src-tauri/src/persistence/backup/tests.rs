@@ -84,7 +84,7 @@ fn online_backup_restore_reopens_content_with_rollback_and_no_historical_authori
     let next = Runtime {
         database: Ok(database),
         root: runtime.root.clone(),
-        controls: Mutex::new(()),
+        controls: Mutex::default(),
         creating: Mutex::new(None),
         observation: Mutex::new(None),
     };

@@ -35,7 +35,7 @@ fn boot(path: &Path, root: &Path) -> Result<(NamespaceLease, Database), String> 
     let runtime = Runtime {
         database: Ok(database.clone()),
         root: root.to_owned(),
-        controls: Mutex::new(()),
+        controls: Mutex::default(),
         creating: Mutex::new(None),
         observation: Mutex::new(None),
     };
@@ -129,33 +129,37 @@ mod process_tests {
     fn isolated_boot_pins_namespace_once_and_restart_callback_is_delivered() {
         const KEY: &str = "OSG_SQLITE_BOOT_FIXTURE";
         if std::env::var_os(KEY).is_some() {
-            initialize().unwrap();
+            let database = initialize().unwrap();
             initialize().unwrap();
             release_namespace();
-            let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let observed = called.clone();
+            let root = crate::config_paths::config_path();
+            let root = root.parent().unwrap();
+            let runtime = Runtime::fixture(database, root.to_owned());
+            let created = runtime.create(0).unwrap();
+            runtime.queue(created["backup"]["id"].as_str().unwrap(), 1).unwrap();
+            let plan = runtime.restart_preview().unwrap();
+            let (called, observed) = std::sync::mpsc::channel();
             bind_restart(Box::new(move || {
-                observed.store(true, std::sync::atomic::Ordering::Release);
+                called.send(()).unwrap();
             }));
-            restart().unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while !called.load(std::sync::atomic::Ordering::Acquire)
-                && std::time::Instant::now() < deadline
-            {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            assert!(called.load(std::sync::atomic::Ordering::Acquire));
+            assert!(runtime.restart_admitted(Some(&plan), || Err::<(), _>("approval expired".into())).is_err());
+            let receipt = runtime.restart_admitted(Some(&plan), || Ok(())).unwrap();
+            assert_eq!(receipt["restartScheduled"], true);
+            assert_eq!(runtime.restart().unwrap(), receipt);
+            observed.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+            assert_eq!(observed.recv_timeout(std::time::Duration::from_millis(650)), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
             return;
         }
         let directory = crate::test_directory();
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact","persistence::backup::startup::process_tests::isolated_boot_pins_namespace_once_and_restart_callback_is_delivered"]).env(KEY,"1").env("OSG_DCS_BIOS_CONFIG",directory.path().join("dcs-bios.json")).env_remove("OSG_SQLITE_DATABASE").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        command.args(["--exact","persistence::backup::startup::process_tests::isolated_boot_pins_namespace_once_and_restart_callback_is_delivered"]).env(KEY,"1").env("OSG_DCS_BIOS_CONFIG",directory.path().join("dcs-bios.json")).env_remove("OSG_SQLITE_DATABASE").stdin(std::process::Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        assert!(command.status().unwrap().success());
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         assert!(directory.path().join("cockpit.sqlite3").exists());
         NamespaceLease::acquire(&directory.path().join("cockpit.sqlite3")).unwrap();
     }

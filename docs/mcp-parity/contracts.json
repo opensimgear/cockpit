@@ -1,5 +1,18 @@
 [
   {
+    "workflow": "Destructive backup restore and restart",
+    "tools": ["storage_restore", "storage_restart"],
+    "tests": [{
+      "path": "src-tauri/src/mcp/server/storage_approval_tests.rs",
+      "anchor": "backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_desktop_decision"
+    }],
+    "actions": [{
+      "path": "src/lib/persistence/BackupSettings.svelte",
+      "kind": "ui",
+      "anchor": "onclick={restart}"
+    }]
+  },
+  {
     "workflow": "Configure companion listener binding, discovery and lifecycle",
     "tools": [
       "companion_listener_get",

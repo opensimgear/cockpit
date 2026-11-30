@@ -265,12 +265,12 @@
     "native": "src-tauri/src/persistence/backup/gateway.rs; startup.rs; trust.rs",
     "mcp": "storage_restore, storage_restart",
     "status": "supported",
-    "input": "Exact backup id/revision and confirmed:true; queued restore then restart",
-    "output": "Verified queued restore/restart-required status",
+    "input": "Exact backup id and inventory revision for restore; separate operation ID for restart",
+    "output": "Queued restore status, pending desktop approval, and native restart scheduling receipt",
     "effect": "Stops native workers; next restart replaces settings/content; historical credentials and cleanup authority invalidated",
-    "guard": "Stopped profiles and completed recovery required; verify bundle; explicit confirmation; rollback slot",
+    "guard": "Stopped profiles and completed recovery required; verify bundle; trusted desktop approval for both restore and restart; exact queued restore revision; rollback slot",
     "lifecycle": "Reconnect after restart and issue new credentials/pair companions again",
-    "scenario": "Restore test backup only with stopped runtime, verify queued state then restart and verify settings/content plus old credential rejection. Behavioral source: tests/ui/sqlite-recovery-native.mjs (not executed by this audit)."
+    "scenario": "Verify queued intent, cancel one restart without replacing data, and reject a stale restart proposal. Restart the desktop and verify settings/content and old credential rejection."
   },
   {
     "workflow": "MCP enablement, port and live service status",

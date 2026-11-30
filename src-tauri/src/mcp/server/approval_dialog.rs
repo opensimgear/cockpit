@@ -95,6 +95,10 @@ pub(super) fn show(
             "Approve backup restore?", "Queue restore", "Keep current data", "Backup", "Inventory revision",
             "Cockpit will stop native workers. On the next restart, this backup will replace saved settings and content and invalidate previous credentials.",
         ),
+        ApprovalAction::StorageRestart => (
+            "Approve restarting Cockpit for restore?", "Restart Cockpit", "Keep Cockpit open", "Backup", "Queued restore revision",
+            "Cockpit will restart and attempt to apply the queued backup. The restore replaces saved settings and content and invalidates previous credentials.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {

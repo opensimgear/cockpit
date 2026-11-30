@@ -118,6 +118,10 @@ impl Tools {
                     "storage",
                 )
             }
+            TargetEvidence::StorageRestart(plan) => (
+                manager.mcp_approved_storage_restart(plan, authorization),
+                "storage",
+            ),
         };
         match native_result(response, Some(section)) {
             Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),

@@ -120,6 +120,12 @@ outcome with the workflow, operation ID, proposal ID, target ID and revision.
 Those records omit credential details, tool arguments and native result bodies.
 The restore outcome records when Cockpit queues replacement for restart.
 
+An MCP `storage_restart` request opens a desktop approval for the exact queued
+backup and restore revision. Poll or cancel using the original operation ID.
+Cockpit rechecks the requester and queued restore before scheduling a single
+restart. A scheduling receipt confirms the restart request. Verify restore
+completion in the reopened desktop and issue fresh MCP credentials.
+
 ### External game removal
 
 Use `games_list` to get the game ID and `libraryRevision`, then pass that

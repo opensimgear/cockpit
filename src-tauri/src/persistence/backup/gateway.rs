@@ -1,6 +1,32 @@
 //! Typed UI/MCP gateway. All native effects finish before restore is queued.
 use super::*;
+use crate::persistence::backup::RestartApproval;
+
 impl GatewayManager {
+    pub(crate) fn mcp_storage_restart_preview(
+        &self,
+        authorization: &McpAuthorization,
+    ) -> Result<RestartApproval, String> {
+        self.check_mcp_authorization(Some(authorization))?;
+        self.storage.restart_preview()
+    }
+
+    pub(crate) fn mcp_approved_storage_restart(
+        &self,
+        plan: RestartApproval,
+        authorization: McpAuthorization,
+    ) -> Value {
+        let result = self.storage.restart_admitted(Some(&plan), || {
+            let policy = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+            self.check_mcp_authorization(Some(&authorization))?;
+            Ok(policy)
+        });
+        match result {
+            Ok(receipt) => json!({"ok":true,"state":{"storage":receipt}}),
+            Err(error) => self.error(&error, None),
+        }
+    }
+
     fn check_storage_authorization(
         &self,
         authorization: Option<&McpAuthorization>,

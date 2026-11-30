@@ -27,6 +27,7 @@ pub(crate) enum ApprovalAction {
     ActivityRetention,
     Integration(IntegrationAction),
     Backup(BackupAction),
+    StorageRestart,
 }
 
 impl ApprovalAction {
@@ -52,6 +53,7 @@ impl ApprovalAction {
             "mcp_credential_rotate" => Some(Self::Integration(IntegrationAction::Rotate)),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
+            "storage_restart" => Some(Self::StorageRestart),
             _ => None,
         }
     }
@@ -83,6 +85,7 @@ impl ApprovalAction {
             Self::Integration(action) => action.tool(),
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
+            Self::StorageRestart => "storage_restart",
         }
     }
 }
@@ -103,6 +106,7 @@ pub(super) enum TargetEvidence {
     ActivityRetention { days: u32 },
     Integration(IntegrationChange),
     Backup { action: BackupAction, epoch: String },
+    StorageRestart(crate::persistence::backup::RestartApproval),
 }
 
 pub(crate) struct ApprovalPrompt {
@@ -150,6 +154,22 @@ impl Tools {
         if action.is_companion_assignment() {
             return self.prepare_companion_assignment(manager, authorization, action, args, client, operation);
         }
+        if matches!(action, ApprovalAction::StorageRestart) {
+            let signature = digest(&json!([tool, args]));
+            if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
+                return Ok((reply, None));
+            }
+            let plan = manager.mcp_storage_restart_preview(authorization)
+                .map_err(|error| super::native_error(&error))?;
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: plan.backup_id.clone(),
+                revision: plan.revision,
+                evidence: TargetEvidence::StorageRestart(plan),
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            return self.submit_approval(client, operation, signature, action, "Queued backup restore".into(), proposal);
+        }
         if matches!(action, ApprovalAction::ActivityClear) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -185,7 +205,8 @@ impl Tools {
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
-            | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover =>
+            | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
+            | ApprovalAction::StorageRestart =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
