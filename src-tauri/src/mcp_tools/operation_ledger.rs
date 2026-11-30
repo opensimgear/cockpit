@@ -275,7 +275,16 @@ impl Ledger {
 
     pub(super) fn finish(&mut self, client: &str, id: &str, result: &Value) {
         if let Some(entry) = self.entry(client, id) {
-            entry.state = State::Terminal("completed", compact_operation_result(result, id));
+            if !matches!(entry.state, State::Pending) {
+                return;
+            }
+            let state = match result["error"]["code"].as_str() {
+                _ if result["ok"] == true => "completed",
+                Some("draft_expired") => "expired",
+                Some("outcome_uncertain") => "uncertain",
+                _ => "failed",
+            };
+            entry.state = State::Terminal(state, compact_operation_result(result, id));
         }
     }
 
@@ -302,12 +311,13 @@ impl Ledger {
                 return;
             }
             let (state, stage) = match result["error"]["code"].as_str() {
+                _ if result["ok"] == true => ("completed", Stage::Completed),
                 Some(
                     "access_denied" | "revision_conflict" | "ownership_conflict" | "not_found",
                 ) => ("stale", Stage::Stale),
                 Some("expired") => ("expired", Stage::Expired),
-                Some(_) => ("rejected", Stage::Failed),
-                None => ("completed", Stage::Completed),
+                Some("outcome_uncertain") => ("uncertain", Stage::Uncertain),
+                _ => ("failed", Stage::Failed),
             };
             let audit = entry.audit(id, stage);
             entry.state = State::Terminal(state, compact_operation_result(result, id));
@@ -398,5 +408,21 @@ mod tests {
             ledger.status("client", "operation")["data"]["state"],
             "stale"
         );
+    }
+
+    #[test]
+    fn approval_without_a_success_receipt_finishes_as_failed() {
+        let mut ledger = Ledger::default();
+        let pending = proposal(Instant::now() + Duration::from_secs(60));
+        ledger
+            .submit("client", "operation", "args".into(), pending)
+            .unwrap();
+        assert!(ledger.decide("client", "operation", "proposal", true).is_some());
+        let failed = failure("native_rejected", "Native work returned an error.", false);
+        ledger.finish_approval("client", "operation", &failed);
+        let status = ledger.status("client", "operation");
+        assert_eq!(status["data"]["state"], "failed");
+        assert_eq!(status["data"]["result"], failed);
+        assert_eq!(status["data"]["proposalId"], "proposal");
     }
 }

@@ -365,12 +365,14 @@ fn concurrent_ui_save_invalidates_prepared_revision_without_partial_persistence(
     );
     let changed=fake.request(json!({"command":"profile_rename","id":doc["id"],"name":"UI saved revision","expectedRevision":1}));
     assert_eq!(changed["ok"], true);
-    let saved = tools.call(
-        "profile_save_prepared",
-        json!({"draftId":prepared["data"]["draftId"],"operationId":operation()}),
-        CLIENT,
-    );
+    let args = json!({"draftId":prepared["data"]["draftId"],"operationId":operation()});
+    let saved = tools.call("profile_save_prepared", args.clone(), CLIENT);
     assert_eq!(saved["error"]["code"], "revision_conflict", "{saved}");
+    let status = tools.call("operation_status", json!({"operationId":args["operationId"]}), CLIENT);
+    assert_eq!(status["data"]["state"], "failed", "{status}");
+    assert_eq!(status["data"]["result"], saved);
+    assert_eq!(tools.call("profile_save_prepared", args, CLIENT), saved);
+    assert_eq!(fake.calls.lock().unwrap().iter().filter(|call| call["command"] == "profile_draft_save").count(), 1);
     let current = tools.call("profile_get", json!({"id":doc["id"]}), CLIENT);
     assert_eq!(current["data"]["document"]["name"], "UI saved revision");
     assert_eq!(current["data"]["document"]["revision"], 2);
@@ -397,14 +399,16 @@ fn drafts_are_client_bound_expire_and_validate_nested_fields() {
     );
     assert_eq!(prepared["ok"], true, "{prepared}");
     let draft = prepared["data"]["draftId"].clone();
-    assert_eq!(
-        tools.call(
-            "profile_save_prepared",
-            json!({"draftId":draft,"operationId":operation()}),
-            "another-client"
-        )["error"]["code"],
-        "draft_expired"
+    let operation_id = operation();
+    let unavailable = tools.call(
+        "profile_save_prepared",
+        json!({"draftId":draft,"operationId":operation_id}),
+        "another-client",
     );
+    assert_eq!(unavailable["error"]["code"], "draft_expired");
+    let status = tools.call("operation_status", json!({"operationId":operation_id}), "another-client");
+    assert_eq!(status["data"]["state"], "expired");
+    assert_eq!(status["data"]["result"], unavailable);
     // Windows monotonic time may start at boot; subtracting thirty minutes on
     // a fresh CI runner underflows. Observe a future time instead of backdating.
     let expired_at = tools.drafts.lock().unwrap()[0].created

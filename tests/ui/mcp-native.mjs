@@ -426,8 +426,19 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     evidence.lostReply = { unreadSaveReplyDiscarded: true, reconnected: true, originalOperationRecovered: true, exactReplayDidNotDuplicate: true };
     const stale = await ok(writer, 'profile_prepare_changes', { profileId: prepared.profileId, expectedRevision: saved.document.revision, edits: [{ kind: 'set_name', name: `${name} AI pending` }] });
     await page.native({ command: 'profile_rename', id: prepared.profileId, expectedRevision: saved.document.revision, name: `${name} UI edit` });
-    const staleSave = await call(writer, 'profile_save_prepared', mutation({ draftId: stale.draftId })); assert.equal(staleSave.ok, false); assert.equal(staleSave.error.code, 'revision_conflict');
+    const staleArgs = mutation({ draftId: stale.draftId });
+    const staleSave = await call(writer, 'profile_save_prepared', staleArgs);
+    assert.equal(staleSave.ok, false);
+    assert.equal(staleSave.error.code, 'revision_conflict');
+    const failedSave = await ok(writer, 'operation_status', { operationId: staleArgs.operationId });
+    assert.equal(failedSave.state, 'failed');
+    assert.equal(failedSave.result.ok, false);
+    assert.deepEqual(failedSave.result.error, staleSave.error);
+    assert.deepEqual(await call(writer, 'profile_save_prepared', staleArgs), staleSave);
     const edited = await ok(writer, 'profile_get', { id: prepared.profileId });
+    assert.equal(edited.document.name, `${name} UI edit`);
+    assert.equal(edited.document.revision, saved.document.revision + 1);
+    evidence.failedSave = { state: failedSave.state, replayMatched: true, nativeRevisionPreserved: true };
     const beforeApplyCredential = await ok(writer, 'mcp_settings_get');
     const applyCredential = await ok(writer, 'mcp_credential_create', mutation({
       name: 'Activation reconnect fixture', scope: 'write', expectedSettingsRevision: beforeApplyCredential.settingsRevision,

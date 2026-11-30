@@ -45,6 +45,12 @@ timeout can leave the original worker running. Poll `operation_status` with
 the same ID for its eventual result. The current ledger survives reconnects
 within the running Cockpit process.
 
+The retained operation is `completed` when the tool returns a successful
+receipt. A generic execution error is `failed` and keeps the original error
+under `result`. Read the native target to determine any effects of a failed
+write. An unavailable prepared draft is `expired`. Domain jobs such as
+profile activation still report their own lifecycle through their job tools.
+
 ### Effect discovery
 
 Registered tools publish their native policy at `_meta["opensimgear.org/effect"]`.
