@@ -21,6 +21,8 @@ mod profile_latest_tests;
 mod compiled_hub_tests;
 #[path = "revocation_tests.rs"]
 mod revocation_tests;
+#[path = "assignment_change_tests.rs"]
+mod assignment_change_tests;
 
 #[derive(Default)]
 struct Sink {

@@ -2,6 +2,51 @@ use super::{approval::TargetEvidence, operation_ledger::Proposal, *};
 use crate::gateways::McpAuthorization;
 
 impl Tools {
+    pub(super) fn prepare_companion_assignment(
+        &self,
+        manager: &GatewayManager,
+        authorization: &McpAuthorization,
+        action: ApprovalAction,
+        args: &Value,
+        client: &str,
+        operation: &str,
+    ) -> Result<(Value, Option<ApprovalPrompt>), Value> {
+        let signature = digest(&json!([action.tool(), args]));
+        if let Some(reply) =
+            self.with_ledger(|ledger| ledger.replay(client, operation, &signature))?
+        {
+            return Ok((reply, None));
+        }
+        let mut request = select(
+            args,
+            &[
+                "instanceId",
+                "companionId",
+                "publicationHash",
+                "expectedHostToken",
+            ],
+        );
+        request["command"] = json!(action.tool());
+        request["clientId"] = json!(native_client(client));
+        let plan = manager
+            .mcp_companion_assignment_preview(&request, authorization)
+            .map_err(|error| native_error(&error))?;
+        self.submit_approval(
+            client,
+            operation,
+            signature,
+            action,
+            plan.summary(),
+            Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: plan.instance_id().to_owned(),
+                revision: plan.revision(),
+                expires: Instant::now() + Duration::from_secs(120),
+                evidence: TargetEvidence::CompanionAssignment { action, plan },
+            },
+        )
+    }
+
     pub(super) fn prepare_companion_pairing(
         &self,
         manager: &GatewayManager,

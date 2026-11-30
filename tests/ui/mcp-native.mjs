@@ -78,6 +78,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   const recoveryApprovalOnly = process.env.OSG_MCP_RETIRED_RECOVERY_APPROVAL_ONLY === '1';
   const pairingApprovalOnly = process.env.OSG_MCP_PAIRING_APPROVAL_ONLY === '1';
   const revocationApprovalOnly = process.env.OSG_MCP_COMPANION_REVOCATION_ONLY === '1';
+  const assignmentApprovalOnly = process.env.OSG_MCP_COMPANION_ASSIGNMENT_ONLY === '1';
   const companionListenerApprovalOnly = process.env.OSG_MCP_COMPANION_LISTENER_APPROVAL_ONLY === '1';
   let settings, writer, endpoint, initialCompanionState, initialCompanionCa, fixtureGameId;
   try {
@@ -90,7 +91,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
-    if (companionListenerApprovalOnly || revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+    if (assignmentApprovalOnly || companionListenerApprovalOnly || revocationApprovalOnly || pairingApprovalOnly || recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
       assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
       const storage = await page.invoke('persistence_status');
       assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
@@ -149,9 +150,10 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
       await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
       return;
     }
-    if (pairingApprovalOnly || revocationApprovalOnly) {
-      const scenario = revocationApprovalOnly ? 'companionRevocation' : 'companionPairing';
-      evidence[scenario] = await pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,verifyRevocation:revocationApprovalOnly});
+    if (assignmentApprovalOnly || pairingApprovalOnly || revocationApprovalOnly) {
+      const mode = assignmentApprovalOnly ? 'assignment' : revocationApprovalOnly ? 'revocation' : 'pairing';
+      const scenario = {assignment:'companionAssignment',revocation:'companionRevocation',pairing:'companionPairing'}[mode];
+      evidence[scenario] = await pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,mode});
       evidence.completed = true;
       await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
       return;

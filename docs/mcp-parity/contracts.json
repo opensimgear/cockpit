@@ -46,6 +46,20 @@
     }]
   },
   {
+    "workflow": "Direct panel assignment, unassignment and takeover",
+    "tools": ["companion_assign", "companion_unassign", "companion_takeover", "companion_disconnect"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/companion_assignment_approval_tests.rs",
+        "anchor": "mcp_companion_assignment_changes_approve_exact_installations_and_preserve_cancelled_state"
+      },
+      {
+        "path": "tests/ui/mcp-companion-scenarios.mjs",
+        "anchor": "cancellationPreservedAssignment"
+      }
+    ]
+  },
+  {
     "workflow": "Widget source library creation/edit/import/export",
     "tools": [
       "widget_save",

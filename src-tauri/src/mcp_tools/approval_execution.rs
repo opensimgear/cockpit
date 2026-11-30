@@ -1,0 +1,134 @@
+use super::{approval::TargetEvidence, operation_ledger::Proposal, *};
+use crate::gateways::McpAuthorization;
+
+impl Tools {
+    pub(super) fn execute_native_approval(
+        manager: &Arc<GatewayManager>,
+        authorization: McpAuthorization,
+        client: &str,
+        proposal: Proposal,
+        execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
+    ) -> Value {
+        let authorization = authorization.valid_until(proposal.expires);
+        let mut request =
+            json!({"clientId":native_client(client),"expectedRevision":proposal.revision});
+        let discovery = matches!(&proposal.evidence, TargetEvidence::Discovery { .. });
+        let saved_tags = match &proposal.evidence {
+            TargetEvidence::TagDefinitions { arguments } => Some(arguments["tags"].clone()),
+            _ => None,
+        };
+        let (response, section) = match proposal.evidence {
+            TargetEvidence::Profile { owner } => {
+                request["command"] = json!("profile_delete");
+                request["id"] = json!(proposal.target);
+                (
+                    manager.mcp_approved_profile_delete(request, owner, authorization),
+                    "profiles",
+                )
+            }
+            TargetEvidence::Game => {
+                request["command"] = json!("game_remove");
+                request["gameId"] = json!(proposal.target);
+                (
+                    manager.mcp_approved_game_remove(request, authorization),
+                    "games",
+                )
+            }
+            TargetEvidence::GameIntegrationRemoval { plan, folder } => {
+                let request = integration_removal::integration_removal_request(
+                    client,
+                    &proposal.target,
+                    folder.as_deref(),
+                );
+                (
+                    manager.mcp_approved_integration_removal(request, plan, authorization),
+                    "integrationRemoval",
+                )
+            }
+            TargetEvidence::RetiredOutput { reference } => {
+                let mut request = retired_recovery_approval::native_request(client, &reference);
+                request["target"] = json!(proposal.target);
+                (
+                    manager.mcp_approved_retired_recovery_acknowledgement(request, authorization),
+                    "retiredRecovery",
+                )
+            }
+            TargetEvidence::CompanionPairing(plan) => (
+                manager.mcp_approved_companion_pairing(plan, authorization),
+                "companions",
+            ),
+            TargetEvidence::CompanionRevocation(plan) => (
+                manager.mcp_approved_companion_revocation(plan, authorization),
+                "companions",
+            ),
+            TargetEvidence::CompanionListener(plan) => (
+                manager.mcp_approved_companion_listener(plan, authorization),
+                "companionListener",
+            ),
+            TargetEvidence::CompanionAssignment { plan, .. } => (
+                manager.mcp_approved_companion_assignment(plan, authorization),
+                "companions",
+            ),
+            TargetEvidence::Discovery { actions, plan } => {
+                request["command"] = json!("game_discovery_apply");
+                request["scanId"] = json!(proposal.target);
+                request["actions"] = (*actions).clone();
+                request["expectedPlan"] = json!(plan);
+                (
+                    manager.mcp_approved_discovery_apply(request, authorization),
+                    "games",
+                )
+            }
+            TargetEvidence::TagDefinitions { arguments } => {
+                request["command"] = json!("game_tag_definitions_save");
+                request["tags"] = arguments["tags"].clone();
+                request["expectedTags"] = arguments["expectedTags"].clone();
+                (
+                    manager.mcp_approved_tag_definitions(request, authorization),
+                    "games",
+                )
+            }
+            TargetEvidence::ActivityClear => (
+                manager.mcp_approved_activity_clear(proposal.revision, authorization),
+                "activityDeleted",
+            ),
+            TargetEvidence::ActivityRetention { days } => (
+                manager.mcp_approved_activity_retention(days, proposal.revision, authorization),
+                "activitySettings",
+            ),
+            TargetEvidence::Integration(change) => {
+                return match execute_integration(
+                    change,
+                    &proposal.target,
+                    proposal.revision,
+                    proposal.expires,
+                ) {
+                    Ok(data) => json!({"ok":true,"data":data}),
+                    Err(error) => super::native_error(&error),
+                };
+            }
+            TargetEvidence::Backup { action, epoch } => {
+                request["command"] = json!(ApprovalAction::Backup(action).tool());
+                request["id"] = json!(proposal.target);
+                if matches!(action, BackupAction::Restore) {
+                    request["confirmed"] = json!(true);
+                }
+                (
+                    manager.mcp_approved_storage(request, json!(epoch), authorization),
+                    "storage",
+                )
+            }
+        };
+        match native_result(response, Some(section)) {
+            Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),
+            Ok(data) if discovery => json!({"ok":true,"data":{
+                "scanId":proposal.target,"status":"applied","gameCount":data["catalogue"].as_array().map(Vec::len)
+            }}),
+            Ok(_) if section == "games" => json!({"ok":true,"data":{
+                "gameId":proposal.target,"name":null,"tagIds":[],"selectedInstallationId":null,"removed":true
+            }}),
+            Ok(data) => json!({"ok":true,"data":data}),
+            Err(error) => error,
+        }
+    }
+}

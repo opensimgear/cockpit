@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:net';
 import {redactDiagnostic, verifiedServerKey} from './native/browser-trust.mjs';
 
-export async function pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,verifyRevocation=false}) {
+export async function pairingApprovalScenario({page,reader,writer,ok,call,mutation,until,mode='pairing'}) {
  const native = async (command, companion={}) => (await page.native({command,companion})).companions;
  const initial = await native('companion_inventory');
  assert.equal(initial.listener.configuredEnabled,false);
@@ -19,7 +19,7 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
    discovery:false,expectedSettingsRevision:initial.listener.settingsRevision});
   enabled=true;
   assert.equal(state.listener.enabled,true);
-  const offer=verifyRevocation
+  const offer=mode!=='pairing'
    ? await native('companion_pair_offer',{kind:'browser'})
    : await ok(writer,'companion_pair_offer',mutation({kind:'browser'}));
   const certificate=(await native('companion_browser_certificate')).certificatePem;
@@ -30,13 +30,39 @@ export async function pairingApprovalScenario({page,reader,writer,ok,call,mutati
   const context=await browser.newContext(), companion=await context.newPage();
   await companion.goto(offer.pairing.browserUrl);
   const inventory=()=>ok(reader,'companion_inventory');
-  if(verifyRevocation){
+  if(mode!=='pairing'){
    const observed=await until(async()=>{
     const {host}=await inventory();
     const paired=host.clients.find(client=>client.connected);
     return paired&&{paired,token:host.snapshotToken};
    },'A trusted desktop offer did not pair the browser');
    pairedId=observed.paired.companionId;
+   if(mode==='assignment'){
+    const publication=JSON.parse(await readFile(new URL('../../crates/companion-service/tests/fixtures/compiled-toggle-publication.json',import.meta.url),'utf8'));
+    const bytes=Buffer.from(JSON.stringify(publication));
+    const {uploadId}=await ok(writer,'companion_publish_begin',mutation({size:bytes.length}));
+    for(let offset=0;offset<bytes.length;offset+=8192){
+     await ok(writer,'companion_publish_chunk',mutation({uploadId,offset,base64:bytes.subarray(offset,offset+8192).toString('base64')}));
+    }
+    await ok(writer,'companion_publish_commit',mutation({uploadId,saveAsLatest:false}));
+    const instanceId='mcp-approval-panel';
+    await native('companion_assign',{instanceId,companionId:pairedId,publicationHash:publication.publicationHash});
+    const {host}=await inventory();
+    const assigned=host.instances.find(instance=>instance.instanceId===instanceId);
+    assert.equal(assigned?.companionId,pairedId);
+    const args=mutation({instanceId,expectedHostToken:host.snapshotToken});
+    const pending=await ok(writer,'companion_unassign',args);
+    assert.equal(pending.state,'awaiting-approval');
+    assert.deepEqual(await ok(writer,'companion_unassign',args),pending);
+    assert.equal((await ok(writer,'operation_cancel',{operationId:args.operationId})).state,'cancelled');
+    const after=await inventory();
+    assert.equal(after.host.snapshotToken,host.snapshotToken);
+    assert.equal(after.host.instances.find(instance=>instance.instanceId===instanceId)?.companionId,pairedId);
+    assert.equal(after.host.clients.find(client=>client.companionId===pairedId)?.connected,true);
+    await native('companion_unassign',{instanceId});
+    assert.equal((await inventory()).host.instances.some(instance=>instance.instanceId===instanceId),false);
+    return {requestedDesktopApproval:true,cancellationPreservedAssignment:true,desktopUnassignRemovedAssignment:true};
+   }
    const args=mutation({companionId:pairedId,expectedHostToken:observed.token});
    const pending=await ok(writer,'companion_revoke',args);
    assert.equal(pending.state,'awaiting-approval');

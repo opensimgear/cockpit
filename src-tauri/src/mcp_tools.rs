@@ -38,6 +38,7 @@ mod operation_ledger;
 mod approval_audit;
 #[path = "mcp_tools/approval.rs"]
 mod approval;
+mod approval_execution;
 #[path = "mcp_tools/approval_journal.rs"]
 mod approval_journal;
 #[path = "mcp_tools/durable_approval.rs"]

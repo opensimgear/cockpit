@@ -21,6 +21,7 @@ mod integration_removal;
 mod companion_pairing_approval;
 mod companion_revocation;
 mod companion_listener_approval;
+mod companion_assignment_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).

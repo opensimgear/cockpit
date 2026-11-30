@@ -48,11 +48,23 @@ fn mcp_companion_revocation_never_dispatches_without_a_desktop_decision() {
 }
 
 #[test]
+fn direct_mcp_companion_assignment_changes_require_desktop_approval() {
+    let (tools, backend) = fixture();
+    for name in ["companion_assign", "companion_unassign", "companion_takeover"] {
+        let descriptor = catalogue().into_iter().find(|tool| tool["name"] == name).unwrap();
+        let args = arguments(&descriptor["inputSchema"]);
+        let result = tools.call(name, args, "operator");
+        assert_eq!(result["error"]["code"], "approval_required", "{name}: {result}");
+    }
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn every_companion_tool_has_a_fixed_native_route_typed_fields_stable_client_and_replay(){
     let (tools,backend)=fixture();let catalogue=catalogue();let mut names=std::collections::BTreeSet::new();
     for tool in catalogue.iter().filter(|tool|handles(tool["name"].as_str().unwrap())) {
         let name=tool["name"].as_str().unwrap();assert!(names.insert(name));let args=arguments(&tool["inputSchema"]);let before=backend.requests.lock().unwrap().len();
-        if matches!(name,"companion_approve"|"companion_revoke") {
+        if ApprovalAction::from_tool(name).is_some() {
             assert_eq!(tools.call(name,args,"operator")["error"]["code"],"approval_required");
             assert_eq!(backend.requests.lock().unwrap().len(),before);
             continue;

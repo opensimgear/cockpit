@@ -54,15 +54,15 @@
   {
     "workflow": "Direct panel assignment, unassignment and takeover",
     "ui": "src/lib/CompanionConnections.svelte Assigned panel; src/lib/panel-actions.ts",
-    "native": "src-tauri/src/companion/host/commands.rs companion_assign; crates/companion-service/src/hub_assignments.rs",
+    "native": "src-tauri/src/companion/host/commands.rs; src-tauri/src/gateways/companion_assignment_approval.rs; crates/companion-service/src/hub_assignment_change.rs",
     "mcp": "companion_assign, companion_unassign, companion_takeover, companion_disconnect",
     "status": "supported",
     "input": "Exact companionId/instanceId/publicationHash and expectedHostToken; disconnect selector",
-    "output": "Native assignments/current session result",
+    "output": "Pending approval or native assignment and session receipt",
     "effect": "Assign immutable publication, release selection, transfer or disconnect session",
-    "guard": "Verified publication, render compatibility and current profile ownership checked; explicit takeover releases old session",
-    "lifecycle": "operation_status reconciles retained per-client results during current MCP server lifetime; restart requires fresh native state reconciliation.",
-    "scenario": "Assign saved panel, observe companion; unassign, takeover and disconnect without deleting source data. Behavioral source: tests/ui/companion-panel-assignment-reopen.mjs (not executed by this audit)."
+    "guard": "Trusted desktop approval binds exact assignment, publication, affected sessions, paired installations and observed host token. Native compatibility and profile ownership rules still apply.",
+    "lifecycle": "Poll or cancel the proposal by operationId. Approved changes commit before retiring affected sessions. Direct disconnect remains available to stop sessions.",
+    "scenario": "Cancel a pending unassign in the running companion browser. Verify approved transfer, replacement, removal and stale proposal rejection in native MCP transport."
   },
   {
     "workflow": "Configure companion listener binding, discovery and lifecycle",

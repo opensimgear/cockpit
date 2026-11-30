@@ -38,7 +38,7 @@ impl GatewayManager {
         let action = match command {
             "companion_approve" => "pairing approval",
             "companion_revoke" => "revocation",
-            _ => "listener change",
+            _ => "operation",
         };
         if authorization.epoch.is_none() {
             return Err(format!("Companion {action} requires a registered MCP client."));

@@ -26,6 +26,9 @@ pub use pairing_approval::PairingApproval;
 #[path="hub_revocation.rs"]
 mod revocation;
 pub use revocation::CompanionRevocation;
+#[path="hub_assignment_change.rs"]
+mod assignment_change;
+pub use assignment_change::CompanionAssignmentChange;
 
 #[path="host_content/mod.rs"]
 mod content;

@@ -173,6 +173,8 @@ mod retired_recovery_approval_tests;
 mod companion_pairing_approval_tests;
 #[path = "companion_revocation_tests.rs"]
 mod companion_revocation_tests;
+#[path = "companion_assignment_approval_tests.rs"]
+mod companion_assignment_approval_tests;
 #[cfg(windows)]
 #[path = "companion_listener_approval_tests.rs"]
 mod companion_listener_approval_tests;

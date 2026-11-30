@@ -214,6 +214,18 @@ Approval rechecks the original requester and settings revision when the
 configuration commits, then applies the accepted start or stop. A failed bind
 leaves the approved configuration saved and reports the live listener error.
 
+### External direct companion assignment changes
+
+`companion_assign`, `companion_unassign` and `companion_takeover` request
+desktop approval using the exact host `snapshotToken` from
+`companion_inventory`. The proposal pins the controller instance, affected
+sessions, publication and paired installations. Poll or cancel with the
+original operation ID.
+
+The approved change commits before Cockpit retires the affected sessions.
+The receipt includes any cleanup diagnostic after a successful commit.
+`companion_disconnect` remains available for stopping sessions.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

@@ -35,6 +35,18 @@ pub(super) fn show(
             "Approve companion listener change?", "Apply change", "Keep settings", "Companion listener", "Settings revision",
             "Enabling the listener allows companion connections at the approved endpoint. Disabling it disconnects active companions.",
         ),
+        ApprovalAction::CompanionAssign => (
+            "Approve companion assignment?", "Assign panel", "Keep settings", "Controller instance", "Companion host revision",
+            "Cockpit will give the selected installation access to the panel and release any session using this assignment.",
+        ),
+        ApprovalAction::CompanionUnassign => (
+            "Approve removing the companion assignment?", "Remove assignment", "Keep assignment", "Controller instance", "Companion host revision",
+            "Cockpit will remove the saved assignment and release its active session.",
+        ),
+        ApprovalAction::CompanionTakeover => (
+            "Approve transferring the companion assignment?", "Transfer assignment", "Keep assignment", "Controller instance", "Companion host revision",
+            "Cockpit will transfer access to the selected installation and release the current session.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -94,7 +106,7 @@ pub(super) fn show(
         bounded_display(name, 180)
     } else if matches!(action, ApprovalAction::CompanionPairing | ApprovalAction::CompanionRevocation) {
         name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
-    } else if matches!(action, ApprovalAction::CompanionListener) {
+    } else if matches!(action, ApprovalAction::CompanionListener) || action.is_companion_assignment() {
         name.lines().take(6).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)

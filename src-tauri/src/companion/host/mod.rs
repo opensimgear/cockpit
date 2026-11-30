@@ -427,5 +427,6 @@ pub(crate) mod game_owner;
 mod commands;
 mod pairing_approval;
 mod revocation;
+mod assignment;
 #[cfg(test)]
 mod tests;
