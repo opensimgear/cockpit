@@ -413,7 +413,9 @@ pub fn run() {
             }
             gateway.start_automatic();
             if let Err(error)=gateway.start_workspace(){eprintln!("Workspace initialization failed: {error}");}
-            app.manage(mcp::Server::native(gateway.clone()));
+            let server = mcp::Server::native(gateway.clone());
+            server.bind_approval_window(app.handle().clone());
+            app.manage(server);
             app.manage(profile_activation_window::ActivationWindowState::observe(&gateway.observation_runtime().broker())?);
             app.manage(NativeGateway(gateway));
             desktop::setup(app)?;

@@ -396,6 +396,15 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     const saved = await ok(writer, 'profile_get', { id: prepared.profileId }); assert.equal(saved.document.name, name);
     const nativeSaved = (await page.native({ command: 'profile_assignments_get', id: prepared.profileId })).profiles; assert.deepEqual(saved.document, nativeSaved.document);
     assert.equal((await ok(writer, 'profile_status')).profileSession.owner, null);
+    const deletion = mutation({ id: prepared.profileId, expectedRevision: saved.document.revision });
+    const proposal = await ok(writer, 'profile_delete', deletion);
+    assert.equal(proposal.state, 'awaiting-approval');
+    assert.ok(proposal.proposalId);
+    assert.equal((await ok(writer, 'operation_status', { operationId: deletion.operationId })).proposalId, proposal.proposalId);
+    assert.equal((await ok(writer, 'operation_cancel', { operationId: deletion.operationId })).state, 'cancelled');
+    assert.equal((await call(writer, 'profile_delete', deletion)).error.code, 'approval_cancelled');
+    assert.equal((await ok(reader, 'profile_get', { id: prepared.profileId })).document.revision, saved.document.revision);
+    evidence.deleteApproval = { awaitedDesktopDecision: true, cancelledWithoutMutation: true };
     await ok(writer, 'profile_save_prepared', saveArgs);
     const freshConnection = await connect(endpoint, write.token); clients.push(freshConnection);
     await ok(freshConnection, 'profile_save_prepared', saveArgs); // same credential across reconnect

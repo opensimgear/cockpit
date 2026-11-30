@@ -163,10 +163,13 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
         );
         if definitions::is_streaming(tool["name"].as_str().unwrap()) {
             assert!(is_mutation(tool["name"].as_str().unwrap()));
-            assert!(tool["inputSchema"]["properties"].get("operationId").is_none());
+            if name != "operation_cancel" {
+                assert!(tool["inputSchema"]["properties"].get("operationId").is_none());
+            }
             let required:&[&str]=match tool["name"].as_str().unwrap(){
                 "profile_debug_controller_input"=>&["owner","nodeId","streamId","sequence","changes"],
                 "workspace_client_renew"=>&["gatewayId"],
+                "operation_cancel"=>&["operationId"],
                 "controller_hid_replay_upload_chunk"=>&["uploadId","offset","chunk"],
                 name=>panic!("Undocumented non-ledger mutation: {name}"),
             };

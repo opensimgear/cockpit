@@ -217,7 +217,7 @@ impl ServerHandler for Handler {
         let (server, principal) = self.principal(&context, mutation)?;
         let urgent = matches!(
             name.as_str(),
-            "profile_stop" | "activation_cancel" | "profile_recover"
+            "profile_stop" | "activation_cancel" | "profile_recover" | "operation_cancel"
         );
         let permit = (if urgent {
             server.urgent.clone()
@@ -246,6 +246,9 @@ impl ServerHandler for Handler {
                     "Credential revoked or integration disabled before dispatch.",
                     false,
                 );
+            }
+            if name == "profile_delete" {
+                return bounded(worker_server.request_profile_delete(worker_principal, args));
             }
             bounded(tools.call(&name, args, &format!("mcp-{}", worker_principal.id)))
         });

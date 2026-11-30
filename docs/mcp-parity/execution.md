@@ -51,6 +51,21 @@ write scope to inspect hardware or export a certificate. The policy describes
 effects and cannot grant approval. Human proposals and decision enforcement
 are still required before the shared approval contract is complete.
 
+### External profile deletion
+
+An authenticated `profile_delete` request with a current profile revision
+returns `awaiting-approval` and a proposal ID. The native desktop prompt
+shows the exact profile, revision and requesting credential identity.
+Only its explicit Delete choice starts execution. The native commit path
+rechecks the original credential epoch, active owner, saved revision and
+two-minute deadline. MCP callers can poll with `operation_status` or cancel
+their own pending request with `operation_cancel`, both using the original
+operation ID. Identical retries share the retained outcome.
+
+The server displays one dialog at a time. Cancellation or expiry invalidates
+the pending request immediately at admission. A native dialog can remain on
+screen until a person dismisses it, and its callback cannot revive the request.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

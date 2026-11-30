@@ -96,6 +96,7 @@
   "mcp_credential_rotate",
   "mcp_settings_get",
   "mcp_settings_update",
+  "operation_cancel",
   "operation_status",
   "processing_operations_list",
   "profile_apply",

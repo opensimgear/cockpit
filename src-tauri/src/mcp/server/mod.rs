@@ -70,6 +70,8 @@ pub struct Server {
     calls: Arc<Semaphore>,
     urgent: Arc<Semaphore>,
     subscriptions: Semaphore,
+    approval_window: Mutex<Option<tauri::AppHandle>>,
+    approval_prompt: Arc<Semaphore>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -109,6 +111,8 @@ impl Server {
             calls: Arc::new(Semaphore::new(12)),
             urgent: Arc::new(Semaphore::new(4)),
             subscriptions: Semaphore::new(8),
+            approval_window: Mutex::new(None),
+            approval_prompt: Arc::new(Semaphore::new(1)),
         });
         server.tools.bind_integration(Arc::downgrade(&server));
         if let Err(error) = server.observe_settings() { eprintln!("Cannot start MCP settings observation: {error}"); }
@@ -219,6 +223,7 @@ impl Server {
         Ok(self.status())
     }
     pub fn shutdown(&self) {
+        self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).take();
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.closed = true;
         for credential in &state.store.settings.credentials {
@@ -278,6 +283,8 @@ pub async fn mcp_credential_rotate(id:String,expected_settings_revision:u64,stat
 }
 
 mod auth;
+mod approval_dialog;
+mod profile_delete_approval;
 mod observation_uri;
 mod credentials;
 mod transport;

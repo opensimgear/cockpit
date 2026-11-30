@@ -238,7 +238,17 @@ struct WakeProfileOnDrop<'a>(&'a ProfileWake);
 impl Drop for WakeProfileOnDrop<'_> { fn drop(&mut self) { self.0.notify(); } }
 
 #[derive(Clone)]
-struct McpAuthorization { client: String, epoch: Option<u64> }
+pub(crate) struct McpAuthorization {
+    client: String,
+    epoch: Option<u64>,
+    deadline: Option<std::time::Instant>,
+}
+impl McpAuthorization {
+    pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
+    }
+}
 struct McpClientAuthorization { enabled: bool, epoch: u64 }
 
 /// One process can keep any number of independently addressed gateways connected.
@@ -936,12 +946,12 @@ impl GatewayManager {
         response
     }
     pub fn request(&self, request: Value) -> Value {
-        self.request_checked(request, None, false)
+        self.request_checked(request, None, false, None)
     }
     /// MCP inspection observes saved revisions without the UI's implicit
     /// companion-library reference refresh. Explicit writes retain native rules.
     pub(crate) fn mcp_request(&self, request: Value) -> Value {
-        self.request_checked(request, None, true)
+        self.request_checked(request, None, true, None)
     }
     /// Revocation is linearized against final native takeover. It fences only
     /// this client's pending work and never stops a previously committed run.
@@ -973,16 +983,38 @@ impl GatewayManager {
         if current.is_some_and(|current|!current.enabled) {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch) }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };
+        if captured.deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+            return Err("MCP approval expired before native admission.".into());
+        }
         let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
         match (captured.epoch, clients.get(&captured.client)) {
             (None, None) => Ok(()),
             (Some(epoch), Some(current)) if current.enabled && current.epoch == epoch => Ok(()),
             _ => Err("MCP authorization was revoked or changed during native preparation; no late profile was activated.".into()),
         }
+    }
+    /// Capture approval authority while native admission excludes revocation.
+    /// An unregistered caller cannot obtain a protected-operation ticket.
+    pub(crate) fn mcp_approval_authorization(&self, native_client: &str) -> Result<McpAuthorization, String> {
+        let _admission = self.profile_admission.read().unwrap_or_else(|p|p.into_inner());
+        self.capture_mcp_authorization(native_client)?
+            .ok_or_else(|| "MCP approval requires an authorized registered client.".into())
+    }
+    /// Consume the authority captured when approval was requested, without
+    /// upgrading it to the client's current authorization after a policy change.
+    pub(crate) fn mcp_approved_profile_delete(&self, request: Value, expected_owner: Value, authorization: McpAuthorization) -> Value {
+        if request["command"] != "profile_delete" || request["clientId"].as_str() != Some(authorization.client.as_str()) {
+            return self.error("MCP approval does not authorize this command or client.", None);
+        }
+        let expected = match serde_json::from_value::<Option<crate::profile_session::RunOwner>>(expected_owner) {
+            Ok(expected) => expected,
+            Err(_) => return self.error("Provide the exact observed active owner or null.", None),
+        };
+        self.request_checked(request, Some(expected), true, Some(authorization))
     }
     /// Native MCP adapters use the same admission boundary as the UI. The
     /// observed owner is compared while admission remains held through dispatch.
@@ -991,26 +1023,29 @@ impl GatewayManager {
             Ok(expected) => expected,
             Err(_) => return self.error("Provide the exact observed active owner or null.", None),
         };
-        self.request_checked(request, Some(expected), true)
+        self.request_checked(request, Some(expected), true, None)
     }
-    fn request_checked(&self, request: Value, expected_owner: Option<Option<crate::profile_session::RunOwner>>, passive_profile_reads: bool) -> Value {
+    fn request_checked(&self, request: Value, expected_owner: Option<Option<crate::profile_session::RunOwner>>, passive_profile_reads: bool, authorization: Option<McpAuthorization>) -> Value {
         let _activity_guard = Self::activity_context_command(&request).then(||self.activity_mutation());
         let activity_action = self.activity.begin(&request);
         let context = self.activity_before(&request);
-        let mut response = self.request_dispatch(request.clone(), expected_owner, passive_profile_reads);
+        let mut response = self.request_dispatch(request.clone(), expected_owner, passive_profile_reads, authorization);
         if self.audit_activity_response(&request, &mut response, context,activity_action.as_ref()) {
             self.observe_activity_session();
         }
         response
     }
-    fn request_dispatch(&self, mut request: Value, expected_owner: Option<Option<crate::profile_session::RunOwner>>, passive_profile_reads: bool) -> Value {
+    fn request_dispatch(&self, mut request: Value, expected_owner: Option<Option<crate::profile_session::RunOwner>>, passive_profile_reads: bool, authorization: Option<McpAuthorization>) -> Value {
         let command = request["command"].as_str().unwrap_or("");
         // A registry snapshot never waits for profile admission, so Stop/cancel
         // retain their fast path while native takeover owns that lock. Normal
         // dispatch rechecks the captured epoch under its admission guard below.
-        let native_authorization = match request["clientId"].as_str().map(|client|self.capture_mcp_authorization(client)).transpose() {
-            Ok(captured) => captured.flatten(),
-            Err(error) => return self.error(&error, None),
+        let native_authorization = match authorization {
+            Some(captured) => Some(captured),
+            None => match request["clientId"].as_str().map(|client|self.capture_mcp_authorization(client)).transpose() {
+                Ok(captured) => captured.flatten(),
+                Err(error) => return self.error(&error, None),
+            },
         };
         if command == "can_input_inspect" {
             let result = (|| -> Result<Value, String> {
@@ -2237,6 +2272,7 @@ mod tests {
     include!("profile_activation_tests.rs");
     include!("profile_activation_gateway_tests.rs");
     include!("game_metadata_gateway_tests.rs");
+    include!("gateways/approval_authorization_tests.rs");
     include!("wikidata_gateway_tests.rs");
     fn request(manager: &GatewayManager, command: &str, id: Option<&str>, fields: Value) -> Value {
         let mut request = json!({"command":command,"clientId":CLIENT});

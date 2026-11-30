@@ -36,6 +36,7 @@ impl Server {
         let client = mcp_tools::native_client(&format!("mcp-{id}"));
         if !authorized {
             self.manager.observations.close_client(&client);
+            self.tools.retire_approvals(&format!("mcp-{id}"));
         }
         self.manager.mcp_authorize_client(&client, authorized);
     }

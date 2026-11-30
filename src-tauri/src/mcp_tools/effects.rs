@@ -130,6 +130,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "controller_hid_replay_upload_cancel"
         | "controller_hid_replay_close"
         | "storage_cancel_create"
+        | "operation_cancel"
         | "game_integration_cancel"
         | "profile_input_learn_cancel"
         | "workspace_client_renew" => Configuration,

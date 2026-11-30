@@ -1,0 +1,336 @@
+use super::{compact_operation_result, failure, Value, MAX_CLIENTS, MAX_OPERATIONS};
+use serde_json::json;
+use std::{collections::BTreeMap, time::Instant};
+
+#[derive(Clone)]
+pub(super) struct Proposal {
+    pub(super) id: String,
+    pub(super) profile: String,
+    pub(super) revision: u64,
+    pub(super) owner: Value,
+    pub(super) expires: Instant,
+}
+
+#[derive(Default)]
+enum State {
+    #[default]
+    Pending,
+    Approval(Proposal),
+    Executing,
+    Terminal(&'static str, Value),
+}
+
+struct Operation {
+    signature: String,
+    proposal_id: Option<String>,
+    state: State,
+}
+
+impl Operation {
+    fn retire(&mut self, state: &'static str, code: &'static str, message: &'static str) {
+        self.state = State::Terminal(state, failure(code, message, false));
+    }
+
+    fn expire(&mut self, now: Instant) {
+        if matches!(&self.state, State::Approval(proposal) if now >= proposal.expires) {
+            self.retire(
+                "expired",
+                "approval_expired",
+                "The desktop approval request expired.",
+            );
+        }
+    }
+
+    fn snapshot(&self, operation: &str) -> Value {
+        let (state, result) = match &self.state {
+            State::Pending => ("pending", None),
+            State::Approval(_) => ("awaiting-approval", None),
+            State::Executing => ("executing", None),
+            State::Terminal(state, result) => (*state, Some(result)),
+        };
+        let mut data = json!({"operationId":operation,"state":state,"result":result});
+        if let Some(id) = self.proposal_id.as_ref() {
+            data["proposalId"] = json!(id);
+        }
+        json!({"ok":true,"data":data})
+    }
+
+    fn replay(&self, operation: &str) -> Value {
+        match &self.state {
+            State::Terminal(_, result) => {
+                let mut reply = result.clone();
+                if self.proposal_id.is_some() {
+                    reply["operationId"] = json!(operation);
+                }
+                reply
+            }
+            State::Pending => json!({"ok":true,"data":{"operationId":operation,"state":"pending",
+                "reconciliation":"Poll operation_status; the original request is still running."}}),
+            State::Approval(_) | State::Executing => self.snapshot(operation),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Ledger {
+    clients: BTreeMap<String, BTreeMap<String, Operation>>,
+}
+
+pub(super) enum Admission {
+    Fresh,
+    Reply(Value),
+}
+
+impl Ledger {
+    fn entry(&mut self, client: &str, id: &str) -> Option<&mut Operation> {
+        let entry = self.clients.get_mut(client)?.get_mut(id)?;
+        entry.expire(Instant::now());
+        Some(entry)
+    }
+
+    pub(super) fn replay(
+        &mut self,
+        client: &str,
+        id: &str,
+        signature: &str,
+    ) -> Result<Option<Value>, Value> {
+        let Some(entry) = self.entry(client, id) else {
+            return Ok(None);
+        };
+        if entry.signature != signature {
+            return Err(failure("operation_conflict", "This operationId was already used with different arguments. Inspect operation_status and submit a new operationId.", false));
+        }
+        Ok(Some(entry.replay(id)))
+    }
+
+    pub(super) fn begin(
+        &mut self,
+        client: &str,
+        id: &str,
+        signature: String,
+    ) -> Result<Admission, Value> {
+        if let Some(reply) = self.replay(client, id, &signature)? {
+            return Ok(Admission::Reply(reply));
+        }
+        // Retaining UUIDs prevents a reconnect from replaying a native mutation.
+        if !self.clients.contains_key(client) && self.clients.len() >= MAX_CLIENTS {
+            return Err(failure("capacity", "The MCP operation client limit has been reached. Reconcile native state and restart MCP before admitting a new client.", false));
+        }
+        let entries = self.clients.entry(client.into()).or_default();
+        if entries.len() >= MAX_OPERATIONS {
+            return Err(failure("capacity", "The retained operation limit for this client has been reached. Reconcile native state before restarting MCP.", false));
+        }
+        entries.insert(
+            id.into(),
+            Operation {
+                signature,
+                proposal_id: None,
+                state: State::Pending,
+            },
+        );
+        Ok(Admission::Fresh)
+    }
+
+    pub(super) fn submit(
+        &mut self,
+        client: &str,
+        id: &str,
+        signature: String,
+        proposal: Proposal,
+    ) -> Result<(Value, bool), Value> {
+        match self.begin(client, id, signature)? {
+            Admission::Reply(reply) => Ok((reply, false)),
+            Admission::Fresh => {
+                let entry = self.entry(client, id).expect("fresh ledger entry");
+                entry.proposal_id = Some(proposal.id.clone());
+                entry.state = State::Approval(proposal);
+                Ok((entry.snapshot(id), true))
+            }
+        }
+    }
+
+    pub(super) fn decide(
+        &mut self,
+        client: &str,
+        id: &str,
+        proposal_id: &str,
+        approved: bool,
+    ) -> Option<Proposal> {
+        let entry = self.entry(client, id)?;
+        if !matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
+            return None;
+        }
+        if !approved {
+            entry.retire(
+                "rejected",
+                "approval_rejected",
+                "The desktop declined this operation.",
+            );
+            return None;
+        }
+        match std::mem::replace(&mut entry.state, State::Executing) {
+            State::Approval(proposal) => Some(proposal),
+            _ => unreachable!("checked proposal state"),
+        }
+    }
+
+    pub(super) fn cancel(&mut self, client: &str, id: &str) -> Value {
+        let Some(entry) = self.entry(client, id) else {
+            return unknown();
+        };
+        if matches!(entry.state, State::Approval(_)) {
+            entry.retire(
+                "cancelled",
+                "approval_cancelled",
+                "This operation was cancelled before approval.",
+            );
+        }
+        entry.snapshot(id)
+    }
+
+    pub(super) fn retire_proposal(
+        &mut self,
+        client: &str,
+        id: &str,
+        proposal_id: &str,
+        busy: bool,
+    ) -> Value {
+        let Some(entry) = self.entry(client, id) else {
+            return unknown();
+        };
+        if matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
+            if busy {
+                entry.retire("rejected", "approval_busy", "A desktop approval dialog is already open. Submit a new operationId after it closes.");
+            } else {
+                entry.retire(
+                    "stale",
+                    "approval_stale",
+                    "The requesting credential or listener changed.",
+                );
+            }
+        }
+        entry.replay(id)
+    }
+
+    pub(super) fn retire_approvals(&mut self, client: &str) {
+        if let Some(entries) = self.clients.get_mut(client) {
+            for entry in entries.values_mut() {
+                if matches!(entry.state, State::Approval(_)) {
+                    entry.retire(
+                        "stale",
+                        "approval_stale",
+                        "The requesting credential or listener changed.",
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) fn finish(&mut self, client: &str, id: &str, result: &Value) {
+        if let Some(entry) = self.entry(client, id) {
+            entry.state = State::Terminal("completed", compact_operation_result(result, id));
+        }
+    }
+
+    pub(super) fn finish_approval(&mut self, client: &str, id: &str, result: &Value) {
+        if let Some(entry) = self.entry(client, id) {
+            if !matches!(entry.state, State::Executing) {
+                return;
+            }
+            let state = match result["error"]["code"].as_str() {
+                Some(
+                    "access_denied" | "revision_conflict" | "ownership_conflict" | "not_found",
+                ) => "stale",
+                Some("expired") => "expired",
+                Some(_) => "rejected",
+                None => "completed",
+            };
+            entry.state = State::Terminal(state, compact_operation_result(result, id));
+        }
+    }
+
+    pub(super) fn status(&mut self, client: &str, id: &str) -> Value {
+        self.entry(client, id)
+            .map_or_else(unknown, |entry| entry.snapshot(id))
+    }
+}
+
+fn unknown() -> Value {
+    failure("operation_unknown", "This operation is not retained for this client/server lifetime. Inspect native state before submitting a fresh operationId.", false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn proposal(deadline: Instant) -> Proposal {
+        Proposal {
+            id: "proposal".into(),
+            profile: "saved".into(),
+            revision: 7,
+            owner: Value::Null,
+            expires: deadline,
+        }
+    }
+
+    #[test]
+    fn proposal_expires_and_retains_identity_without_re_admission() {
+        let mut ledger = Ledger::default();
+        let expired = proposal(Instant::now());
+        ledger
+            .submit("client", "operation", "args".into(), expired.clone())
+            .unwrap();
+        assert_eq!(
+            ledger.status("client", "operation")["data"]["state"],
+            "expired"
+        );
+        assert!(ledger
+            .decide("client", "operation", &expired.id, true)
+            .is_none());
+        let replay = ledger
+            .submit("client", "operation", "args".into(), expired)
+            .unwrap();
+        assert!(!replay.1);
+        assert_eq!(replay.0["error"]["code"], "approval_expired");
+        assert_eq!(
+            ledger.status("client", "operation")["data"]["proposalId"],
+            "proposal"
+        );
+    }
+
+    #[test]
+    fn wrong_client_cannot_decide_and_native_consumption_is_one_use() {
+        let mut ledger = Ledger::default();
+        let pending = proposal(Instant::now() + Duration::from_secs(60));
+        ledger
+            .submit("client", "operation", "args".into(), pending)
+            .unwrap();
+        assert_eq!(
+            ledger.cancel("other", "operation")["error"]["code"],
+            "operation_unknown"
+        );
+        assert!(ledger
+            .decide("other", "operation", "proposal", true)
+            .is_none());
+        assert!(ledger
+            .decide("client", "operation", "proposal", true)
+            .is_some());
+        assert_eq!(
+            ledger.cancel("client", "operation")["data"]["state"],
+            "executing"
+        );
+        assert!(ledger
+            .decide("client", "operation", "proposal", true)
+            .is_none());
+        ledger.finish_approval(
+            "client",
+            "operation",
+            &failure("revision_conflict", "Target changed.", false),
+        );
+        assert_eq!(
+            ledger.status("client", "operation")["data"]["state"],
+            "stale"
+        );
+    }
+}

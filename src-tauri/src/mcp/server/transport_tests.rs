@@ -5,6 +5,60 @@ fn rpc(endpoint: &str, token: &str, method: &str, params: Value) -> Value {
         .unwrap().into_json().unwrap()
 }
 
+#[test]
+fn profile_delete_waits_for_desktop_and_cannot_be_replayed_after_cancel() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let created = server.create_credential("Profile editor".into(), "write".into(), 0).unwrap();
+    let token = created["token"].as_str().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    server.configure(SettingsUpdate { expected_settings_revision: 1, enabled: true, port }).unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let call = |name, arguments| {
+        rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":arguments}))
+            ["result"]["structuredContent"].clone()
+    };
+    let created = call("profile_create", json!({"name":"Delete test","operationId":uuid::Uuid::new_v4().to_string()}));
+    let document = &created["data"]["document"];
+    let id = document["id"].clone();
+    assert!(id.is_string(), "{created}");
+    let operation = uuid::Uuid::new_v4().to_string();
+    let delete = json!({"id":id,"expectedRevision":document["revision"],"operationId":operation});
+    let pending = call("profile_delete", delete.clone());
+    assert_eq!(pending["data"]["state"], "awaiting-approval", "{pending}");
+    assert_eq!(call("profile_delete", delete.clone()), pending);
+    assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
+    let mut changed = delete.clone();
+    changed["expectedRevision"] = json!(document["revision"].as_u64().unwrap()+1);
+    assert_eq!(call("profile_delete", changed)["error"]["code"], "operation_conflict");
+
+    let status = || call("operation_status", json!({"operationId":operation}));
+    assert_eq!(status()["data"]["proposalId"], pending["data"]["proposalId"]);
+    assert_eq!(call("operation_cancel", json!({"operationId":operation}))["data"]["state"], "cancelled");
+    assert_eq!(status()["data"]["state"], "cancelled");
+    assert_eq!(call("profile_delete", delete.clone())["error"]["code"], "approval_cancelled");
+    assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
+
+    let generation = server.state.lock().unwrap().generation;
+    let principal = server.authenticate(token, generation).unwrap();
+    let client = format!("mcp-{}", principal.id);
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    server.resolve_profile_delete(principal.clone(), authority.clone(), &operation, pending["data"]["proposalId"].as_str().unwrap(), true);
+    assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
+
+    let next = uuid::Uuid::new_v4().to_string();
+    let mut delete = delete;
+    delete["operationId"] = json!(next);
+    let pending = call("profile_delete", delete.clone());
+    let proposal = pending["data"]["proposalId"].as_str().unwrap();
+    server.resolve_profile_delete(principal.clone(), authority.clone(), &next, &operation, true);
+    assert_eq!(call("profile_get", json!({"id":id}))["ok"], true);
+    server.resolve_profile_delete(principal, authority, &next, proposal, true);
+    assert_eq!(call("profile_delete", delete)["ok"], true);
+    assert_eq!(call("profile_get", json!({"id":id}))["ok"], false);
+}
+
 pub(super) fn listen_observations(endpoint: &str, token: &str, uris: &[&str]) -> impl Iterator<Item = Value> {
     use std::io::{BufRead, BufReader};
     let stream = ureq::post(endpoint).timeout(Duration::from_secs(5))

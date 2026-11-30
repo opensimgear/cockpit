@@ -5,7 +5,6 @@ use crate::gateways::GatewayManager;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -32,6 +31,12 @@ mod hid_read;
 mod hid_query;
 #[path = "mcp_tools/schema.rs"]
 mod schema;
+#[path = "mcp_tools/operation_ledger.rs"]
+mod operation_ledger;
+#[path = "mcp_tools/profile_delete_approval.rs"]
+mod profile_delete_approval;
+use operation_ledger::{Admission, Ledger};
+pub(crate) use profile_delete_approval::DeletePrompt;
 pub use definitions::{catalogue, is_mutation, resources};
 
 const MAX_REQUEST: usize = osg_profiles::MAX_EDITOR_REQUEST_BYTES;
@@ -53,63 +58,6 @@ impl Backend for GatewayManager {
     }
     fn guarded(&self, request: Value, expected_owner: Value) -> Value {
         self.mcp_guarded_request(request, expected_owner)
-    }
-}
-
-#[derive(Clone)]
-struct Operation {
-    signature: String,
-    result: Option<Value>,
-}
-#[derive(Default)]
-struct Ledger {
-    clients: BTreeMap<String, BTreeMap<String, Operation>>,
-}
-enum Admission {
-    Fresh,
-    Reply(Value),
-}
-impl Ledger {
-    fn begin(&mut self, client: &str, id: &str, signature: String) -> Result<Admission, Value> {
-        if let Some(entry) = self.clients.get(client).and_then(|entries| entries.get(id)) {
-            if entry.signature != signature {
-                return Err(failure("operation_conflict", "This operationId was already used with different arguments. Inspect operation_status and submit a new operationId.", false));
-            }
-            return Ok(Admission::Reply(entry.result.clone().unwrap_or_else(|| json!({"ok":true,"data":{"operationId":id,"state":"pending","reconciliation":"Poll operation_status; the original request is still running."}}))));
-        }
-        // Never evict an operation to make room: a reconnect must not turn an
-        // old create/save into a fresh mutation. A restart is an explicit ledger
-        // boundary; clients must reconcile native state before retrying then.
-        if !self.clients.contains_key(client) && self.clients.len() >= MAX_CLIENTS {
-            return Err(failure("capacity", "The MCP operation client limit has been reached. Reconcile native state and restart MCP before admitting a new client.", false));
-        }
-        let entries = self.clients.entry(client.into()).or_default();
-        if entries.len() >= MAX_OPERATIONS {
-            return Err(failure("capacity", "The retained operation limit for this client has been reached. Reconcile native state before restarting MCP.", false));
-        }
-        entries.insert(
-            id.into(),
-            Operation {
-                signature,
-                result: None,
-            },
-        );
-        Ok(Admission::Fresh)
-    }
-    fn finish(&mut self, client: &str, id: &str, result: &Value) {
-        if let Some(entry) = self
-            .clients
-            .get_mut(client)
-            .and_then(|entries| entries.get_mut(id))
-        {
-            entry.result = Some(compact_operation_result(result, id));
-        }
-    }
-    fn status(&self, client: &str, id: &str) -> Value {
-        match self.clients.get(client).and_then(|entries| entries.get(id)) {
-            Some(entry) => json!({"ok":true,"data":{"operationId":id,"state":if entry.result.is_some(){"completed"}else{"pending"},"result":entry.result}}),
-            None => failure("operation_unknown", "This operation is not retained for this client/server lifetime. Inspect native state before submitting a fresh operationId.", false),
-        }
     }
 }
 
@@ -145,37 +93,58 @@ impl Tools {
     /// The caller authenticates the connection and provides a stable, native
     /// client identity. Session IDs are deliberately not a mutation authority.
     pub fn call(&self, name: &str, args: Value, client: &str) -> Value {
-        if client.is_empty() || client.len() > 256 {
-            return failure(
-                "invalid_client",
-                "A stable authenticated client identity is required.",
-                false,
-            );
-        }
-        let Some(schema) = catalogue().into_iter().find(|tool| tool["name"] == name) else {
-            return failure(
-                "unknown_tool",
-                "Unknown Cockpit task tool. Discover tools/list again.",
-                false,
-            );
+        let effect = match Self::validate_call(name, &args, client) {
+            Ok(effect) => effect,
+            Err(error) => return error,
         };
-        if args.to_string().len() > MAX_REQUEST {
-            return failure(
-                "request_too_large",
-                "The task exceeds the 2 MiB request budget.",
-                false,
-            );
+        if name == "profile_delete" {
+            return failure("approval_required", "Profile deletion requires a trusted desktop decision.", false);
         }
-        if let Err(error) = definitions::validate(&schema["inputSchema"], &args, "arguments") {
-            return failure("invalid_arguments", &error, false);
+        if name == "operation_cancel" {
+            let operation = args["operationId"].as_str().filter(|id| canonical_uuid(id));
+            return match operation {
+                Some(id) => self.ledger.lock().unwrap_or_else(|p| p.into_inner()).cancel(client, id),
+                None => failure("invalid_arguments", "operationId must be a canonical lowercase UUID.", false),
+            };
         }
-        let Some(effect) = effects::policy(name).map(|policy| policy.resolve(&args)) else {
-            return failure("policy_unavailable", "The tool has no native effect policy.", false);
-        };
         let requires_write_scope = is_mutation(name);
         if effect != effects::Effect::Read && !requires_write_scope {
             return failure("policy_unavailable", "The tool's effect requires write scope.", false);
         }
+        self.run(name, args, client, requires_write_scope)
+    }
+
+    fn validate_call(name: &str, args: &Value, client: &str) -> Result<effects::Effect, Value> {
+        if client.is_empty() || client.len() > 256 {
+            return Err(failure(
+                "invalid_client",
+                "A stable authenticated client identity is required.",
+                false,
+            ));
+        }
+        let Some(schema) = catalogue().into_iter().find(|tool| tool["name"] == name) else {
+            return Err(failure(
+                "unknown_tool",
+                "Unknown Cockpit task tool. Discover tools/list again.",
+                false,
+            ));
+        };
+        if args.to_string().len() > MAX_REQUEST {
+            return Err(failure(
+                "request_too_large",
+                "The task exceeds the 2 MiB request budget.",
+                false,
+            ));
+        }
+        if let Err(error) = definitions::validate(&schema["inputSchema"], args, "arguments") {
+            return Err(failure("invalid_arguments", &error, false));
+        }
+        effects::policy(name).map(|policy| policy.resolve(args)).ok_or_else(|| {
+            failure("policy_unavailable", "The tool has no native effect policy.", false)
+        })
+    }
+
+    fn run(&self, name: &str, args: Value, client: &str, requires_write_scope: bool) -> Value {
         let mutation = requires_write_scope && !definitions::is_streaming(name);
         let operation = args["operationId"].as_str().unwrap_or("");
         if mutation {
@@ -377,11 +346,6 @@ impl Tools {
             "profile_rename" => forward(
                 "profile_rename",
                 &["id", "name", "expectedRevision"],
-                Some("profiles"),
-            ),
-            "profile_delete" => forward(
-                "profile_delete",
-                &["id", "expectedRevision"],
                 Some("profiles"),
             ),
             "profile_import" => {
