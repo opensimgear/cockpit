@@ -34,6 +34,7 @@ mod hid_query;
 mod schema;
 #[path = "mcp_tools/operation_ledger.rs"]
 mod operation_ledger;
+pub(crate) use operation_ledger::{OperationPhase, OperationReceipt};
 #[path = "mcp_tools/approval_audit.rs"]
 mod approval_audit;
 #[path = "mcp_tools/approval.rs"]
@@ -106,6 +107,18 @@ pub struct Tools {
     approval_journal: Option<Result<Mutex<approval_journal::Journal>, String>>,
 }
 impl Tools {
+    pub(crate) fn start_assistant_run(&self, client: &str) {
+        self.with_ledger(|ledger| ledger.start_assistant_run(client));
+    }
+
+    pub(crate) fn retire_assistant_run(&self, client: &str, cancelled: bool) {
+        self.with_ledger(|ledger| ledger.retire_assistant_run(client, cancelled));
+    }
+
+    pub(crate) fn assistant_operation_receipt(&self, client: &str, operation: uuid::Uuid) -> Option<OperationReceipt> {
+        self.with_ledger(|ledger| ledger.assistant_receipt(client, operation))
+    }
+
     fn with_ledger<R>(&self, change: impl FnOnce(&mut Ledger) -> R) -> R {
         let mut ledger = self.ledger.lock().unwrap_or_else(|p| p.into_inner());
         let result = change(&mut ledger);

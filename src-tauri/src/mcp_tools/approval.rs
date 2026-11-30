@@ -275,7 +275,11 @@ impl Tools {
                 self.with_ledger(|ledger| ledger.finish(client, operation, &error));
                 return Err(error);
             }
-            Ok((self.with_ledger(|ledger| ledger.publish_approval(client, operation, proposal)), Some(prompt)))
+            let published = self.with_ledger(|ledger| ledger.publish_approval(client, operation, proposal));
+            if published.is_err() {
+                let _ = journal.advance(client, operation, &prompt.proposal, Phase::Stale);
+            }
+            published.map(|reply| (reply, Some(prompt)))
         })
     }
 

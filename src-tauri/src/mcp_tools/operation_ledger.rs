@@ -6,6 +6,11 @@ use osg_persistence::NewActivityEvent;
 use serde_json::json;
 use std::{collections::BTreeMap, time::Instant};
 
+#[path = "operation_ledger/assistant.rs"]
+mod assistant;
+pub(crate) use assistant::{OperationPhase, OperationReceipt};
+use OperationPhase::*;
+
 #[derive(Clone)]
 pub(super) struct Proposal {
     pub(super) id: String,
@@ -21,7 +26,7 @@ enum State {
     Pending,
     Approval(Proposal),
     Executing(Proposal),
-    Terminal(&'static str, Value),
+    Terminal(OperationPhase, Value),
 }
 
 struct Operation {
@@ -40,7 +45,7 @@ impl Operation {
         }
     }
 
-    fn retire(&mut self, state: &'static str, code: &'static str, message: &'static str) {
+    fn retire(&mut self, state: OperationPhase, code: &'static str, message: &'static str) {
         self.state = State::Terminal(state, failure(code, message, false));
     }
 
@@ -48,7 +53,7 @@ impl Operation {
         if matches!(&self.state, State::Approval(proposal) if now >= proposal.expires) {
             let audit = self.audit(id, Stage::Expired);
             self.retire(
-                "expired",
+                Expired,
                 "approval_expired",
                 "The desktop approval request expired.",
             );
@@ -58,13 +63,11 @@ impl Operation {
     }
 
     fn snapshot(&self, operation: &str) -> Value {
-        let (state, result) = match &self.state {
-            State::Pending => ("pending", None),
-            State::Approval(_) => ("awaiting-approval", None),
-            State::Executing(_) => ("executing", None),
-            State::Terminal(state, result) => (*state, Some(result)),
+        let result = match &self.state {
+            State::Terminal(_, result) => Some(result),
+            _ => None,
         };
-        let mut data = json!({"operationId":operation,"state":state,"result":result});
+        let mut data = json!({"operationId":operation,"state":self.phase(),"result":result});
         if let Some(id) = self.proposal_id.as_ref() {
             data["proposalId"] = json!(id);
         }
@@ -78,6 +81,15 @@ impl Operation {
             data["usbProvision"] = plan.preview();
         }
         json!({"ok":true,"data":data})
+    }
+
+    fn phase(&self) -> OperationPhase {
+        match self.state {
+            State::Pending => Pending,
+            State::Approval(_) => AwaitingApproval,
+            State::Executing(_) => Executing,
+            State::Terminal(phase, _) => phase,
+        }
     }
 
     fn replay(&self, operation: &str) -> Value {
@@ -99,6 +111,7 @@ impl Operation {
 #[derive(Default)]
 pub(super) struct Ledger {
     clients: BTreeMap<String, BTreeMap<String, Operation>>,
+    assistant: assistant::Runs,
     recovered: BTreeMap<String, BTreeMap<String, Operation>>,
     audit: Vec<NewActivityEvent>,
 }
@@ -112,13 +125,13 @@ impl Ledger {
     pub(super) fn recover(&mut self, records: &[Record]) {
         for record in records {
             let (state, result) = match record.phase {
-                Phase::Awaiting | Phase::Stale => ("stale", failure("approval_stale", "The original approval authority was retired. Inspect the native target.", false)),
-                Phase::Executing | Phase::Uncertain => ("uncertain", failure("outcome_uncertain", "Inspect the current native target to reconcile this operation.", false)),
-                Phase::Completed => ("completed", json!({"ok":true,"data":{"state":"completed","reconciliation":"Cockpit retained a successful tool receipt. Read the native target for its current state."}})),
-                Phase::Failed => ("failed", failure("operation_failed", "The original operation returned a failure. Inspect the native target.", false)),
-                Phase::Rejected => ("rejected", failure("approval_rejected", "The original approval was rejected.", false)),
-                Phase::Cancelled => ("cancelled", failure("approval_cancelled", "The original operation was cancelled before execution.", false)),
-                Phase::Expired => ("expired", failure("approval_expired", "The original approval expired.", false)),
+                Phase::Awaiting | Phase::Stale => (Stale, failure("approval_stale", "The original approval authority was retired. Inspect the native target.", false)),
+                Phase::Executing | Phase::Uncertain => (Uncertain, failure("outcome_uncertain", "Inspect the current native target to reconcile this operation.", false)),
+                Phase::Completed => (Completed, json!({"ok":true,"data":{"state":"completed","reconciliation":"Cockpit retained a successful tool receipt. Read the native target for its current state."}})),
+                Phase::Failed => (Failed, failure("operation_failed", "The original operation returned a failure. Inspect the native target.", false)),
+                Phase::Rejected => (Rejected, failure("approval_rejected", "The original approval was rejected.", false)),
+                Phase::Cancelled => (Cancelled, failure("approval_cancelled", "The original operation was cancelled before execution.", false)),
+                Phase::Expired => (Expired, failure("approval_expired", "The original approval expired.", false)),
             };
             let mut result = result;
             result["operationId"] = json!(record.operation);
@@ -135,9 +148,58 @@ impl Ledger {
     }
 
     fn entry(&mut self, client: &str, id: &str) -> Option<&mut Operation> {
-        let entry = self.clients.get_mut(client)?.get_mut(id)?;
+        let entry = if assistant_client(client) {
+            self.assistant.active(client)?.operations.get_mut(id)?
+        } else {
+            self.clients.get_mut(client)?.get_mut(id)?
+        };
         self.audit.extend(entry.expire(id, Instant::now()));
         Some(entry)
+    }
+
+    fn completion_entry(&mut self, client: &str, id: &str) -> Option<(&mut Operation, bool)> {
+        if !assistant_client(client) {
+            return self.entry(client, id).map(|entry| (entry, true));
+        }
+        let (entry, active) = self.assistant.completion(client, id)?;
+        if active {
+            self.audit.extend(entry.expire(id, Instant::now()));
+        }
+        Some((entry, active))
+    }
+
+    pub(super) fn start_assistant_run(&mut self, client: &str) {
+        self.assistant.start(client);
+    }
+
+    pub(super) fn retire_assistant_run(&mut self, client: &str, cancelled: bool) {
+        let Some(mut run) = self.assistant.take_active(client) else { return; };
+        run.cancelled = cancelled;
+        for (id, entry) in &mut run.operations {
+            self.audit.extend(entry.expire(id, Instant::now()));
+            if matches!(entry.state, State::Approval(_)) {
+                let (phase, stage) = if cancelled {
+                    (Cancelled, Stage::Cancelled)
+                } else {
+                    (Stale, Stage::Stale)
+                };
+                self.audit.extend(entry.audit(id, stage));
+                entry.state = State::Terminal(phase, Value::Null);
+            }
+        }
+        self.assistant.remember(run);
+    }
+
+    pub(super) fn assistant_receipt(&mut self, client: &str, operation: uuid::Uuid) -> Option<OperationReceipt> {
+        if !assistant_client(client) {
+            return None;
+        }
+        let (entry, _) = self.completion_entry(client, &operation.to_string())?;
+        Some(OperationReceipt {
+            operation_id: operation,
+            proposal_id: entry.proposal_id.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok()),
+            phase: entry.phase(),
+        })
     }
 
     pub(super) fn take_audit(&mut self) -> Vec<NewActivityEvent> {
@@ -165,14 +227,21 @@ impl Ledger {
         id: &str,
         signature: String,
     ) -> Result<Admission, Value> {
+        if assistant_client(client) && self.assistant.active(client).is_none() {
+            return Err(retired_run());
+        }
         if let Some(reply) = self.replay(client, id, &signature)? {
             return Ok(Admission::Reply(reply));
         }
         // Retaining UUIDs prevents a reconnect from replaying a native mutation.
-        if !self.clients.contains_key(client) && self.clients.len() >= MAX_CLIENTS {
-            return Err(failure("capacity", "The MCP operation client limit has been reached. Reconcile native state and restart MCP before admitting a new client.", false));
-        }
-        let entries = self.clients.entry(client.into()).or_default();
+        let entries = if assistant_client(client) {
+            &mut self.assistant.active(client).expect("checked assistant run").operations
+        } else {
+            if !self.clients.contains_key(client) && self.clients.len() >= MAX_CLIENTS {
+                return Err(failure("capacity", "The MCP operation client limit has been reached. Reconcile native state and restart MCP before admitting a new client.", false));
+            }
+            self.clients.entry(client.into()).or_default()
+        };
         if entries.len() >= MAX_OPERATIONS {
             return Err(failure("capacity", "The retained operation limit for this client has been reached. Reconcile native state before restarting MCP.", false));
         }
@@ -196,18 +265,26 @@ impl Ledger {
     ) -> Result<(Value, bool), Value> {
         match self.begin(client, id, signature)? {
             Admission::Reply(reply) => Ok((reply, false)),
-            Admission::Fresh => Ok((self.publish_approval(client, id, proposal), true)),
+            Admission::Fresh => self.publish_approval(client, id, proposal).map(|reply| (reply, true)),
         }
     }
 
-    pub(super) fn publish_approval(&mut self, client: &str, id: &str, proposal: Proposal) -> Value {
-        let entry = self.entry(client, id).expect("fresh ledger reservation");
+    pub(super) fn publish_approval(&mut self, client: &str, id: &str, proposal: Proposal) -> Result<Value, Value> {
+        if let Some(run) = self.assistant.retired(client) {
+            if let Some(entry) = run.operations.get_mut(id).filter(|entry| matches!(entry.state, State::Pending)) {
+                entry.state = State::Terminal(if run.cancelled { Cancelled } else { Stale }, Value::Null);
+            }
+            return Err(retired_run());
+        }
+        let Some(entry) = self.entry(client, id).filter(|entry| matches!(entry.state, State::Pending)) else {
+            return if assistant_client(client) { Err(retired_run()) } else { Err(unknown()) };
+        };
         entry.proposal_id = Some(proposal.id.clone());
         entry.state = State::Approval(proposal);
         let audit = entry.audit(id, Stage::Proposed);
         let reply = entry.snapshot(id);
         self.audit.extend(audit);
-        reply
+        Ok(reply)
     }
 
     pub(super) fn decide(
@@ -225,7 +302,7 @@ impl Ledger {
         if !approved {
             let audit = entry.audit(id, Stage::Declined);
             entry.retire(
-                "rejected",
+                Rejected,
                 "approval_rejected",
                 "The desktop declined this operation.",
             );
@@ -246,7 +323,7 @@ impl Ledger {
         let audit = if matches!(entry.state, State::Approval(_)) {
             let audit = entry.audit(id, Stage::Cancelled);
             entry.retire(
-                "cancelled",
+                Cancelled,
                 "approval_cancelled",
                 "This operation was cancelled before approval.",
             );
@@ -270,10 +347,10 @@ impl Ledger {
         let audit = if matches!(&entry.state, State::Approval(proposal) if proposal.id == proposal_id) {
             let audit = entry.audit(id, if busy { Stage::Busy } else { Stage::Stale });
             if busy {
-                entry.retire("rejected", "approval_busy", "A desktop approval dialog is already open. Submit a new operationId after it closes.");
+                entry.retire(Rejected, "approval_busy", "A desktop approval dialog is already open. Submit a new operationId after it closes.");
             } else {
                 entry.retire(
-                    "stale",
+                    Stale,
                     "approval_stale",
                     "The requesting credential or listener changed.",
                 );
@@ -292,7 +369,7 @@ impl Ledger {
                 if matches!(entry.state, State::Approval(_)) {
                     self.audit.extend(entry.audit(id, Stage::Stale));
                     entry.retire(
-                        "stale",
+                        Stale,
                         "approval_stale",
                         "The requesting credential or listener changed.",
                     );
@@ -302,27 +379,27 @@ impl Ledger {
     }
 
     pub(super) fn retire_for_restore(&mut self) {
-        for (id, entry) in self.clients.values_mut().flat_map(|operations| operations.iter_mut()) {
+        for (id, entry) in self.clients.values_mut().chain(self.assistant.active_operations()).flat_map(|operations| operations.iter_mut()) {
             self.audit.extend(entry.expire(id, Instant::now()));
             if matches!(entry.state, State::Approval(_)) {
                 self.audit.extend(entry.audit(id, Stage::Stale));
-                entry.retire("stale", "approval_stale", "A backup restore was queued. Restart Cockpit and request a new approval.");
+                entry.retire(Stale, "approval_stale", "A backup restore was queued. Restart Cockpit and request a new approval.");
             }
         }
     }
 
     pub(super) fn finish(&mut self, client: &str, id: &str, result: &Value) {
-        if let Some(entry) = self.entry(client, id) {
+        if let Some((entry, retain_result)) = self.completion_entry(client, id) {
             if !matches!(entry.state, State::Pending) {
                 return;
             }
             let state = match result["error"]["code"].as_str() {
-                _ if result["ok"] == true => "completed",
-                Some("draft_expired") => "expired",
-                Some("outcome_uncertain") => "uncertain",
-                _ => "failed",
+                _ if result["ok"] == true => Completed,
+                Some("draft_expired") => Expired,
+                Some("outcome_uncertain") => Uncertain,
+                _ => Failed,
             };
-            entry.state = State::Terminal(state, compact_operation_result(result, id));
+            entry.state = State::Terminal(state, retained_result(result, id, retain_result));
         }
     }
 
@@ -333,10 +410,10 @@ impl Ledger {
             false,
         );
         result["operationId"] = json!(id);
-        if let Some(entry) = self.entry(client, id) {
+        if let Some((entry, retain_result)) = self.completion_entry(client, id) {
             if matches!(entry.state, State::Pending | State::Executing(_)) {
                 let audit = entry.audit(id, Stage::Uncertain);
-                entry.state = State::Terminal("uncertain", result.clone());
+                entry.state = State::Terminal(Uncertain, retained_result(&result, id, retain_result));
                 self.audit.extend(audit);
             }
         }
@@ -344,19 +421,19 @@ impl Ledger {
     }
 
     pub(super) fn finish_approval(&mut self, client: &str, id: &str, result: &Value) {
-        if let Some(entry) = self.entry(client, id) {
+        if let Some((entry, retain_result)) = self.completion_entry(client, id) {
             if !matches!(entry.state, State::Executing(_)) {
                 return;
             }
             let (state, stage) = match approval_outcome(result) {
-                Phase::Completed => ("completed", Stage::Completed),
-                Phase::Stale => ("stale", Stage::Stale),
-                Phase::Expired => ("expired", Stage::Expired),
-                Phase::Uncertain => ("uncertain", Stage::Uncertain),
-                _ => ("failed", Stage::Failed),
+                Phase::Completed => (Completed, Stage::Completed),
+                Phase::Stale => (Stale, Stage::Stale),
+                Phase::Expired => (Expired, Stage::Expired),
+                Phase::Uncertain => (Uncertain, Stage::Uncertain),
+                _ => (Failed, Stage::Failed),
             };
             let audit = entry.audit(id, stage);
-            entry.state = State::Terminal(state, compact_operation_result(result, id));
+            entry.state = State::Terminal(state, retained_result(result, id, retain_result));
             self.audit.extend(audit);
         }
     }
@@ -367,6 +444,18 @@ impl Ledger {
         }
         self.recovered(client, id).map_or_else(unknown, |entry| entry.snapshot(id))
     }
+}
+
+pub(super) fn assistant_client(client: &str) -> bool {
+    client.starts_with(super::ASSISTANT_RUN_PREFIX)
+}
+
+fn retired_run() -> Value {
+    failure("access_denied", "The assistant run is no longer authorized.", false)
+}
+
+fn retained_result(result: &Value, id: &str, active: bool) -> Value {
+    if active { compact_operation_result(result, id) } else { Value::Null }
 }
 
 pub(super) fn approval_outcome(result: &Value) -> Phase {
@@ -391,93 +480,5 @@ fn replay_operation(entry: &Operation, id: &str, signature: &str) -> Result<Valu
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn proposal(deadline: Instant) -> Proposal {
-        Proposal {
-            id: "proposal".into(),
-            target: "saved".into(),
-            revision: 7,
-            evidence: TargetEvidence::Profile { owner: Value::Null },
-            expires: deadline,
-        }
-    }
-
-    #[test]
-    fn proposal_expires_and_retains_identity_without_re_admission() {
-        let mut ledger = Ledger::default();
-        let expired = proposal(Instant::now());
-        ledger
-            .submit("client", "operation", "args".into(), expired.clone())
-            .unwrap();
-        assert_eq!(
-            ledger.status("client", "operation")["data"]["state"],
-            "expired"
-        );
-        assert!(ledger
-            .decide("client", "operation", &expired.id, true)
-            .is_none());
-        let replay = ledger
-            .submit("client", "operation", "args".into(), expired)
-            .unwrap();
-        assert!(!replay.1);
-        assert_eq!(replay.0["error"]["code"], "approval_expired");
-        assert_eq!(
-            ledger.status("client", "operation")["data"]["proposalId"],
-            "proposal"
-        );
-    }
-
-    #[test]
-    fn wrong_client_cannot_decide_and_native_consumption_is_one_use() {
-        let mut ledger = Ledger::default();
-        let pending = proposal(Instant::now() + Duration::from_secs(60));
-        ledger
-            .submit("client", "operation", "args".into(), pending)
-            .unwrap();
-        assert_eq!(
-            ledger.cancel("other", "operation")["error"]["code"],
-            "operation_unknown"
-        );
-        assert!(ledger
-            .decide("other", "operation", "proposal", true)
-            .is_none());
-        assert!(ledger
-            .decide("client", "operation", "proposal", true)
-            .is_some());
-        assert_eq!(
-            ledger.cancel("client", "operation")["data"]["state"],
-            "executing"
-        );
-        assert!(ledger
-            .decide("client", "operation", "proposal", true)
-            .is_none());
-        ledger.finish_approval(
-            "client",
-            "operation",
-            &failure("revision_conflict", "Target changed.", false),
-        );
-        assert_eq!(
-            ledger.status("client", "operation")["data"]["state"],
-            "stale"
-        );
-    }
-
-    #[test]
-    fn approval_without_a_success_receipt_finishes_as_failed() {
-        let mut ledger = Ledger::default();
-        let pending = proposal(Instant::now() + Duration::from_secs(60));
-        ledger
-            .submit("client", "operation", "args".into(), pending)
-            .unwrap();
-        assert!(ledger.decide("client", "operation", "proposal", true).is_some());
-        let failed = failure("native_rejected", "Native work returned an error.", false);
-        ledger.finish_approval("client", "operation", &failed);
-        let status = ledger.status("client", "operation");
-        assert_eq!(status["data"]["state"], "failed");
-        assert_eq!(status["data"]["result"], failed);
-        assert_eq!(status["data"]["proposalId"], "proposal");
-    }
-}
+#[path = "operation_ledger/tests.rs"]
+mod tests;

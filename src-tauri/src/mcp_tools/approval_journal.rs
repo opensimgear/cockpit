@@ -3,7 +3,8 @@ use osg_persistence::{Database, Repository};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};
 
-const MAX_RECORDS: usize = 4096;
+const MAX_CREDENTIAL_RECORDS: usize = 4096;
+const MAX_ASSISTANT_RECORDS: usize = 512;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,10 +79,17 @@ impl Journal {
         if record.phase != Phase::Awaiting {
             return Err("A new MCP journal operation must await approval.".into());
         }
-        if self.records.len() >= MAX_RECORDS {
+        let mut next = self.records.clone();
+        let assistant = super::operation_ledger::assistant_client(&record.client);
+        let (credentials, runs) = record_counts(&next);
+        if assistant && runs == MAX_ASSISTANT_RECORDS {
+            let oldest = next.iter().position(|existing| {
+                super::operation_ledger::assistant_client(&existing.client) && existing.client != record.client
+            }).ok_or("The assistant journal has reached its current run capacity.")?;
+            next.remove(oldest);
+        } else if !assistant && credentials == MAX_CREDENTIAL_RECORDS {
             return Err("MCP approval journal is full. Retire an unused credential before admitting more protected work.".into());
         }
-        let mut next = self.records.clone();
         next.push(record);
         self.repository.save(&next)?;
         self.records = next;
@@ -137,7 +145,8 @@ fn validate_record(record: &Record) -> Result<(), String> {
 }
 
 fn validate(records: &Vec<Record>) -> Result<(), String> {
-    if records.len() > MAX_RECORDS {
+    let (credentials, runs) = record_counts(records);
+    if credentials > MAX_CREDENTIAL_RECORDS || runs > MAX_ASSISTANT_RECORDS {
         return Err("Oversized MCP approval journal.".into());
     }
     let mut operations = BTreeSet::new();
@@ -149,6 +158,13 @@ fn validate(records: &Vec<Record>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn record_counts(records: &[Record]) -> (usize, usize) {
+    let runs = records.iter().filter(|record| {
+        super::operation_ledger::assistant_client(&record.client)
+    }).count();
+    (records.len() - runs, runs)
 }
 
 #[cfg(test)]
@@ -167,6 +183,29 @@ mod tests {
 
     fn client() -> String {
         format!("mcp-{}", uuid::Uuid::new_v4())
+    }
+
+    #[test]
+    fn new_assistant_approval_prunes_only_an_older_assistant_record() {
+        let root = crate::test_directory();
+        let anchor = root.path().join("mcp.json");
+        let external = client();
+        let assistant = |id| format!("{}{}", super::super::ASSISTANT_RUN_PREFIX, uuid::Uuid::from_u128(id));
+        let mut journal = Journal::open(&anchor, &[external.clone()]).unwrap();
+        let credential_record = record(&external);
+        journal.records.push(credential_record.clone());
+        let first = record(&assistant(1));
+        journal.records.push(first.clone());
+        journal.records.extend((2..=MAX_ASSISTANT_RECORDS as u128).map(|id| record(&assistant(id))));
+
+        let next = record(&assistant(1000));
+        journal.insert(next.clone()).unwrap();
+        assert_eq!(record_counts(journal.records()), (1, MAX_ASSISTANT_RECORDS));
+        assert!(!journal.records().contains(&first));
+        assert!(journal.records().contains(&next));
+        assert_eq!(journal.records().first().unwrap(), &credential_record);
+        drop(journal);
+        assert_eq!(Journal::open(&anchor, &[external]).unwrap().records(), &[credential_record]);
     }
 
     #[test]

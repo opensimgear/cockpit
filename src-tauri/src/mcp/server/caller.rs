@@ -91,7 +91,7 @@ impl Server {
             state.assistant_run.take()
         };
         if let Some(previous) = previous {
-            self.retire_run(previous);
+            self.retire_run(previous, false);
         }
         let run = AssistantRun {
             key: format!("{}{}", mcp_tools::ASSISTANT_RUN_PREFIX, Uuid::new_v4()),
@@ -99,6 +99,7 @@ impl Server {
             provider_generation,
         };
         self.manager.mcp_authorize_client(&mcp_tools::native_client(&run.key), true);
+        self.tools.start_assistant_run(&run.key);
         self.state.lock().unwrap_or_else(|p| p.into_inner()).assistant_run = Some(run.clone());
         Ok(run)
     }
@@ -113,15 +114,15 @@ impl Server {
             state.assistant_run.take()
         };
         if let Some(retired) = retired {
-            self.retire_run(retired);
+            self.retire_run(retired, true);
         }
     }
 
-    pub(super) fn retire_run(&self, run: AssistantRun) {
+    pub(super) fn retire_run(&self, run: AssistantRun, cancelled: bool) {
         let client = mcp_tools::native_client(&run.key);
         self.manager.mcp_retire_assistant_client(&client);
         self.manager.observations.close_client(&client);
-        self.tools.retire_approvals(&run.key);
+        self.tools.retire_assistant_run(&run.key, cancelled);
         self.dismiss_usb_provision_review(&run.key, None);
     }
 
@@ -133,5 +134,14 @@ impl Server {
     ) -> Value {
         let invocation = super::execution::Invocation::new(tool, arguments);
         self.execute_tool(run.clone().into(), invocation).await
+    }
+
+    /// Native history can reconcile an operation after its caller lost tool authority.
+    pub(crate) fn assistant_operation_receipt(
+        &self,
+        run: &AssistantRun,
+        operation: Uuid,
+    ) -> Option<mcp_tools::OperationReceipt> {
+        self.tools.assistant_operation_receipt(&run.key, operation)
     }
 }

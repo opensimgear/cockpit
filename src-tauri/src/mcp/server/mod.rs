@@ -33,8 +33,8 @@ use tokio_util::sync::CancellationToken;
 mod caller;
 mod execution;
 mod settings_observation;
-use caller::{AssistantRun, Caller};
-pub(crate) use caller::RunProvider;
+use caller::Caller;
+pub(crate) use caller::{AssistantRun, RunProvider};
 
 const BODY_LIMIT: usize = 2_097_152;
 // SDK structured results also include a text representation for older clients.
@@ -280,7 +280,7 @@ impl Server {
         }
         drop(state);
         if let Some(run) = run {
-            self.retire_run(run);
+            self.retire_run(run, false);
         }
         drop(assistant);
         // Desktop shutdown stops Activity after this returns. Drain callbacks

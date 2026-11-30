@@ -52,8 +52,17 @@ Restart retires pending approvals as `stale` and recovers interrupted
 execution as `uncertain`. A recorded terminal outcome returns a summary;
 read the native target for current details. The journal stores no approval
 authority, payload or native result body, and restore excludes it. Cockpit
-keeps up to 4,096 journal entries and reclaims entries for retired credentials
-on startup.
+keeps up to 4,096 credential entries and a separate pool of 512 assistant entries.
+When the assistant pool fills, a new approval replaces the oldest record from
+another assistant run. On startup, Cockpit reclaims records for retired credentials
+and assistant runs.
+
+The native assistant host can read an operation receipt by its run handle and
+operation ID after Stop. A pending approval becomes cancelled on Stop and stale
+when a replacement run retires it. An already executing operation keeps its
+actual outcome when the worker reports back. The in-memory history retains
+receipt IDs and phases for the last 32 retired runs with recorded operations.
+The host can use those receipts to decide which native state to read back.
 
 The retained operation is `completed` when the tool returns a successful
 receipt. A generic execution error is `failed` and keeps the original error

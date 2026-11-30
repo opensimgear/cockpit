@@ -13,6 +13,41 @@ fn arguments(value: Value) -> Map<String, Value> {
 }
 
 #[tokio::test]
+async fn stopped_run_keeps_receipts_and_releases_capacity_for_new_turns() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let first = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let saved = uuid::Uuid::new_v4();
+    let create = server.execute_assistant_tool(&first, "profile_create".into(), arguments(json!({
+        "operationId": saved, "name": "Receipt fixture"
+    }))).await;
+    assert_eq!(create["ok"], true, "{create}");
+    let document = &create["data"]["document"];
+    let removed = uuid::Uuid::new_v4();
+    let delete = server.execute_assistant_tool(&first, "profile_delete".into(), arguments(json!({
+        "operationId": removed, "id": document["id"], "expectedRevision": document["revision"]
+    }))).await;
+    assert_eq!(delete["data"]["state"], "awaiting-approval", "{delete}");
+
+    server.retire_assistant_run(&first);
+    for turn in 2..20 {
+        let run = server.start_assistant_run(RunProvider::ManagedAcp, turn).unwrap();
+        let here = server.execute_assistant_tool(&run, "profile_create".into(), arguments(json!({
+            "operationId": uuid::Uuid::new_v4(), "name": format!("Receipt fixture {turn}")
+        }))).await;
+        assert_eq!(here["ok"], true, "{here}");
+        assert!(server.assistant_operation_receipt(&run, saved).is_none());
+    }
+
+    use crate::mcp_tools::OperationPhase;
+    let committed = server.assistant_operation_receipt(&first, saved).unwrap();
+    assert_eq!(committed.phase, OperationPhase::Completed);
+    let cancelled = server.assistant_operation_receipt(&first, removed).unwrap();
+    assert_eq!(cancelled.phase, OperationPhase::Cancelled);
+    assert_eq!(cancelled.proposal_id.unwrap().to_string(), delete["data"]["proposalId"]);
+    server.shutdown();
+}
+
+#[tokio::test]
 async fn assistant_run_uses_desktop_approval_without_http_and_cannot_replay_after_switch() {
     let root = crate::test_directory();
     let server = Server::open(
