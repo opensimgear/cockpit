@@ -4,6 +4,7 @@ pub mod compiler;
 pub mod debug_controller;
 pub mod compiler_models;
 pub mod desktop_blocks;
+mod copy_name;
 pub mod model;
 pub mod resources;
 pub mod resources_ports;

@@ -7,15 +7,19 @@ and scope in each profile's keyboard/mouse block.
 
 ## Author actions
 
-Open a profile and choose **Keyboard and mouse** in the **Components** palette.
-Select the added block to configure its starter action, then connect exact source
-ports to its action ports. Add transformations through connection lines when needed.
+Open a profile and add **Keyboard** or **Mouse** from the output components.
+Connect a source to the destination key or mouse input. Add transformations
+through the connection overview when needed.
 A desktop-only profile needs no virtual controller.
 
-The inspector supports physical key holds, timed taps, modifier chords, mouse
-holds/clicks, scrolling, relative pointer movement and explicit key repeat.
-Every action keeps its own typed port. Use **Update desktop actions** to put
-edited action parameters into the graph, then Save the profile.
+A direct connection holds the destination key while its source is pressed and
+releases it with the source. Keyboard inputs show only the key name.
+Add transforms to change this behavior: **Tap** sends a short press on
+the selected **On press** or **On release** edge. **Repeat** sends presses while
+the source is held, at the configured **Frequency (Hz)** (0.1–60 Hz), and stops
+on release. Each row keeps its own transform settings. Save the profile to retain edits.
+
+The mouse inspector configures holds/clicks, scrolling and relative pointer speed.
 
 Keys identify physical positions. The same position can produce different
 characters under US and German layouts. Left/right modifiers remain distinct.

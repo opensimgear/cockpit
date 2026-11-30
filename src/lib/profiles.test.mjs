@@ -26,6 +26,23 @@ test('native-loaded portable validator preserves desktop-only action definitions
   assert.ok(profileDocumentError({...document,scope:{kind:'desktop-wide'}}));
 });
 const withResource = () => ({ ...blank(), resources: [resource()] });
+test('portable keyboard transform rules roundtrip and reject malformed settings before saving',()=>{
+ const document=blank(),contract={delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:false};
+ const node={id:'key-behavior',name:'Behavior',operation:{kind:'builtin',rule:{kind:'tap',edge:'press'},inputs:['in']},
+  inputs:[{id:'in',name:'Input',direction:'input',contract}],outputs:[{id:'out',name:'Output',direction:'output',contract}]};
+ document.processingNodes=[node];
+ for(const rule of [{kind:'tap',edge:'press'},{kind:'tap',edge:'release'},
+  {kind:'repeat',frequencyHz:0.1},{kind:'repeat',frequencyHz:7.5},{kind:'repeat',frequencyHz:60}]){
+  node.operation.rule=rule;assert.equal(profileDocumentError(document),'');
+  assert.deepEqual(parseProfileDocument(exportProfileDocument(document)),document);
+ }
+ node.draft={preset:'repeat',configured:['rule']};assert.equal(profileDocumentError(document),'');delete node.draft;
+ for(const rule of [{kind:'hold'},{kind:'hold',edge:'press'},{kind:'tap',edge:'rising'},{kind:'tap'},
+  {kind:'repeat'},{kind:'repeat',frequencyHz:0},{kind:'repeat',frequencyHz:61},
+  {kind:'repeat',frequencyHz:NaN},{kind:'repeat',frequencyHz:'10'}]){
+  node.operation.rule=rule;assert.ok(profileDocumentError(document));
+ }
+});
 const invalid = document => assert.ok(profileDocumentError(document));
 
 test('editor groups and collapsed categories are optional, bounded and reject stale or ambiguous membership', () => {

@@ -2,10 +2,24 @@ use super::*;
 #[path = "module_usb_fleet/reconciliation_tests.rs"]
 mod reconciliation;
 #[test]
-fn fleet_cached_endpoint_activity_outlives_disconnected_or_replaced_slot_workers(){
-    let(fleet,_,_)=fixture(vec![],false);assert!(!fleet.output_activity());
-    fleet.endpoint_activity.begin().finish("physical:1:100","action_claim",None,Some(&json!({"leaseId":7,"remainingMs":5000})));assert!(fleet.output_activity());assert!(fleet.snapshots().is_empty());
-    fleet.endpoint_activity.begin().finish("physical:1:100","action_release",Some(7),Some(&json!({"leaseId":7,"released":true})));assert!(!fleet.output_activity());
+fn fleet_cached_endpoint_activity_outlives_disconnected_or_replaced_slot_workers() {
+    let (fleet, _, _) = fixture(vec![], false);
+    assert!(!fleet.output_activity());
+    fleet.endpoint_activity.begin().finish(
+        "physical:1:100",
+        "action_claim",
+        None,
+        Some(&json!({"leaseId":7,"remainingMs":5000})),
+    );
+    assert!(fleet.output_activity());
+    assert!(fleet.snapshots().is_empty());
+    fleet.endpoint_activity.begin().finish(
+        "physical:1:100",
+        "action_release",
+        Some(7),
+        Some(&json!({"leaseId":7,"released":true})),
+    );
+    assert!(!fleet.output_activity());
 }
 use std::time::{Duration, Instant};
 const SERIAL: &str = "00112233445566778899aabb";
@@ -259,10 +273,14 @@ fn usb_inventory_observation_reports_presence_changes_without_repeated_scans() {
     let runtime = crate::observations::Runtime::new();
     let profile_wake = Arc::new(osg_streams::NativeWake::default());
     let initial = profile_wake.observed();
-    fleet.observe_inventory(&runtime, Some(&profile_wake), || {}).unwrap();
+    fleet
+        .observe_inventory(&runtime, Some(&profile_wake), || {})
+        .unwrap();
     assert!(fleet.observe_inventory(&runtime, None, || {}).is_err());
     let broker = runtime.broker();
-    let mut subscription = broker.subscribe("usb-inventory-test", "mcp", "usb.inventory").unwrap();
+    let mut subscription = broker
+        .subscribe("usb-inventory-test", "mcp", "usb.inventory")
+        .unwrap();
     assert_eq!(subscription.try_recv().unwrap().unwrap().revision, "1");
     assert_eq!(fleet.inventory_revision(), 0);
 
@@ -274,7 +292,10 @@ fn usb_inventory_observation_reports_presence_changes_without_repeated_scans() {
             assert_eq!(frame.revision, "2");
             break;
         }
-        assert!(Instant::now() < deadline, "USB presence change did not wake the observer");
+        assert!(
+            Instant::now() < deadline,
+            "USB presence change did not wake the observer"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(fleet.inventory_revision(), 1);
@@ -288,7 +309,10 @@ fn usb_inventory_observation_reports_presence_changes_without_repeated_scans() {
             assert_eq!(frame.revision, "3");
             break;
         }
-        assert!(Instant::now() < deadline, "USB removal did not wake the observer");
+        assert!(
+            Instant::now() < deadline,
+            "USB removal did not wake the observer"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(fleet.inventory_revision(), 2);

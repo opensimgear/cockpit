@@ -49,7 +49,7 @@ def main():
     llvm = sysroot / 'lib/rustlib' / host / 'bin'
     profile = output / 'coverage.profdata'
     run([llvm / f'llvm-profdata{suffix}', 'merge', '-sparse', *profiles.glob('*.profraw'), '-o', profile], root)
-    sources = [root / f'crates/profiles/src/{module}.rs' for module in ['desktop_blocks', 'debug_controller', 'lib', 'activation', 'model', 'validation', 'session', 'store', 'service', 'service/read_model', 'virtual_slots', 'resources', 'resources/games', 'resources_companion', 'resources_ports', 'resources_store', 'compiler', 'compiler_models', 'compiler_capture', 'compiler_conflicts', 'compiler_hid_policy']]
+    sources = [root / f'crates/profiles/src/{module}.rs' for module in ['debug_controller', 'lib', 'activation', 'model', 'validation', 'session', 'store', 'service', 'service/read_model', 'virtual_slots', 'resources', 'resources/games', 'resources_companion', 'resources_ports', 'resources_store', 'compiler', 'compiler_models', 'compiler_capture', 'compiler_conflicts', 'compiler_hid_policy', 'compiler_resource_policy']]
     summary = {}
     for source in sources:
         result, annotated = measure_module(source, lambda path: run([

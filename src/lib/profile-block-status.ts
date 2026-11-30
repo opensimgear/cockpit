@@ -1,5 +1,5 @@
 import type {CanvasNode} from './profile-canvas';
-import {gameIntegrationSourceStatus} from './profile-game-source';
+import {gameIntegrationSourceStatus,profileDcsResourceMatchesVehicle} from './profile-game-source';
 
 type StatusContext={vehicleId?:string;activeVehicleId?:string;inventoryKnown?:boolean;discovering?:boolean;error?:string;issue?:string;needsPanel?:boolean};
 export type ProfileBlockStatus={tone:'accent'|'muted'|'warning';label:string};
@@ -19,9 +19,13 @@ export function canvasBlockStatus(node:CanvasNode,context:StatusContext={}):Prof
   if(!expected.includes(node.observation.resourceType))return {tone:'warning',label:'Source removed from inventory'};
   if(node.resource.kind==='game'&&node.observation){
     const status=gameIntegrationSourceStatus(undefined,[node.observation]);
-    if(status==='Running'&&context.vehicleId){
-      const activeVehicle=context.activeVehicleId??node.observation.attributes.activeVehicleId??node.observation.attributes.currentVehicleId;
-      if(activeVehicle!==context.vehicleId)return {tone:'muted',label:'Vehicle inactive'};
+    const attributes=node.observation.attributes;
+    const module=attributes.aircraftModule;
+    const vehicle=context.vehicleId||(module&&module!=='CommonData'?(attributes.vehicleId||module):undefined);
+    if(vehicle&&(status==='Running'||attributes.gameContextStatus==='waiting-vehicle')){
+      const activeVehicle=context.activeVehicleId||attributes.activeVehicleId||attributes.currentVehicleId;
+      const matches=context.vehicleId?activeVehicle===vehicle:!!activeVehicle&&profileDcsResourceMatchesVehicle(node.observation,activeVehicle);
+      if(!matches)return {tone:'muted',label:'Vehicle inactive'};
       if(node.observation.availability!=='online')return {tone:'muted',label:'Waiting for vehicle integration'};
     }
     return {tone:status==='Running'?'accent':status==='Configuration needed'?'warning':'muted',label:status};

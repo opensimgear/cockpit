@@ -15,10 +15,21 @@ async function component(name,send,selection=''){
  source=source.replace("selectedId=$state('')",`selectedId=$state(${JSON.stringify(selection)})`);
  source=source.replace('</script>','captureDesktopUI({update,field,mode,scope,get state(){return{selectedId,error}}});</script>');
  const {js}=compile(source,{filename:filename.pathname,generate:'server'}),exports={};
- vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,captureDesktopUI:value=>handlers=value,require(name){if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(name==='./Icon.svelte')return{default:()=>{}};if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest:send};throw Error(`Unexpected dependency ${name}`);}},{filename:filename.pathname});
+ vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,captureDesktopUI:value=>handlers=value,require(name){if(name==='svelte/internal/server')return server;if(name.endsWith('/ControlConnectionBadge.svelte'))return{default:()=>{}};if(name==='svelte')return svelte;if(name==='./Icon.svelte')return{default:()=>{}};if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest:send};throw Error(`Unexpected dependency ${name}`);}},{filename:filename.pathname});
  return{render(props={}){return{html:render(exports.default,{props}).body,get handlers(){return handlers;}};}};
 }
 const never=()=>{throw Error('Editing must not submit native input.');};
+
+test('partial saved blocks render the full standard interface and retain configured values',async()=>{
+ const keyboard=desktopBlock('keyboard','keyboard');keyboard.actions=[{portId:'view-tap',action:{kind:'key-tap',key:69,downMs:40,upMs:40}}];keyboard.ports=[];
+ const keys=await component('./ProfileDesktopEditor.svelte',never,'view-tap');const changes=[];
+ const shown=keys.render({output:keyboard,change:value=>changes.push(plain(value))});
+ assert.equal((shown.html.match(/aria-label="Configure /g)||[]).length,105);assert.match(shown.html,/Configure A/);assert.match(shown.html,/Configure F12/);assert.match(shown.html,/Down \(ms\)/);
+ shown.handlers.field('downMs',60);assert.equal(changes[0].actions.length,1);assert.equal(changes[0].actions[0].action.downMs,60);
+ const mouse=desktopBlock('mouse','mouse');mouse.actions=mouse.actions.filter(item=>item.portId==='pointer-x');mouse.actions[0].action.speed=1400;mouse.ports=[];
+ const pointer=await component('./ProfileDesktopEditor.svelte',never,'pointer-y');const edits=[];const preview=pointer.render({output:mouse,change:value=>edits.push(plain(value))});
+ assert.equal((preview.html.match(/aria-label="Configure /g)||[]).length,11);preview.handlers.field('speed',700);assert.equal(edits[0].actions.length,2);assert.equal(edits[0].actions.find(item=>item.portId==='pointer-x').action.speed,1400);assert.equal(mouse.actions.length,1);
+});
 
 test('complete keyboard and mouse editors expose compact input grids and immediate draft controls',async()=>{
  for(const kind of ['keyboard','mouse']){

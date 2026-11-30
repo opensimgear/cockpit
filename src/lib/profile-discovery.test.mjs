@@ -19,6 +19,19 @@ function draft() {
 }
 const endpoint = (nodeId, port) => ({ nodeId, port });
 
+test('a canonical desktop control is materialized only by a successful connection',()=>{
+ const value=draft(),keyboard=modules.get('./profile-desktop-blocks').desktopBlock('keyboard','keyboard');
+ keyboard.actions=keyboard.actions.slice(-1);keyboard.ports=keyboard.ports.slice(-1);value.document.desktopOutputs=[keyboard];
+ const source=observed('button'),from=choices(value,'source',details('native:source',[source]))[0];
+ const target=choices(value,'keyboard').find(port=>port.name==='A');assert.ok(target);assert.equal(value.document.desktopOutputs[0].actions.length,1);
+ const next=connect(value,endpoint('source',from),endpoint('keyboard',target));
+ assert.equal(next.document.desktopOutputs[0].actions.length,2);assert.equal(next.document.bindings[0].to.portId,target.id);assert.equal(value.document.desktopOutputs[0].actions.length,1);
+ const incompatible=observed('axis','output',state('number'));
+ const axis=choices(value,'source',details('native:source',[incompatible]))[0];
+ assert.throws(()=>connect(value,endpoint('source',axis),endpoint('keyboard',target)),/Types/);
+ assert.equal(value.document.desktopOutputs[0].actions.length,1);assert.equal(value.assignments[0].ports.length,0);
+});
+
 test('physical port selectors show control names with type and range while keeping exact identities', () => {
   const present = modules.get('./profile-discovery').profilePhysicalPortPresentation;
   const physical = (id, contract = state(), name = id) => ({ id: 'saved-port', name, contract, observed: observed(id, 'output', contract) });

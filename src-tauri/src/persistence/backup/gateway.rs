@@ -35,7 +35,8 @@ impl GatewayManager {
                 return Err("Cockpit is stopped for restore. Restart to continue.".into());
             }
             if command == "storage_cancel_create" {
-                let id = request["createId"].as_str()
+                let id = request["createId"]
+                    .as_str()
                     .and_then(|value| uuid::Uuid::parse_str(value).ok())
                     .ok_or("Provide the active backup creation ID.")?;
                 return self.storage.cancel_create(id);

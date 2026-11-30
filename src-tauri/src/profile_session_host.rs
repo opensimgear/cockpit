@@ -153,7 +153,7 @@ impl NativeProfileHost {
         companion::project_preview(snapshot, hub, document)
     }
     fn unavailable_peripherals(snapshot: &osg_profiles::compiler_models::CompileSnapshot, document: &osg_profiles::ProfileDocument) -> BTreeMap<String, String> {
-        document.resources.iter().filter(|resource| matches!(resource.kind, osg_profiles::ResourceKind::Device | osg_profiles::ResourceKind::Companion))
+        document.resources.iter().filter(|resource| resource.kind != osg_profiles::ResourceKind::DebugController)
             .filter_map(|resource| {
                 let assignment = snapshot.assignments.iter().find(|assignment| assignment.resource_id == resource.id)?;
                 let absent = snapshot.resources.iter().find(|captured| captured.summary.id == assignment.source_id)

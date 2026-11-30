@@ -383,19 +383,6 @@
           }
         },
         {
-          "id": "input-50",
-          "name": "Hold: in",
-          "direction": "output",
-          "contract": {
-            "delivery": "state",
-            "schema": {
-              "type": "boolean"
-            },
-            "freshnessMs": 1000,
-            "fallback": null
-          }
-        },
-        {
           "id": "input-52",
           "name": "Double tap: in",
           "direction": "output",
@@ -860,19 +847,6 @@
         {
           "id": "output-49",
           "name": "Tap: out",
-          "direction": "input",
-          "contract": {
-            "delivery": "state",
-            "schema": {
-              "type": "boolean"
-            },
-            "freshnessMs": 1000,
-            "fallback": null
-          }
-        },
-        {
-          "id": "output-51",
-          "name": "Hold: out",
           "direction": "input",
           "contract": {
             "delivery": "state",
@@ -1564,28 +1538,6 @@
       "to": {
         "nodeId": "example-destinations",
         "portId": "output-49"
-      }
-    },
-    {
-      "id": "route-50",
-      "from": {
-        "nodeId": "example-inputs",
-        "portId": "input-50"
-      },
-      "to": {
-        "nodeId": "preset-hold",
-        "portId": "in"
-      }
-    },
-    {
-      "id": "route-51",
-      "from": {
-        "nodeId": "preset-hold",
-        "portId": "out"
-      },
-      "to": {
-        "nodeId": "example-destinations",
-        "portId": "output-51"
       }
     },
     {
@@ -2752,58 +2704,8 @@
       "operation": {
         "kind": "builtin",
         "rule": {
-          "kind": "gesture",
-          "gesture": "tap",
-          "holdUs": 500000,
-          "doubleUs": 250000,
-          "pulseUs": 100000
-        },
-        "inputs": [
-          "in"
-        ]
-      },
-      "inputs": [
-        {
-          "id": "in",
-          "name": "in",
-          "direction": "input",
-          "contract": {
-            "delivery": "state",
-            "schema": {
-              "type": "boolean"
-            },
-            "freshnessMs": 1000,
-            "fallback": null
-          }
-        }
-      ],
-      "outputs": [
-        {
-          "id": "out",
-          "name": "out",
-          "direction": "output",
-          "contract": {
-            "delivery": "state",
-            "schema": {
-              "type": "boolean"
-            },
-            "freshnessMs": 1000,
-            "fallback": null
-          }
-        }
-      ]
-    },
-    {
-      "id": "preset-hold",
-      "name": "Hold",
-      "operation": {
-        "kind": "builtin",
-        "rule": {
-          "kind": "gesture",
-          "gesture": "hold",
-          "holdUs": 500000,
-          "doubleUs": 250000,
-          "pulseUs": 100000
+          "kind": "tap",
+          "edge": "press"
         },
         "inputs": [
           "in"

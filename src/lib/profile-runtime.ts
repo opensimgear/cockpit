@@ -1,7 +1,7 @@
 /** Explicit native runtime controls. Editor navigation and Save never call this client. */
 import type { AppliedProfileSnapshot, DeepReadonly } from './profiles';
 import type { CompanionOperation } from './companions';
-import { isGameId, type GameId } from './games.ts';
+import { isGameId, type Game, type GameId } from './games.ts';
 
 export type ProfileGameId = GameId;
 export type NativeProfileOwner = {
@@ -12,6 +12,14 @@ export type NativeProfileStatus = {
   appliedSnapshot: AppliedProfileSnapshot | null; owner: NativeProfileOwner | null;
   degradation: string[]; fault: string | null;
 };
+
+/** Name the vehicle observed for the applied game, independently of editor tabs. */
+export function profileRuntimeLabel(name: string, status: DeepReadonly<NativeProfileStatus> | null, games: readonly DeepReadonly<Game>[] = []): string {
+  if (!status?.owner?.gameId || !['running', 'degraded'].includes(status.state)) return name;
+  const game = games.find(game => game.id === status.owner!.gameId);
+  const vehicle = game?.vehicleSupport?.supported && game.vehicleStatus?.status === 'ready' ? game.currentVehicle?.name.trim() : '';
+  return vehicle ? `${name} (${vehicle})` : name;
+}
 export type NativeProfileActivation = {
   activationId:string;profileId:string;
   phase:'preparing'|'activating'|'launching'|'deactivating'|'recovering'|'cancelling'|'succeeded'|'cancelled'|'failed';

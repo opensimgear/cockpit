@@ -189,7 +189,7 @@ test('overview automatically commits valid rows, inserts blocks and isolates tra
     assert.equal(extended.document.bindings.length, 5);
     assert.equal(extended.document.processingNodes.filter(node => node.operation.kind === 'not').length, 1);
     assert.deepEqual(extended.document.processingNodes.filter(node => node.operation.kind === 'compare').map(node => node.operation.threshold).sort(), [1234, 3456]);
-    await rows.nth(1).locator('.transform-chip').hover();const removeCompare=rows.nth(1).getByRole('button',{name:'Delete Compare',exact:true});if(await removeCompare.count())await removeCompare.click();else await rows.nth(1).locator('.transform-chip').click({button:'middle'});
+    await rows.nth(1).locator('.transform-chip').click({ button: 'middle' });
     await expect(pending).toHaveCount(0);
     const incomplete=overview.getByLabel('Incomplete connection',{exact:true});
     await expect(incomplete).toBeVisible();

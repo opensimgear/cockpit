@@ -735,6 +735,8 @@ impl Program {
                 timer_reserve += match rule {
                     crate::rules::Rule::Gesture { .. } => 3,
                     crate::rules::Rule::Pulse { .. } => 2,
+                    crate::rules::Rule::Tap { .. } => 1,
+                    crate::rules::Rule::Repeat { .. } => 2,
                     crate::rules::Rule::Macro { steps } => steps.len(),
                     _ => 0,
                 };

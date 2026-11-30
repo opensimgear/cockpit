@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SystemControllerInputs from './SystemControllerInputs.svelte';
+  import ControlConnectionBadge from './profile-inspector/ControlConnectionBadge.svelte';
   import { observeProfileRuntime } from './profile-read-models/shared';
   import type { ModelState, RuntimeModel } from './profile-read-models/models';
   import type { NativeProfileOwner } from './profile-runtime';
@@ -73,7 +74,8 @@
 
 <section class="virtual-inputs" aria-label="Virtual controller inputs">
   <div class="heading"><h4>Inputs</h4><span>{mode === 'live' ? 'Live' : mode === 'preview' ? 'Preview' : 'Unavailable'}</span></div>
-  <SystemControllerInputs {controls} online simple/>
+  {#snippet controlConnections(id:string)}<ControlConnectionBadge nodeId={output.id} controlId={id} inline={!output.layout.buttons.includes(id)}/>{/snippet}
+  <SystemControllerInputs {controls} online simple {controlConnections}/>
 </section>
 
 <style>

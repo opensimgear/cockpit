@@ -4,6 +4,8 @@ import { isGameId, type GameId } from './games';
 import { PROFILE_BLOCK_HEIGHT, PROFILE_BLOCK_WIDTH, profileAutoLayout, profileCategory } from './profile-editor';
 import {desktopBlockLabel,desktopDisplayPorts} from './profile-desktop-blocks';
 import type { ProfileDesktopOutput } from './profile-desktop';
+import {profileResourceState} from './profile-resource-state';
+export {canvasBlockStatus} from './profile-block-status';
 export type CanvasPoint = {x:number;y:number};
 export type CanvasViewport = CanvasPoint & {zoom:number};
 export type CanvasNode = {id:string;name:string;kind:'resource'|'processing'|'virtual'|'desktop';category:string;position:CanvasPoint;desktop?:DeepReadonly<ProfileDesktopOutput>;resource?:DeepReadonly<ProfileDocument['resources'][number]>;processing?:DeepReadonly<ProfileDocument['processingNodes'][number]>;virtual?:DeepReadonly<ProfileDocument['virtualOutputs'][number]>;assignment?:DeepReadonly<ProfileLocalAssignment>;observation?:DeepReadonly<ResourceSummary>};
@@ -31,7 +33,7 @@ const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,valu
 const finite=(value:number)=>Number.isFinite(value);
 export function canvasNodes(document:DeepReadonly<ProfileDocument>,assignments:readonly DeepReadonly<ProfileLocalAssignment>[],inventory:readonly DeepReadonly<ResourceSummary>[]):CanvasNode[]{
   const positions=new Map(document.editor.positions.map(position=>[position.nodeId,position]));
-  const nodes:Omit<CanvasNode,'position'>[]=[...document.resources.map(resource=>{const assignment=assignments.find(value=>value.resourceId===resource.id);const observation=inventory.find(value=>value.id===assignment?.sourceId);return{id:resource.id,name:resource.name,kind:'resource' as const,category:resource.kind==='debug-controller'?'Debug controller':observation?profileCategory(observation):resource.kind==='game'?'Game integration':resource.kind==='companion'?'Companion':'Physical resource',resource,assignment,observation};}),...document.processingNodes.map(processing=>({id:processing.id,name:processing.name,kind:'processing' as const,category:'Transform',processing})),...document.virtualOutputs.map(virtual=>({id:virtual.id,name:virtual.name,kind:'virtual' as const,category:'Virtual controller',virtual})),...(document.desktopOutputs??[]).map(desktop=>({id:desktop.id,name:desktop.name,kind:'desktop' as const,category:desktopBlockLabel(desktop),desktop:{...desktop,ports:desktopDisplayPorts(desktop)}}))];
+  const nodes:Omit<CanvasNode,'position'>[]=[...document.resources.map(resource=>{const assignment=assignments.find(value=>value.resourceId===resource.id);const observation=inventory.find(value=>value.id===assignment?.sourceId);return{id:resource.id,name:resource.name,kind:'resource' as const,category:resource.kind==='debug-controller'?'Debug controller':observation?profileCategory(observation):resource.kind==='game'?'Game integration':resource.kind==='companion'?'Companion':'Physical controller',resource,assignment,observation};}),...document.processingNodes.map(processing=>({id:processing.id,name:processing.name,kind:'processing' as const,category:'Transform',processing})),...document.virtualOutputs.map(virtual=>({id:virtual.id,name:virtual.name,kind:'virtual' as const,category:'Virtual controller',virtual})),...(document.desktopOutputs??[]).map(desktop=>({id:desktop.id,name:desktop.name,kind:'desktop' as const,category:desktopBlockLabel(desktop),desktop:{...desktop,ports:desktopDisplayPorts(desktop)}}))];
   const missing=profileAutoLayout(nodes.filter(node=>!positions.has(node.id)).map(node=>node.id));
   const bottom=document.editor.positions.reduce((max,p)=>Math.max(max,p.y+canvasNodeSize(nodes.find(node=>node.id===p.nodeId)??{}).height+48),0);
   return nodes.map(node=>({...node,position:positions.get(node.id)??{x:missing.find(p=>p.nodeId===node.id)!.x,y:missing.find(p=>p.nodeId===node.id)!.y+bottom}}));
@@ -168,7 +170,10 @@ export function canvasTogglePorts(document:DeepReadonly<ProfileDocument>,nodeId:
   next.editor.collapsedPortGroups=(next.editor.collapsedPortGroups??[]).filter(pair=>pair.nodeId!==nodeId||pair.group!==group);
   if(!collapsed)next.editor.collapsedPortGroups.push({nodeId,group});if(!next.editor.collapsedPortGroups.length)delete next.editor.collapsedPortGroups;return checkedLayout(next);
 }
-export function canvasStatus(node:CanvasNode):string{return node.resource?.kind==='debug-controller'?'Profile input':node.kind==='processing'?'Explicit transformation':node.kind==='virtual'||node.kind==='desktop'?'Profile output':!node.assignment?'Unassigned':node.observation?.availability==='online'?'Online':node.observation?.availability==='unavailable'?'Unavailable / dormant':'Offline · saved block retained';}
+export function canvasStatus(node:CanvasNode,inventoryKnown=true):string {
+  if(!node.resource)return node.kind==='processing'?'Explicit transformation':'Profile output';
+  return {local:'Profile input',unassigned:'Unassigned',online:'Online',offline:'Offline',unavailable:'Unavailable',broken:'Broken · removed from inventory',unknown:'Checking availability…'}[profileResourceState(node.resource,node.assignment,node.observation,inventoryKnown)];
+}
 export function canvasTransports(node:CanvasNode):string[]{return[...new Set(node.observation?.connections.map(connection=>connection.route.transport.toUpperCase())??[])];}
 export function canvasSearch(nodes:readonly CanvasNode[],query:string):CanvasNode[]{const value=query.trim().toLowerCase();return nodes.filter(node=>`${node.name} ${node.category} ${canvasStatus(node)} ${canvasTransports(node).join(' ')}`.toLowerCase().includes(value));}
 export function scalarLabel(schema:DeepReadonly<ProfileScalarSchema>):string{
@@ -185,8 +190,5 @@ export function portContractLabel(contract:DeepReadonly<ProfilePortContract>):st
 export function canvasGameId(node:CanvasNode,document?:Pick<DeepReadonly<ProfileDocument>,'eligibility'>):GameId|null{const id=node.observation?.attributes.gameId??(node.resource?.kind==='game'?document?.eligibility.gameIds[0]:undefined);return isGameId(id)?id:null;}
 export {integrationPortPage,integrationPortTypeLabel} from './profile-inspector/integration-ports.ts';
 export {integrationCataloguePorts} from './profile-inspector/integration-catalogue.ts';
-
-
-export {canvasBlockStatus} from './profile-block-status';
 
 export {profileRouteVehicleScope} from './profile-integration-scope';

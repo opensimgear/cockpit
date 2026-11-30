@@ -48,3 +48,18 @@ test('vehicle integrations stay muted until that vehicle is observed active and 
   assert.deepEqual(status(node('online','game',{...attributes,currentVehicleId:context.vehicleId}),context),{tone:'accent',label:'Running'});
   assert.deepEqual(status(node('online','game',{...attributes,activeVehicleId:context.vehicleId}),context),{tone:'accent',label:'Running'});
 });
+
+test('aircraft catalogues need their own active vehicle even without editor vehicle tabs',()=>{
+  const common={installed:'true',setupStatus:'ready',processVerified:'true',gameId:'dcs',integrationKey:'dcs'};
+  const ah6=node('online','game',{...common,aircraftModule:'AH-6J',vehicleId:'AH-6J'});
+  const hornet=node('online','game',{...common,aircraftModule:'FA-18C_hornet',vehicleId:'FA-18C_hornet',vehicleAliases:'["FA-18C_hornet","EA-18G"]'});
+  assert.deepEqual(status(ah6,{activeVehicleId:'AH-6J'}),{tone:'accent',label:'Running'});
+  assert.deepEqual(status(hornet,{activeVehicleId:'AH-6J'}),{tone:'muted',label:'Vehicle inactive'});
+  assert.deepEqual(status(hornet,{activeVehicleId:'EA-18G'}),{tone:'accent',label:'Running'});
+  assert.deepEqual(status(hornet),{tone:'muted',label:'Vehicle inactive'});
+  assert.deepEqual(status(node('online','game',{...common,aircraftModule:'CommonData',vehicleId:'AH-6J'}),{activeVehicleId:'AH-6J'}),{tone:'accent',label:'Running'});
+  hornet.observation.attributes.gameContextStatus='waiting-vehicle';
+  hornet.observation.attributes.processVerified='false';
+  assert.deepEqual(status(hornet,{activeVehicleId:'AH-6J'}),{tone:'muted',label:'Vehicle inactive'});
+  assert.deepEqual(status(node('online','game',{...common,aircraftModule:'AH-6J',activeVehicleId:'AH-6J'}),{activeVehicleId:''}),{tone:'accent',label:'Running'});
+});

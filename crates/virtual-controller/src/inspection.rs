@@ -1,6 +1,6 @@
 //! Read-only inspection is isolated from the UI and from feeder DLL lifetimes.
 use crate::{supervisor::Worker, vjoy::Slot};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -236,7 +236,9 @@ mod tests {
     }
     fn sample_program(startup_ms: u32, query_ms: u32, result: &str) -> String {
         let slot=serde_json::to_string(&serde_json::to_string(&json!({"id":3,"status":"missing","ownerPid":null,"buttons":0,"axes":[],"continuousHats":0,"discreteHats":0,"forceFeedback":false})).unwrap()).unwrap();
-        format!("import json,sys,time\nslot=json.loads({slot})\ntime.sleep({startup_ms}/1000)\nprint(json.dumps({{'ok':True,'protocol':1,'backend':'vjoy-inspect-ready','result':{{'ok':True,'slots':[{{'id':99}}]}}}}),flush=True)\nq=json.loads(sys.stdin.readline())\nassert q['slotIds']==[3]\ntime.sleep({query_ms}/1000)\n{result}\n")
+        format!(
+            "import json,sys,time\nslot=json.loads({slot})\ntime.sleep({startup_ms}/1000)\nprint(json.dumps({{'ok':True,'protocol':1,'backend':'vjoy-inspect-ready','result':{{'ok':True,'slots':[{{'id':99}}]}}}}),flush=True)\nq=json.loads(sys.stdin.readline())\nassert q['slotIds']==[3]\ntime.sleep({query_ms}/1000)\n{result}\n"
+        )
     }
     fn sampled(startup_ms: u32, query_ms: u32, result: &str) -> Result<Sample, String> {
         sample_with(
@@ -354,22 +356,26 @@ mod tests {
             "print(json.dumps({'nonce':q['nonce'],'result':{'ok':True,'slots':[slot,dict(slot,id=4)]}}),flush=True)",
             "print(json.dumps({'nonce':q['nonce'],'result':{'ok':True,'slots':[slot,slot]}}),flush=True)",
         ] {
-            assert!(sampled(0,0,reply).is_err());
+            assert!(sampled(0, 0, reply).is_err());
         }
-        assert!(sample_with(
-            Path::new(&python()),
-            &["-c".into(), "print('{}',flush=True)".into()],
-            &[3],
-        )
-        .is_err());
+        assert!(
+            sample_with(
+                Path::new(&python()),
+                &["-c".into(), "print('{}',flush=True)".into()],
+                &[3],
+            )
+            .is_err()
+        );
     }
     #[test]
     fn invalid_selected_slots_fail_before_starting_any_helper() {
         for ids in [vec![], vec![0], vec![17], vec![3, 3], (1..=17).collect()] {
-            assert!(sample_with(Path::new("must-not-be-launched"), &[], &ids)
-                .err()
-                .unwrap()
-                .contains("unique selected slot IDs"));
+            assert!(
+                sample_with(Path::new("must-not-be-launched"), &[], &ids)
+                    .err()
+                    .unwrap()
+                    .contains("unique selected slot IDs")
+            );
         }
         validate_slot_ids(&(1..=16).collect::<Vec<_>>()).unwrap();
     }
@@ -472,9 +478,11 @@ mod tests {
     #[test]
     fn inspection_is_bounded_and_preserves_driver_errors() {
         assert!(probe(response(Ok(vec![]))).unwrap().is_empty());
-        assert!(probe(response(Err("driver unavailable".into())))
-            .unwrap_err()
-            .contains("unavailable"));
+        assert!(
+            probe(response(Err("driver unavailable".into())))
+                .unwrap_err()
+                .contains("unavailable")
+        );
         assert!(probe(json!({"ok":true,"protocol":1,"backend":"vjoy-inspect","result":{"ok":true,"slots":null}})).is_err());
         let slot = Slot {
             id: 1,

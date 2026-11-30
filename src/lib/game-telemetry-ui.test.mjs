@@ -10,6 +10,7 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules} from './test-module-loader.mjs';
 import {loadProcessMonitor} from './process-monitor-ui-loader.mjs';
+import './game-telemetry-reactivity-tests.mjs';
 const modules=await loadModules(['./games','./game-telemetry','./games']);
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {GameTelemetryController}=modules.get('./game-telemetry');

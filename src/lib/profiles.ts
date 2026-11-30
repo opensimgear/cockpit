@@ -27,6 +27,8 @@ export type ProfileComparison = 'greater' | 'greater-equal' | 'less' | 'less-equ
 export type ProfileBuiltin =
   | { kind: 'axis'; deadZone: number; invert: boolean; scale: number; curve: { input: number; output: number }[] }
   | { kind: 'merge' | 'chord' | 'gate' | 'toggle' }
+  | { kind: 'tap'; edge: 'press' | 'release' }
+  | { kind: 'repeat'; frequencyHz: number }
   | { kind: 'split'; positive: boolean }
   | { kind: 'button-axis'; range: 'bipolar' | 'unipolar'; pressed: number; released: number }
   | { kind: 'threshold'; press: number; release: number }
@@ -183,6 +185,8 @@ const coefficient = (value: unknown) => finite(value) && Math.abs(value) <= Numb
 function builtin(value: unknown): boolean {
   if (!object(value)) return false;
   if (['merge', 'chord', 'gate', 'toggle'].includes(String(value.kind))) return exact(value, ['kind']);
+  if (value.kind === 'tap') return exact(value, ['kind', 'edge']) && ['press','release'].includes(String(value.edge));
+  if (value.kind === 'repeat') return exact(value, ['kind', 'frequencyHz']) && finite(value.frequencyHz) && value.frequencyHz >= 0.1 && value.frequencyHz <= 60;
   if (value.kind === 'axis') return exact(value, ['kind', 'deadZone', 'invert', 'scale', 'curve']) && whole(value.deadZone, 0, 32766) && typeof value.invert === 'boolean' && whole(value.scale, 0, 4000) && list(value.curve, 32) && value.curve.every(p => exact(p, ['input', 'output']) && whole(p.input, -32768, 32767) && whole(p.output, -32768, 32767));
   if (value.kind === 'split') return exact(value, ['kind', 'positive']) && typeof value.positive === 'boolean';
   if (value.kind === 'button-axis') return exact(value, ['kind', 'range', 'pressed', 'released']) && ['bipolar', 'unipolar'].includes(String(value.range)) && whole(value.pressed, -32768, 32767) && whole(value.released, -32768, 32767);
@@ -217,7 +221,7 @@ function operation(value: unknown): boolean {
 }
 function processingDraftValid(value:unknown,operation:unknown):boolean {
   if(!object(value)||!exact(value,['preset',...(Object.hasOwn(value,'configured')?['configured']:[])]))return false;
-  if(typeof value.preset!=='string'||!['identity','declare-quantity','not','invert','scale','clamp','range-map','unit-convert','ratio-to-percent','deadzone','curve','compare','hysteresis','gate','any','all','priority','event-edge','event-to-state','select','format','fallback','toggle','pulse','tap','hold','double-tap','macro','script'].includes(value.preset))return false;
+  if(typeof value.preset!=='string'||!['identity','declare-quantity','not','invert','scale','clamp','range-map','unit-convert','ratio-to-percent','deadzone','curve','compare','hysteresis','gate','any','all','priority','event-edge','event-to-state','select','format','fallback','toggle','pulse','tap','repeat','double-tap','macro','script'].includes(value.preset))return false;
   return !Object.hasOwn(value,'configured')||list(value.configured,32)&&value.configured.every(key=>typeof key==='string'&&key!=='kind'&&object(operation)&&Object.hasOwn(operation,key))&&new Set(value.configured).size===value.configured.length;
 }
 

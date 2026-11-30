@@ -175,10 +175,12 @@ fn subscriber_overflow_revokes_command_before_polling_and_healthy_client_routes_
         healthy.snapshot().unwrap();
     }
     assert!(slow.send_control("TEST", "1").is_err());
-    assert!(healthy
-        .send_control_for_aircraft("TEST", "999", Some("Other"))
-        .unwrap_err()
-        .contains("aircraft changed"));
+    assert!(
+        healthy
+            .send_control_for_aircraft("TEST", "999", Some("Other"))
+            .unwrap_err()
+            .contains("aircraft changed")
+    );
     healthy.send_control("TEST", "2").unwrap();
     let mut bytes = [0; 128];
     let count = destination_b.recv(&mut bytes).unwrap();
@@ -271,15 +273,17 @@ fn oversized_decoded_batch_retires_without_publishing_any_partial_values() {
     }
     assert!(source.snapshot().unwrap_err().contains("16-frame bound"));
     assert!(source.send_control("TEST", "1").is_err());
-    assert!(source
-        .owner
-        .shared
-        .lock()
-        .snapshot
-        .memory
-        .valid
-        .iter()
-        .all(|valid| !valid));
+    assert!(
+        source
+            .owner
+            .shared
+            .lock()
+            .snapshot
+            .memory
+            .valid
+            .iter()
+            .all(|valid| !valid)
+    );
 }
 
 #[test]
@@ -310,10 +314,12 @@ fn acquired_uncommitted_reports_block_commands_and_frozen_duplicates_advance_onl
     // The raw report is already dequeued and parsed, but still uncommitted.
     // Reads remain passive and command dispatch cannot trust the old cache.
     assert_eq!(source.snapshot().unwrap().counter, Some(2));
-    assert!(source
-        .send_control("TEST", "1")
-        .unwrap_err()
-        .contains("pending native data"));
+    assert!(
+        source
+            .send_control("TEST", "1")
+            .unwrap_err()
+            .contains("pending native data")
+    );
     let mut bytes = [0; 128];
     assert!(destination.recv(&mut bytes).is_err());
     resume.send(()).unwrap();
@@ -331,10 +337,12 @@ fn acquired_uncommitted_reports_block_commands_and_frozen_duplicates_advance_onl
         )
         .unwrap();
     arrived.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(source
-        .send_control("TEST", "3")
-        .unwrap_err()
-        .contains("pending native data"));
+    assert!(
+        source
+            .send_control("TEST", "3")
+            .unwrap_err()
+            .contains("pending native data")
+    );
     assert!(destination.recv(&mut bytes).is_err());
     resume.send(()).unwrap();
     wait_processed(&source, 4);

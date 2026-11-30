@@ -6,15 +6,16 @@
   import { gameContextLabel } from './game-provider-settings';
   import { DEFAULT_PROFILE_ID, type DeepReadonly, type ProfileSummary } from './profiles';
   import type { RuntimeControlState } from './profile-runtime-controller';
+  import { profileRuntimeLabel } from './profile-runtime';
 
-  let { games, profileState, profiles = [], gateways, onlineDevices, totalDevices, inventoryError, openGames, openProfiles, openDevices }: {
-    games?: GamesState; profileState: DeepReadonly<RuntimeControlState>; profiles?: DeepReadonly<ProfileSummary[]>;
+  let { games, gamesStale = false, profileState, profiles = [], gateways, onlineDevices, totalDevices, inventoryError, openGames, openProfiles, openDevices }: {
+    games?: GamesState; gamesStale?: boolean; profileState: DeepReadonly<RuntimeControlState>; profiles?: DeepReadonly<ProfileSummary[]>;
     gateways: number; onlineDevices: number; totalDevices: number; inventoryError: string;
     openGames: () => void; openProfiles: () => void; openDevices: () => void;
   } = $props();
   const native = $derived(profileState.stale ? null : profileState.status);
   const snapshot = $derived(native?.appliedSnapshot);
-  const appliedName = $derived(snapshot ? profiles.find(profile => profile.id === snapshot.profileId)?.name ?? (snapshot.profileId === DEFAULT_PROFILE_ID ? 'Default' : snapshot.profileId) : null);
+  const appliedName = $derived(snapshot ? profileRuntimeLabel(profiles.find(profile => profile.id === snapshot.profileId)?.name ?? (snapshot.profileId === DEFAULT_PROFILE_ID ? 'Default' : snapshot.profileId), native, gamesStale ? [] : games?.catalogue) : null);
   const stateLabels = { stopped: 'No profile active', running: 'Active', degraded: 'Degraded · available branches active', faulted: 'Faulted', 'recovery-needed': 'Recovery needed', transitioning: 'Activating profile', 'awaiting-game': 'Waiting for the verified game' };
   const profileLabel = $derived(!native ? profileState.statusError ? 'Native status unavailable' : 'Checking profile…' : native.state === 'stopped' ? 'No profile active' : appliedName ?? stateLabels[native.state]);
   const selectedContext = $derived(native?.owner?.gameId ? games?.catalogue.find(game => game.id === native.owner!.gameId) : undefined);

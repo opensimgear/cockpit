@@ -10,16 +10,29 @@ const deferred=()=>{let resolve;const promise=new Promise(yes=>resolve=yes);retu
 async function view(value=draft(),seed={},props={}){
   const filename=new URL('./ProfileCompanionEditor.svelte',import.meta.url);let source=await readFile(filename,'utf8');source=source.replace("  import Icon from './Icon.svelte';",'').replace(/<Icon\b[^>]*\/>/g,'');
   source=source.replace('  const resource=$derived',"  const seeded=seedCompanion();catalogue=seeded.catalogue??catalogue;page=seeded.page??page;chosen=seeded.chosen??chosen;target=seeded.target??target;mappings=seeded.mappings??mappings;clearPorts=seeded.clearPorts??clearPorts;\n  const resource=$derived");
-  source=source.replace('</script>',"captureCompanion({refresh,autoBrowsePanels,choose,chooseTarget,browse,capture,release,reconcile,chooseMapping,addPort,syncContext,setGraph(value){graph=value;syncContext();},get state(){return{catalogue,page,chosen,target,busy,error};}});</script>");
+  source=source.replace('</script>',"captureCompanion({refresh,autoBrowsePanels,choose,chooseTarget,browse,capture,release,reconcile,chooseMapping,addPort,syncContext,setGraph(value){graph=value;syncContext();},get state(){return{catalogue,page,chosen,target,busy:catalogueBusy||portBusy,catalogueBusy,portBusy,error};}});</script>");
   const {js}=compile(source,{filename:filename.pathname,generate:'server'}),exports={},destroyers=[],calls=[],edits=[];let handlers;
   const client=new api.ProfileCompanionAuthoringClient(async request=>{calls.push(plain(request));return request.command==='profile_companion_catalogue'?catalogue():page();});
-  vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,seedCompanion:()=>seed,captureCompanion(value){handlers=value;},require(name){if(name==='svelte/internal/server')return server;if(name.endsWith('/ProfilePortTile.svelte'))return tileExports;if(name==='svelte')return{...svelte,onDestroy(callback){destroyers.push(callback);}};if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest(){throw new Error('Rendering cannot issue native effects.');}};throw new Error(`Unexpected companion UI dependency ${name}`);}},{filename:filename.pathname});
+  vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,seedCompanion:()=>seed,captureCompanion(value){handlers=value;},require(name){if(name==='svelte/internal/server')return server;if(name.endsWith('/ProfilePortTile.svelte'))return tileExports;if(name.endsWith('/ControlConnectionBadge.svelte'))return{default:()=>{}};if(name==='svelte')return{...svelte,onDestroy(callback){destroyers.push(callback);}};if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest(){throw new Error('Rendering cannot issue native effects.');}};throw new Error(`Unexpected companion UI dependency ${name}`);}},{filename:filename.pathname});
   const html=render(exports.default,{props:{graph:plain(value),resourceId:'screen',client,change:(next,label)=>edits.push({next:plain(next),label}),...props}}).body;
   return{html,handlers,calls,edits,destroy(){destroyers.forEach(callback=>callback());}};
 }
 test('actual panel selector opens passively and captures only a chosen retained revision without adding controls or routes',async()=>{
   let h=await view();assert.ok(h.html.includes('Companion'));assert.ok(h.html.includes('Refresh panels'));assert.doesNotMatch(h.html,/revision/i);assert.deepEqual(h.calls,[]);assert.deepEqual(h.edits,[]);await h.handlers.refresh();assert.equal(h.calls[0].command,'profile_companion_catalogue');assert.equal(h.handlers.state.catalogue.panels[0].controlCount,1);
   h=await view(draft(),{catalogue:catalogue(),chosen:hash(1)});assert.ok(h.html.includes('1 controls'));assert.ok(h.html.includes('>Use</button>'));assert.doesNotMatch(h.html,/revision/i);h.handlers.capture();assert.equal(h.edits.length,1);assert.equal(h.edits[0].next.document.resources[0].ports.length,0);assert.equal(h.edits[0].next.document.bindings.length,0);assert.deepEqual(h.edits[0].next.document.companionAssignments,[{resourceId:'screen',publicationHash:hash(1)}]);assert.deepEqual(h.calls,[]);
+});
+
+test('companion selection stays available during catalogue loading and cancels stale port inspection',async()=>{
+  const catalogueRead=deferred(),portRead=deferred(),replacement={id:'replacement-instance',name:'Replacement display',resourceType:'companion',availability:'online',generation:'1',capabilityRevision:hash(7),portCount:0,cachedPortCount:0,connections:[],attributes:{componentKind:'paired-companion',companionId:'replacement'},diagnostics:[]};
+  let h=await view(draft(),{}, {inventory:[replacement],client:{catalogue:()=>catalogueRead.promise,inspect:()=>portRead.promise}});
+  const companionSelect=h.html.match(/<select[^>]*>/)?.[0]??'';
+  assert.match(companionSelect,/^<select /);assert.doesNotMatch(companionSelect,/disabled/);
+  const loadingCatalogue=h.handlers.refresh();assert.equal(h.handlers.state.catalogueBusy,true);
+  h.handlers.chooseTarget(replacement.id);assert.equal(h.handlers.state.target,replacement.id);assert.equal(h.handlers.state.catalogueBusy,true);
+  catalogueRead.resolve(catalogue());await loadingCatalogue;assert.equal(h.handlers.state.catalogue.panels.length,2);h.handlers.choose(hash(1));
+  const inspecting=h.handlers.browse('open');assert.equal(h.handlers.state.portBusy,true);
+  h.handlers.chooseTarget('');assert.equal(h.handlers.state.target,'');assert.equal(h.handlers.state.page,null);assert.equal(h.handlers.state.portBusy,false);
+  portRead.resolve(page());await inspecting;assert.equal(h.handlers.state.page,null);assert.equal(h.handlers.state.portBusy,false);assert.deepEqual(h.edits,[]);
 });
 
 test('selector shows one latest saved state per panel and resolves old selected snapshots by stable identity',async()=>{
@@ -113,7 +126,7 @@ test('replacing a publication explicitly clears only selected companion ports/ro
 });
 test('unassigned, readonly, inactive and uncaptured selections cannot edit or invent a panel source',async()=>{
   const unassigned=draft();unassigned.assignments=[];let h=await view(unassigned,{catalogue:catalogue(),chosen:hash(1)});assert.ok(h.html.includes('Choose companion'));h.handlers.capture();assert.equal(h.edits.length,0);
-  for(const props of [{readOnly:true},{active:false}]){h=await view(draft(),{catalogue:catalogue(),chosen:hash(1),page:page()},props);h.handlers.capture();h.handlers.release();h.handlers.addPort(port());assert.equal(h.edits.length,0);assert.equal(h.calls.length,0);}
+  for(const props of [{readOnly:true},{active:false}]){h=await view(draft(),{catalogue:catalogue(),chosen:hash(1),page:page()},props);assert.match(h.html.match(/<select[^>]*>/)?.[0]??'',/disabled/);h.handlers.capture();h.handlers.release();h.handlers.addPort(port());assert.equal(h.edits.length,0);assert.equal(h.calls.length,0);}
   h=await view(draft(),{catalogue:catalogue(),chosen:hash(1),page:page()});assert.ok(h.html.includes('Use this panel before adding its ports.'));assert.doesNotMatch(h.html,/revision/i);h.handlers.addPort(port());assert.equal(h.edits.length,0);assert.match(h.handlers.state.error,/Capture this exact/);
 });
 test('failed or late catalogue/port reads cannot change the graph or install a page for a replacement instance',async()=>{

@@ -327,8 +327,15 @@ fn game_launch_progress_keeps_one_operation_through_hardware_and_real_process_st
     let held_wake = fixture.manager.profile_wake.observed();
     spawning_release.send(()).unwrap();
     let result = worker.join().unwrap().unwrap();
-    assert_ne!(held_wake, idle_wake, "Arming the hold must wake the idle worker");
-    assert_ne!(fixture.manager.profile_wake.observed(), held_wake, "Finishing the hold must wake the worker");
+    assert_ne!(
+        held_wake, idle_wake,
+        "Arming the hold must wake the idle worker"
+    );
+    assert_ne!(
+        fixture.manager.profile_wake.observed(),
+        held_wake,
+        "Finishing the hold must wake the worker"
+    );
     assert_eq!(preparing["phase"], "preparing");
     assert_eq!(progress["activationId"], preparing["activationId"]);
     assert_eq!(progress["phase"], "launching", "{progress}");
@@ -359,9 +366,17 @@ fn cancel_during_game_process_wait(via_mcp: bool) {
     let tools = via_mcp.then(|| crate::mcp_tools::Tools::new(fixture.manager.clone()));
     let cancel = |id: &str| {
         let result = if let Some(tools) = &tools {
-            tools.call("activation_cancel", json!({"activationId":id,"operationId":uuid::Uuid::new_v4()}), "launch-cancel-fixture")
+            tools.call(
+                "activation_cancel",
+                json!({"activationId":id,"operationId":uuid::Uuid::new_v4()}),
+                "launch-cancel-fixture",
+            )
         } else {
-            request(&fixture.manager, "profile_activation_cancel", json!({"activationId":id}))
+            request(
+                &fixture.manager,
+                "profile_activation_cancel",
+                json!({"activationId":id}),
+            )
         };
         assert_eq!(result["ok"], true, "{result}");
     };
@@ -398,7 +413,14 @@ fn cancel_during_game_process_wait(via_mcp: bool) {
     assert!(worker.join().unwrap().is_err());
     let completed = activation_progress(&fixture.manager, Some(&id));
     if let Some(tools) = &tools {
-        assert_eq!(tools.call("activation_status", json!({"activationId":id}), "launch-cancel-fixture")["data"], completed);
+        assert_eq!(
+            tools.call(
+                "activation_status",
+                json!({"activationId":id}),
+                "launch-cancel-fixture"
+            )["data"],
+            completed
+        );
     }
     assert_eq!(completed["phase"], "cancelled", "{completed}");
     assert_eq!(completed["outcome"], "inactive");

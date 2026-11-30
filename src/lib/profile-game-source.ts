@@ -3,6 +3,15 @@ import type { ResourceSummary } from './profile-inventory';
 
 export type GameIntegrationSourceStatus = 'Running' | 'Not running' | 'Configuration needed' | 'Missing';
 
+/** Aircraft aliases identify one installed DCS-BIOS module; Base uses CommonData. */
+export function profileDcsResourceMatchesVehicle(source:Pick<ResourceSummary,'resourceType'|'attributes'>,vehicleId:string):boolean {
+  if(source.resourceType!=='game-integration'||source.attributes.gameId!=='dcs')return false;
+  if(!vehicleId)return source.attributes.aircraftModule==='CommonData';
+  if(source.attributes.aircraftModule==='CommonData')return false;
+  if(source.attributes.aircraftModule===vehicleId||source.attributes.vehicleId===vehicleId)return true;
+  try{const aliases=JSON.parse(source.attributes.vehicleAliases??'[]');return Array.isArray(aliases)&&aliases.includes(vehicleId);}catch{return false;}
+}
+
 /** Status for a game selector comes from the current native integration summary. */
 export function gameIntegrationSourceStatus(game: Game | undefined, resources: readonly Pick<ResourceSummary, 'resourceType' | 'attributes'>[]): GameIntegrationSourceStatus {
   if (game?.installed === false) return 'Missing';

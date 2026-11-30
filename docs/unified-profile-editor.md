@@ -35,10 +35,12 @@ use the existing profile document and MCP vehicle-scope operations; browsing and
 dropping components never activates a profile.
 Existing blocks and bindings remain when resources disconnect.
 
-The new editor also offers **Copy saved profile**. A copy retains its graph and
+The profile detail header offers **Duplicate**. A copy retains its graph and
 layout with a fresh identity, excludes local device assignments and shows those
-resources as Unassigned until explicitly assigned. Replacing an edited new
-draft with a blank graph or copy requires confirmation.
+resources as Unassigned until explicitly assigned. Its name starts with the
+original name followed by ` copy`, then ` copy 1`, ` copy 2`, and so on when
+needed. Both Add and Duplicate open with the name focused and selected for
+immediate editing. Unsaved edits must be saved or discarded before duplicating.
 
 **Save profile** commits the graph and local assignments together. If that
 profile is active, Save also prepares and applies the saved changes using the
@@ -136,13 +138,14 @@ There are eight native targets and up to 128 controls per controller, including
 at most 16 axes and four hats. Remove a control's route before removing the
 control. Use visible range mapping to normalize raw source ranges.
 
-The palette adds one keyboard/mouse endpoint with a configurable starter action
-and no implicit routes or processing. Its saved **Output scope** chooses the selected game, a captured
-application, or desktop-wide navigation. Captured application references resolve
-through machine-local native identities. Choosing scope or capturing an
-application updates the draft; Save persists the choice with that profile.
-Each profile's choice remains independent of other profiles. See
-[keyboard and mouse mappings](keyboard-mouse.md).
+The palette offers separate **Keyboard** and **Mouse** blocks. Keyboard exposes all
+105 supported physical keys. Mouse exposes five buttons, X/Y pointer movement and
+four scroll directions. All ports are available immediately; unused inputs remain
+inactive and do not produce incomplete-route warnings. Select an input tile to
+edit its behavior or timing in a compact form. Label, Required and Scope apply
+immediately to the draft. Keyboard and Mouse share the native desktop adapter's
+scope; changing it on either block updates both. The same blocks and exact action
+ports can be authored through MCP `replace_desktop_outputs`.
 
 The palette lists paired companions by device identity, not panel instances.
 Adding one captures no panel. Its inspector then selects a retained immutable panel
@@ -207,6 +210,23 @@ save, active-save updates, navigation races, port paging, typed graph authoring,
 scope persistence, activation switching/cancellation, Undo/Redo and separate Debug rendering. Hardware, driver and
 game behavior are additionally checked through the running development Cockpit.
 
+## Block interfaces and availability
+
+Block interfaces come from the application. Saved profiles configure labels,
+control values, enabled inputs and routes; they do not define custom interfaces.
+Keyboard and Mouse always expose their full catalogues, including in partial
+examples. Opening a block adds no saved controls. Configuring an input or
+successfully connecting it records only the configuration needed by that input.
+
+Offline components keep their normal interface and cached control preview.
+A component whose assigned identity was removed from inventory is marked
+**Broken** and must be removed before saving. UI, direct native and MCP saves
+enforce the same rule. Existing profiles may activate with optional unavailable
+or broken components in degraded mode. Any unavailable mandatory component
+blocks activation, including one without connected ports.
+
 ## Virtual controller slots
 
 Choose **Slot** in a virtual block’s settings to use Automatic selection or a specific configured vJoy slot. The choice is saved on this computer, separately from the portable profile. Availability and complete button, axis and hat counts are shown beside each slot. **Use layout** matches those counts while preserving existing control IDs; connected inputs cannot be removed. Save layout changes before activating. Apply checks the selected slot’s current layout and ownership and never substitutes another slot for an explicit selection.
+
+Connected controls use the same link icon badge in physical, debug, virtual, keyboard, mouse and provider inspectors. The 24 px target supports hover and keyboard focus; its tooltip names the linked block and port, following transforms to final destinations (or original sources for receiving controls). Badges derive from the draft graph, persist while devices are offline, and never actuate a control or add saved UI fields.

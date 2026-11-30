@@ -41,6 +41,25 @@ test('outputs are the default direction and paginate in original order', () => {
   assert.equal(result.rows[0], ports[2]);
 });
 
+test('both directions sort connected ports first before pagination while preserving catalogue order', () => {
+  for (const direction of ['input', 'output']) {
+    const ports = Array.from({ length: 24 }, (_, index) => ({ ...output(`port-${index}`), direction }));
+    const original = [...ports], connected = new Set(['port-18', 'port-21', 'unknown']);
+    const first = integrationPortPage(ports, '', 0, 10, direction, connected);
+    assert.deepEqual(Array.from(first.rows, port => port.id), ['port-18', 'port-21', ...ports.slice(0, 8).map(port => port.id)]);
+    assert.equal(first.rows[0], ports[18]);
+    assert.equal(first.total, 24);
+    assert.equal(first.pages, 3);
+    const second = integrationPortPage(ports, '', 1, 10, direction, connected);
+    assert.deepEqual(Array.from(second.rows, port => port.id), [...ports.slice(8, 18)].map(port => port.id));
+    const filtered = integrationPortPage(ports, 'port-1', 0, 10, direction, connected);
+    assert.equal(filtered.rows[0], ports[18]);
+    assert.equal(filtered.total, 11);
+    assert.deepEqual(ports, original);
+    assert.equal(integrationPortPage(ports, '', 0, 10, direction, new Set()).rows[0], ports[0]);
+  }
+});
+
 test('input direction includes action ports and filters on their compact label', () => {
   const input = { id: 'set-light', name: 'Set light', direction: 'input', contract: { delivery: 'action', semantics: 'setter', endpoint: 'light', parameters: [], readable: false, display: null, ownership: null } };
   const ports = [output('lamp-state'), input];

@@ -1,10 +1,30 @@
 import {discoveredGames} from './game-test-fixtures.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ProfileRuntimeClient, nativeProfileStatus,nativeProfileActivation } from './profile-runtime.ts';
+import { ProfileRuntimeClient, nativeProfileStatus,nativeProfileActivation,profileRuntimeLabel } from './profile-runtime.ts';
 const id='00000000-0000-4000-8000-000000000001',run='11111111-1111-4111-8111-111111111111';
 const stopped=()=>({state:'stopped',appliedSnapshot:null,owner:null,degradation:[],fault:null});
 const running=()=>({...stopped(),state:'running',appliedSnapshot:{profileId:id,revision:3,semanticHash:`sha256:${'a'.repeat(64)}`},owner:{session:run,generation:4,profileId:id,profileRevision:3,gameId:null}});
+
+test('active profile label follows the currently observed car or aircraft for its applied game',()=>{
+  const status=running();status.owner.gameId='assetto-corsa';
+  const game={...discoveredGames[4],vehicleSupport:{supported:true,kind:'car',vehicles:[]},vehicleStatus:{status:'ready'},currentVehicle:{id:'car-a',name:'carA'}};
+  assert.equal(profileRuntimeLabel('Assetto profile',status,[game]),'Assetto profile (carA)');
+  assert.equal(profileRuntimeLabel('Assetto profile',{...status,state:'degraded'},[{...game,currentVehicle:{id:'car-b',name:'carB'}}]),'Assetto profile (carB)');
+  status.owner.gameId='dcs';
+  assert.equal(profileRuntimeLabel('Flight profile',status,[{...game,id:'dcs',vehicleSupport:{supported:true,kind:'aircraft',vehicles:[]},currentVehicle:{id:'hornet',name:'F/A-18C'}}]),'Flight profile (F/A-18C)');
+});
+
+test('active profile label drops unknown, stale, unsupported and unrelated vehicle observations',()=>{
+  const status=running();status.owner.gameId='assetto-corsa';
+  const game={...discoveredGames[4],vehicleSupport:{supported:true,kind:'car',vehicles:[]},vehicleStatus:{status:'ready'},currentVehicle:{id:'car-a',name:'carA'}};
+  for(const patch of [{currentVehicle:null},{currentVehicle:{id:'car-a',name:' '}},{vehicleSupport:undefined},{vehicleSupport:{supported:false}},{vehicleStatus:undefined},{vehicleStatus:{status:'waiting'}},{vehicleStatus:{status:'unavailable'}},{id:'dcs'}])assert.equal(profileRuntimeLabel('Assetto profile',status,[{...game,...patch}]),'Assetto profile');
+  for(const state of ['stopped','transitioning','awaiting-game','faulted','recovery-needed'])assert.equal(profileRuntimeLabel('Assetto profile',{...status,state},[game]),'Assetto profile');
+  assert.equal(profileRuntimeLabel('Assetto profile',null,[game]),'Assetto profile');
+  assert.equal(profileRuntimeLabel('Assetto profile',{...status,owner:null},[game]),'Assetto profile');
+  assert.equal(profileRuntimeLabel('Assetto profile',running(),[game]),'Assetto profile');
+  assert.equal(profileRuntimeLabel('Assetto profile',status),'Assetto profile');
+});
 
 test('activation progress and cancellation bind exact operation identity without ordinary stop authority',async()=>{
   const calls=[],progress={activationId:run,profileId:id,phase:'preparing',canCancel:true,cancelRequested:false,message:'Checking devices.',companions:[],outcome:null,error:null};

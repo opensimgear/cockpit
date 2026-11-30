@@ -1,4 +1,6 @@
 use super::*;
+#[path = "button_transform_runtime_tests.rs"]
+mod button_transforms;
 use crate::profile::{AxisRange, OutputControl};
 use crate::signal::{ActionParameter, Direction, PortDescriptor, TextEncoding};
 

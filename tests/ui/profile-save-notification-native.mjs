@@ -93,7 +93,7 @@ test('one real save shows one toast across inventory polling and navigation, whi
     await native.evaluate(`for (const toast of document.querySelectorAll('[aria-label="Notifications"] .toast')) if (toast.querySelector('p')?.textContent.trim().startsWith('Profile saved')) toast.querySelector('button').click()`);
     await native.evaluate(observeToasts);
     await click('Add'); draftOpen = true;
-    await click('Edit profile name'); assert.equal(await inputName(name), true);
+     assert.equal(await inputName(name), true);
     await click('Save');
     profileId = await until(async () => (await profiles()).find(profile => profile.name === name)?.id, 'The temporary profile was not saved'); draftOpen = false;
     const first = await saved();
@@ -137,7 +137,7 @@ test('one real save shows one toast across inventory polling and navigation, whi
   finally {
     try {
       if (profileId) { const current = await saved(); await request({ command: 'profile_delete', id: profileId, expectedRevision: current.revision }); }
-      else if (draftOpen) await click('Cancel creation');
+      else if (draftOpen) await click('Cancel');
       if (profileId) { await native.send('Page.reload', { ignoreCache: true }); await until(() => native.evaluate(`typeof window.__TAURI_INTERNALS__?.invoke === 'function'`), 'Native frontend did not finish cleanup remount'); }
       if (profilesBefore) assert.deepEqual(await profiles(), profilesBefore);
       if (companionsBefore) assert.deepEqual(await companionIds(), companionsBefore);

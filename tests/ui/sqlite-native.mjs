@@ -54,7 +54,7 @@ test('profile UI saves into SQLite and survives a complete native process restar
       const created=(await native({command:'profile_create',name:originalName})).profiles.document;
       await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Profiles',exact:true}).click();
       await page.getByRole('button',{name:`Edit ${originalName}`,exact:true}).click();
-      await page.getByRole('button',{name:'Edit profile name',exact:true}).click();
+
       await page.getByLabel('Profile name',{exact:true}).fill(name);
       await page.getByLabel('Profile name',{exact:true}).press('Enter');
       await page.getByRole('button',{name:'Save',exact:true}).click();

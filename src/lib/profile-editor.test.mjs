@@ -56,6 +56,11 @@ test('overlapping passive refresh triggers share one native read without blockin
   assert.deepEqual(notifications,[]);
 });
 
+test('an unreadable inventory is unknown rather than proof that assigned components were removed',async()=>{
+ const h=harness();h.provider.listAll=async()=>({resources:[],readOnly:true,inventoryDiagnostics:['Retained inventory could not be read.']});
+ await h.store.refreshInventory();assert.equal(h.store.state.inventoryLoaded,false);assert.match(h.store.state.inventoryError,/could not be read/);
+});
+
 test('blank seeding includes every resource category and closed game, with no selected ports, routes or effects',()=>{
   const input=inventory();const seeded=seedProfile(uid(1),input);
   assert.equal(seeded.document.resources.length,8);assert.equal(seeded.assignments.length,8);
@@ -93,6 +98,19 @@ test('Default-only list and exact editor opening never select, apply or change c
   assert.equal(h.store.state.editor.document.id,DEFAULT_PROFILE_ID);assert.equal(h.store.state.session.state,'stopped');assert.equal(h.store.state.session.appliedSnapshot.revision,2);
   assert.ok(Object.isFrozen(h.store.state.session.appliedSnapshot));assert.equal(h.store.back(),true);stop();assert.ok(snapshots.length>1);
   assert.deepEqual(h.calls,['list',['get',DEFAULT_PROFILE_ID]]);h.store.dispose();
+});
+
+test('duplicate drafts choose the first available copy name and retain the 80 character limit',async()=>{
+  const source=blankProfile(uid(1),'Rig');
+  assert.equal(copyProfile(source,uid(2)).name,'Rig copy');
+  assert.equal(copyProfile(source,uid(2),['Rig copy','Rig copy 1','Rig copy 3']).name,'Rig copy 2');
+  const long={...source,name:'A'.repeat(80)},first=copyProfile(long,uid(2));
+  const second=copyProfile(long,uid(3),[first.name]);
+  assert.equal(second.name,'A'.repeat(73)+' copy 1');assert.equal([...second.name].length,80);
+  const h=harness();h.docs.set(source.id,source);h.docs.set(uid(3),blankProfile(uid(3),'Rig copy'));h.docs.set(uid(4),blankProfile(uid(4),'Rig copy 1'));
+  await h.store.refresh();await h.store.beginCopy(source.id);
+  assert.equal(h.store.state.editor.document.name,'Rig copy 2');assert.equal(h.store.state.editor.baseRevision,null);
+  assert.deepEqual(plain(h.store.state.editor.assignments),[]);assert.equal(h.docs.size,4);
 });
 test('Add/Cancel is entirely local; Save creates exactly one atomic graph+assignment entry',async()=>{
   const h=harness();await h.store.refresh();await h.store.refreshInventory();const before=plain(h.calls);h.store.beginBlank();assert.equal(h.store.state.editor.baseRevision,null);assert.equal(profileEditorDirty(h.store.state.editor),true);

@@ -81,8 +81,12 @@ fn launch_intent(
 
 impl GatewayManager {
     pub(super) fn context_documents(&self) -> Result<Vec<osg_profiles::ProfileDocument>, String> {
-        Ok(self.profiles.lock().unwrap_or_else(|p| p.into_inner())
-            .saved_documents().to_vec())
+        Ok(self
+            .profiles
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .saved_documents()
+            .to_vec())
     }
     pub(crate) fn game_candidate_request(&self, request: &Value) -> Result<Value, String> {
         let command = request["command"]

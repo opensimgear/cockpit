@@ -1,8 +1,9 @@
 <script lang="ts">
   import Axis from './input-visuals/Axis.svelte';
   import Hat from './input-visuals/Hat.svelte';
+  import type {Snippet} from 'svelte';
   import { controlLabel, inputLabel, type ControllerControl } from './controllers';
-  let { controls, online, simple = false }: { controls: readonly ControllerControl[]; online: boolean; simple?: boolean } = $props();
+  let { controls, online, simple = false,controlConnections }: { controls: readonly ControllerControl[]; online: boolean; simple?: boolean;controlConnections?:Snippet<[string]> } = $props();
   const descriptionId = $props.id();
   let dismissedId = $state('');
   const buttons = $derived(controls.filter(control => control.capability.kind === 'button'));
@@ -43,16 +44,16 @@
       <section class="analog-inputs" aria-label="Axes, hats and other inputs">
         {#if axes.length}<section class="input-kind" aria-label="Axes"><h4>Axes</h4><div class="axis-list">
           {#each axes as control (control.capability.id)}
-
+            {#snippet labelSuffix()}{@render controlConnections?.(control.capability.id)}{/snippet}
             {#snippet details()}{@render metadata(control)}{/snippet}
-            <div class="analog-control"><Axis label={controlLabel(control)} controlId={control.capability.id} value={control.value ? control.value.normalized : undefined} min={control.capability.min < 0 ? -32768 : 0} max={32767}  details={simple ? undefined : details}/></div>
+            <div class="analog-control"><Axis label={controlLabel(control)} controlId={control.capability.id} value={control.value ? control.value.normalized : undefined} min={control.capability.min < 0 ? -32768 : 0} max={32767}  {labelSuffix} details={simple ? undefined : details}/></div>
           {/each}
         </div></section>{/if}
         {#if hats.length}<section class="input-kind" aria-label="Hats"><h4>Hats</h4><div class="hat-grid">
           {#each hats as control,index (control.capability.id)}
-
+            {#snippet labelSuffix()}{@render controlConnections?.(control.capability.id)}{/snippet}
             {#snippet details()}{@render metadata(control)}{/snippet}
-            <div class="analog-control"><Hat label={`Hat ${index+1}`} controlId={control.capability.id} value={!control.value ? undefined : control.value.normalized === null ? null : control.value.normalized >= 0 && control.value.normalized < 8 ? control.value.normalized : NaN}  details={simple ? undefined : details}/></div>
+            <div class="analog-control"><Hat label={`Hat ${index+1}`} controlId={control.capability.id} value={!control.value ? undefined : control.value.normalized === null ? null : control.value.normalized >= 0 && control.value.normalized < 8 ? control.value.normalized : NaN}  {labelSuffix} details={simple ? undefined : details}/></div>
           {/each}
         </div></section>{/if}
         {#if diagnostics.length}<section class="input-kind" aria-label="Other inputs"><h4>Other inputs</h4>
@@ -68,15 +69,15 @@
         <div class="button-matrix">
           {#each buttons as control (control.capability.id)}
             {#if simple}
-              <span class="button-indicator" class:pressed={control.value?.normalized === 1} class:waiting={!control.value} data-control-id={control.capability.id}
-                role="img" aria-label={`${controlLabel(control)}: ${inputLabel(control)}`} title={`${controlLabel(control)}: ${inputLabel(control)}`}>{control.capability.usage}</span>
+              <div class="button-cell"><span class="button-indicator" class:pressed={control.value?.normalized === 1} class:waiting={!control.value} data-control-id={control.capability.id}
+                role="img" aria-label={`${controlLabel(control)}: ${inputLabel(control)}`} title={`${controlLabel(control)}: ${inputLabel(control)}`}>{control.capability.usage}</span>{@render controlConnections?.(control.capability.id)}</div>
             {:else}<div class="button-slot">
               <button type="button" class="button-control" class:pressed={control.value?.normalized === 1} class:waiting={!control.value} class:dismissed={dismissedId === control.capability.id}
                 data-control-id={control.capability.id} aria-label={`${controlLabel(control)}: ${inputLabel(control)}`} aria-describedby={`${descriptionId}-${control.capability.id}`}
                 onmouseenter={expand} onfocus={expand} onkeydown={event => { if (event.key === 'Escape') { dismissedId = control.capability.id; event.currentTarget.blur(); } }}>
                 <span class="button-number">{control.capability.usage}</span>
                 <span class="button-information" id={`${descriptionId}-${control.capability.id}`}><strong>{controlLabel(control)}</strong>{@render information(control)}</span>
-              </button>
+              </button>{@render controlConnections?.(control.capability.id)}
             </div>{/if}
           {/each}
         </div>
@@ -91,6 +92,7 @@
   .input-kind,.axis-list,.analog-control{min-width:0}.axis-list{display:grid;gap:8px}.input-kind h4,.button-inputs h4{margin:0 0 10px;color:var(--soft);font-size:var(--ui-heading-size);font-weight:570}.hat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:8px}.diagnostic-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--input-bg);font-size:var(--ui-text-size);color:var(--muted)}.diagnostic-control>strong{min-width:0;overflow-wrap:anywhere}.diagnostic-control>small{grid-column:1/-1}.diagnostic-control>.input-value{text-align:right;font-variant-numeric:tabular-nums}
 
   .button-matrix :global(.button-cell > .connection-badge), .button-matrix :global(.button-slot > .connection-badge) { right: 0; }
+  .button-cell{position:relative;display:flex;align-items:flex-end;min-width:0;height:32px}
   .live-input-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--ui-section-gap); }
   .live-input-layout.buttons-only, .live-input-layout.analog-only { grid-template-columns: minmax(0, 1fr); }
   .analog-inputs, .button-inputs { min-width: 0; }

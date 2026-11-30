@@ -14,6 +14,7 @@
 html, body, #app { height: 100%; overflow: hidden; }
 body { margin: 0; font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
 button, input, select { font: inherit; }
+.source-number-badge{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:18px;height:18px;padding:0 4px;border:1px solid var(--line);border-radius:4px;background:var(--surface-raised);color:var(--accent);font-size:10px;font-weight:700;line-height:1}
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .4; }

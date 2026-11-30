@@ -1,4 +1,4 @@
-import {isGameId,type GameId} from './games';
+import {getGameCatalogue,isGameId,type Game,type GameId} from './games';
 import type {DeepReadonly} from './profiles';
 
 export type GameTelemetryScalar=string|number|boolean|null;
@@ -74,10 +74,10 @@ export class GameTelemetryController{
   }
   async refresh():Promise<boolean>{
     if(this.disposed||!this.value.active||this.inFlight)return false;
-    const epoch=this.epoch,query={...this.value.query};this.inFlight=true;this.set({loading:true,error:''});
+    const epoch=this.epoch,query={...this.value.query};this.inFlight=true;this.set({loading:true});
     try{
       const report=await this.client.inspect(query);if(this.disposed||epoch!==this.epoch||!this.value.active)return false;
-      this.set({report,stale:false,updatedAt:this.now()});return true;
+      this.set({report,stale:false,error:'',updatedAt:this.now()});return true;
     }catch(error){if(!this.disposed&&epoch===this.epoch)this.set({stale:true,error:error instanceof Error?error.message:String(error)});return false;}
     finally{
       this.inFlight=false;if(epoch===this.epoch)this.set({loading:false});
@@ -95,4 +95,13 @@ export function telemetryValue(channel:DeepReadonly<GameTelemetryChannel>,stale=
   return Array.isArray(channel.value)?`[${channel.value.map(scalarText).join(', ')}]`:scalarText(channel.value as GameTelemetryScalar);
 }
 export function telemetryContext(context:DeepReadonly<GameTelemetryGame['context']>):{label:string;value:string}[]{return context?Object.entries(context).map(([key,value])=>({label:key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' '),value:scalarText(value)})):[];}
-export function preferredTelemetryGame(games:readonly DeepReadonly<GameTelemetryGame>[]):GameId|undefined{return(games.find(game=>['live','ready','receiving','paused'].includes(game.status))??games.find(game=>game.status!=='not-installed')??games[0])?.id;}
+type TelemetryGameCatalogue=readonly (Game&{profileContext?:{status?:string}})[];
+export function runningTelemetryGame(catalogue:TelemetryGameCatalogue=getGameCatalogue()):GameId|undefined{
+  return catalogue.find(game=>game.provider&&game.installed&&(game.profileContext?.status==='running'||game.integrationContext?.processVerified))?.id;
+}
+export function preferredTelemetryGame(games:readonly DeepReadonly<GameTelemetryGame>[],catalogue:TelemetryGameCatalogue=getGameCatalogue()):GameId|undefined{
+  const supported=catalogue.filter(game=>game.provider);
+  const candidates=games.filter(game=>!catalogue.length||supported.some(item=>item.id===game.id));
+  return runningTelemetryGame(catalogue)??(candidates.find(game=>['live','ready','receiving','paused'].includes(game.status))??candidates.find(game=>game.status!=='not-installed'))?.id
+    ??supported.find(game=>game.installed)?.id??candidates[0]?.id??supported[0]?.id;
+}

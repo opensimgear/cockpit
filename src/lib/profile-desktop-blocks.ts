@@ -24,10 +24,40 @@ export function desktopInputLabel(action:DeepReadonly<DesktopAction>):string {
 }
 /** Input labels describe the key; connection transforms determine its behavior. */
 export function desktopDisplayPorts(output:DeepReadonly<ProfileDesktopOutput>) {
-  return output.ports.map(port => {
+  const catalogue=desktopInputCatalogue(output);
+  const ports=[...catalogue.map(item=>output.ports.find(port=>port.id===item.portId)??desktopActionPort(item.portId,desktopInputLabel(item.action),item.action)),...output.ports.filter(port=>!catalogue.some(item=>item.portId===port.id))];
+  return ports.map(port => {
     const action=output.actions.find(definition=>definition.portId===port.id)?.action;
-    return action&&'key' in action ? {...port,name:desktopKeyLabel(action.key)} : port;
+    return action?{...port,name:desktopInputLabel(action)}:port;
   });
+}
+function inputIdentity(action:DeepReadonly<DesktopAction>):string {
+  if('key' in action)return `key:${action.key}`;
+  if(action.kind==='chord')return `key:${[...action.keys].reverse().find(key=>key<224)??action.keys.at(-1)}`;
+  if('button' in action)return `button:${action.button}`;
+  if(action.kind==='pointer')return `pointer:${action.axis}`;
+  return `wheel:${Math.sign(action.horizontal)}:${Math.sign(action.vertical)}`;
+}
+/** Controls belong to the application; saved actions only configure their values. */
+export function desktopInputCatalogue(output:DeepReadonly<Pick<ProfileDesktopOutput,'id'|'actions'>>):ProfileDesktopOutput['actions'] {
+  const occupied=new Set(output.actions.map(item=>item.portId));
+  return desktopDevices(output).flatMap(kind=>desktopBlock(kind,output.id).actions.map(defaults=>{
+    const configured=output.actions.find(item=>inputIdentity(item.action)===inputIdentity(defaults.action));
+    if(configured)return JSON.parse(JSON.stringify(configured));
+    let portId=defaults.portId,index=2;
+    while(occupied.has(portId))portId=`${defaults.portId}-${index++}`;
+    occupied.add(portId);
+    return {...defaults,portId};
+  }));
+}
+/** Add a configurable value only when it is edited or successfully connected. */
+export function desktopConfigureInput(output:DeepReadonly<ProfileDesktopOutput>,definition:ProfileDesktopOutput['actions'][number]):ProfileDesktopOutput {
+  const next:ProfileDesktopOutput=JSON.parse(JSON.stringify(output));
+  const index=next.actions.findIndex(item=>item.portId===definition.portId);
+  if(index<0)next.actions.push(JSON.parse(JSON.stringify(definition)));
+  else next.actions[index]=JSON.parse(JSON.stringify(definition));
+  next.ports=next.actions.map(item=>desktopActionPort(item.portId,desktopInputLabel(item.action),item.action));
+  return next;
 }
 export function desktopKeycap(action:DeepReadonly<DesktopAction>):string {
   const label=desktopInputLabel(action);

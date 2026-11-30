@@ -1,4 +1,6 @@
 import type {DeepReadonly, ProfileBinding, ProfileDocument, ProfileEndpoint} from './profiles';
+import type {CanvasNode} from './profile-canvas';
+import {canvasBlockStatus,type ProfileBlockStatus} from './profile-block-status';
 
 export type SignalLane = {
   id:string;
@@ -8,6 +10,21 @@ export type SignalLane = {
   bindingIds:string[];
 };
 export type SignalBundle = {id:string; binding:ProfileBinding; lanes:SignalLane[]};
+
+/** Availability belongs to the complete lane, including every upstream input.
+ * Keep authoring controls usable while explaining why this route cannot run. */
+export function signalLaneUnavailableReason(lane:SignalLane,nodes:ReadonlyMap<string,CanvasNode>,status:(node:CanvasNode)=>ProfileBlockStatus=canvasBlockStatus):string {
+  const ids=new Set([...lane.sources.map(source=>source.nodeId),...lane.transforms,lane.destination.nodeId]);
+  return [...ids].flatMap(id=>{
+    const node=nodes.get(id);
+    if(!node)return [`${id}: Unavailable`];
+    const current=status(node);
+    const availability=node.resource&&node.observation?.availability;
+    const label=current.tone==='accent'&&availability&&availability!=='online'
+      ?availability==='offline'?'Offline':'Unavailable':current.label;
+    return current.tone!=='accent'||availability&&availability!=='online'?[`${node.name}: ${label}`]:[];
+  }).join('; ');
+}
 
 /** A presentation-only projection. A lane is one terminal input, not every
  * possible path through the DAG. Shared stages retain their real identities.

@@ -2,7 +2,7 @@ import { profileContractError, profileDocumentError, profilePortIdValid, profile
 import { graphContractError, graphScalarFits } from './profile-graph';
 
 export const PROCESSING_PRESETS = [
-  ['identity','Identity'],['declare-quantity','Interpret raw quantity'],['not','Boolean NOT'],['invert','Invert numeric value'],['scale','Scale and offset'],['clamp','Clamp'],['range-map','Map numeric range'],['unit-convert','Convert units'],['ratio-to-percent','Ratio to percentage (0–100%)'],['deadzone','Deadzone'],['curve','Curve'],['compare','Compare'],['hysteresis','Condition with hysteresis'],['gate','Gate'],['any','Boolean OR'],['all','Boolean AND'],['priority','Explicit input priority'],['event-edge','State to event edge'],['event-to-state','Event to state'],['select','Choose values'],['format','Format text'],['fallback','Explicit unknown/stale fallback'],['constant','Constant value'],['toggle','Toggle'],['pulse','Pulse'],['tap','Tap'],['hold','Hold'],['double-tap','Double tap'],['macro','Timed macro'],['script','Script with declared ports'],
+  ['identity','Identity'],['declare-quantity','Interpret raw quantity'],['not','Boolean NOT'],['invert','Invert numeric value'],['scale','Scale and offset'],['clamp','Clamp'],['range-map','Map numeric range'],['unit-convert','Convert units'],['ratio-to-percent','Ratio to percentage (0–100%)'],['deadzone','Deadzone'],['curve','Curve'],['compare','Compare'],['hysteresis','Condition with hysteresis'],['gate','Gate'],['any','Boolean OR'],['all','Boolean AND'],['priority','Explicit input priority'],['event-edge','State to event edge'],['event-to-state','Event to state'],['select','Choose values'],['format','Format text'],['fallback','Explicit unknown/stale fallback'],['constant','Constant value'],['toggle','Toggle'],['pulse','Pulse'],['tap','Tap'],['repeat','Repeat'],['double-tap','Double tap'],['macro','Timed macro'],['script','Script with declared ports'],
 ] as const;
 export type ProcessingPreset = typeof PROCESSING_PRESETS[number][0];
 type ScalarContract = Extract<ProfilePortContract,{delivery:'state'|'event'}>;
@@ -24,6 +24,8 @@ function builtinSummary(rule:DeepReadonly<ProfileBuiltin>,inputs:readonly string
   const time=(value:number)=>value>=1000?`${value/1000} ms`:`${value} µs`;
   let parameters:string;
   switch(rule.kind){
+    case 'tap':parameters=`tap · on ${rule.edge}`;break;
+    case 'repeat':parameters=`repeat · ${rule.frequencyHz} Hz`;break;
     case 'axis':parameters=`axis · deadzone ${rule.deadZone} · ${rule.invert?'inverted':'normal'} · scale ${rule.scale} · curve ${rule.curve.length?`${rule.curve.length} points [${rule.curve.map(point=>`${point.input}→${point.output}`).join(', ')}]`:'linear'}`;break;
     case 'split':parameters=`split · ${rule.positive?'positive':'negative'} half`;break;
     case 'button-axis':parameters=`button-axis · ${rule.range} · pressed ${rule.pressed}, released ${rule.released}`;break;
@@ -82,7 +84,10 @@ export function processingTemplate(preset:ProcessingPreset,id:string,input:DeepR
     case 'format':requireNumeric();operation={kind:'format',decimals:0,prefix:'',suffix:'',rounding:'nearest',overflow:'reject'};output=sameDelivery(target&&scalar(target)?.type==='text'?clone<ProfileScalarSchema>(scalar(target)!):{type:'text',maxBytes:256,encoding:'utf8'});break;
     case 'fallback':operation={kind:'fallback',unknown:sample(schema),stale:sample(schema),unavailable:sample(schema)};break;
     case 'constant':inputs=[];output=state(clone<ProfileScalarSchema>(schema));operation={kind:'constant',value:sample(schema)};break;
-    case 'toggle':case 'pulse':case 'tap':case 'hold':case 'double-tap':case 'macro':{
+    case 'tap':case 'repeat':{
+      requireState();requireBoolean();const rule:ProfileBuiltin=preset==='tap'?{kind:'tap',edge:'press'}:{kind:'repeat',frequencyHz:10};operation={kind:'builtin',rule,inputs:['in']};break;
+    }
+    case 'toggle':case 'pulse':case 'double-tap':case 'macro':{
       requireState();requireBoolean();const rule=preset==='toggle'?{kind:'toggle' as const}:preset==='pulse'?{kind:'pulse' as const,durationUs:100000,repeatUs:0}:preset==='macro'?{kind:'macro' as const,steps:[{afterUs:0,pressed:true},{afterUs:100000,pressed:false}]}:{kind:'gesture' as const,gesture:preset,holdUs:500000,doubleUs:250000,pulseUs:100000};operation={kind:'builtin',rule,inputs:['in']};break;
     }
     case 'script':operation={kind:'script',source:'fn on_start(ctx) { transaction(ctx.state, #{}, []) }\nfn on_event(ctx) { transaction(ctx.state, #{}, []) }',parameters:{}};break;
@@ -125,7 +130,8 @@ function builtinOutput(rule:DeepReadonly<ProfileBuiltin>,kinds:readonly(string|n
     case 'threshold':return axis&&rule.release<rule.press&&inRange(rule.press,kinds[0])&&inRange(rule.release,kinds[0])?'button':null;
     case 'chord':return kinds.length>=2&&kinds.length<=8&&kinds.every(kind=>kind==='button')?'button':null;
     case 'gate':return kinds.length===2&&kinds[1]==='button'?kinds[0]:null;
-    case 'toggle':return button?'button':null;
+    case 'toggle':case 'tap':return button?'button':null;
+    case 'repeat':return button&&Number.isFinite(rule.frequencyHz)&&rule.frequencyHz>=0.1&&rule.frequencyHz<=60?'button':null;
     case 'gesture':return button&&[rule.holdUs,rule.doubleUs,rule.pulseUs].every(time)?'button':null;
     case 'pulse':return button&&time(rule.durationUs)&&(rule.repeatUs===0||time(rule.repeatUs)&&rule.repeatUs>rule.durationUs)?'button':null;
     case 'macro':return button&&rule.steps.length>0&&rule.steps.length<=16&&rule.steps[0].afterUs===0&&!rule.steps.at(-1)!.pressed&&rule.steps.at(-1)!.afterUs<=60000000&&rule.steps.every((step,index)=>!index||step.afterUs>rule.steps[index-1].afterUs)?'button':null;

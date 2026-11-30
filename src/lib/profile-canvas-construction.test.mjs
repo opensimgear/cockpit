@@ -6,6 +6,7 @@ const {canvasPortReason:reason,canvasConnectionPlan:plan,canvasConnect:connect,c
 const {profileDiscoveredPorts:choices}=modules.get('./profile-discovery');
 const {graphDropProcessing:drop,resolveProcessingDraft:resolve,graphUpdateProcessing:configure}=modules.get('./profile-transform-drafts');
 const {blankProfile}=modules.get('./profile-editor');
+const {canvasTransformOptions:transformOptions,canvasConnectionThroughPlan:throughPlan,canvasConnectThrough:connectThrough}=modules.get('./profile-canvas-construction');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const state=(min=0,max=100,unit='rpm')=>({delivery:'state',schema:{type:'number',min,max,unit},freshnessMs:370,fallback:null});
 const port=(id,direction,contract=state())=>({id,name:id,direction,contract});
@@ -15,6 +16,49 @@ function graph(){
   document.resources=[{id:'source',name:'Source',kind:'game',required:false,ports:[port('rpm','output'),port('other','output'),port('g-force','output',state(-10,10,'g'))]},...['target','other-target'].map(id=>({id,name:id,kind:'device',required:false,ports:[port('in','input',state(0,1000)),port('second','input',state(0,1000))]}))];
   return {document,assignments:[]};
 }
+
+test('transform suggestions put a type repair before unrelated operations',()=>{
+  const convert=transformOptions(state(0,100,'m'),state(0,400,'ft'));
+  assert.equal(convert[0].value,'unit-convert');assert.equal(convert[0].fixes,true);assert.ok(!convert.some(option=>option.value==='not'));
+  const boolean={delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:null};
+  assert.equal(transformOptions(state(),boolean)[0].value,'compare');
+  const ratio=transformOptions(state(0,2,'ratio'),state(0,100,'%'));
+  assert.equal(ratio[0].value,'ratio-to-percent');assert.equal(ratio[0].fixes,true);
+});
+
+test('a chain keeps reporting mismatches until its final output matches and commits every stage together',()=>{
+  const value=graph(),target=value.document.resources.find(node=>node.id==='target');target.ports[0].contract={delivery:'event',schema:{type:'boolean'}};
+  const original=plain(value),from=endpoint(value,'source','rpm'),to=endpoint(value,'target','in');
+  const first=transformOptions(from.port.contract,to.port.contract)[0];assert.equal(first.progress,true);
+  const partial=throughPlan(value,from,to,[first.value]);assert.ok(partial.error);assert.equal(partial.nodes.length,1);
+  const second=transformOptions(partial.tailContract,to.port.contract)[0];assert.equal(second.fixes,true);
+  const kinds=[first.value,second.value,'not'],complete=throughPlan(value,from,to,kinds);assert.equal(complete.error,'');assert.equal(complete.nodes.length,3);
+  assert.deepEqual(plain(value),original,'Previewing and suggesting never changes the saved graph.');
+  const result=connectThrough(value,from,to,kinds);assert.equal(result.document.processingNodes.length,3);assert.equal(result.document.bindings.length,4);
+  for(const binding of result.document.bindings)assert.equal(modules.get('./profile-graph').graphConnectionError(result.document,binding.from,binding.to,binding.id),'');
+  assert.deepEqual(plain(value),original);
+});
+
+test('irrelevant transforms leave the mismatch visible and cannot commit an invalid route',()=>{
+  const value=graph(),from=endpoint(value,'source','g-force'),to=endpoint(value,'target','in');
+  assert.match(throughPlan(value,from,to,['identity','invert']).error,/units/);
+  assert.throws(()=>connectThrough(value,from,to,['identity','invert']),/units/);
+  assert.throws(()=>throughPlan(value,from,to,['not']),/boolean/);
+  assert.throws(()=>throughPlan(value,from,to,Array(33).fill('identity')),/32 transforms/);
+  assert.equal(value.document.processingNodes.length,0);assert.equal(value.document.bindings.length,0);
+});
+
+test('chain replacement preserves the exact existing route identity and unrelated connections',()=>{
+  let value=graph();value=connect(value,endpoint(value,'source','rpm'),endpoint(value,'target','in'));
+  value=connect(value,endpoint(value,'source','other'),endpoint(value,'other-target','in'));
+  const before=plain(value),id=value.document.bindings[0].id,from=endpoint(value,'source','other'),to=endpoint(value,'target','in');
+  assert.throws(()=>connectThrough(value,from,to,['identity']),/Replace connection/);
+  const replaced=connectThrough(value,from,to,['identity'],id);assert.equal(replaced.document.bindings.length,3);
+  assert.equal(replaced.document.bindings.find(binding=>binding.id===id).from.nodeId,'transform-1');
+  assert.deepEqual(plain(replaced.document.bindings.find(binding=>binding.id===before.document.bindings[1].id)),before.document.bindings[1]);
+  const occupied=connectThrough(value,from,to,['identity'],undefined,true);assert.equal(occupied.document.bindings.length,3);assert.equal(occupied.document.bindings.find(binding=>binding.id===id).from.nodeId,'transform-1');
+  assert.deepEqual(plain(value),before);
+});
 
 test('canvas construction connects exact endpoints and reports units, delivery, direction and pending output compatibility',()=>{
   const value=graph(),from=endpoint(value,'source','rpm'),to=endpoint(value,'target','in');

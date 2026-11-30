@@ -4,20 +4,14 @@ import {graphAssignResource,graphRemoveNode,type ProfileGraphDraft} from './prof
 import {profileDocumentError,profileDocumentAssignmentsError,type DeepReadonly,type ProfileDocument} from './profiles';
 import type {ObservedResourcePort,ResourceSummary} from './profile-inventory';
 import {profileChangeVehicleTab,profileRemoveVehicleTab,profileTabNodeIds} from './profile-vehicle-tabs';
+import {profileDcsResourceMatchesVehicle} from './profile-game-source';
+export {profileDcsResourceMatchesVehicle} from './profile-game-source';
 
 export function profileGameContext(document:Pick<DeepReadonly<ProfileDocument>,'eligibility'>):GameId|'' {
   const id=document.eligibility.gameIds[0];return isGameId(id)?id:'';
 }
 export function profileGameName(id:string):string{return gameName(id);}
 
-/** Aircraft aliases identify one installed DCS-BIOS module; Base always uses CommonData. */
-export function profileDcsResourceMatchesVehicle(source:DeepReadonly<ResourceSummary>,vehicleId:string):boolean {
-  if(source.resourceType!=='game-integration'||source.attributes.gameId!=='dcs')return false;
-  if(!vehicleId)return source.attributes.aircraftModule==='CommonData';
-  if(source.attributes.aircraftModule==='CommonData')return false;
-  if(source.attributes.aircraftModule===vehicleId||source.attributes.vehicleId===vehicleId)return true;
-  try{const aliases=JSON.parse(source.attributes.vehicleAliases??'[]');return Array.isArray(aliases)&&aliases.includes(vehicleId);}catch{return false;}
-}
 export function profileGameIntegrationSource(document:DeepReadonly<ProfileDocument>,resourceId:string,inventory:readonly DeepReadonly<ResourceSummary>[]):DeepReadonly<ResourceSummary>|undefined {
   const gameId=profileGameContext(document),tab=document.vehicleTabs?.find(tab=>tab.nodeIds.includes(resourceId));
   return inventory.find(source=>source.resourceType==='game-integration'&&source.attributes.gameId===gameId&&(gameId!=='dcs'||profileDcsResourceMatchesVehicle(source,tab?.vehicleId??'')));

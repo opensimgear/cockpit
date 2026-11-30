@@ -9,15 +9,29 @@ fn emergency_control_does_not_wait_for_a_settings_lock_and_captures_preferences(
     let state = runtime.state.lock().unwrap();
     let (send, receive) = std::sync::mpsc::channel();
     let emergency = runtime.clone();
-    let worker = std::thread::spawn(move || { emergency.control("profile_stop"); send.send(()).unwrap(); });
+    let worker = std::thread::spawn(move || {
+        emergency.control("profile_stop");
+        send.send(()).unwrap();
+    });
     // Simulates an arbitrarily slow settings save holding its ordinary mutex.
-    receive.recv_timeout(std::time::Duration::from_secs(1)).expect("Stop waited on settings");
+    receive
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("Stop waited on settings");
     assert!(runtime.emergency.load(Ordering::Acquire));
     drop(state);
     worker.join().unwrap();
-    assert!(captures.lock().unwrap().iter().any(|change| matches!(change,
-        crate::profile_read_models::AutomaticChange::Emergency { enabled: true, .. })));
-    runtime.change(|settings| { settings.preferred_profiles.insert("dcs".into(), osg_profiles::DEFAULT_PROFILE_ID.into()); Ok(()) }).unwrap();
+    assert!(captures.lock().unwrap().iter().any(|change| matches!(
+        change,
+        crate::profile_read_models::AutomaticChange::Emergency { enabled: true, .. }
+    )));
+    runtime
+        .change(|settings| {
+            settings
+                .preferred_profiles
+                .insert("dcs".into(), osg_profiles::DEFAULT_PROFILE_ID.into());
+            Ok(())
+        })
+        .unwrap();
     assert!(captures.lock().unwrap().iter().any(|change| matches!(change,
         crate::profile_read_models::AutomaticChange::Snapshot(snapshot) if snapshot.preferred_profiles.contains_key("dcs"))));
     let count = captures.lock().unwrap().len();

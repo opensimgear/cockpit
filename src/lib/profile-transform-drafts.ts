@@ -9,7 +9,7 @@ const numeric=(schema:DeepReadonly<ProfileScalarSchema>|undefined):schema is Dee
 const scalar=(contract:DeepReadonly<ProfilePortContract>|undefined)=>contract&&'schema' in contract?contract.schema:undefined;
 const state=(schema:ProfileScalarSchema):ProfilePortContract=>({delivery:'state',schema,freshnessMs:1000,fallback:null});
 const defaultContract=(preset:ProcessingPreset):ProfilePortContract=>{
-  const boolean=['not','any','all','select','toggle','pulse','tap','hold','double-tap','macro'].includes(preset);
+  const boolean=['not','any','all','select','toggle','pulse','tap','repeat','double-tap','macro'].includes(preset);
   const schema:ProfileScalarSchema=boolean?{type:'boolean'}:{type:'number',min:0,max:1,unit:preset==='unit-convert'?'m':preset==='ratio-to-percent'?'ratio':null};
   return preset==='event-to-state'?{delivery:'event',schema}:state(schema);
 };

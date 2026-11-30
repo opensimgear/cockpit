@@ -3,9 +3,10 @@ import { diagramLayout } from './profile-diagram';
 import { DEFAULT_PROFILE_ID, MAX_PROFILES, captureProfileSession, parseProfileDocument, profileAssignmentsError, profileDocumentError, type DeepReadonly, type ProfileDocument, type ProfileLocalAssignment, type ProfileResult, type ProfileSession, type ProfileSummary } from './profiles';
 import type { ProfileInventoryClient, ResourcePage, ResourceSummary } from './profile-inventory';
 import { profileTabNodeIds, profileStampVehicleNodes } from './profile-vehicle-tabs';
+import {profileBrokenResourceError} from './profile-resource-state';
 export const PROFILE_RESOURCE_CAPACITY = 64;
 export const PROFILE_BLOCK_WIDTH = 288;
-export const PROFILE_BLOCK_HEIGHT = 188;
+export const PROFILE_BLOCK_HEIGHT = 128;
 export type EditorSaveResult = ProfileResult & {
     document: ProfileDocument;
     assignments: ProfileLocalAssignment[];
@@ -108,13 +109,18 @@ export function seedProfile(id: string, resources: readonly DeepReadonly<Resourc
         throw new Error(`Inventory contains ${resources.length} resources; a profile supports ${PROFILE_RESOURCE_CAPACITY}. Start with an explicit selection of at most ${PROFILE_RESOURCE_CAPACITY} resources. Nothing was truncated or saved.`);
     return addProfileResources(blankProfile(id, name), [], resources);
 }
-export function copyProfile(document: ProfileDocument, id: string): ProfileDocument {
+export function copyProfile(document: ProfileDocument, id: string, existingNames: readonly string[] = []): ProfileDocument {
     const next = clone(document);
     if (!uuid(id) || id === document.id)
         throw new Error('A copy requires a new independent canonical UUID.');
     next.id = id;
     next.revision = 1;
-    next.name = `${[...document.name].slice(0, 75).join('')} copy`;
+    const names = new Set(existingNames);
+    for (let number = 0; ; number++) {
+        const suffix = number ? ` copy ${number}` : ' copy';
+        next.name = `${[...document.name].slice(0, 80 - suffix.length).join('')}${suffix}`;
+        if (!names.has(next.name)) break;
+    }
     return parseProfileDocument(JSON.stringify(next));
 }
 export function profileEditorDirty(editor: DeepReadonly<ProfileDraft>): boolean {
@@ -323,7 +329,7 @@ export class ProfileEditorStore {
             return;
         if (!result.document || result.document.id !== id)
             throw new Error('The requested copy source was not returned.');
-        const document = copyProfile(result.document, this.newId());
+        const document = copyProfile(result.document, this.newId(), this.value.profiles.map(profile => profile.name));
         this.set({ view: 'editor', editor: draft(document, [], null), session: this.session(result) });
     }
     catch (error) {
@@ -345,7 +351,7 @@ export class ProfileEditorStore {
         return false; this.epoch++; this.set({ view: 'list', editor: null, busy: false, error: '' }); return true; }
     async save(): Promise<void> { this.authoringAllowed(); const editor = this.value.editor; if (!editor || this.value.busy)
         return; const epoch = this.epoch; const submitted = clone(editor); this.set({ busy: true, error: '' }); try {
-        const error = profileDocumentError(submitted.document) || profileAssignmentsError(submitted.assignments);
+        const error = profileDocumentError(submitted.document) || profileAssignmentsError(submitted.assignments) || profileBrokenResourceError(submitted.document,submitted.assignments,this.value.inventory,this.value.inventoryLoaded);
         if (error)
             throw new Error(error);
         const result = await this.api.editorSave(submitted.document, submitted.baseRevision, submitted.assignments);

@@ -9,8 +9,19 @@ impl GatewayManager {
         self.activity.observe_group(Group::Games, move || {
             let mut snapshot = Snapshot::default();
             let state = games.activity_snapshot();
-            if let Some(catalogue) = state["catalogue"].as_array() { snapshot.games(catalogue); }
-            else { for kind in ["game", "integration", "game_process", "game_session", "game_vehicle"] { snapshot.unavailable(kind); } }
+            if let Some(catalogue) = state["catalogue"].as_array() {
+                snapshot.games(catalogue);
+            } else {
+                for kind in [
+                    "game",
+                    "integration",
+                    "game_process",
+                    "game_session",
+                    "game_vehicle",
+                ] {
+                    snapshot.unavailable(kind);
+                }
+            }
             snapshot.discovery(&state["discovery"]);
             snapshot
         });
@@ -19,7 +30,10 @@ impl GatewayManager {
         self.activity.observe_group(Group::Profiles, move || {
             let mut snapshot = Snapshot::default();
             let profiles = profiles.lock().unwrap_or_else(|p| p.into_inner());
-            observer.lock().unwrap_or_else(|p|p.into_inner()).names(profiles.saved_documents());
+            observer
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .names(profiles.saved_documents());
             snapshot.profiles(profiles.saved_documents());
             snapshot
         });

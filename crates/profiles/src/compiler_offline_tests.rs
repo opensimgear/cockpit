@@ -8,7 +8,7 @@ fn absent(resource: &mut CapturedResource) {
 }
 
 #[test]
-fn required_offline_sources_and_sinks_preserve_the_program_and_independent_online_branches() {
+fn required_offline_sources_and_sinks_preserve_inspection_but_block_activation() {
     let mut document = mixed();
     document.resources.iter_mut().find(|resource| resource.id == "companion-panel").unwrap().required = true;
     let before_document = serde_json::to_value(&document).unwrap();
@@ -19,7 +19,8 @@ fn required_offline_sources_and_sinks_preserve_the_program_and_independent_onlin
     }
     let before_capture = serde_json::to_value(&captured).unwrap();
     let report = compile(&document, &captured);
-    assert_eq!(report.readiness, PlanReadiness::Ready, "{:?}", report.diagnostics);
+    assert_eq!(report.readiness, PlanReadiness::Blocked, "{:?}", report.diagnostics);
+    assert!(has(&report, "mandatoryResourceUnavailable"));
     assert_eq!(report.program_hash, online.program_hash);
     assert_ne!(report.capture_fingerprint, online.capture_fingerprint);
     assert!(has(&report, "resourceUnavailable"));
@@ -43,7 +44,8 @@ fn required_offline_sources_and_sinks_preserve_the_program_and_independent_onlin
 
 #[test]
 fn assigned_absent_devices_and_companions_are_unavailable_without_fabricating_delivery_authority() {
-    let document = mixed();
+    let mut document = mixed();
+    for resource in &mut document.resources { resource.required = false; }
     let mut captured = snapshot(&document);
     let online = compile(&document, &captured);
     captured.resources.retain(|resource| !["third-party-a", "can-a", "companion-panel"].iter().any(|id| resource.summary.id.ends_with(id)));
@@ -109,9 +111,11 @@ fn absent_physical_visibility_is_inactive_while_online_visibility_retains_its_ba
     let mut document = button_graph();
     document.visibility.push(crate::VisibilityIntent { resource_id: "device-a".into(), mode: crate::VisibilityMode::HiddenWhileActive });
     for missing in [false, true] {
+        document.resources[0].required = true;
         let mut captured = snapshot(&document);
         captured.backend.visibility_available = false; captured.backend.visibility_qualified = false;
         assert_eq!(compile(&document, &captured).readiness, PlanReadiness::Blocked);
+        document.resources[0].required = false;
         if missing { captured.resources.remove(0); } else { absent(&mut captured.resources[0]); }
         let report = compile(&document, &captured);
         assert_eq!(report.readiness, PlanReadiness::Ready, "{:?}", report.diagnostics);
@@ -119,5 +123,39 @@ fn absent_physical_visibility_is_inactive_while_online_visibility_retains_its_ba
         let plan = valid(report);
         assert_eq!(plan.visibility[0].readiness, PlanReadiness::Unavailable);
         assert!(plan.visibility[0].inventory_resource_id.is_some());
+    }
+}
+
+#[test]
+fn mandatory_unconnected_components_block_and_optional_components_remain_degraded_candidates() {
+    for missing in [false, true] {
+        let mut document = button_graph();
+        document.bindings.clear();
+        let mut captured = snapshot(&document);
+        if missing { captured.resources.clear(); } else { absent(&mut captured.resources[0]); }
+        let required = compile(&document, &captured);
+        assert_eq!(required.readiness, PlanReadiness::Blocked);
+        assert!(has(&required, "mandatoryResourceUnavailable"));
+        for resource in &mut document.resources { resource.required = false; }
+        let optional = compile(&document, &captured);
+        assert_eq!(optional.readiness, PlanReadiness::Ready, "{:?}", optional.diagnostics);
+        assert!(!has(&optional, "mandatoryResourceUnavailable"));
+        assert!(optional.plan.is_some());
+    }
+}
+
+#[test]
+fn optional_game_resources_are_inactive_when_offline_or_removed_and_mandatory_games_block() {
+    for missing in [false,true] {
+        let mut document=button_graph();
+        document.resources[0].kind=ResourceKind::Game;
+        document.resources[0].required=false;
+        let mut captured=snapshot(&document);
+        if missing { captured.resources.remove(0); } else { absent(&mut captured.resources[0]); }
+        let optional=compile(&document,&captured);
+        assert_eq!(optional.readiness,PlanReadiness::Ready,"{:?}",optional.diagnostics);
+        assert_eq!(optional.plan.unwrap().sources[0].readiness,PlanReadiness::Unavailable);
+        document.resources[0].required=true;
+        assert_eq!(compile(&document,&captured).readiness,PlanReadiness::Blocked);
     }
 }

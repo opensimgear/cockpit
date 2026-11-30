@@ -3,12 +3,13 @@
   import {gatewayRequest} from './gateway';
   import {SharedObservations} from './streams/shared';
   import GameProcessMonitor from './GameProcessMonitor.svelte';
-  import {gameCatalogue,type GameId} from './games';
-  import {GameTelemetryClient,GameTelemetryController,preferredTelemetryGame,telemetryAge,telemetryContext,telemetryStatus,telemetryValue} from './game-telemetry';
+  import {gameCatalogue,getGameCatalogue,type GameId} from './games';
+  import {GameTelemetryClient,GameTelemetryController,preferredTelemetryGame,runningTelemetryGame,telemetryAge,telemetryContext,telemetryStatus,telemetryValue} from './game-telemetry';
   let {active=true,controller:supplied}:{active?:boolean;controller?:GameTelemetryController}=$props();
   const provided=untrack(()=>supplied),inspector=provided??new GameTelemetryController(new GameTelemetryClient(async request=>(await gatewayRequest(request)).gameTelemetry));
-  let view=$state.raw(inspector.state),mounted=$state(false),gameId=$state<GameId|''>(untrack(()=>inspector.state.query.gameId??''));
+  let view=$state.raw(inspector.state),mounted=$state(false),gameId=$state<GameId|''>(untrack(()=>inspector.state.query.gameId??preferredTelemetryGame([],getGameCatalogue())??''));
   let search=$state(untrack(()=>inspector.state.query.search??'')),group=$state(untrack(()=>inspector.state.query.group??'')),offset=$state(untrack(()=>inspector.state.query.offset));
+  let automatic=$state(untrack(()=>!inspector.state.query.gameId));
   let observationError=$state('');
   let observationId: string | undefined;
   const topic='games.telemetry';
@@ -19,7 +20,12 @@
   const canRead=$derived(active&&view.active);
   onMount(()=>{const stop=inspector.subscribe(next=>view=next);mounted=true;return()=>{mounted=false;stop();};});
   onDestroy(()=>{if(!provided)inspector.dispose();});
-  $effect(()=>{if(!gameId&&view.report){const preferred=preferredTelemetryGame(view.report.games);if(preferred)gameId=preferred;}});
+  $effect(()=>{
+    if(!automatic)return;
+    const running=runningTelemetryGame($gameCatalogue);
+    if(running&&running!==gameId){gameId=running;group='';search='';offset=0;}
+    else if(!gameId&&view.report){const preferred=preferredTelemetryGame(view.report.games);if(preferred)gameId=preferred;}
+  });
   $effect(()=>{if(game&&game.offset>0&&game.offset>=game.total)offset=0;});
   function configureTelemetry(){
     if(!mounted||!active)return;
@@ -63,7 +69,7 @@
     return()=>{document.removeEventListener('visibilitychange',syncVisibility);stop();};
   }
   $effect(watchTelemetry);
-  function chooseGame(value:string){gameId=value as GameId;group='';search='';offset=0;}
+  function chooseGame(value:string){automatic=false;gameId=value as GameId;group='';search='';offset=0;}
   function chooseGroup(value:string){group=value;offset=0;}
   function details(channel:NonNullable<typeof game>['channels'][number]):string{return[channel.description,channel.nativeField?`Native field: ${channel.nativeField}`:channel.nativeId?`Native ID: ${channel.nativeId}`:'',channel.provider?`Provider: ${channel.provider}`:''].filter(Boolean).join('\n');}
 </script>
@@ -72,7 +78,7 @@
   <div class="telemetry-toolbar">
     <label>Game<select aria-label="Telemetry game" value={gameId} onchange={event=>chooseGame(event.currentTarget.value)}>{#if !gameId}<option value="">Choose automatically</option>{/if}{#each $gameCatalogue.filter(item=>item.provider) as supported (supported.id)}{@const summary=view.report?.games.find(game=>game.id===supported.id)}<option value={supported.id}>{supported.name}{summary?` · ${telemetryStatus(summary.status)}`:''}</option>{/each}</select></label>
     <label class="telemetry-search">Find a channel<input type="search" aria-label="Search game telemetry" placeholder="Channel, label, or native field" maxlength="200" bind:value={search} oninput={()=>offset=0}/></label>
-    <button class="secondary-button" disabled={!canRead||view.loading} onclick={()=>inspector.refresh()}>{view.loading?'Reading…':'Refresh telemetry'}</button>
+    <button class="secondary-button" disabled={!canRead} aria-busy={view.loading} onclick={()=>inspector.refresh()}>Refresh telemetry</button>
   </div>
   <p class="telemetry-help">Incoming channels from the game integration, including channels outside your profile. Common channels use shared names and units; native fields retain their documented units. This view follows native telemetry changes while visible.</p>
   {#if view.error||observationError}<p class="telemetry-error" role="alert">{view.error||observationError} Last captured values are unavailable until a fresh reply arrives.</p>{/if}

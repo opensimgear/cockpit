@@ -46,12 +46,18 @@ fn record_peripheral_attempt(
     result: &Result<(), String>,
     now: std::time::Instant,
 ) {
-    let failures = if result.is_ok() { 0 } else {
+    let failures = if result.is_ok() {
+        0
+    } else {
         last.as_ref()
             .filter(|attempt| attempt.owner == owner)
             .map_or(1, |attempt| attempt.failures.saturating_add(1))
     };
-    *last = Some(PeripheralAttempt { owner, at: now, failures });
+    *last = Some(PeripheralAttempt {
+        owner,
+        at: now,
+        failures,
+    });
 }
 
 struct State {
@@ -64,7 +70,7 @@ struct State {
     conflicts: Vec<String>,
     target: Option<Target>,
     last_attempt: Option<Target>,
-    last_vehicle_attempt: Option<(crate::profile_session::RunOwner,String,std::time::Instant)>,
+    last_vehicle_attempt: Option<(crate::profile_session::RunOwner, String, std::time::Instant)>,
     last_peripheral_attempt: Option<PeripheralAttempt>,
     last_view: Option<crate::profile_read_models::AutomaticSnapshot>,
 }
@@ -119,27 +125,42 @@ impl Runtime {
             wake: Arc::new(Default::default()),
         }
     }
-    pub(crate) fn observe_read_model(&self, observer: crate::profile_read_models::AutomaticObserver) {
+    pub(crate) fn observe_read_model(
+        &self,
+        observer: crate::profile_read_models::AutomaticObserver,
+    ) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let snapshot = self.captured_view(&state);
         state.last_view = Some(snapshot.clone());
         let _ = self.observer.set(observer.clone());
-        observer(crate::profile_read_models::AutomaticChange::Snapshot(snapshot));
+        observer(crate::profile_read_models::AutomaticChange::Snapshot(
+            snapshot,
+        ));
         self.emergency.observe(observer);
     }
     fn captured_view(&self, state: &State) -> crate::profile_read_models::AutomaticSnapshot {
         crate::profile_read_models::AutomaticSnapshot {
-            schema_version: 1, preferred_profiles: state.settings.preferred_profiles.clone(), mode: state.settings.mode,
-            manual_profile_id: state.settings.manual_profile_id.clone(), rules: state.settings.rules.clone(),
+            schema_version: 1,
+            preferred_profiles: state.settings.preferred_profiles.clone(),
+            mode: state.settings.mode,
+            manual_profile_id: state.settings.manual_profile_id.clone(),
+            rules: state.settings.rules.clone(),
             status: state.status.into(),
             message: state.message.clone(),
-            conflicts: state.conflicts.clone(), last_attempt: state.last_attempt.clone(), target: state.target.clone(), read_only: state.read_only,
+            conflicts: state.conflicts.clone(),
+            last_attempt: state.last_attempt.clone(),
+            target: state.target.clone(),
+            read_only: state.read_only,
         }
     }
     fn notify_state(&self, state: &mut State) {
-        let Some(observer) = self.observer.get() else { return; };
+        let Some(observer) = self.observer.get() else {
+            return;
+        };
         let next = self.captured_view(&state);
-        if state.last_view.as_ref() == Some(&next) { return; }
+        if state.last_view.as_ref() == Some(&next) {
+            return;
+        }
         state.last_view = Some(next.clone());
         observer(crate::profile_read_models::AutomaticChange::Snapshot(next));
     }
@@ -170,7 +191,10 @@ impl Runtime {
         let mut next = state.settings.clone();
         edit(&mut next)?;
         next.validate()?;
-        let next_epoch = state.epoch.checked_add(1).ok_or("Automatic profile control epoch exhausted.")?;
+        let next_epoch = state
+            .epoch
+            .checked_add(1)
+            .ok_or("Automatic profile control epoch exhausted.")?;
         self.store.save(&next)?;
         state.epoch = next_epoch;
         state.settings = next;
@@ -181,7 +205,8 @@ impl Runtime {
             "waiting"
         };
         state.message = if state.settings.mode == SelectionMode::Manual {
-            "Activate or deactivate profiles manually. Automatic mode follows your game rules.".into()
+            "Activate or deactivate profiles manually. Automatic mode follows your game rules."
+                .into()
         } else {
             "Waiting for verified native game contexts.".into()
         };
@@ -250,7 +275,9 @@ impl Runtime {
             }
             Decision::Conflict(games) => {
                 state.status = "conflict";
-                state.message="Equal highest-priority game rules conflict; the active profile is unchanged.".into();
+                state.message =
+                    "Equal highest-priority game rules conflict; the active profile is unchanged."
+                        .into();
                 state.conflicts = games.clone();
                 None
             }
@@ -272,8 +299,7 @@ impl Runtime {
                 state.target = Some(target.clone());
                 state.last_attempt = Some(target.clone());
                 state.status = "preparing";
-                state.message =
-                    "Preparing the saved profile for activation.".into();
+                state.message = "Preparing the saved profile for activation.".into();
                 Some(next)
             }
         };
@@ -310,12 +336,20 @@ impl GatewayManager {
         fingerprint: &str,
     ) -> Result<Option<String>, String> {
         self.guard_retired_recovery()?;
-        let coordinator = self.profile_session.lock().unwrap_or_else(|p| p.into_inner());
+        let coordinator = self
+            .profile_session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if !coordinator.validates(owner) {
-            return Err("The active profile changed before peripheral reconnection admission.".into());
+            return Err(
+                "The active profile changed before peripheral reconnection admission.".into(),
+            );
         }
         if coordinator.peripheral_change() != Some((owner.clone(), fingerprint.to_owned())) {
-            return Err("Peripheral readiness changed during preparation; no stale device was activated.".into());
+            return Err(
+                "Peripheral readiness changed during preparation; no stale device was activated."
+                    .into(),
+            );
         }
         drop(coordinator);
         Ok(self.start_peripheral_profile_reconnect(candidate).ok())
@@ -325,45 +359,117 @@ impl GatewayManager {
     /// running source stays immutable; fresh ownership and baselines use the
     /// same staged handoff as Apply and vehicle changes.
     fn poll_peripheral_profile(&self) {
-        if self.closed.load(Ordering::Acquire)||self.profile_pending.load(Ordering::Acquire)!=0||self.profile_automatic.pending(){return;}
-        let changed=self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).peripheral_change();
-        let Some((owner,fingerprint))=changed else{return;};
+        if self.closed.load(Ordering::Acquire)
+            || self.profile_pending.load(Ordering::Acquire) != 0
+            || self.profile_automatic.pending()
         {
-            let state=self.profile_automatic.state.lock().unwrap_or_else(|p|p.into_inner());
-            if peripheral_retry_blocked(state.last_peripheral_attempt.as_ref(), &owner, std::time::Instant::now()) {return;}
+            return;
         }
-        let previous=self.profile_pending.fetch_add(1,Ordering::AcqRel);
-        let _pending=PendingProfileApply(&self.profile_pending);
-        if previous!=0{return;}
-        let captured=(|| {
-            let _admission=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
-            if self.closed.load(Ordering::Acquire)||self.profile_pending.load(Ordering::Acquire)!=1||self.profile_automatic.pending(){return Err("Peripheral reconnection was cancelled by a newer native control.".to_owned());}
-            let coordinator=self.profile_session.lock().unwrap_or_else(|p|p.into_inner());
-            if coordinator.peripheral_change()!=Some((owner.clone(),fingerprint.clone())){return Err("Peripheral readiness changed before reconnection.".into());}
-            let epoch=self.profile_admission_epoch.load(Ordering::Acquire);
-            coordinator.peripheral_candidate(&owner,epoch)
+        let changed = self
+            .profile_session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .peripheral_change();
+        let Some((owner, fingerprint)) = changed else {
+            return;
+        };
+        {
+            let state = self
+                .profile_automatic
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if peripheral_retry_blocked(
+                state.last_peripheral_attempt.as_ref(),
+                &owner,
+                std::time::Instant::now(),
+            ) {
+                return;
+            }
+        }
+        let previous = self.profile_pending.fetch_add(1, Ordering::AcqRel);
+        let _pending = PendingProfileApply(&self.profile_pending);
+        if previous != 0 {
+            return;
+        }
+        let captured = (|| {
+            let _admission = self
+                .profile_admission
+                .write()
+                .unwrap_or_else(|p| p.into_inner());
+            if self.closed.load(Ordering::Acquire)
+                || self.profile_pending.load(Ordering::Acquire) != 1
+                || self.profile_automatic.pending()
+            {
+                return Err(
+                    "Peripheral reconnection was cancelled by a newer native control.".to_owned(),
+                );
+            }
+            let coordinator = self
+                .profile_session
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if coordinator.peripheral_change() != Some((owner.clone(), fingerprint.clone())) {
+                return Err("Peripheral readiness changed before reconnection.".into());
+            }
+            let epoch = self.profile_admission_epoch.load(Ordering::Acquire);
+            coordinator.peripheral_candidate(&owner, epoch)
         })();
-        let Ok(candidate)=captured else{return;};
-        let epoch=candidate.admission_epoch.unwrap();
-        let activation_id=std::cell::RefCell::new(None);
-        let result=crate::profile_session::apply_staged_admitted_checked(
-            &self.profile_session,candidate,|candidate|self.prepare_profile_at(candidate,epoch),
+        let Ok(candidate) = captured else {
+            return;
+        };
+        let epoch = candidate.admission_epoch.unwrap();
+        let activation_id = std::cell::RefCell::new(None);
+        let result = crate::profile_session::apply_staged_admitted_checked(
+            &self.profile_session,
+            candidate,
+            |candidate| self.prepare_profile_at(candidate, epoch),
             |candidate| {
-                let admission=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
-                let game=self.game_admission.read().unwrap_or_else(|p|p.into_inner());
-                if self.closed.load(Ordering::Acquire)||self.profile_admission_epoch.load(Ordering::Acquire)!=epoch||self.profile_automatic.pending(){return Err("Peripheral reconnection was cancelled by a newer native control.".to_owned());}
-                *activation_id.borrow_mut()=self.start_admitted_peripheral_reconnect(&candidate,&owner,&fingerprint)?;
-                self.note_profile_activation(epoch,"reconnecting-peripherals","Applying fresh device baselines and reconnecting available profile devices…");
-                Ok((admission,game))
+                let admission = self
+                    .profile_admission
+                    .write()
+                    .unwrap_or_else(|p| p.into_inner());
+                let game = self
+                    .game_admission
+                    .read()
+                    .unwrap_or_else(|p| p.into_inner());
+                if self.closed.load(Ordering::Acquire)
+                    || self.profile_admission_epoch.load(Ordering::Acquire) != epoch
+                    || self.profile_automatic.pending()
+                {
+                    return Err(
+                        "Peripheral reconnection was cancelled by a newer native control."
+                            .to_owned(),
+                    );
+                }
+                *activation_id.borrow_mut() =
+                    self.start_admitted_peripheral_reconnect(&candidate, &owner, &fingerprint)?;
+                self.note_profile_activation(
+                    epoch,
+                    "reconnecting-peripherals",
+                    "Applying fresh device baselines and reconnecting available profile devices…",
+                );
+                Ok((admission, game))
             },
-            |coordinator| self.commit_profile_apply(coordinator, epoch),Some(&Some(owner.clone())));
-        if let Some(id)=activation_id.into_inner() {
-            self.finish_profile_activation(&id,&match &result {
-                Ok(())=>json!({"ok":true}),Err(error)=>json!({"ok":false,"error":error}),
-            });
+            |coordinator| self.commit_profile_apply(coordinator, epoch),
+            Some(&Some(owner.clone())),
+        );
+        if let Some(id) = activation_id.into_inner() {
+            self.finish_profile_activation(
+                &id,
+                &match &result {
+                    Ok(()) => json!({"ok":true}),
+                    Err(error) => json!({"ok":false,"error":error}),
+                },
+            );
         }
         record_peripheral_attempt(
-            &mut self.profile_automatic.state.lock().unwrap_or_else(|p|p.into_inner()).last_peripheral_attempt,
+            &mut self
+                .profile_automatic
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .last_peripheral_attempt,
             owner,
             &result,
             std::time::Instant::now(),
@@ -372,48 +478,125 @@ impl GatewayManager {
     /// Vehicle selection follows the running profile in both Manual and
     /// Automatic mode. Reuse the same guarded, one-use handoff as a saved edit.
     fn poll_vehicle_profile(&self) {
-        if self.closed.load(Ordering::Acquire) || self.profile_pending.load(Ordering::Acquire)!=0 || self.profile_automatic.pending() {return;}
-        let changed=self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).vehicle_change();
-        let Some((owner,selection))=changed else {return;};
+        if self.closed.load(Ordering::Acquire)
+            || self.profile_pending.load(Ordering::Acquire) != 0
+            || self.profile_automatic.pending()
         {
-            let state=self.profile_automatic.state.lock().unwrap_or_else(|p|p.into_inner());
-            if state.last_vehicle_attempt.as_ref().is_some_and(|(previous,vehicle,at)|previous==&owner&&vehicle==&selection&&at.elapsed()<VEHICLE_RETRY_DELAY) {return;}
+            return;
         }
-        let previous=self.profile_pending.fetch_add(1,Ordering::AcqRel);
-        let _pending=PendingProfileApply(&self.profile_pending);
-        if previous!=0{return;}
-        let capture=(|| {
-            let _admission=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
-            if self.closed.load(Ordering::Acquire) || self.profile_pending.load(Ordering::Acquire)!=1 || self.profile_automatic.pending(){return Err("Vehicle profile switch was cancelled by a newer native control.".to_owned());}
-            let coordinator=self.profile_session.lock().unwrap_or_else(|p|p.into_inner());
-            if !coordinator.validates(&owner){return Err("The active profile changed before vehicle switching.".into());}
-            let epoch=self.profile_admission_epoch.load(Ordering::Acquire);
-            coordinator.vehicle_candidate(&owner,epoch)
+        let changed = self
+            .profile_session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .vehicle_change();
+        let Some((owner, selection)) = changed else {
+            return;
+        };
+        {
+            let state = self
+                .profile_automatic
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if state
+                .last_vehicle_attempt
+                .as_ref()
+                .is_some_and(|(previous, vehicle, at)| {
+                    previous == &owner
+                        && vehicle == &selection
+                        && at.elapsed() < VEHICLE_RETRY_DELAY
+                })
+            {
+                return;
+            }
+        }
+        let previous = self.profile_pending.fetch_add(1, Ordering::AcqRel);
+        let _pending = PendingProfileApply(&self.profile_pending);
+        if previous != 0 {
+            return;
+        }
+        let capture = (|| {
+            let _admission = self
+                .profile_admission
+                .write()
+                .unwrap_or_else(|p| p.into_inner());
+            if self.closed.load(Ordering::Acquire)
+                || self.profile_pending.load(Ordering::Acquire) != 1
+                || self.profile_automatic.pending()
+            {
+                return Err(
+                    "Vehicle profile switch was cancelled by a newer native control.".to_owned(),
+                );
+            }
+            let coordinator = self
+                .profile_session
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if !coordinator.validates(&owner) {
+                return Err("The active profile changed before vehicle switching.".into());
+            }
+            let epoch = self.profile_admission_epoch.load(Ordering::Acquire);
+            coordinator.vehicle_candidate(&owner, epoch)
         })();
-        if let Ok(candidate)=capture {
-            let epoch=candidate.admission_epoch.unwrap();
+        if let Ok(candidate) = capture {
+            let epoch = candidate.admission_epoch.unwrap();
             // Display the immutable running profile variant, even if its saved
             // source has since been edited. Progress must not block a handoff.
-            let activation_id=self.start_vehicle_profile_switch(&candidate,&selection).ok();
-            self.profile_automatic.state.lock().unwrap_or_else(|p|p.into_inner()).last_vehicle_attempt=Some((owner.clone(),selection,std::time::Instant::now()));
-            let result=crate::profile_session::apply_staged_admitted_checked(
-                &self.profile_session,candidate,|candidate|self.prepare_profile_at(candidate,epoch),
+            let activation_id = self
+                .start_vehicle_profile_switch(&candidate, &selection)
+                .ok();
+            self.profile_automatic
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .last_vehicle_attempt = Some((owner.clone(), selection, std::time::Instant::now()));
+            let result = crate::profile_session::apply_staged_admitted_checked(
+                &self.profile_session,
+                candidate,
+                |candidate| self.prepare_profile_at(candidate, epoch),
                 |_| {
-                    let admission=self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
-                    let game=self.game_admission.read().unwrap_or_else(|p|p.into_inner());
-                    if self.closed.load(Ordering::Acquire)||self.profile_admission_epoch.load(Ordering::Acquire)!=epoch||self.profile_automatic.pending(){return Err("Vehicle profile preparation was cancelled by a newer native control.".to_owned());}
+                    let admission = self
+                        .profile_admission
+                        .write()
+                        .unwrap_or_else(|p| p.into_inner());
+                    let game = self
+                        .game_admission
+                        .read()
+                        .unwrap_or_else(|p| p.into_inner());
+                    if self.closed.load(Ordering::Acquire)
+                        || self.profile_admission_epoch.load(Ordering::Acquire) != epoch
+                        || self.profile_automatic.pending()
+                    {
+                        return Err(
+                            "Vehicle profile preparation was cancelled by a newer native control."
+                                .to_owned(),
+                        );
+                    }
                     self.guard_retired_recovery()?;
-                    self.note_profile_activation(epoch,"switching-vehicle","Applying the current vehicle settings and retaining Base settings…");
-                    Ok((admission,game))
+                    self.note_profile_activation(
+                        epoch,
+                        "switching-vehicle",
+                        "Applying the current vehicle settings and retaining Base settings…",
+                    );
+                    Ok((admission, game))
                 },
-                |coordinator| self.commit_profile_apply(coordinator, epoch),Some(&Some(owner.clone())));
-            if let Err(error)=&result {
-                self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).vehicle_switch_failed(&owner,error);
+                |coordinator| self.commit_profile_apply(coordinator, epoch),
+                Some(&Some(owner.clone())),
+            );
+            if let Err(error) = &result {
+                self.profile_session
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .vehicle_switch_failed(&owner, error);
             }
-            if let Some(id)=activation_id {
-                self.finish_profile_activation(&id,&match result {
-                    Ok(())=>json!({"ok":true}),Err(error)=>json!({"ok":false,"error":error}),
-                });
+            if let Some(id) = activation_id {
+                self.finish_profile_activation(
+                    &id,
+                    &match result {
+                        Ok(()) => json!({"ok":true}),
+                        Err(error) => json!({"ok":false,"error":error}),
+                    },
+                );
             }
         }
     }
@@ -634,7 +817,10 @@ impl GatewayManager {
             ));
         }
         let (status, active_game_context) = {
-            let session = self.profile_session.lock().unwrap_or_else(|p| p.into_inner());
+            let session = self
+                .profile_session
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             (
                 session.status().clone(),
                 session.active_game_context().map(str::to_owned),
@@ -667,9 +853,16 @@ impl GatewayManager {
                 Ok(Some(profile)) => rules.push(Rule {
                     identity: game.identity.clone(),
                     profile_id: profile.id.clone(),
-                    priority: settings.rules.iter()
-                        .find(|rule| rule.enabled && rule.identity == game.identity && rule.profile_id == profile.id)
-                        .map(|rule| rule.priority).unwrap_or(0),
+                    priority: settings
+                        .rules
+                        .iter()
+                        .find(|rule| {
+                            rule.enabled
+                                && rule.identity == game.identity
+                                && rule.profile_id == profile.id
+                        })
+                        .map(|rule| rule.priority)
+                        .unwrap_or(0),
                     enabled: true,
                 }),
                 Ok(None) => {}
@@ -683,17 +876,19 @@ impl GatewayManager {
                 epoch,
             ));
         }
-        let decision = osg_profiles::activation::select(settings.mode, locks, &rules, &observed, &profiles)?;
+        let decision =
+            osg_profiles::activation::select(settings.mode, locks, &rules, &observed, &profiles)?;
         if let Decision::Select(target) = &decision {
-            if matches!(status.state, crate::profile_session::State::Running | crate::profile_session::State::Degraded)
-                && status.owner.as_ref().is_some_and(|owner| owner.profile_id == target.profile_id)
+            if matches!(
+                status.state,
+                crate::profile_session::State::Running | crate::profile_session::State::Degraded
+            ) && status
+                .owner
+                .as_ref()
+                .is_some_and(|owner| owner.profile_id == target.profile_id)
                 && active_game_context == target.game_id
             {
-                return Ok((
-                    Decision::RetainActive(target.clone()),
-                    observed,
-                    epoch,
-                ));
+                return Ok((Decision::RetainActive(target.clone()), observed, epoch));
             }
         }
         Ok((decision, observed, epoch))
@@ -734,11 +929,15 @@ impl GatewayManager {
             (self.profile_admission_epoch.load(Ordering::Acquire), target)
         };
         let activation_id = match self.start_native_profile_activation(
-            &target.profile_id, admission_epoch, "automatic", target.game_id.as_deref(),
+            &target.profile_id,
+            admission_epoch,
+            "automatic",
+            target.game_id.as_deref(),
         ) {
             Ok(id) => id,
             Err(error) => {
-                self.profile_automatic.finish(epoch, target, &Err(error), false);
+                self.profile_automatic
+                    .finish(epoch, target, &Err(error), false);
                 return;
             }
         };
@@ -764,7 +963,9 @@ impl GatewayManager {
                 .cloned();
             crate::profile_session::apply_staged_admitted(
                 &self.profile_session,
-                crate::profile_session::Candidate { virtual_slots, launch_preparation: false,
+                crate::profile_session::Candidate {
+                    virtual_slots,
+                    launch_preparation: false,
                     document,
                     assignments,
                     read_only,
@@ -772,7 +973,7 @@ impl GatewayManager {
                     admission_epoch: Some(admission_epoch),
                     stage: None,
                 },
-                |candidate| self.prepare_profile_at(candidate,admission_epoch),
+                |candidate| self.prepare_profile_at(candidate, admission_epoch),
                 |candidate| {
                     let admission = self
                         .profile_admission
@@ -804,7 +1005,9 @@ impl GatewayManager {
                         .stage
                         .as_ref()
                         .ok_or("Automatic native preparation is missing.")?
-                        .validate(&crate::profile_session::Candidate { virtual_slots, launch_preparation: false,
+                        .validate(&crate::profile_session::Candidate {
+                            virtual_slots,
+                            launch_preparation: false,
                             document,
                             assignments,
                             read_only,
@@ -820,10 +1023,13 @@ impl GatewayManager {
         })();
         self.profile_automatic
             .finish(epoch, target, &result, enumeration_changed);
-        self.finish_profile_activation(&activation_id, &match result {
-            Ok(()) => json!({"ok":true}),
-            Err(error) => json!({"ok":false,"error":error}),
-        });
+        self.finish_profile_activation(
+            &activation_id,
+            &match result {
+                Ok(()) => json!({"ok":true}),
+                Err(error) => json!({"ok":false,"error":error}),
+            },
+        );
     }
     /// Explicitly install the native background owner for desktop/service hosts.
     /// A Weak reference avoids a permanent manager/worker ownership cycle.
@@ -855,7 +1061,8 @@ impl GatewayManager {
                     manager.poll_vehicle_profile();
                     manager.poll_peripheral_profile();
                     manager.poll_automatic();
-                    let wait = manager.automatic_reconciliation_wait(cycle_started, std::time::Instant::now());
+                    let wait = manager
+                        .automatic_reconciliation_wait(cycle_started, std::time::Instant::now());
                     drop(manager);
                     if !closed.load(Ordering::Acquire) {
                         wake.wait_scheduled(observed, wait);
@@ -865,17 +1072,41 @@ impl GatewayManager {
             .ok();
     }
 
-    fn automatic_reconciliation_wait(&self, cycle_started: std::time::Instant, now: std::time::Instant) -> Option<std::time::Duration> {
-        let owner = self.profile_session.lock().unwrap_or_else(|p| p.into_inner()).status().owner.clone()?;
-        let state = self.profile_automatic.state.lock().unwrap_or_else(|p| p.into_inner());
-        let vehicle = state.last_vehicle_attempt.as_ref()
+    fn automatic_reconciliation_wait(
+        &self,
+        cycle_started: std::time::Instant,
+        now: std::time::Instant,
+    ) -> Option<std::time::Duration> {
+        let owner = self
+            .profile_session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .status()
+            .owner
+            .clone()?;
+        let state = self
+            .profile_automatic
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let vehicle = state
+            .last_vehicle_attempt
+            .as_ref()
             .filter(|(previous, _, _)| previous == &owner)
             .and_then(|(_, _, at)| at.checked_add(VEHICLE_RETRY_DELAY));
-        let peripheral = state.last_peripheral_attempt.as_ref()
+        let peripheral = state
+            .last_peripheral_attempt
+            .as_ref()
             .filter(|attempt| attempt.owner == owner)
-            .and_then(|attempt| attempt.at.checked_add(peripheral_retry_delay(attempt.failures)));
+            .and_then(|attempt| {
+                attempt
+                    .at
+                    .checked_add(peripheral_retry_delay(attempt.failures))
+            });
         // A deadline that elapsed during this cycle still needs a wake.
-        [vehicle, peripheral].into_iter().flatten()
+        [vehicle, peripheral]
+            .into_iter()
+            .flatten()
             .filter(|deadline| *deadline > cycle_started)
             .map(|deadline| deadline.saturating_duration_since(now))
             .min()

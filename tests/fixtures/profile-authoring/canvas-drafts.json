@@ -1223,11 +1223,8 @@
       "operation": {
         "kind": "builtin",
         "rule": {
-          "kind": "gesture",
-          "gesture": "tap",
-          "holdUs": 500000,
-          "doubleUs": 250000,
-          "pulseUs": 100000
+          "kind": "tap",
+          "edge": "press"
         },
         "inputs": [
           "in"
@@ -1269,15 +1266,12 @@
     },
     {
       "id": "transform-27",
-      "name": "Hold",
+      "name": "Repeat",
       "operation": {
         "kind": "builtin",
         "rule": {
-          "kind": "gesture",
-          "gesture": "hold",
-          "holdUs": 500000,
-          "doubleUs": 250000,
-          "pulseUs": 100000
+          "kind": "repeat",
+          "frequencyHz": 10
         },
         "inputs": [
           "in"
@@ -1314,7 +1308,7 @@
         }
       ],
       "draft": {
-        "preset": "hold"
+        "preset": "repeat"
       }
     },
     {

@@ -20,6 +20,12 @@ pub enum Gesture {
     Hold,
     DoubleTap,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TapEdge {
+    Press,
+    Release,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -50,6 +56,12 @@ pub enum Rule {
     Chord,
     Gate,
     Toggle,
+    Tap {
+        edge: TapEdge,
+    },
+    Repeat {
+        frequency_hz: f64,
+    },
     Gesture {
         gesture: Gesture,
         hold_us: u32,
@@ -145,6 +157,14 @@ impl Rule {
             }
             Self::Gate if inputs.len() == 2 && inputs[1] == Kind::Button => Ok(inputs[0]),
             Self::Toggle if inputs == [Kind::Button] => Ok(Kind::Button),
+            Self::Tap { .. } if inputs == [Kind::Button] => Ok(Kind::Button),
+            Self::Repeat { frequency_hz }
+                if inputs == [Kind::Button]
+                    && frequency_hz.is_finite()
+                    && (0.1..=60.0).contains(frequency_hz) =>
+            {
+                Ok(Kind::Button)
+            }
             Self::Gesture {
                 hold_us,
                 double_us,
@@ -279,6 +299,28 @@ impl State {
         }
         match rule {
             Rule::Chord => self.value = down && self.armed,
+            Rule::Tap { edge } => {
+                if rise {
+                    self.pressed_at = Some(now);
+                }
+                let released = fall && self.pressed_at.take().is_some();
+                if (*edge == TapEdge::Press && rise) || (*edge == TapEdge::Release && released) {
+                    self.value = true;
+                    self.pulse_until = Some(now.saturating_add(30_000));
+                }
+            }
+            Rule::Repeat { frequency_hz } => {
+                if !down {
+                    self.value = false;
+                    self.repeat_at = None;
+                    self.pulse_until = None;
+                } else if rise || self.repeat_at.is_some_and(|at| at <= now) {
+                    let period = (1_000_000.0 / frequency_hz).round() as u64;
+                    self.value = true;
+                    self.pulse_until = Some(now.saturating_add((period / 2).min(30_000)));
+                    self.repeat_at = Some(now.saturating_add(period));
+                }
+            }
             Rule::ButtonAxis {
                 pressed, released, ..
             } => {
@@ -374,6 +416,9 @@ impl State {
         Some(Value::Button(self.value))
     }
 }
+#[cfg(test)]
+#[path = "button_rules_tests.rs"]
+mod button_tests;
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod tests;

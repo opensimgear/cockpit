@@ -41,6 +41,38 @@ test('telemetry rejects malformed, duplicate, nonfinite and impossible native pa
   await assert.rejects(()=>new GameTelemetryClient(async()=>report()).inspect({gameId:'assetto-corsa-evo',offset:0,limit:64}),/invalid or incomplete/);
 });
 
+test('telemetry accepts the registered game library instead of assuming seven fixed titles',async()=>{
+  const games=Array.from({length:33},(_,index)=>game({id:`game-${index}`,channels:[],total:0,groups:[]}));
+  const client=new GameTelemetryClient(async()=>({schemaVersion:1,games}));
+  assert.equal((await client.inspect({gameId:'game-20',offset:0,limit:64})).games.length,33);
+  await assert.rejects(()=>new GameTelemetryClient(async()=>({schemaVersion:1,games:Array.from({length:513},(_,index)=>({...games[0],id:`game-${index}`}))})).inspect({offset:0,limit:64}),/invalid or incomplete/);
+});
+
+test('automatic selection prefers a running integration before the first telemetry capture',()=>{
+  const catalogue=[
+    {id:'unintegrated',installed:true},
+    {id:'assetto-corsa',provider:'assetto-corsa',installed:true},
+    {id:'dcs',provider:'dcs-bios',installed:true,integrationContext:{processVerified:true}},
+  ];
+  assert.equal(preferredTelemetryGame([],catalogue),'dcs');
+  assert.equal(preferredTelemetryGame([game({status:'live'})],catalogue),'dcs');
+  assert.equal(preferredTelemetryGame([],[catalogue[0],catalogue[1]]),'assetto-corsa');
+  assert.equal(preferredTelemetryGame([],[{...catalogue[1],profileContext:{status:'running'}}]),'assetto-corsa');
+  assert.equal(preferredTelemetryGame([],[catalogue[0]]),undefined);
+});
+
+test('a retry keeps its error visible until a fresh telemetry capture succeeds',async()=>{
+  const pending=deferred();let calls=0;
+  const controller=new GameTelemetryController({inspect:()=>++calls===1?Promise.reject(Error('Source disconnected')):pending.promise});
+  controller.setActive(true);await controller.refresh();
+  const error=controller.state.error;assert.match(error,/Source disconnected/);
+  const refresh=controller.refresh();
+  assert.equal(controller.state.loading,true);assert.equal(controller.state.error,error);
+  pending.resolve(report());await refresh;
+  assert.equal(controller.state.error,'');assert.equal(controller.state.stale,false);
+  controller.dispose();
+});
+
 test('formatting keeps unavailable samples separate from zero, false, arrays and units',()=>{
   assert.equal(telemetryValue(channel()),'0');assert.equal(telemetryValue(channel({value:false,type:'boolean',unit:null})),'False');
   assert.equal(telemetryValue(channel({value:'',type:'string',unit:null})),'Empty');
@@ -84,11 +116,4 @@ test('hide, resume and dispose fence late replies; failures retain only an expli
   let failing=false;const failure=new GameTelemetryController({inspect:async()=>{if(failing)throw Error('Source disconnected');return report();}});
   failure.setActive(true);await failure.refresh();failing=true;assert.equal(await failure.refresh(),false);
   assert.match(failure.state.error,/Source disconnected/);assert.equal(failure.state.stale,true);assert.equal(telemetryValue(failure.state.report.games[0].channels[0],failure.state.stale),'—');
-});
-
-test('telemetry accepts the registered game library instead of assuming seven fixed titles',async()=>{
-  const games=Array.from({length:33},(_,index)=>game({id:`game-${index}`,channels:[],total:0,groups:[]}));
-  const client=new GameTelemetryClient(async()=>({schemaVersion:1,games}));
-  assert.equal((await client.inspect({gameId:'game-20',offset:0,limit:64})).games.length,33);
-  await assert.rejects(()=>new GameTelemetryClient(async()=>({schemaVersion:1,games:Array.from({length:513},(_,index)=>({...games[0],id:`game-${index}`}))})).inspect({offset:0,limit:64}),/invalid or incomplete/);
 });

@@ -8,7 +8,7 @@ const assertValid=node=>assert.equal(error(node),'',node.name);
 test('built-in summaries expose the actual rule parameters and change with timing, polarity and curve edits',()=>{
   const pulse=make('pulse','pulse');const before=summary(pulse);pulse.operation.rule.durationUs=125000;pulse.operation.rule.repeatUs=500000;
   assert.notEqual(summary(pulse),before);assert.ok(summary(pulse).includes('duration 125 ms'));assert.ok(summary(pulse).includes('repeat 500 ms'));assertValid(pulse);
-  for(const preset of ['tap','hold','double-tap']){const node=make(preset,preset),before=summary(node);node.operation.rule.holdUs=750000;assert.notEqual(summary(node),before);for(const value of [preset,'hold 750 ms','double 250 ms','pulse 100 ms','explicit inputs: in'])assert.ok(summary(node).includes(value),value);}
+  for(const preset of ['double-tap']){const node=make(preset,preset),before=summary(node);node.operation.rule.holdUs=750000;assert.notEqual(summary(node),before);for(const value of [preset,'hold 750 ms','double 250 ms','pulse 100 ms','explicit inputs: in'])assert.ok(summary(node).includes(value),value);}
   const macro=make('macro','macro');macro.operation.rule.steps[1].afterUs=123456;assertValid(macro);assert.ok(summary(macro).includes('2 steps'));assert.ok(summary(macro).includes('0 µs on → 123.456 ms off'));
   const rules=[
     [{kind:'axis',deadZone:120,invert:true,scale:950,curve:[{input:0,output:123},{input:32767,output:32767}]},['deadzone 120','inverted','scale 950','0→123']],
@@ -82,7 +82,7 @@ test('quantity declaration rejects changed values, delivery, typed units and mal
   const scale=make('scale','scale',state(integer(0,65535)));scale.outputs[0].contract.schema.unit='ft';assert.match(error(scale),/units/);assert.throws(()=>make('unit-convert','raw-conversion',original.inputs[0].contract),/declared source unit/);
 });
 test('boolean logic and timing presets are explicit typed nodes with deterministic named ports and no implicit wires',()=>{
-  for(const kind of ['not','gate','any','all','priority','event-edge','select','toggle','pulse','tap','hold','double-tap','macro']){const node=make(kind,`node-${kind}`);assertValid(node);assert.equal(node.inputs.every(port=>port.direction==='input'),true);assert.equal(node.outputs.every(port=>port.direction==='output'),true);}
+  for(const kind of ['not','gate','any','all','priority','event-edge','select','toggle','pulse','tap','double-tap','macro']){const node=make(kind,`node-${kind}`);assertValid(node);assert.equal(node.inputs.every(port=>port.direction==='input'),true);assert.equal(node.outputs.every(port=>port.direction==='output'),true);}
   const priority=make('priority','axis-priority',state(integer()));assert.deepEqual(plain(priority.operation.order),['first','second']);assert.ok(summary(priority).includes('first → second'));
   const macro=make('macro','macro');assert.deepEqual(plain(macro.operation.rule.steps),[{afterUs:0,pressed:true},{afterUs:100000,pressed:false}]);assert.ok(summary(macro).includes('explicit inputs: in'));
   const gate=make('gate','telemetry-gate',state(number()));assert.deepEqual(plain(gate.inputs.map(port=>port.id)),['gate','value']);assert.equal(gate.outputs[0].contract.schema.type,'number');
@@ -143,7 +143,7 @@ test('declared port and builtin bounds remain consistent with native validation'
 });
 test('native-validated fixed authoring fixture retains the exact generated preset and atomic invocation contracts',async()=>{
   const fixture=JSON.parse(await readFile(new URL('../../tests/fixtures/profile-authoring/visible-presets.json',import.meta.url),'utf8'));
-  assert.equal(fixture.processingNodes.length,30);assert.equal(fixture.bindings.length,68);
+  assert.equal(fixture.processingNodes.length,29);assert.equal(fixture.bindings.length,66);
   for(const node of fixture.processingNodes){let generated;const kind=node.id.slice('preset-'.length);if(kind==='action-pack'||kind==='set-on-change'){const binding=fixture.bindings.find(binding=>binding.from.nodeId===node.id),sink=fixture.resources.find(resource=>resource.id===binding.to.nodeId).ports.find(port=>port.id===binding.to.portId);generated=pack(node.id,sink.contract,kind);}else generated=make(kind,node.id,node.inputs[0]?.contract??node.outputs[0].contract);assert.deepEqual(plain(generated),node);assertValid(node);}
   assert.ok(!fixture.processingNodes.find(node=>node.operation.kind==='script').operation.source.includes('on_timer'));
 });

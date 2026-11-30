@@ -1,6 +1,7 @@
 import type { DeepReadonly } from './profiles';
 import type { ResourceSummary } from './profile-inventory';
 import type { ControllerResult } from './controllers';
+export {profileControllerPreview} from './profile-controller-preview';
 
 export const CONTROLLER_INPUT_PAGE_SIZE = 32;
 export const CONTROLLER_INPUT_LIMIT = 8192;

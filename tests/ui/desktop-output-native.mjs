@@ -1,6 +1,6 @@
 // Real running development Cockpit and native IPC. No intercepted transport,
 // fixture acknowledgements, enablement changes or output activation.
-// Key capture uses the real native Stop and leaves output stopped.
+// Default inputs are edited passively; recording never submits native input.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire}from'node:module';
@@ -39,37 +39,25 @@ test('running native Cockpit authors and roundtrips a desktop endpoint without o
       await back.click();const discard=page.getByRole('alertdialog').getByRole('button',{name:'Discard and continue',exact:true});if(await discard.count())await discard.click();
     }
     await page.getByRole('button',{name:'Add',exact:true}).click();
-    await page.getByRole('button',{name:'Edit profile name',exact:true}).click();
+
     await page.getByLabel('Profile name',{exact:true}).fill(name);
     await page.getByLabel('Profile name',{exact:true}).press('Enter');
-    const addDesktop=page.getByRole('button',{name:'Add keyboard and mouse',exact:true});
+    const addDesktop=page.getByRole('button',{name:'Add keyboard',exact:true});
     if(!await addDesktop.isVisible())await page.locator('details[aria-label="Output components"] > summary').click();
     await addDesktop.click();
     await page.locator('.resource-block.desktop .block-heading').click();
-    const inspector=page.getByRole('region',{name:'Keyboard and mouse action editor'});
+    const inspector=page.getByRole('region',{name:'Keyboard editor',exact:true});
     await expect(inspector).toBeVisible();
-    await inspector.getByRole('button',{name:'Capture a physical key',exact:true}).click();
-    const picker=inspector.getByLabel('Physical key capture',{exact:true});
-    await expect(picker).toBeFocused();
-    await page.waitForTimeout(3500);
-    await expect(picker).toBeFocused();
-    const captureStop=(await native({command:'profile_status'})).profiles.profileSession;
-    assert.equal(captureStop.state,'stopped','Native Stop must finish before the picker receives focus');
-    assert.equal(captureStop.owner,null);
-    assert.equal(captureStop.appliedSnapshot,null);
-    // No click or explicit focus call: the very first key must reach the picker.
-    await page.keyboard.press('ArrowRight');
-    await expect(inspector.getByLabel('Physical key',{exact:true})).toHaveValue('79');
-    await expect(picker).toHaveCount(0);
-    // Native inventory/status polling replaces the parent's equal graph data.
-    // Captured edits must remain available until Update desktop actions.
-    await page.waitForTimeout(6500);
-    await expect(inspector.getByLabel('Physical key',{exact:true})).toHaveValue('79');
-    const captured=(await native({command:'profile_status'})).profiles.profileSession;
-    assert.equal(captured.state,'stopped','Capturing a key must leave output stopped');
-    assert.equal(captured.owner,null);
-    assert.equal(captured.appliedSnapshot,null);
-    await inspector.getByRole('button',{name:'Update desktop actions',exact:true}).click();
+    await expect(inspector.getByRole('button',{name:/^Configure /})).toHaveCount(105);
+    await inspector.getByRole('button',{name:'Configure Right arrow',exact:true}).click();
+    await inspector.getByLabel('Behavior',{exact:true}).selectOption('repeat');
+    await inspector.getByLabel('Delay (ms)',{exact:true}).fill('300');
+    await inspector.getByLabel('Delay (ms)',{exact:true}).press('Tab');
+    await page.getByRole('button',{name:'Add mouse',exact:true}).click();
+    await page.locator('.resource-block.desktop').filter({hasText:'Mouse'}).locator('.block-heading').click();
+    const mouseEditor=page.getByRole('region',{name:'Mouse editor',exact:true});
+    await expect(mouseEditor.getByRole('button',{name:/^Configure /})).toHaveCount(11);
+    await mouseEditor.getByLabel('Mouse scope',{exact:true}).selectOption('desktop-wide');
     await page.getByRole('button',{name:'Save',exact:true}).click();
     await expect(page.getByRole('region',{name:'Notifications',exact:true}).getByText(/^Profile saved\./).last()).toBeVisible();
     await page.getByRole('button',{name:/Back to Profiles/}).click();
@@ -77,8 +65,9 @@ test('running native Cockpit authors and roundtrips a desktop endpoint without o
     await page.getByRole('button',{name:'Export saved profile',exact:true}).click();
     const exported=page.getByLabel('Exported profile JSON',{exact:true});await expect(exported).toBeVisible();
     const document=JSON.parse(await exported.inputValue());
-    assert.equal(document.desktopOutputs.length,1);assert.equal(document.virtualOutputs.length,0);
-    assert.equal(document.desktopOutputs[0].actions[0].action.key,79);
+    assert.equal(document.desktopOutputs.length,2);assert.equal(document.virtualOutputs.length,0);
+    assert.equal(document.desktopOutputs.find(output=>output.name==='Keyboard').actions.find(item=>item.portId==='key-79').action.delayMs,300);
+    assert.ok(document.desktopOutputs.every(output=>output.scope.kind==='desktop-wide'));
     assert.equal(document.desktopOutputs[0].ports[0].contract.delivery,'state');
     assert.equal(document.enabled,undefined);assert.equal(document.scope,undefined);
     await page.getByRole('alertdialog').getByRole('button',{name:'Close',exact:true}).click();
@@ -125,7 +114,7 @@ test('running native Cockpit authors and roundtrips a desktop endpoint without o
     assert.equal(after.profiles.profileSession.appliedSnapshot,null);
     assert.equal(desktopAfter.desktop.enabled,desktopBefore.desktop.enabled);
     assert.deepEqual(desktopAfter.desktop.scope,desktopBefore.desktop.scope);
-    await writeFile(resolve(artifacts,'evidence.json'),JSON.stringify({name,document,importedId:imported.profiles.document.id,recordingUiProfileId:recordingSaved.id,recordingUiVerified:true,keyCapture:{focusedWithoutManualFocus:true,firstKey:'ArrowRight',capturedUsage:79,nativeStoppedBeforeFocus:captureStop.state==='stopped',remainedStoppedAfterKey:true},compilation:compiled.profileCompilation,recording,before:before.profiles.profileSession,after:after.profiles.profileSession,desktop:desktopAfter.desktop},null,2)+'\n');
+    await writeFile(resolve(artifacts,'evidence.json'),JSON.stringify({name,document,importedId:imported.profiles.document.id,recordingUiProfileId:recordingSaved.id,recordingUiVerified:true,defaultInputs:{keyboard:105,mouse:11,sharedScope:true},compilation:compiled.profileCompilation,recording,before:before.profiles.profileSession,after:after.profiles.profileSession,desktop:desktopAfter.desktop},null,2)+'\n');
     await page.screenshot({path:resolve(artifacts,'desktop-profile-reopened.png'),fullPage:true});
   }catch(error){await page.screenshot({path:resolve(artifacts,'failure.png'),fullPage:true});throw error;}
   finally {

@@ -17,7 +17,7 @@ function assertOrthogonal(points){for(let i=1;i<points.length;i++)assert.ok((poi
 test('routing geometry contains only card bounds and named transform anchors at exact border centers',()=>{
   const cards=[{id:'resource',name:'Inputs',kind:'resource',category:'Controller',position:{x:10,y:20},observation:{large:'live data'}},{id:'gate',name:'Gate',kind:'processing',category:'Transform',position:{x:400,y:70},processing:{inputs:[{id:'value'},{id:'gate'}],outputs:[{id:'result'}]}}];
   const geometry=canvasRouteNodes(frozen(cards));
-  assert.deepEqual(plain(geometry),[{id:'resource',position:{x:10,y:20},width:288,height:188},{id:'gate',position:{x:400,y:70},width:224,height:142,inputAnchors:{value:{x:400,y:162},gate:{x:400,y:190}},outputAnchors:{result:{x:624,y:162}}}]);
+  assert.deepEqual(plain(geometry),[{id:'resource',position:{x:10,y:20},width:288,height:128},{id:'gate',position:{x:400,y:70},width:224,height:142,inputAnchors:{value:{x:400,y:162},gate:{x:400,y:190}},outputAnchors:{result:{x:624,y:162}}}]);
   assert.notEqual(geometry[0].position,cards[0].position);
 });
 
@@ -131,5 +131,5 @@ test('all incoming overview arrows reach the visible input circle before and dur
 test('overview input anchors use the same default card dimensions as visible footer handles',()=>{
   const {canvasOverviewRouteNodes}=modules.get('./profile-canvas-render'),nodes=[{id:'target',position:{x:20,y:30}}];
   const result=canvasOverviewRouteNodes(nodes,[{id:'route',from:{nodeId:'source'},to:{nodeId:'target'}}]);
-  assert.deepEqual(plain(result[0].inputAnchors.route),{x:20,y:198});assert.equal(nodes[0].inputAnchors,undefined);
+  assert.deepEqual(plain(result[0].inputAnchors.route),{x:20,y:138});assert.equal(nodes[0].inputAnchors,undefined);
 });

@@ -30,7 +30,7 @@ test('native cockpit saves with notifications and confirms exclusive profile act
   }
   async function noSelectedBadge(){await expect(page.getByText('Selected for runtime',{exact:true})).toHaveCount(0);}
   async function renameProfile(value){
-    await page.getByRole('button',{name:'Edit profile name',exact:true}).click();
+    if(!await page.getByLabel('Profile name',{exact:true}).isVisible()) await page.getByRole('button',{name:'Edit profile name',exact:true}).click();
     const input=page.getByLabel('Profile name',{exact:true});await input.fill(value);await input.press('Enter');
     await expect(page.getByRole('heading',{name:value,exact:true})).toBeVisible();
     await expect(page.getByLabel('Profile name',{exact:true})).toHaveCount(0);
@@ -114,7 +114,7 @@ test('native cockpit saves with notifications and confirms exclusive profile act
     assert.equal(await setup.getByLabel('Application scope',{exact:true}).count(),0);
     await setup.screenshot({path:resolve(artifacts,'output-settings.png')});
     await list();await page.getByRole('button',{name:'Add',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'New profile',exact:true})).toBeVisible();
+    await expect(page.getByLabel('Profile name',{exact:true})).toHaveValue('New profile');
     await expect(page.getByRole('region',{name:'Choose resources for new profile'})).toHaveCount(0);
     const palette=page.getByRole('complementary',{name:'Component palette',exact:true});
     await expect(palette).toBeVisible();

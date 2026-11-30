@@ -2,6 +2,7 @@
   import {onDestroy,untrack} from 'svelte';
   import Icon from './Icon.svelte';
   import ProfilePortTile from './profile-inspector/ProfilePortTile.svelte';
+  import ControlConnectionBadge from './profile-inspector/ControlConnectionBadge.svelte';
   import {gatewayRequest} from './gateway';
   import {integrationPortTypeLabel,portContractLabel} from './profile-canvas';
   import {ProfileCompanionAuthoringClient,ProfileCompanionPortBrowser,graphCaptureCompanionPanel,graphReconcileCompanionPanel,graphReleaseCompanionPanel,graphSelectCompanionPort,latestCompanionPanels,selectedCompanionPanel,type ProfileCompanionCatalogue,type ProfileCompanionPage,type ProfileCompanionPanel} from './profile-companion-authoring';
@@ -18,7 +19,8 @@
   const native=untrack(()=>client)??new ProfileCompanionAuthoringClient(async request=>(await gatewayRequest(request)).profileCompanionAuthoring);
   const browser=new ProfileCompanionPortBrowser(native);
   let catalogue=$state.raw<DeepReadonly<ProfileCompanionCatalogue>|null>(null),page=$state.raw<DeepReadonly<ProfileCompanionPage>|null>(null);
-  let chosen=$state(untrack(()=>graph.document.companionAssignments.find(item=>item.resourceId===resourceId)?.publicationHash??'')),target=$state(untrack(()=>graph.assignments.find(item=>item.resourceId===resourceId)?.sourceId??'')),clearPorts=$state(false),busy=$state(false),error=$state('');
+  let chosen=$state(untrack(()=>graph.document.companionAssignments.find(item=>item.resourceId===resourceId)?.publicationHash??'')),target=$state(untrack(()=>graph.assignments.find(item=>item.resourceId===resourceId)?.sourceId??'')),clearPorts=$state(false),catalogueBusy=$state(false),portBusy=$state(false),error=$state('');
+  const busy=$derived(catalogueBusy||portBusy);
   let mappings=$state.raw<Record<string,{observed:DeepReadonly<ObservedResourcePort>;page:DeepReadonly<ProfileCompanionPage>}>>({});
   let catalogueEpoch=0,portEpoch=0,context='';
   let catalogueContext='';
@@ -49,7 +51,7 @@
   const replacing=$derived(!!choice&&choice.publicationHash!==captured?.publicationHash&&!(choice?.panelId&&choice.panelId===selectedPanel?.panelId)&&(resource?.ports.length??0)>0);
   const routeCount=$derived(graph.document.bindings.filter(binding=>binding.from.nodeId===resourceId||binding.to.nodeId===resourceId).length);
   function currentContext(){return JSON.stringify([resourceId,graph.assignments.find(item=>item.resourceId===resourceId)?.sourceId,graph.document.companionAssignments.find(item=>item.resourceId===resourceId)?.publicationHash,active]);}
-  function syncContext(){const key=currentContext();if(key!==context){context=key;catalogueEpoch++;portEpoch++;browser.clear();page=null;chosen=graph.document.companionAssignments.find(item=>item.resourceId===resourceId)?.publicationHash??'';target=graph.assignments.find(item=>item.resourceId===resourceId)?.sourceId??'';mappings={};clearPorts=false;busy=false;error='';}}
+  function syncContext(){const key=currentContext();if(key!==context){context=key;catalogueEpoch++;portEpoch++;browser.clear();page=null;chosen=graph.document.companionAssignments.find(item=>item.resourceId===resourceId)?.publicationHash??'';target=graph.assignments.find(item=>item.resourceId===resourceId)?.sourceId??'';mappings={};clearPorts=false;catalogueBusy=false;portBusy=false;error='';}}
   $effect(syncContext);
   function autoBrowsePanels(){
     const key=JSON.stringify([resourceId,assignment?.sourceId,captured?.panelId,captured?.publicationHash,active]);
@@ -60,23 +62,23 @@
   $effect(()=>{void autoBrowsePanels();});
   onDestroy(()=>{catalogueEpoch++;portEpoch++;browser.clear();});
   async function refresh(){
-    if(!active||busy)return;const epoch=++catalogueEpoch,key=currentContext();busy=true;error='';
+    if(!active||catalogueBusy)return;const epoch=++catalogueEpoch,key=currentContext();catalogueBusy=true;error='';
     try{const next=await native.catalogue();if(epoch===catalogueEpoch&&key===currentContext())catalogue=next;}
     catch(value){if(epoch===catalogueEpoch&&key===currentContext())error=value instanceof Error?value.message:String(value);}
-    finally{if(epoch===catalogueEpoch&&key===currentContext())busy=false;}
+    finally{if(epoch===catalogueEpoch&&key===currentContext())catalogueBusy=false;}
   }
   function clearPage(){clearPorts=false;portEpoch++;browser.clear();page=null;mappings={};error='';}
   function choose(value:string){chosen=value;clearPage();}
   function chooseTarget(value:string){
     if(value!==assignment?.sourceId&&companionInUse(value)){error='This paired companion is already used by another profile block. Choose an unused companion.';return;}
-    target=value;clearPage();
+    target=value;clearPage();portBusy=false;
   }
   async function browse(operation:'open'|'next'|'previous'){
     const publication=choice?.publicationHash??chosen;
-    if(!active||busy||!target||!publication||choiceReason)return;const epoch=++portEpoch,key=currentContext(),source=target;busy=true;error='';if(operation==='open'){mappings={};page=null;}
-    try{const next=operation==='open'?await browser.open(source,publication):operation==='next'?await browser.next():await browser.previous();if(epoch===portEpoch&&key===currentContext()&&publication===(choice?.publicationHash??chosen)&&next)page=next;}
-    catch(value){if(epoch===portEpoch&&key===currentContext()){error=value instanceof Error?value.message:String(value);page=null;browser.clear();mappings={};}}
-    finally{if(epoch===portEpoch&&key===currentContext())busy=false;}
+    if(!active||busy||!target||!publication||choiceReason)return;const epoch=++portEpoch,key=currentContext(),source=target;portBusy=true;error='';if(operation==='open'){mappings={};page=null;}
+    try{const next=operation==='open'?await browser.open(source,publication):operation==='next'?await browser.next():await browser.previous();if(epoch===portEpoch&&key===currentContext()&&source===target&&publication===(choice?.publicationHash??chosen)&&next)page=next;}
+    catch(value){if(epoch===portEpoch&&key===currentContext()&&source===target){error=value instanceof Error?value.message:String(value);page=null;browser.clear();mappings={};}}
+    finally{if(epoch===portEpoch&&key===currentContext())portBusy=false;}
   }
   function edit(operation:()=>ProfileGraphDraft,label:string){if(readOnly||!active)return;error='';try{change(operation(),label);}catch(value){error=value instanceof Error?value.message:String(value);}}
   function capture(){
@@ -96,7 +98,7 @@
 </script>
 
 <section class="companion-authoring" aria-label="Companion panel">
-  <label>Companion<select value={target} disabled={readOnly||!active||busy} onchange={event=>chooseTarget(event.currentTarget.value)}><option value="">Choose companion</option>{#each companionChoices as item (item.id)}<option value={item.id}>{item.name} · {item.availability}</option>{/each}{#if assignment&&!inventory.some(item=>item.id===assignment.sourceId)}<option value={assignment.sourceId}>Saved companion · refresh inventory</option>{/if}</select></label>
+  <label>Companion<select value={target} disabled={readOnly||!active} onchange={event=>chooseTarget(event.currentTarget.value)}><option value="">Choose companion</option>{#each companionChoices as item (item.id)}<option value={item.id}>{item.name} · {item.availability}</option>{/each}{#if assignment&&!inventory.some(item=>item.id===assignment.sourceId)}<option value={assignment.sourceId}>Saved companion · refresh inventory</option>{/if}</select></label>
   <div class="panel-select-row">
     <label>Panel<select value={choice?.publicationHash??chosen} disabled={!catalogue||!active||readOnly||busy} onchange={event=>choose(event.currentTarget.value)}><option value="">Choose panel</option>{#if captured&&!selectedPanel&&chosen===captured.publicationHash}<option value={chosen} disabled>Selected panel unavailable</option>{/if}{#each compatiblePanels as panel (panel.panelId??panel.publicationHash)}<option value={panel.publicationHash}>{panel.title} · {panel.controlCount} controls</option>{/each}{#if choiceReason&&choice}<option value={choice.publicationHash} disabled>{choice.title} · incompatible</option>{/if}</select></label>
     <button type="button" class="icon-button" aria-label="Refresh panels" title="Refresh panels" disabled={!active||busy} onclick={refresh}><Icon name="refresh" size={15}/></button>
@@ -129,6 +131,7 @@
             {@const selectedPin=pin(port)}
             <ProfilePortTile name={port.descriptor.name} type={integrationPortTypeLabel(port.descriptor.contract)}
               id={port.descriptor.id} title={`${port.descriptor.name} · ${port.descriptor.id} · ${portContractLabel(port.descriptor.contract)}`}>
+                <ControlConnectionBadge nodeId={resourceId} controlId={selectedPin?.profilePortId??port.descriptor.id} inline/>
                 {#if selectedPin}
                   <span class="port-state" title={selectedPin.expectedContractHash===port.contractHash?'Selected exact port':'Contract changed; reconcile this port'}><Icon name={selectedPin.expectedContractHash===port.contractHash?'check':'info'} size={13}/>{selectedPin.expectedContractHash===port.contractHash?'Selected':'Changed'}</span>
                 {:else}

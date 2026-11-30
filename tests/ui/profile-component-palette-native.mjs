@@ -146,7 +146,7 @@ test('native palette authors an unassigned production companion and inserts conn
     await until(() => native.evaluate(`!![...document.querySelectorAll('.profiles-workspace h1')].find(heading=>heading.textContent==='Profiles')`), 'Open Profiles list before starting acceptance');
     await click('Add'); draftOpen = true;
     await until(() => native.evaluate(`!!document.querySelector('[aria-label="Component palette"]')`), 'New profile did not open the component palette');
-    await click('Edit profile name');
+
     assert.equal(await input('.profile-name-input', name), true);
     await native.evaluate(`document.querySelector('.profile-name-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`);
     await save(); draftOpen = false;
@@ -261,7 +261,7 @@ test('native palette authors an unassigned production companion and inserts conn
         await request({ command: 'profile_select', id: before.automatic.manualProfileId, selectionSource: 'manual' });
         const current = await saved(); await request({ command: 'profile_delete', id: profileId, expectedRevision: current.document.revision });
         await clickIfPresent('Refresh profiles');
-      } else if (draftOpen) await click('Cancel creation');
+      } else if (draftOpen) await click('Cancel');
       if (!companionId && peerPage) companionId = await peerPage.evaluate(() => { const credential = localStorage.getItem('osg-browser-credential-v2'); return credential ? JSON.parse(credential).companionId : null; }).catch(() => null);
       if (context) await context.close();
       if (browser) await browser.close();

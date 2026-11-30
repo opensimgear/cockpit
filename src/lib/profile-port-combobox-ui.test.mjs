@@ -100,3 +100,12 @@ test('disabled selection does not emit a selection callback', async () => {
   assert.deepEqual(selected, []);
   assert.equal(h.handlers.value, '');
 });
+
+
+test('selected inputs show their controller badge separately from the input label',async()=>{
+ const numbered=[{value:'button-1',label:'Button 1',sourceNumber:2,sourceName:'Pedals'}];
+ const h=await view({options:numbered,value:'button-1'});
+ assert.match(h.body,/value="Button 1"/);assert.match(h.body,/data-source-number="2"/);assert.match(h.body,/aria-label="Controller 2: Pedals"/);assert.match(h.body,/title="Pedals"/);
+ assert.doesNotMatch(h.body,/value="Pedals/);
+ const empty=await view({options:numbered,value:'',allowEmpty:true});assert.doesNotMatch(empty.body,/data-source-number=/);
+});

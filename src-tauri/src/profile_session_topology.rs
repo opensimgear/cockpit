@@ -223,6 +223,11 @@ fn builtin_summary(rule: &osg_mapping::rules::Rule, inputs: &[String]) -> String
         Rule::Chord => "chord".into(),
         Rule::Gate => "gate".into(),
         Rule::Toggle => "toggle".into(),
+        Rule::Tap { edge } => format!("tap · on {}", match edge {
+            osg_mapping::rules::TapEdge::Press => "press",
+            osg_mapping::rules::TapEdge::Release => "release",
+        }),
+        Rule::Repeat { frequency_hz } => format!("repeat · {} Hz", number(*frequency_hz)),
     };
     bounded_summary(format!(
         "{parameters} · explicit inputs: {}",

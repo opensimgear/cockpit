@@ -2,21 +2,23 @@
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import ProfileCompanionPorts from './ProfileCompanionPorts.svelte';
+  import ControlConnectionBadge from './ControlConnectionBadge.svelte';
   import type { DeepReadonly, ProfileDocument, ProfilePortGroup } from '../profiles';
   import type { ObservedResourcePort, ResourceDetails } from '../profile-inventory';
   import type { GameId } from '../games';
   import type { CanvasNode } from '../profile-canvas';
   import { canvasGameId, canvasPortCollapsed, portContractLabel } from '../profile-canvas';
   import type { CompileDiagnostic } from '../profile-compilation';
+  import {profileResourceState} from '../profile-resource-state';
 
   let {
-    node, document, content, readOnly = false, removeNode, diagnostics = [], openGameSettings,
+    node, document, content, inventoryLoaded = true, readOnly = false, removeNode, diagnostics = [], openGameSettings,
     companionAuthoring = false, page = null, portsBusy = false, portError = '',
     hasPrevious = false, hasNext = false, loadPorts, togglePorts, selectProviderPort,
     removeProviderPort,
   }: {
     node: CanvasNode; document: DeepReadonly<ProfileDocument>; content?: Snippet<[CanvasNode]>;
-    readOnly?: boolean; removeNode?: (id: string) => void;
+    inventoryLoaded?:boolean; readOnly?: boolean; removeNode?: (id: string) => void;
     diagnostics?: readonly DeepReadonly<CompileDiagnostic>[];
     openGameSettings?: (gameId: GameId, returnState?: unknown) => void;
     companionAuthoring?: boolean; page?: DeepReadonly<ResourceDetails> | null; portsBusy?: boolean; portError?: string;
@@ -28,15 +30,16 @@
 
   const portCategories: ProfilePortGroup[] = ['outputs', 'inputs', 'actions'];
   const gameId = $derived(canvasGameId(node,document));
-  const resourceNode = $derived(node.kind === 'resource' && !!node.resource && node.resource.kind !== 'debug-controller' && node.observation?.resourceType !== 'host-controller');
+  const resourceNode = $derived(node.kind === 'resource' && !!node.resource && node.resource.kind !== 'debug-controller' && node.resource.kind !== 'device');
+  const state=$derived(node.resource?profileResourceState(node.resource,node.assignment,node.observation,inventoryLoaded):'local');
   const inputs = $derived(node.resource?.ports.filter(port => port.direction === 'input') ?? []);
   const outputs = $derived(node.resource?.ports.filter(port => port.direction === 'output') ?? []);
 </script>
 
 <section class="block-inspector" aria-label="Block settings">
+  {#if state==='unknown'}<p class="status-note" role="status">Checking availability…</p>{:else if state==='broken'}<p class="port-error" role="alert">Broken · This component was removed from inventory. Remove this block before saving.</p>
+  {:else if state==='offline'||state==='unavailable'}<p class="status-note" role="status">{state==='offline'?'Offline':'Unavailable'} · {node.resource?.required?'This mandatory component must be available before activation.':'The profile can activate in degraded mode.'}</p>{/if}
   {#if content}{@render content(node)}{/if}
-
-
 
   {#if resourceNode && diagnostics.length}
     <ul class="diagnostics" aria-label="Resource diagnostics">
@@ -48,8 +51,9 @@
   {#if resourceNode}
     {#if node.resource?.kind!=='game'}
     {#if node.resource?.kind==='companion'}
-      <ProfileCompanionPorts nodeId={node.id} ports={node.resource.ports} direction="input" {readOnly} removePort={removeProviderPort}/>
-      <ProfileCompanionPorts nodeId={node.id} ports={node.resource.ports} direction="output" {readOnly} removePort={removeProviderPort}/>
+      {#snippet connections(id:string)}<ControlConnectionBadge nodeId={node.id} controlId={id} inline/>{/snippet}
+      <ProfileCompanionPorts nodeId={node.id} ports={node.resource.ports} direction="input" {readOnly} removePort={removeProviderPort} {connections}/>
+      <ProfileCompanionPorts nodeId={node.id} ports={node.resource.ports} direction="output" {readOnly} removePort={removeProviderPort} {connections}/>
     {:else}
     <details class="ports-section">
       <summary>Ports · {inputs.length + outputs.length}</summary>
@@ -60,7 +64,7 @@
           <button type="button" class="port-category-toggle" aria-expanded={!collapsed} disabled={readOnly} onclick={() => togglePorts?.(category)}>{collapsed ? '▸' : '▾'} {category === 'outputs' ? 'Outputs' : category === 'inputs' ? 'Inputs' : 'Actions'} ({categoryPorts.length})</button>
           {#if !collapsed}
             {#each categoryPorts as port (port.id)}
-              <div class="port-row"><strong>{port.name}</strong><code>{port.id}</code><p>{portContractLabel(port.contract)}</p>
+              <div class="port-row"><span class="port-heading"><strong>{port.name}</strong><ControlConnectionBadge nodeId={node.id} controlId={port.id} inline/></span><code>{port.id}</code><p>{portContractLabel(port.contract)}</p>
                 {#if removeProviderPort}<button type="button" class="text-button" aria-label={`Remove ${port.name} port and routes`} disabled={readOnly} onclick={() => removeProviderPort?.(node.id, port.id)}><Icon name="trash" size={14}/>Remove</button>{/if}
               </div>
             {:else}<p class="empty-note">No ports in this group.</p>{/each}
@@ -80,7 +84,7 @@
           {#each ['output', 'input'] as direction (direction)}
             <details class="direction-section"><summary>{direction === 'output' ? 'Outputs' : 'Inputs'} ({page.ports.filter(port => port.descriptor.direction === direction).length})</summary>
               {#each page.ports.filter(port => port.descriptor.direction === direction) as port (`${port.descriptor.id}/${port.contractHash}`)}
-                <div class="port-row"><strong>{port.descriptor.name}</strong><code>{port.descriptor.id}</code><p>{portContractLabel(port.descriptor.contract)}</p>
+                <div class="port-row"><span class="port-heading"><strong>{port.descriptor.name}</strong><ControlConnectionBadge nodeId={node.id} controlId={port.descriptor.id} inline/></span><code>{port.descriptor.id}</code><p>{portContractLabel(port.descriptor.contract)}</p>
                   <p class="status-note">{port.current ? 'Current capability' : 'Cached capability'}</p>
                   {#if selectProviderPort}<button type="button" class="secondary-button" disabled={readOnly || portsBusy} onclick={() => selectProviderPort?.(node.id, port)}><Icon name="link" size={14}/>Connect</button>{/if}
                 </div>
@@ -118,7 +122,7 @@
   .port-category-toggle{width:100%;padding:7px 0;border:0;background:transparent;color:var(--soft);text-align:left;cursor:pointer}
   .port-category-toggle:disabled{opacity:.65;cursor:default}
   .port-row{padding:10px 0;border-bottom:1px solid var(--faint-line);overflow-wrap:anywhere}
-  .port-row strong{display:block;color:var(--soft)}
+  .port-heading{display:flex;align-items:center;gap:4px}.port-row strong{display:block;color:var(--soft)}
   .port-row code{display:block;margin-top:4px;color:var(--muted);font-size:var(--ui-text-size)}
   .port-row p,.connection-row p,.empty-note,.status-note,.page-count{margin:6px 0;color:var(--muted);line-height:1.5}
   .port-row .secondary-button,.port-row .text-button{margin-top:6px}

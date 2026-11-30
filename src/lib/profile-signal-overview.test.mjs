@@ -2,10 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadModules} from './test-module-loader.mjs';
-const {signalOverview,destinationOverview,destinationOverviewId,signalBundleWidth}= (await loadModules(['./profile-signal-overview'])).get('./profile-signal-overview');
+const {signalOverview,destinationOverview,destinationOverviewId,signalBundleWidth,signalLaneUnavailableReason}= (await loadModules(['./profile-signal-overview'])).get('./profile-signal-overview');
 const edge=(id,from,to,output=id,input=id)=>({id,from:{nodeId:from,portId:output},to:{nodeId:to,portId:input}});
 const doc=(bindings,transforms=[])=>({resources:[{id:'stick'},{id:'pedals'}],virtualOutputs:[{id:'flight'}],desktopOutputs:[{id:'keyboard'}],processingNodes:transforms.map(id=>({id})),bindings});
 const plain=value=>JSON.parse(JSON.stringify(value));
+
+test('lane availability checks every source, transform and destination without changing the graph',()=>{
+  const lane={sources:[{nodeId:'stick'},{nodeId:'pedals'},{nodeId:'pedals'}],transforms:['mix'],destination:{nodeId:'flight'}};
+  const device=(id,availability)=>({id,name:id,resource:{kind:'device'},assignment:{sourceId:id},observation:{resourceType:'host-controller',availability,attributes:{}}});
+  const nodes=new Map([device('stick','online'),device('pedals','offline'),{id:'mix',name:'Mixer',processing:{}},device('flight','online')].map(node=>[node.id,node]));
+  const before=JSON.stringify([...nodes]);
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'pedals: Offline');
+  assert.equal(JSON.stringify([...nodes]),before);
+  nodes.get('pedals').observation.availability='online';
+  nodes.get('mix').processing.draft=true;
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'Mixer: Needs input');
+  nodes.get('mix').processing.draft=false;
+  nodes.get('flight').observation.availability='unavailable';
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'flight: Unavailable');
+  nodes.get('flight').observation.availability='online';
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'');
+});
+
+test('missing, unassigned and waiting route components explain their inactive state',()=>{
+  const lane={sources:[{nodeId:'source'}],transforms:[],destination:{nodeId:'target'}};
+  const source={id:'source',name:'Source',resource:{kind:'device'}},target={id:'target',name:'Output'};
+  const nodes=new Map([[source.id,source],[target.id,target]]);
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'Source: Unassigned');
+  source.assignment={sourceId:'native'};
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'Source: Source removed from inventory');
+  assert.equal(signalLaneUnavailableReason(lane,nodes,()=>({tone:'muted',label:'Checking availability…'})),'Source: Checking availability…; Output: Checking availability…');
+  nodes.delete('source');
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'source: Unavailable');
+});
+
+test('an offline game route cannot look available merely because its process is running',()=>{
+  const game={id:'game',name:'DCS',resource:{kind:'game'},assignment:{sourceId:'native'},observation:{resourceType:'game-integration',availability:'unavailable',attributes:{setupStatus:'ready',processVerified:'true'}}};
+  const lane={sources:[{nodeId:'game'}],transforms:[],destination:{nodeId:'game'}},nodes=new Map([[game.id,game]]);
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'DCS: Unavailable');
+  game.observation.availability='offline';
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'DCS: Offline');
+  game.observation.availability='online';
+  assert.equal(signalLaneUnavailableReason(lane,nodes),'');
+  assert.equal(signalLaneUnavailableReason(lane,nodes,()=>({tone:'muted',label:'Vehicle inactive'})),'DCS: Vehicle inactive');
+});
 
 test('direct signals and transformed signals share a resource-pair arrow without losing endpoints',()=>{
   const source=doc([edge('roll','stick','flight'),edge('pitch-in','stick','scale'),edge('pitch-out','scale','flight'),edge('rudder','pedals','flight')],['scale']);

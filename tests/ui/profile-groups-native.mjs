@@ -27,7 +27,7 @@ test('saved profile context manages integration and canvas groups accept drops w
   let savedId;
   try{
     await page.reload();await list();await page.getByRole('button',{name:'Add',exact:true}).click();
-    await page.getByRole('button',{name:'Edit profile name',exact:true}).click();const profileName=page.getByLabel('Profile name',{exact:true});await profileName.fill(name);await profileName.press('Enter');
+    const profileName=page.getByLabel('Profile name',{exact:true});await profileName.fill(name);await profileName.press('Enter');
     await expect(stage).toBeVisible();await expect(page.getByRole('button',{name:'Activate profile',exact:true})).toHaveCount(0);await expect(page.locator('.profile-runtime.panel,.group-editor')).toHaveCount(0);
     const context=page.getByLabel('Game context',{exact:true});await expect(context.locator('option')).toHaveCount(5);await expect(context).toHaveValue('');await expect(palette.getByLabel('Integrations',{exact:true})).toHaveCount(0);
     for(const [id,label]of [['dcs','DCS World'],['assetto-corsa-rally','Assetto Corsa Rally'],['x-plane-11','X-Plane 11'],['x-plane-12','X-Plane 12']]){await context.selectOption(id);await expect(blocks).toHaveCount(1);await expect(blocks.first()).toHaveAttribute('aria-label',`${label} · Game integration`);await expect(palette.getByLabel('Integrations',{exact:true})).toHaveCount(0);}

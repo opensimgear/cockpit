@@ -9,7 +9,8 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules,libModuleName} from './test-module-loader.mjs';
 
-const modules=await loadModules(['./profile-canvas/device-identity','./canvas-navigation','./canvas-styling','./profile-canvas','./profile-canvas-render',
+const modules=await loadModules(['./profile-canvas/device-identity','./profile-control-connections',
+  './canvas-navigation','./canvas-styling','./profile-canvas','./profile-canvas-render',
   './profile-diagram','./profile-editor','./profile-input-availability','./profile-inventory',
   './profile-overview-layout','./profile-overview-routing','./profile-port-browser',
   './profile-palette','./profile-processing','./profile-signal-overview','./profile-vehicle-tabs','./profile-wire-layout',
@@ -65,21 +66,47 @@ async function components(hooks={}){
   return component;
 }
 
-async function canvasHarness(value,hooks={}){
+async function canvasHarness(value,hooks={},props={}){
   let handlers;const component=await components({...hooks,captureCanvas:state=>handlers=state});
   const Canvas=await component('./ProfileCanvas.svelte'),edits=[];
-  const body=render(Canvas,{props:{document:value,assignments:[],inventory:[],inventoryClient:{inspect(){throw Error('SSR must not inspect inventory.');}},selectedId:'',readOnly:true,change:(next,label)=>edits.push({next,label})}}).body;
+  const body=render(Canvas,{props:{document:value,assignments:[],inventory:[],inventoryClient:{inspect(){throw Error('SSR must not inspect inventory.');}},selectedId:'',readOnly:true,change:(next,label)=>edits.push({next,label}),...props}}).body;
   return{body,handlers,edits};
 }
+
+test('actual route overview keeps Common and AH-6J active but marks the F/A-18C row inactive',async()=>{
+  const value=document();
+  value.eligibility.gameIds=['dcs'];
+  value.resources=['common','ah6','hornet'].map(id=>({...resource(id,id,[port('out','output')]),kind:'game'}));
+  value.resources.push(resource('flight','Browser panel',['common','ah6','hornet'].map(id=>port(id,'input'))));
+  value.processingNodes=[];
+  value.bindings=['common','ah6','hornet'].map(id=>({id:`${id}-route`,from:{nodeId:id,portId:'out'},to:{nodeId:'flight',portId:id}}));
+  const assignments=value.resources.map(resource=>({resourceId:resource.id,sourceId:`native-${resource.id}`,ports:[]}));
+  const inventory=value.resources.map(resource=>({id:`native-${resource.id}`,name:resource.name,resourceType:resource.kind==='game'?'game-integration':'host-controller',availability:'online',generation:'1',capabilityRevision:`sha256:${'a'.repeat(64)}`,portCount:1,cachedPortCount:1,connections:[],diagnostics:[],attributes:resource.kind==='game'?{gameId:'dcs',integrationKey:'dcs',setupStatus:'ready',processVerified:'true',aircraftModule:{common:'CommonData',ah6:'AH-6J',hornet:'FA-18C_hornet'}[resource.id]}:{}}));
+  const renderOverview=activeVehicleId=>canvasHarness(value,{overviewPair:{from:'ah6',to:'flight'}},{assignments,inventory,activeVehicleId});
+  const ah6=await renderOverview('AH-6J');
+  assert.match(ah6.body,/<div class="signal-lane[^"\n]* route-unavailable"[^>]*data-lane-id="hornet-route"/);
+  assert.match(ah6.body,/Inactive · hornet: Vehicle inactive/);
+  assert.equal((ah6.body.match(/class="route-offline-icon/g)??[]).length,1);
+  assert.equal((ah6.body.match(/class="route-valid-icon/g)??[]).length,2);
+  const hornet=await renderOverview('FA-18C_hornet');
+  assert.match(hornet.body,/<div class="signal-lane[^"\n]* route-unavailable"[^>]*data-lane-id="ah6-route"/);
+  assert.match(hornet.body,/Inactive · ah6: Vehicle inactive/);
+  assert.equal((hornet.body.match(/class="route-valid-icon/g)??[]).length,2);
+  assert.deepEqual(ah6.edits,[]);assert.deepEqual(hornet.edits,[]);
+});
 
 test('canvas destination panel aggregates source rows, deduplicates shared routes, and switches arrows by destination',async()=>{
   const original=document(),before=plain(original);
   const projected=modules.get('./profile-signal-overview').destinationOverview(modules.get('./profile-signal-overview').signalOverview(original));
   const destination=projected.find(bundle=>bundle.binding.to.nodeId==='flight');
   const h=await canvasHarness(original,{overviewPair:{from:'stick',to:'flight'},overviewBundleId:destination.id});
-  const sourceTitle=h.body.match(/<h3 class="source-device[^\"]*">([^<]+)<\/h3>/)?.[1]??'';
+  const sourceTitle=h.body.match(/<div class="source-devices[^\"]*">([\s\S]*?)<\/div>/)?.[1]??'';
   assert.ok(sourceTitle.includes('Joystick')&&sourceTitle.includes('Pedals'),sourceTitle);
   assert.ok(!sourceTitle.includes('Keyboard'),sourceTitle);
+  assert.equal((sourceTitle.match(/data-source-id=/g)??[]).length,2);
+  assert.match(sourceTitle,/data-source-id="stick"[\s\S]*?data-source-number="1"/);
+  assert.match(sourceTitle,/data-source-id="pedals"[\s\S]*?data-source-number="2"/);
+  assert.ok(!sourceTitle.includes(' + '));
   assert.ok(h.body.includes('Flight controls'));
   assert.match(h.body,/data-lane-id="multi-input-route"/);
   assert.match(h.body,/data-lane-id="direct-route"/);

@@ -157,7 +157,7 @@ test('native unpair removes paired and assigned companion resources from an open
         assert.ok(before && !before.clients.includes(companionId), 'Cleanup must never revoke a pre-existing identity.');
         if ((await companions()).host.clients.some(client => client.companionId === companionId)) await request({ command: 'companion_revoke', companion: { companionId } });
       }
-      if (draftOpen) await click('Cancel creation');
+      if (draftOpen) await click('Cancel');
     } finally { native.close(); }
   }
 });

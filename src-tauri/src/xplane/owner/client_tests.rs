@@ -70,12 +70,16 @@ fn registry_shares_one_factory_and_socket_for_concurrent_identical_configs() {
         .map(|thread| thread.join().unwrap())
         .collect();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert!(sources
-        .iter()
-        .all(|source| Arc::ptr_eq(&source.owner, &sources[0].owner)));
-    assert!(sources
-        .iter()
-        .all(|source| source.address_test() == sources[0].address_test()));
+    assert!(
+        sources
+            .iter()
+            .all(|source| Arc::ptr_eq(&source.owner, &sources[0].owner))
+    );
+    assert!(
+        sources
+            .iter()
+            .all(|source| source.address_test() == sources[0].address_test())
+    );
 }
 
 #[test]
@@ -145,10 +149,12 @@ fn invalid_output_requests_and_subscriber_admission_failures_release_their_lease
             .map(|_| json!({"id":"valid","channel":"airspeed_kts"}))
             .collect(),
     ] {
-        assert!(Source::open_with(&connection, outputs, || {
-            panic!("cached registry owner must be reused")
-        })
-        .is_err());
+        assert!(
+            Source::open_with(&connection, outputs, || {
+                panic!("cached registry owner must be reused")
+            })
+            .is_err()
+        );
         assert_eq!(owner.shared.active_leases.load(Ordering::Acquire), 1);
     }
 
@@ -179,20 +185,24 @@ fn rejected_connection_and_process_identity_never_reach_the_factory() {
     let (_server, mut invalid) = connection();
     invalid["port"] = json!(0);
     let calls = AtomicUsize::new(0);
-    assert!(Source::open_with(&invalid, vec![], || {
-        calls.fetch_add(1, Ordering::SeqCst);
-        create_owner(&invalid)
-    })
-    .is_err());
+    assert!(
+        Source::open_with(&invalid, vec![], || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            create_owner(&invalid)
+        })
+        .is_err()
+    );
     let (_other_server, mut missing_identity) = connection();
     missing_identity
         .as_object_mut()
         .unwrap()
         .remove("processIdentity");
-    assert!(Source::open_with(&missing_identity, vec![], || {
-        calls.fetch_add(1, Ordering::SeqCst);
-        create_owner(&missing_identity)
-    })
-    .is_err());
+    assert!(
+        Source::open_with(&missing_identity, vec![], || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            create_owner(&missing_identity)
+        })
+        .is_err()
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }

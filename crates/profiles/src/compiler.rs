@@ -19,6 +19,8 @@ mod capture;
 mod conflicts;
 #[path = "compiler_hid_policy.rs"]
 pub mod hid_policy;
+#[path = "compiler_resource_policy.rs"]
+mod resource_policy;
 
 pub fn compile(document: &ProfileDocument, snapshot: &CompileSnapshot) -> CompilationReport {
     if !document.vehicle_tabs.is_empty() {
@@ -566,7 +568,8 @@ fn compile_mode(
         report.diagnostics.push(CompileDiagnostic { code: "noExecutableOutput".into(), severity: DiagnosticSeverity::Warning,
             message: "Unconnected keyboard and mouse bindings are inactive.".into(), location: GraphLocation::default() });
     }
-    report.readiness = if snapshot.read_only
+    let mandatory_unavailable=resource_policy::mandatory_unavailable(document,snapshot,&mut report.diagnostics);
+    report.readiness = if snapshot.read_only || mandatory_unavailable
         || branches
             .iter()
             .any(|branch| branch.required && branch.readiness == PlanReadiness::Blocked)

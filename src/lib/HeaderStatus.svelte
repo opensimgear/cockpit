@@ -2,6 +2,7 @@
   import type { GamesState } from './games';
   import type { DeepReadonly, ProfileSummary } from './profiles';
   import type { RuntimeControlState } from './profile-runtime-controller';
+  import { profileRuntimeLabel } from './profile-runtime';
   import type { ProfileAutomaticController } from './profile-automatic-controller';
   import ProfileAutomaticControls from './ProfileAutomaticControls.svelte';
 
@@ -21,7 +22,7 @@
   const profile = $derived(profiles.find(item => item.id === applied?.profileId));
   const stateLabels = { stopped: '', running: '', degraded: 'Degraded', faulted: 'Faulted', 'recovery-needed': 'Recovery needed', transitioning: 'Activating…', 'awaiting-game': 'Awaiting game' };
   const profileStatus = $derived(profileState.pending ? 'Updating…' : status ? stateLabels[status.state] : 'Unavailable');
-  const profileLabel = $derived(applied ? profile?.name ?? `Profile ${applied.profileId.slice(0, 8)}` : status ? 'No profile active' : 'Unavailable');
+  const profileLabel = $derived(applied ? profileRuntimeLabel(profile?.name ?? `Profile ${applied.profileId.slice(0, 8)}`, status, gamesStale ? [] : games?.catalogue) : status ? 'No profile active' : 'Unavailable');
   const profileTitle = $derived(applied ? [profileLabel, profileStatus].filter(Boolean).join(' · ') : profileState.statusError || profileStatus || 'No profile active.');
 </script>
 

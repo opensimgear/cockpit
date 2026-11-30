@@ -10,6 +10,21 @@ const {blankProfile}=modules.get('./profile-editor'),{profilePaletteCanAdd}=modu
 const plain=value=>JSON.parse(JSON.stringify(value));
 const draft=()=>({document:blankProfile('11111111-1111-4111-8111-111111111111','Desktop inputs'),assignments:[]});
 
+test('partial saved keyboard and mouse configure the same complete catalogue without changing saved data',()=>{
+ const {desktopInputCatalogue:catalogue,desktopDisplayPorts,desktopConfigureInput}=modules.get('./profile-desktop-blocks');
+ for(const kind of ['keyboard','mouse']){
+  const output=desktopBlock(kind,kind);output.actions=output.actions.slice(-1);output.ports=output.ports.slice(-1);
+  const before=plain(output),controls=catalogue(output);
+  assert.equal(controls.length,kind==='keyboard'?105:11);assert.equal(desktopDisplayPorts(output).length,controls.length);assert.deepEqual(plain(output),before);
+  const changed=desktopConfigureInput(output,controls[0]);assert.equal(changed.actions.length,2);assert.equal(output.actions.length,1);
+ }
+ const output=desktopBlock('keyboard','keyboard');output.actions=[{portId:'key-4',action:{kind:'key-tap',key:69,downMs:40,upMs:40}}];output.ports=[{...output.ports[0],contract:desktopActionContract(output.actions[0].action)}];
+ const controls=catalogue(output);assert.equal(controls.length,105);assert.equal(new Set(controls.map(item=>item.portId)).size,105);
+ assert.deepEqual(plain(controls.find(item=>item.action.key===69).action),output.actions[0].action);
+ assert.equal(controls.find(item=>item.action.key===4).portId,'key-4-2');
+ const changed=desktopConfigureInput(output,{...plain(output.actions[0]),action:{kind:'key-tap',key:69,downMs:60,upMs:50}});assert.equal(changed.actions.length,1);assert.equal(changed.actions[0].action.downMs,60);
+});
+
 test('default device blocks expose every supported key, mouse button, pointer axis and scroll direction',()=>{
  const keyboard=desktopBlock('keyboard','keyboard'),mouse=desktopBlock('mouse','mouse');
  assert.deepEqual(plain(keyboard.actions.map(item=>item.action.key)),Array.from(DESKTOP_KEYS,key=>key.usage));

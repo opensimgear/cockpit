@@ -181,7 +181,7 @@ pub(super) fn resolve(
     result.inventory_id = Some(assignment.source_id.clone());
     let expected = assignment.ports.iter().find(|p| p.profile_port_id == port.id);
     let Some(resource) = captured(&logical.id, snapshot) else {
-        if matches!(logical.kind, ResourceKind::Device | ResourceKind::Companion) {
+        if matches!(logical.kind, ResourceKind::Device | ResourceKind::Companion | ResourceKind::Game) {
             if let Some(expected) = expected {
                 result.observed_id = Some(expected.observed_port_id.clone());
                 result.readiness = PlanReadiness::Unavailable;
@@ -189,7 +189,7 @@ pub(super) fn resolve(
         }
         warn(
             "resourceMissing",
-            "The assigned persistent resource is missing from captured inventory.",
+            "This component is broken because its assigned resource was removed from inventory. Remove its block before saving; its routes remain inactive.",
         );
         return result;
     };
@@ -237,12 +237,10 @@ pub(super) fn resolve(
         );
         return result;
     }
-    // Only an explicitly offline physical peripheral with a retained, matching
-    // exact contract is skippable. Unavailable backends and stale online ports
-    // retain their normal readiness gates.
-    let physical_offline = matches!(logical.kind, ResourceKind::Device | ResourceKind::Companion)
-        && resource.summary.availability == Availability::Offline;
-    let mut readiness = if physical_offline { PlanReadiness::Unavailable } else { PlanReadiness::Ready };
+    // An offline component with an exact retained contract is inactive.
+    // Unavailable backends and stale online ports retain their readiness gates.
+    let component_offline = resource.summary.availability == Availability::Offline;
+    let mut readiness = if component_offline { PlanReadiness::Unavailable } else { PlanReadiness::Ready };
     if logical.kind == ResourceKind::Game {
         let context = snapshot.game_context.as_ref();
         let matching = context
@@ -262,7 +260,7 @@ pub(super) fn resolve(
     }
     if resource.summary.availability != Availability::Online || (!observed.current && prospective.is_none()) {
         warn("resourceUnavailable", "This exact port is offline, unavailable or awaiting current-route capability verification.");
-        if readiness != PlanReadiness::Dormant && !physical_offline {
+        if readiness != PlanReadiness::Dormant && !component_offline {
             readiness = PlanReadiness::Blocked;
         }
     }

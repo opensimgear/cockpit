@@ -33,7 +33,6 @@ test('separate default Keyboard and Mouse blocks use the running native cockpit 
   await page.route(origin+path,route=>route.fulfill({contentType:'text/html',body:`<html><body><div class="cockpit"><main style="height:100dvh;padding:24px"><div id="test"></div></main></div><script type="module">import {mount} from '${runtime}';import Profiles from '/src/lib/ProfilesPanel.svelte';import '/src/app.css';mount(Profiles,{target:document.querySelector('#test')});</script></body></html>`}));
   await page.goto(origin+path);
   await page.getByRole('button',{name:'Add',exact:true}).click();
-  if(!await page.getByLabel('Profile name',{exact:true}).isVisible())await page.getByRole('button',{name:'Edit profile name',exact:true}).click();
   await page.getByLabel('Profile name',{exact:true}).fill(name);
   await page.getByLabel('Profile name',{exact:true}).press('Enter');
   await page.locator('details[aria-label="Output components"] > summary').click();

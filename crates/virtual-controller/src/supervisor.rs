@@ -1,14 +1,17 @@
 //! Parent-side bounded IPC and process liveness. No driver calls run on the UI thread.
 use crate::{
     feeder::Message,
-    worker::{read_frame, FRAME_LIMIT},
+    worker::{FRAME_LIMIT, read_frame},
 };
 use serde_json::Value;
 use std::{
     io::{BufReader, Write},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{mpsc::{self, Receiver, SyncSender}, Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, SyncSender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -101,7 +104,9 @@ impl Worker {
                 status.closed = true;
                 status.wake.take()
             };
-            if let Some(wake) = wake { wake(); }
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         let mut worker = Self {
             child,
@@ -182,15 +187,24 @@ impl Worker {
     }
     fn reply_before(&mut self, deadline: Instant) -> Result<Value, String> {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let reply = self.incoming.recv_timeout(remaining).map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => RESPONSE_DEADLINE_ERROR,
-            mpsc::RecvTimeoutError::Disconnected => "Output helper reply reader disconnected.",
-        })?;
+        let reply = self
+            .incoming
+            .recv_timeout(remaining)
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => RESPONSE_DEADLINE_ERROR,
+                mpsc::RecvTimeoutError::Disconnected => "Output helper reply reader disconnected.",
+            })?;
         // recv_timeout can return an already queued reply after this caller was
         // descheduled. A queued acknowledgement does not extend its deadline.
         if Instant::now() >= deadline {
-            let arrival = if reply.received < deadline { "before" } else { "after" };
-            return Err(format!("Output helper response consumed after its deadline; reader received it {arrival} deadline."));
+            let arrival = if reply.received < deadline {
+                "before"
+            } else {
+                "after"
+            };
+            return Err(format!(
+                "Output helper response consumed after its deadline; reader received it {arrival} deadline."
+            ));
         }
         reply.result
     }
@@ -236,7 +250,10 @@ impl Worker {
                     .collect());
             }
             if Instant::now() >= deadline {
-                return Err("Output helper response deadline expired while validating acknowledgement.".into());
+                return Err(
+                    "Output helper response deadline expired while validating acknowledgement."
+                        .into(),
+                );
             }
             Ok(())
         })();
@@ -254,7 +271,12 @@ impl Worker {
                 Ok(Some(status)) => format!("exited ({status})"),
                 Err(error) => format!("status unavailable ({error})"),
             };
-            let detail = format!("{error} [request={command}; budget={} ms; elapsed={} ms; pid={}; child={child}]", timeout.as_millis(), started.elapsed().as_millis(), self.child.id());
+            let detail = format!(
+                "{error} [request={command}; budget={} ms; elapsed={} ms; pid={}; child={child}]",
+                timeout.as_millis(),
+                started.elapsed().as_millis(),
+                self.child.id()
+            );
             self.terminate();
             detail.chars().take(512).collect()
         })
@@ -263,7 +285,11 @@ impl Worker {
         matches!(self.child.try_wait(), Ok(None))
     }
     pub(crate) fn healthy(&mut self) -> bool {
-        let closed = self.reply_status.lock().unwrap_or_else(|p| p.into_inner()).closed;
+        let closed = self
+            .reply_status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .closed;
         !closed && self.alive()
     }
     pub(crate) fn watch_fault(&self, wake: FaultWake) {
@@ -282,7 +308,9 @@ impl Worker {
         let deadline = Instant::now() + Duration::from_millis(20);
         while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
             match self.incoming.recv_timeout(remaining) {
-                Ok(Reply { result: Err(error), .. }) => return error,
+                Ok(Reply {
+                    result: Err(error), ..
+                }) => return error,
                 Ok(Reply { result: Ok(_), .. }) => continue,
                 Err(_) => break,
             }
@@ -295,7 +323,10 @@ impl Worker {
         self.child.id()
     }
     pub fn terminate(&mut self) {
-        self.reply_status.lock().unwrap_or_else(|p| p.into_inner()).wake = None;
+        self.reply_status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .wake = None;
         self.outgoing.take();
         if self.alive() {
             let _ = self.child.kill();

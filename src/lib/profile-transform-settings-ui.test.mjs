@@ -43,6 +43,25 @@ test('identity and Boolean NOT expose only their type, without settings or metad
  }
 });
 
+test('tap and repeat expose only their requested setting; Hold is not offered',async()=>{
+ const tapNode=processingTemplate('tap','tap',state('boolean')),tapChanges=[];
+ const tap=await view(tapNode,{change:node=>{tapChanges.push(plain(node));return true;}});
+ assert.doesNotMatch(tap.body,/<option value="hold"/);
+ assert.match(tap.body,/aria-label="Trigger"/);assert.match(tap.body,/On press/);assert.match(tap.body,/On release/);
+ assert.equal((tap.body.match(/<select\b/g)??[]).length,2);assert.doesNotMatch(tap.body,/<input\b/);
+ tap.processing.ruleField('edge','release');assert.equal(tap.processing.autoSave(),true);
+ assert.deepEqual(tapChanges[0].operation.rule,{kind:'tap',edge:'release'});
+ assert.deepEqual(plain(tapNode.operation.rule),{kind:'tap',edge:'press'});
+ const repeatNode=processingTemplate('repeat','repeat',state('boolean')),repeatChanges=[];
+ const repeat=await view(repeatNode,{change:node=>{repeatChanges.push(plain(node));return true;}});
+ assert.match(repeat.body,/Frequency \(Hz\)/);assert.match(repeat.body,/min="0.1" max="60" step="0.1"/);
+ assert.equal((repeat.body.match(/<input\b/g)??[]).length,1);assert.doesNotMatch(repeat.body,/Delay|Interval|µs/);
+ repeat.processing.ruleField('frequencyHz',7.5);assert.equal(repeat.processing.autoSave(),true);
+ assert.deepEqual(repeatChanges[0].operation.rule,{kind:'repeat',frequencyHz:7.5});
+ repeat.processing.ruleField('frequencyHz',0);assert.equal(repeat.processing.autoSave(),false);assert.equal(repeatChanges.length,1);
+ assert.equal(repeatNode.operation.rule.frequencyHz,10);
+});
+
 test('scale exposes its two settings once alongside the type selector',async()=>{
  const h=await view(processingTemplate('scale','scale',state()));
  assert.match(h.body,/Multiply by/);assert.match(h.body,/Offset/);

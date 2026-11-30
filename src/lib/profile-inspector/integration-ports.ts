@@ -19,13 +19,14 @@ export function integrationPortTypeLabel(contract: DeepReadonly<ProfilePortContr
   return `${contract.delivery} · ${contract.semantics}`;
 }
 
-/** Filter a complete discovered catalogue by direction, then page exact choice objects. */
+/** Filter and prioritize connected ports before paging exact catalogue choices. */
 export function integrationPortPage<T extends IntegrationPort>(
   ports: readonly T[],
   query = '',
   page = 0,
   size = 32,
   direction: 'input' | 'output' = 'output',
+  connectedPortIds?: ReadonlySet<string>,
 ): { rows: T[]; total: number; offset: number; page: number; pages: number } {
   const normalizedQuery = typeof query === 'string' ? query.trim().toLocaleLowerCase() : '';
   const safeSize = Number.isFinite(size) ? Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(size))) : 32;
@@ -35,6 +36,7 @@ export function integrationPortPage<T extends IntegrationPort>(
     if (!normalizedQuery) return true;
     return `${port.name} ${port.id} ${integrationPortTypeLabel(port.contract)}`.toLocaleLowerCase().includes(normalizedQuery);
   });
+  if (connectedPortIds?.size) matches.sort((a, b) => Number(connectedPortIds.has(b.id)) - Number(connectedPortIds.has(a.id)));
 
   const total = matches.length;
   const pages = Math.ceil(total / safeSize);

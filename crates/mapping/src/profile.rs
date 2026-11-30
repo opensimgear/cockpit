@@ -396,6 +396,8 @@ impl Profile {
                 Operation::Transform {
                     rule: crate::rules::Rule::Pulse { .. },
                 } => 2,
+                Operation::Transform { rule: crate::rules::Rule::Tap { .. } } => 1,
+                Operation::Transform { rule: crate::rules::Rule::Repeat { .. } } => 2,
                 Operation::Transform {
                     rule: crate::rules::Rule::Macro { steps },
                 } => steps.len(),

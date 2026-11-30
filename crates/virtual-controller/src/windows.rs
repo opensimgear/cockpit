@@ -1,8 +1,8 @@
 //! Load only the hash-pinned signed x64 vJoy release, with an explicit DLL search policy.
-use crate::vjoy::{Axis, Driver, Position, Slot, Status, AXIS_USAGES, VERSION};
+use crate::vjoy::{AXIS_USAGES, Axis, Driver, Position, Slot, Status, VERSION};
 use sha2::{Digest, Sha256};
 use std::{
-    ffi::{c_void, CString},
+    ffi::{CString, c_void},
     fs::OpenOptions,
     io::Read,
     os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
@@ -11,8 +11,8 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
     System::LibraryLoader::{
-        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        LoadLibraryExW,
     },
 };
 #[cfg(all(debug_assertions, feature = "reactive-qualification"))]
@@ -179,11 +179,17 @@ impl Native {
                 _ => Status::Unknown,
             };
             let owner_pid = if matches!(status, Status::Owned | Status::Busy) {
-                u32::try_from((self.api.owner)(slot)).ok().filter(|pid| *pid > 0)
+                u32::try_from((self.api.owner)(slot))
+                    .ok()
+                    .filter(|pid| *pid > 0)
             } else {
                 None
             };
-            Ok(crate::inspection::SlotStatus { id, status, owner_pid })
+            Ok(crate::inspection::SlotStatus {
+                id,
+                status,
+                owner_pid,
+            })
         }
     }
 }

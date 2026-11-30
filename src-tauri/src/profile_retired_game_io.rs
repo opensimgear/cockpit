@@ -4,9 +4,12 @@ use std::time::Duration;
 type Panel = Arc<dyn Fn(Value) -> Value + Send + Sync>;
 
 fn owner(request: &Value) -> Result<&str, String> {
-    request["owner"].as_str().filter(|owner| {
-        uuid::Uuid::parse_str(owner).is_ok_and(|parsed| parsed.to_string() == *owner)
-    }).ok_or_else(|| "Retained cleanup requires its exact native owner.".into())
+    request["owner"]
+        .as_str()
+        .filter(|owner| {
+            uuid::Uuid::parse_str(owner).is_ok_and(|parsed| parsed.to_string() == *owner)
+        })
+        .ok_or_else(|| "Retained cleanup requires its exact native owner.".into())
 }
 
 fn restore_visibility(

@@ -24,9 +24,26 @@ const games=()=>({catalogue:[{...discoveredGames[0],installed:true,integrationCo
 const plain=value=>JSON.parse(JSON.stringify(value)),settle=()=>new Promise(resolve=>setImmediate(resolve));
 const noRequest=()=>{throw new Error('Rendering must not request native effects.');};
 function evaluate(code,filename,require,extra={}){const exports={};vm.runInNewContext(ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,...extra,require},{filename});return exports.default;}
-const notifications=[],cache=new Map();async function component(name){if(cache.has(name))return cache.get(name);const filename=new URL(name,import.meta.url),{js}=compile(await readFile(filename,'utf8'),{filename:filename.pathname,generate:'server'}),dependencies=new Map();for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)){const child=await component(match[1]);dependencies.set(match[1],{default:match[1]==='./Notification.svelte'?(payload,props)=>{notifications.push(props.message);return child(payload,props);}:child});}const result=evaluate(js.code,filename.pathname,name=>{if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(dependencies.has(name))return dependencies.get(name);if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest:noRequest};if(name==='./notifications')return{notify:noRequest};throw new Error(`Unexpected overview dependency ${name}`);});cache.set(name,result);return result;}
+const notifications=[],cache=new Map();async function component(name){if(cache.has(name))return cache.get(name);const filename=new URL(name,import.meta.url),{js}=compile(await readFile(filename,'utf8'),{filename:filename.pathname,generate:'server'}),dependencies=new Map();for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)){const child=await component(libModuleName(match[1],filename));dependencies.set(libModuleName(match[1],filename),{default:match[1]==='./Notification.svelte'?(payload,props)=>{notifications.push(props.message);return child(payload,props);}:child});}const result=evaluate(js.code,filename.pathname,name=>{if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(dependencies.has(name))return dependencies.get(name);if(modules.has(name))return modules.get(name);if(name==='./gateway')return{gatewayRequest:noRequest};if(name==='./notifications')return{notify:noRequest};throw new Error(`Unexpected overview dependency ${name}`);});cache.set(name,result);return result;}
 const Overview=await component('./OverviewPanel.svelte'),Manual=await component('./ManualActions.svelte');
 const overview=(profileState,extra={})=>render(Overview,{props:{games:games(),profileState,profiles,gateways:1,onlineDevices:3,totalDevices:4,inventoryError:'',openGames:noRequest,openProfiles:noRequest,openDevices:noRequest,...extra}}).body;
+
+test('header and overview show the current vehicle beside the active profile and clear it when unavailable',async()=>{
+ const Header=await component('./HeaderStatus.svelte'),status=running();status.owner.gameId='assetto-corsa';
+ const activeProfiles=[{...profiles[0],name:'Assetto profile'}];
+ const catalogue={catalogue:[{...discoveredGames[4],vehicleSupport:{supported:true,kind:'car',vehicles:[]},vehicleStatus:{status:'ready'},currentVehicle:{id:'car-a',name:'carA'}}],detectedGames:[{gameId:'assetto-corsa',name:'Assetto Corsa'}]};
+ for(const renderName of [extra=>overview(view(status),{games:catalogue,profiles:activeProfiles,...extra}),extra=>render(Header,{props:{profileState:view(status),games:catalogue,gamesStale:false,profiles:activeProfiles,...extra}}).body]){
+  assert.ok(renderName({}).includes('Assetto profile (carA)'));
+  const changed=structuredClone(catalogue);changed.catalogue[0].currentVehicle={id:'car-b',name:'carB'};
+  assert.ok(renderName({games:changed}).includes('Assetto profile (carB)'));
+  changed.catalogue[0].currentVehicle=null;changed.catalogue[0].vehicleStatus.status='waiting';
+  assert.ok(renderName({games:changed}).includes('Assetto profile'));assert.ok(!renderName({games:changed}).includes('(car'));
+  assert.ok(!renderName({gamesStale:true}).includes('(carA)'));
+  assert.ok(!renderName({profileState:{...view(status),stale:true}}).includes('Assetto profile'));
+  assert.ok(!renderName({profileState:view({...status,owner:{...status.owner,gameId:null}})}).includes('(carA)'));
+  assert.ok(!renderName({profileState:view(stopped())}).includes('(carA)'));
+ }
+});
 
 test('overview distinguishes a successful empty Windows detection from missing status and actual process scan failures',()=>{
  const empty={...games(),detectedGames:[],detectionErrors:[]};

@@ -103,7 +103,7 @@ test('keyboard Add, Save, Cancel and Back preserve saved profiles and the exact 
 
     const add = page.getByRole('button',{name:'Add',exact:true});
     await activateByTab(add,'Add','Enter');
-    await expect(page.getByRole('heading',{name:'New profile',exact:true})).toBeVisible();
+    await expect(page.getByLabel('Profile name',{exact:true})).toHaveValue('New profile');
     await expect(page.locator('.resource-block')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Add from inventory',exact:true})).toBeVisible();
     await page.getByLabel('Profile name',{exact:true}).fill('Browser rig');
@@ -133,7 +133,7 @@ test('keyboard Add, Save, Cancel and Back preserve saved profiles and the exact 
 
     await activateByTab(add,'Add cancelled draft','Space');
     await page.getByLabel('Profile name',{exact:true}).fill('Cancelled keyboard draft');
-    await activateByTab(page.getByRole('button',{name:'Cancel creation',exact:true}),'Cancel new draft','Space');
+    await activateByTab(page.getByRole('button',{name:'Cancel',exact:true}),'Cancel new draft','Space');
     await expect(page.getByRole('list',{name:'Saved profiles'}).getByRole('listitem')).toHaveCount(2);
     assert.deepEqual(await page.getByRole('list',{name:'Saved profiles'}).getByRole('button',{name:/^Edit /}).evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),['Edit Default','Edit Browser rig']);
     await expect(runtime).toContainText('Active profile · Default');

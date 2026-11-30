@@ -95,6 +95,34 @@ fn optional_offline_input_activates_healthy_and_keeps_base_and_health_running() 
 }
 
 #[test]
+fn mandatory_offline_or_deleted_component_cannot_activate() {
+    for removed in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture.candidate.document.resources[0].required = true;
+        if removed { fixture.candidate.assignments[0].source_id = "removed-resource".into(); }
+        let mut coordinator = crate::profile_session::Coordinator::new(fixture.host(), None);
+        let error = coordinator.apply(fixture.staged()).unwrap_err();
+        assert!(error.contains("Mandatory component Flight controls is unavailable"), "{error}");
+        assert!(coordinator.status().owner.is_none());
+        assert!(!matches!(coordinator.status().state, crate::profile_session::State::Running | crate::profile_session::State::Degraded));
+    }
+}
+
+#[test]
+fn optional_deleted_component_activates_healthy_without_claiming_the_missing_device() {
+    for kind in [ResourceKind::Device,ResourceKind::Companion,ResourceKind::Game] {
+    let mut fixture = Fixture::new();
+    fixture.candidate.document.resources[0].kind = kind;
+    fixture.candidate.assignments[0].source_id = "removed-resource".into();
+    let mut coordinator = crate::profile_session::Coordinator::new(fixture.host(), None);
+    coordinator.apply(fixture.staged()).unwrap();
+    assert_eq!(coordinator.status().state, crate::profile_session::State::Running);
+    assert!(coordinator.status().degradation.is_empty());
+    coordinator.stop().unwrap();
+    }
+}
+
+#[test]
 fn unused_optional_offline_peripheral_does_not_degrade_the_profile() {
     let mut fixture = Fixture::new();
     fixture.candidate.document.resources[0].ports.clear();

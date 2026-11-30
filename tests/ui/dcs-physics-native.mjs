@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {access, cp, mkdir, readFile, rm, rmdir, unlink, writeFile} from 'node:fs/promises';
-import {dirname, resolve, sep} from 'node:path';
-import {execFile, spawn} from 'node:child_process';
-import {promisify} from 'node:util';
+import {resolve, sep} from 'node:path';
 import {createSocket} from 'node:dgram';
 import {createHash, randomUUID} from 'node:crypto';
 import {browserPage, nativePage} from '../../scripts/reactive/cdp.mjs';
@@ -13,6 +11,7 @@ import {qualifyDcsTelemetryReopen} from './dcs-telemetry-reopen.mjs';
 import {biosBlock as block, biosIntegerBlock as integerBlock, measureDcsTelemetryBackpressure, openDcsTelemetryReaders, ownshipSubmission, verifyOwnshipTransitions} from './dcs-telemetry-backpressure.mjs';
 import {browserGateway} from './vjoy-rate-transport.mjs';
 import {dcsDesktopWakes} from './dcs-desktop-wakes.mjs';
+import {dcsFixtureProcess} from './dcs-fixture-process.mjs';
 import {restoreDcsCommandVehicle, verifyActiveDcsCatalogue, verifyDcsSetupWatchRecovery, verifyLiveDcsSetupWithdrawal} from './dcs-setup-watch-recovery.mjs';
 const browserUrl = process.env.OSG_DCS_PHYSICS_BROWSER_URL;
 const observeMcp = process.env.OSG_DCS_COMBINED_MCP === '1';
@@ -32,13 +31,6 @@ function identity(id, contract) {
   return {id, name: id, operation: {kind: 'identity'},
     inputs: [{id: 'in', name: 'Input', direction: 'input', contract}],
     outputs: [{id: 'out', name: 'Output', direction: 'output', contract}]};
-}
-async function fixtureExecutable(directory) {
-  const executable = resolve(directory, 'installation/bin/DCS.exe'); await mkdir(dirname(executable), {recursive: true});
-  await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    "$ErrorActionPreference='Stop'; Add-Type -TypeDefinition 'public static class DcsPhysicsFixture { public static void Main() { System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite); } }' -OutputAssembly $env:OSG_DCS_PHYSICS_FIXTURE -OutputType WindowsApplication"],
-  {windowsHide: true, env: {...process.env, OSG_DCS_PHYSICS_FIXTURE: executable}});
-  return executable;
 }
 test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and BIOS remain independent through withdrawal and rearm`, {
   skip: !browserUrl && process.env.OSG_DCS_PHYSICS_NATIVE !== '1', timeout: 300000 + seconds * 1000,
@@ -70,7 +62,10 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
   };
   const combined = combinedProbe ? combinedDcsFixture(cdp, request, combinedProbe, {browserUrl, observeMcp, nativeRates, seconds}) : null;
   const desktopMode = {'1': 'desktop-wide', 'selected-game': 'selected-game'}[process.env.OSG_DCS_DESKTOP_WAKES];
-  const desktop = !browserUrl && desktopMode ? dcsDesktopWakes(request, until, desktopMode) : null;
+  const heldExit = process.env.OSG_DCS_HELD_DESKTOP_EXIT === '1';
+  if (heldExit) assert.ok(!browserUrl && !combined && desktopMode === 'selected-game'
+    && process.env.OSG_DESKTOP_NATIVE_INJECT === '1', 'Explicit native selected-game desktop opt-in required');
+  const desktop = !browserUrl && desktopMode ? dcsDesktopWakes(request, until, desktopMode, heldExit && directory) : null;
   if (combined) evidence.ipcOnly = false;
   const games = async () => (await request({command: 'game_get_state'})).games;
   const game = async () => (await games()).catalogue.find(item => item.id === 'dcs');
@@ -161,7 +156,7 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
       filter: source => source !== documentationAssets,
     });
     await writeFile(resolve(userFolder, 'Scripts/Export.lua'), "-- private native physics acceptance\npackage.path = package.path .. ';' .. lfs.writedir() .. 'Scripts/?.lua'\ndofile(lfs.writedir() .. [[Scripts\\DCS-BIOS\\BIOS.lua]])\n");
-    const executable = await fixtureExecutable(directory);
+    const fixture = await dcsFixtureProcess(directory, heldExit), {executable} = fixture;
     const registered = (await request({command: 'game_add', name: originalDcs.name, installPath: resolve(directory, 'installation'), executable})).games;
     assert.equal(registered.addedGameId, 'dcs');
     fixtureInstallation = registered.catalogue.find(item => item.id === 'dcs').installations.find(item => normalizedPath(item.installPath) === normalizedPath(resolve(directory, 'installation')));
@@ -208,7 +203,7 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
     const json = async file => JSON.parse(await readFile(resolve(biosTarget, 'doc/json', file), 'utf8'));
     const commonOutput = control(await json('CommonData.json'), 'ALT_MSL_FT').outputs[0];
     const aircraftOutput = control(await json('A-10C.json'), 'AAP_CDUPWR').outputs.find(row => row.type === 'integer');
-    child = spawn(executable, [], {cwd: dirname(executable), windowsHide: true, stdio: 'ignore'});
+    child = fixture.start('initial');
     await new Promise((done, reject) => { child.once('spawn', done); child.once('error', reject); });
     producer = createSocket('udp4'); await new Promise(done => producer.bind(0, done));
     producer.on('error', error => { evidence.udpError = String(error); });
@@ -243,7 +238,7 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
     await passive(biosId, 1000);
     evidence.phases.liveSetupWithdrawal = await verifyLiveDcsSetupWithdrawal({game, until, script, child, absent, passive, biosId, inspect, biosTarget,
       setTraffic(active) { emitPhysics = active; biosMode = active ? 'full' : 'off'; }});
-    const competitor = spawn(executable, [], {cwd: dirname(executable), windowsHide: true, stdio: 'ignore'});
+    const competitor = fixture.start('competitor');
     try {
       await new Promise((done, reject) => { competitor.once('spawn', done); competitor.once('error', reject); });
       await until(async () => /Multiple game processes/.test((await game()).integrationContext?.message ?? ''),
@@ -408,6 +403,7 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
     mode = 'stopped'; evidence.phases.stopped = await withdrawn('mission stopped');
     mode = 'live'; await live();
     evidence.phases.beforeProcessExit = await verifyActiveDcsCatalogue({biosTarget, live, status, withdrawn: async () => { const page = await samples(); return page && Object.keys(selected).every(id => output(page, id)?.status !== 'known'); }, until});
+    if (heldExit) evidence.phases.desktopHeld = await desktop.holdForExit(child.pid, (await status()).profileSession.owner);
     child.kill(); await until(() => child.exitCode !== null || child.signalCode !== null, 'Fixture process did not exit');
     evidence.phases.exit = await absent('flight.airspeed.true'); await absent(biosId);
     await until(async () => { const page = await samples(); return !page || Object.keys(selected).every(id => output(page, id)?.status !== 'known'); }, 'Process exit retained processing values');
@@ -418,12 +414,15 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
     checks.push(nativeCommands ? 'A fresh BIOS baseline allows the command profile to reapply without replay.' : 'A new read-only run can start from ownship alone and BIOS recovers independently.');
     checks.push('Pause, active pause, export denial, packet gaps, frozen model time, stale ownship, respawn baseline and mission stop withdraw physics while BIOS remains live. Process exit withdraws both.');
     await checkpoint('process exit withdrawal verified');
-    if (process.env.OSG_DCS_PROCESS_RESTART === '1') {
+    if (heldExit || process.env.OSG_DCS_PROCESS_RESTART === '1') {
       await sleep(2200);
       await absent('flight.airspeed.true'); await absent(biosId);
-      child = spawn(executable, [], {cwd: dirname(executable), windowsHide: true, stdio: 'ignore'});
-      evidence.phases.processRestart = {pid:child.pid,samples:await live()};
+      child = fixture.start('replacement');
+      evidence.phases.processRestart = {pid:child.pid};
+      evidence.phases.processRestart.samples = await live();
       assert.deepEqual((await status()).profileSession.owner, evidence.phases.afterProcessExit.owner);
+      if (heldExit) evidence.phases.desktopRestart = await desktop.verifyRestart(child.pid, evidence.phases.afterProcessExit.owner);
+      else if (desktopMode === 'selected-game') evidence.phases.desktopRestart = await desktop.verify(child.pid);
     }
     assert.deepEqual(budgetMisses, [], 'Software timing budgets');
   } catch (error) {

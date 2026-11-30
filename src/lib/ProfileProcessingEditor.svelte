@@ -32,6 +32,10 @@
   {:else if draft.operation.kind==='hat-direction'}
     <label>Cardinal direction<select aria-label="Hat cardinal direction" value={draft.operation.direction} onchange={event=>field('direction',event.currentTarget.value)}>{#each ['up','right','down','left']as direction}<option value={direction}>{direction}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" checked={draft.operation.diagonals} onchange={event=>field('diagonals',event.currentTarget.checked)}/>Include adjacent diagonal positions</label>
+  {:else if draft.operation.kind==='builtin'&&draft.operation.rule.kind==='tap'}
+    <label>Trigger<select aria-label="Trigger" value={draft.operation.rule.edge} onchange={event=>ruleField('edge',event.currentTarget.value)}><option value="press">On press</option><option value="release">On release</option></select></label>
+  {:else if draft.operation.kind==='builtin'&&draft.operation.rule.kind==='repeat'}
+    <label>Frequency (Hz)<input aria-label="Frequency (Hz)" type="number" min="0.1" max="60" step="0.1" value={draft.operation.rule.frequencyHz} oninput={event=>ruleField('frequencyHz',event.currentTarget.value.trim()?Number(event.currentTarget.value):NaN)}/></label>
   {:else if draft.operation.kind==='constant'&&outputSchema}<ProfileValueEditor schema={outputSchema} value={draft.operation.value} label="Constant" change={value=>{if(value!==null)field('value',value);}}/>
   {:else if draft.operation.kind==='select'&&outputSchema}<ProfileValueEditor schema={outputSchema} value={draft.operation.whenTrue} label="When true" change={value=>{if(value!==null)field('whenTrue',value);}}/><ProfileValueEditor schema={outputSchema} value={draft.operation.whenFalse} label="When false" change={value=>{if(value!==null)field('whenFalse',value);}}/>
   {:else if draft.operation.kind==='fallback'&&outputSchema}{#each ['unknown','stale','unavailable'] as key}<ProfileValueEditor schema={outputSchema} value={draft.operation[key as 'unknown'|'stale'|'unavailable']} label={heading(key)} change={value=>{if(value!==null)field(key,value);}}/>{/each}

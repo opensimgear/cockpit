@@ -9,7 +9,8 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import { loadModules, libModuleName } from '../test-module-loader.mjs';
 
-const modules = await loadModules(['./profile-canvas']);
+const modules = await loadModules(['./profile-canvas', './profile-control-connections']);
+const { CONTROL_CONNECTION_CONTEXT } = modules.get('./profile-control-connections');
 const transpile = source => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -18,7 +19,7 @@ const cache = new Map();
 async function component(name, parent = import.meta.url) {
   const key = libModuleName(name, parent);
   if (cache.has(key)) return cache.get(key);
-  const filename = new URL(name, parent);
+  const filename = new URL(`../${key.slice(2)}`, import.meta.url);
   const { js } = compile(await readFile(filename, 'utf8'), { filename: filename.pathname, generate: 'server' });
   const dependencies = new Map();
   for (const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)) {
@@ -47,11 +48,12 @@ await component('../Icon.svelte');
 await component('./ProfilePortFilter.svelte');
 await component('./ProfilePortPager.svelte');
 await component('./ProfilePortTile.svelte');
+await component('./ControlConnectionBadge.svelte');
 const source = await readFile(new URL('./ProfileIntegrationPorts.svelte', import.meta.url), 'utf8');
-function harness({ ports = [], busy = false, error = '', readOnly = false, query = '', page = 0, direction = 'output', duringRender = () => {} } = {}) {
+function harness({ ports = [], busy = false, error = '', query = '', page = 0, direction = 'output', connections = new Map(), duringRender = () => {} } = {}) {
   const seeded = source.replace("let query=$state(''),page=$state(0);",
     `let query=$state(${JSON.stringify(query)}),page=$state(${page});`)
-    .replace('</script>', `captureIntegrationPorts({filter,choose,setPage(value){page=value;},get state(){return{query,page};}});</script>`);
+    .replace('</script>', `captureIntegrationPorts({filter,setPage(value){page=value;},get state(){return{query,page};}});</script>`);
   assert.notEqual(seeded, source, 'The component state seed must match production source.');
   const compiled = compile(seeded, { filename: new URL('./ProfileIntegrationPorts.svelte', import.meta.url).pathname, generate: 'server' });
   const dependencies = new Map();
@@ -76,13 +78,12 @@ function harness({ ports = [], busy = false, error = '', readOnly = false, query
       throw new Error(`Unexpected component dependency ${specifier}`);
     },
   }, { filename: filename.pathname });
-  const selected = [], retried = [];
+  const retried = [];
   const body = render(exports.default, { props: {
-    ports, busy, error, readOnly, direction,
-    select: port => selected.push(port),
+    nodeId: 'integration', ports, busy, error, direction,
     retry: () => retried.push('retry'),
-  } }).body;
-  return { body, handlers: captured, selected, retried };
+  }, context: new Map([[CONTROL_CONNECTION_CONTEXT, { lookup: (nodeId, portId) => nodeId === 'integration' ? connections.get(portId) : undefined }]]) }).body;
+  return { body, handlers: captured, retried };
 }
 
 const state = (unit = null) => ({ delivery: 'state', schema: { type: 'number', min: 0, max: 100, unit }, freshnessMs: 1000, fallback: null });
@@ -139,17 +140,16 @@ test('an output quick filter finds later-page names, IDs, and units while exclud
   assert.doesNotMatch(byUnit, /Tail channel input/);
 });
 
-test('loading and errors stay visible, retry is disabled while busy, and browsing remains passive', () => {
+test('loading and errors stay visible, retry is disabled while busy, and rows remain passive', () => {
   const ports = [port('out-0')];
   const snapshots = [];
-  const { body, selected, retried } = harness({ ports, busy: true, error: 'Catalogue refresh failed', readOnly: true, query: 'out', page: 4,
+  const { body, retried } = harness({ ports, busy: true, error: 'Catalogue refresh failed', query: 'out', page: 4,
     duringRender(handlers) {
       handlers.filter('updated');
       snapshots.push(handlers.state.page);
       handlers.setPage(3);
       handlers.filter('');
       snapshots.push(handlers.state.page);
-      handlers.choose(ports[0]);
     },
   });
 
@@ -157,38 +157,36 @@ test('loading and errors stay visible, retry is disabled while busy, and browsin
   assert.match(body, /role="alert"/);
   assert.match(body, /Catalogue refresh failed/);
   assert.match(body, /class="retry[^\"]*" disabled=""/);
-  assert.match(body, /class="port-tile[^"]*"[^>]*disabled/);
+  assert.doesNotMatch(body, /<button[^>]*class="port-tile/);
   assert.deepEqual(snapshots, [0, 0]);
-  assert.deepEqual(selected, []);
   assert.deepEqual(retried, []);
   const retryEnabled = harness({ ports, error: 'Catalogue refresh failed' }).body;
   assert.match(retryEnabled, /class="retry[^\"]*"/);
   assert.doesNotMatch(retryEnabled.match(/<button[^>]*class="retry[^>]*>/)?.[0] ?? '', /disabled/);
 });
 
-test('select passes the exact choice once when enabled and is blocked while busy or read-only', () => {
-  const choice = port('exact-output', 'Exact output');
-  const enabled = harness({ ports: [choice] });
-  enabled.handlers.choose(choice);
-  assert.equal(enabled.selected.length, 1);
-  assert.equal(enabled.selected[0], choice);
-
-  const busy = harness({ ports: [choice], busy: true });
-  busy.handlers.choose(choice);
-  assert.deepEqual(busy.selected, []);
-  const readOnly = harness({ ports: [choice], readOnly: true });
-  readOnly.handlers.choose(choice);
-  assert.deepEqual(readOnly.selected, []);
-  const failed = harness({ ports: [choice], error: 'Catalogue changed; refresh failed.' });
-  failed.handlers.choose(choice);
-  assert.deepEqual(failed.selected, []);
-  assert.match(failed.body, /class="port-tile[^"]*"[^>]*disabled/);
+test('connected rows come first and use the shared controller badge without row connection actions', () => {
+  for (const direction of ['input', 'output']) {
+    const ports = Array.from({ length: 16 }, (_, index) => port(`port-${index}`, `Signal ${index}`, direction));
+    ports[15] = { ...ports[15], profilePortId: 'saved-port' };
+    const links = { to: direction === 'output' ? [{ nodeId: 'target', portId: 'button', nodeLabel: 'Target controller', portLabel: 'Button 1' }] : [],
+      from: direction === 'input' ? [{ nodeId: 'source', portId: 'button', nodeLabel: 'Source controller', portLabel: 'Button 2' }] : [] };
+    const { body, handlers } = harness({ ports, direction, connections: new Map([['saved-port', links]]) });
+    const rows = [...body.matchAll(/<div class="port-tile[^>]*data-port-key="([^"]+)"/g)].map(match => match[1]);
+    assert.equal(rows[0], 'choice:port-15');
+    assert.equal(rows.length, 10);
+    assert.match(body, /data-control-connection="saved-port"/);
+    assert.match(body, direction === 'input' ? /Connected from Source controller/ : /Connected to Target controller/);
+    assert.equal((body.match(/class="connection-badge/g) ?? []).length, 1);
+    assert.doesNotMatch(body, /<button[^>]*class="port-tile|aria-label="Connect |class="port-tile[^>]*onclick=/);
+    assert.equal(handlers.choose, undefined);
+  }
 });
 
-
-test('browsing pages does not select or persist anything', () => {
+test('unconnected ports stay passive without connection icons on later pages', () => {
   const ports = Array.from({ length: 40 }, (_, index) => port(`input-${index}`, `Command ${index}`, 'input'));
-  const { handlers, selected } = harness({ ports, direction: 'input' });
-  handlers.setPage(1);
-  assert.deepEqual(selected, []);
+  const { body } = harness({ ports, direction: 'input', page: 1 });
+  assert.doesNotMatch(body, /connection-badge|aria-label="Connect /);
+  assert.match(body, /Command 10/);
+  assert.match(body, /11–20 \/ 40/);
 });

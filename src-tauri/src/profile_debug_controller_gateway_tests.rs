@@ -75,17 +75,30 @@ fn native_internal_service_opt_out_ends_when_an_external_resource_is_authored() 
         response
     };
     let mut document = debug_document();
-    request(json!({"command":"profile_editor_save","document":document,"expectedRevision":1,"assignments":[]}));
+    request(
+        json!({"command":"profile_editor_save","document":document,"expectedRevision":1,"assignments":[]}),
+    );
     request(json!({"command":"profile_apply","id":document.id,"expectedRevision":2}));
-    assert_eq!(manager.profile_session.lock().unwrap().service_interval(), None);
+    assert_eq!(
+        manager.profile_session.lock().unwrap().service_interval(),
+        None
+    );
     request(json!({"command":"profile_stop"}));
-    assert_eq!(manager.profile_session.lock().unwrap().service_interval(), None);
+    assert_eq!(
+        manager.profile_session.lock().unwrap().service_interval(),
+        None
+    );
 
     document.revision = 2;
     document.resources[0].kind = osg_profiles::ResourceKind::Device;
-    request(json!({"command":"profile_editor_save","document":document,"expectedRevision":2,"assignments":[]}));
+    request(
+        json!({"command":"profile_editor_save","document":document,"expectedRevision":2,"assignments":[]}),
+    );
     request(json!({"command":"profile_apply","id":document.id,"expectedRevision":3}));
-    assert_eq!(manager.profile_session.lock().unwrap().service_interval(), Some(Duration::from_millis(5)));
+    assert_eq!(
+        manager.profile_session.lock().unwrap().service_interval(),
+        Some(Duration::from_millis(5))
+    );
     request(json!({"command":"profile_stop"}));
     manager.shutdown();
 }

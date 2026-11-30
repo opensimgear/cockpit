@@ -297,18 +297,11 @@ impl Service {
                     }
                     source.clone()
                 };
-                let name = optional_text(request, "name")?
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        if command == "profile_duplicate" {
-                            format!(
-                                "{} copy",
-                                document.name.chars().take(75).collect::<String>()
-                            )
-                        } else {
-                            document.name.clone()
-                        }
-                    });
+                let name = match optional_text(request, "name")? {
+                    Some(name) => name.to_owned(),
+                    None if command == "profile_duplicate" => crate::copy_name::available(&document.name, library.profiles.iter().map(|profile| profile.name.as_str())),
+                    None => document.name.clone(),
+                };
                 document.id = new_document(&name)?.id;
                 document.name = name.trim().to_owned();
                 document.revision = 1;

@@ -127,7 +127,7 @@ test('native HTML5 palette drags preview and persist exact canvas placement with
     await click('Profiles', 'nav[aria-label="Main navigation"]');
     await click('Add'); draftOpen = true;
     await until(() => native.evaluate(`!!document.querySelector('[aria-label="Component palette"]')`), 'Profile editor did not open its palette');
-    await click('Edit profile name');
+
     await native.evaluate(`(()=>{const input=document.querySelector('.profile-name-input');input.value=${JSON.stringify(name)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
     await save(); draftOpen = false;
     await click('Zoom out'); await click('Zoom out');
@@ -228,7 +228,7 @@ test('native HTML5 palette drags preview and persist exact canvas placement with
         if (mode.manualProfileId !== beforeAutomatic.manualProfileId) await request({ command: 'profile_select', id: beforeAutomatic.manualProfileId, selectionSource: 'manual' });
         const current = await saved(); await request({ command: 'profile_delete', id: profileId, expectedRevision: current.document.revision });
         await clickIfPresent('Refresh profiles');
-      } else if (draftOpen) await clickIfPresent('Cancel creation');
+      } else if (draftOpen) await clickIfPresent('Cancel');
       if (beforeProfiles) assert.deepEqual((await request({ command: 'profile_list' })).profiles.profiles, beforeProfiles, 'Acceptance must preserve every original saved profile');
       if (beforeAutomatic) { const finalMode = await automatic(); assert.equal(finalMode.mode, beforeAutomatic.mode); assert.equal(finalMode.manualProfileId, beforeAutomatic.manualProfileId); assert.deepEqual(finalMode.rules, beforeAutomatic.rules); }
     } finally { native.close(); }

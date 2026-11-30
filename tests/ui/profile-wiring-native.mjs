@@ -235,7 +235,7 @@ test('native canvas constructs graphs and applies global Bezier or rounded ortho
 
     await click('Profiles', 'nav[aria-label="Main navigation"]');
     await until(async()=>{if(await clickIfPresent('Add'))return true;if(await clickIfPresent('Discard and continue'))return false;await clickIfPresent('← Back to Profiles');return false;},'The profile list did not finish opening',60000);draftOpen = true;
-    await click('Edit profile name');
+
     await native.evaluate(`(()=>{const input=document.querySelector('.profile-name-input');input.value=${JSON.stringify(name)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
     await save(); draftOpen = false;
     await native.evaluate(`(()=>{const d=document.querySelector('.component-palette [aria-label="Add virtual controller"]').closest('details');if(!d.open)d.querySelector('summary').click();})()`);
@@ -478,7 +478,7 @@ test('native canvas constructs graphs and applies global Bezier or rounded ortho
         await clickIfPresent('Close connection editor', '.canvas-port-picker'); await clickIfPresent('← Back to Profiles'); await clickIfPresent('Discard and continue');
         const mode = await automatic(); if (mode.manualProfileId !== beforeAutomatic.manualProfileId) await request({ command: 'profile_select', id: beforeAutomatic.manualProfileId, selectionSource: 'manual' });
         const current = await saved(); await request({ command: 'profile_delete', id: profileId, expectedRevision: current.document.revision }); await clickIfPresent('Refresh profiles');
-      } else if (draftOpen) await clickIfPresent('Cancel creation');
+      } else if (draftOpen) await clickIfPresent('Cancel');
       if (beforeProfiles) assert.deepEqual((await request({ command: 'profile_list' })).profiles.profiles, beforeProfiles, 'Acceptance must preserve every original saved profile');
       if (beforeAutomatic) { const after = await automatic(); assert.equal(after.mode, beforeAutomatic.mode); assert.equal(after.manualProfileId, beforeAutomatic.manualProfileId); assert.deepEqual(after.rules, beforeAutomatic.rules); }
     } finally {

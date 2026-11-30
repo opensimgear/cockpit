@@ -476,7 +476,7 @@
         {#if view === 'debug'}
           <DebugPanel runtime={profileRuntime} runtimeState={profileState}/>
         {:else if view === 'overview'}
-          <OverviewPanel {games} {profileState} profiles={profileSummaries} openProfiles={() => navigate('profiles')} gateways={connectedGateways.length} onlineDevices={devices.filter(device => device.online).length} totalDevices={devices.length} {inventoryError} openGames={() => navigate('games')} openDevices={() => navigate('devices')} />
+          <OverviewPanel {games} {gamesStale} {profileState} profiles={profileSummaries} openProfiles={() => navigate('profiles')} gateways={connectedGateways.length} onlineDevices={devices.filter(device => device.online).length} totalDevices={devices.length} {inventoryError} openGames={() => navigate('games')} openDevices={() => navigate('devices')} />
         {:else if view === 'activity'}
           <ActivityPanel />
         {:else if view === 'preferences'}

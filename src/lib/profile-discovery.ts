@@ -1,4 +1,5 @@
-import { graphConnect, graphDraft, graphPort, graphPorts, graphSelectProviderPort, type ProfileGraphDraft } from './profile-graph';
+import { graphConnect, graphDraft, graphPort, graphPorts, graphSelectProviderPort, graphSetDesktop, type ProfileGraphDraft } from './profile-graph';
+import {desktopInputCatalogue,desktopConfigureInput} from './profile-desktop-blocks';
 import { RESOURCE_PORT_PAGE_SIZE, type ObservedResourcePort, type ProfileInventoryClient, type ResourceDetails } from './profile-inventory';
 import { graphSelectCompanionPort, type ProfileCompanionAuthoringClient, type ProfileCompanionPage } from './profile-companion-authoring';
 import type { DeepReadonly, ProfileEndpoint, ProfilePort, ProfileLocalAssignment } from './profiles';
@@ -149,7 +150,9 @@ function prepareEndpoint(value: ProfileGraphDraft, endpoint: DeepReadonly<Profil
     const saved = graphPort(value.document, { nodeId, portId: port.profilePortId });
     if (!saved || saved.direction !== port.direction || canonical(saved.contract) !== canonical(port.contract)) throw new Error('This input or output changed. Choose the port again.');
     if (port.observed && (!assignment?.ports.some(pin => pin.profilePortId === saved.id && pin.observedPortId === port.observed!.descriptor.id && pin.expectedContractHash === port.observed!.contractHash))) throw new Error('This port assignment changed. Choose its input or output again.');
-    const draft = port.companionPage && port.observed ? graphSelectCompanionPort(value, nodeId, port.companionPage, port.observed) : value;
+    const desktop=value.document.desktopOutputs?.find(output=>output.id===nodeId);
+    const definition=desktop&&!desktop.actions.some(item=>item.portId===saved.id)?desktopInputCatalogue(desktop).find(item=>item.portId===saved.id):undefined;
+    const draft = definition&&desktop?graphSetDesktop(value,desktopConfigureInput(desktop,definition)):port.companionPage && port.observed ? graphSelectCompanionPort(value, nodeId, port.companionPage, port.observed) : value;
     return { draft, endpoint: { nodeId, portId: saved.id } };
   }
   if (!port.observed || !port.sourceId || (!companion && (!port.current || !port.observed.current)) || companion && !port.companionPage) throw new Error('Choose an advertised input or output.');

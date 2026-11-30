@@ -2,9 +2,7 @@
 //! retains admission or the coordinator; only exact held owners can complete.
 use super::*;
 use crate::profile_session::{Candidate, RunOwner, State as SessionState, Status};
-use std::{
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 struct Capture {
     settings: Settings,
@@ -35,7 +33,9 @@ impl GatewayManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .compile_virtual_source(&original.document.id)?;
-        let saved = Candidate { virtual_slots, launch_preparation: original.launch_preparation,
+        let saved = Candidate {
+            virtual_slots,
+            launch_preparation: original.launch_preparation,
             document,
             assignments,
             read_only,
@@ -127,8 +127,12 @@ impl GatewayManager {
             );
         }
         let documents = self.context_documents()?;
-        if launch_intent(&capture.settings, &capture.requested, &documents, capture.explicit_profile_id.as_deref())?
-            != capture.intent
+        if launch_intent(
+            &capture.settings,
+            &capture.requested,
+            &documents,
+            capture.explicit_profile_id.as_deref(),
+        )? != capture.intent
         {
             return Err(
                 "The confirmed game priority no longer matches the prepared hardware profile."
@@ -136,10 +140,14 @@ impl GatewayManager {
             );
         }
         let decision = Decision::Select(Target {
-                profile_id: capture.intent.profile_id.clone(),
-                game_id: capture.intent.game_id.clone(),
-                process_session: capture.intent.game_id.as_ref().map(|_| requested.process_session.clone()),
-            });
+            profile_id: capture.intent.profile_id.clone(),
+            game_id: capture.intent.game_id.clone(),
+            process_session: capture
+                .intent
+                .game_id
+                .as_ref()
+                .map(|_| requested.process_session.clone()),
+        });
         match &decision {
             Decision::Select(target)
                 if target.profile_id == capture.intent.profile_id
@@ -197,8 +205,13 @@ impl GatewayManager {
             return Err("The launch request was cancelled before native preparation.".into());
         }
         {
-            let coordinator = self.profile_session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(expected) = expected_owner { coordinator.check_expected_owner(expected)?; }
+            let coordinator = self
+                .profile_session
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(expected) = expected_owner {
+                coordinator.check_expected_owner(expected)?;
+            }
             coordinator.check_apply()?;
         }
         let requested = self.games.profile_activation_identity(game_id)?;
@@ -210,8 +223,14 @@ impl GatewayManager {
             profile_id,
         )?;
         if remember_choice {
-            let selected = profile_id.ok_or("Choose a matching profile before remembering a launch choice.")?;
-            self.profile_automatic.change(|settings| { settings.preferred_profiles.insert(game_id.into(), selected.into()); Ok(()) })?;
+            let selected = profile_id
+                .ok_or("Choose a matching profile before remembering a launch choice.")?;
+            self.profile_automatic.change(|settings| {
+                settings
+                    .preferred_profiles
+                    .insert(game_id.into(), selected.into());
+                Ok(())
+            })?;
         }
         let (settings, policy_epoch, policy_read_only) = self.profile_automatic.config();
         let (document, assignments, read_only, virtual_slots) = self
@@ -223,11 +242,16 @@ impl GatewayManager {
             return Err("Repair profile storage before launching a game.".into());
         }
         let activation_id = self.start_native_profile_activation(
-            &intent.profile_id, admission_epoch, "game-launch", Some(game_id),
+            &intent.profile_id,
+            admission_epoch,
+            "game-launch",
+            Some(game_id),
         )?;
         self.capture_profile_activation_id(&activation_id, &document, &assignments);
         let result = (|| {
-            let mut candidate = Candidate { virtual_slots, launch_preparation: true,
+            let mut candidate = Candidate {
+                virtual_slots,
+                launch_preparation: true,
                 document,
                 assignments,
                 read_only,
@@ -236,7 +260,11 @@ impl GatewayManager {
                 stage: None,
             };
             candidate.stage = Some(self.prepare_profile_at(&candidate, admission_epoch)?);
-            self.note_profile_activation(admission_epoch, "preparing-game-launch", "Checking the game installation and launch settings…");
+            self.note_profile_activation(
+                admission_epoch,
+                "preparing-game-launch",
+                "Checking the game installation and launch settings…",
+            );
             let prepared = self.games.prepare_profile_launch_for_selection(
                 game_id,
                 &candidate,
@@ -274,7 +302,9 @@ impl GatewayManager {
                         .profile_session
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if let Some(expected) = expected_owner { coordinator.check_expected_owner(expected)?; }
+                    if let Some(expected) = expected_owner {
+                        coordinator.check_expected_owner(expected)?;
+                    }
                     coordinator.check_apply()?;
                     let previous_stop = self.profile_automatic.emergency.load(Ordering::Acquire);
                     self.profiles.lock().unwrap_or_else(std::sync::PoisonError::into_inner).request(&json!({"command":"profile_select","id":capture.intent.profile_id,"selectionSource":if capture.settings.mode==SelectionMode::Manual{"manual"}else{"automatic"}}))?;
@@ -305,7 +335,11 @@ impl GatewayManager {
                         .checked_add(1)
                         .ok_or("Native launch admission epoch exhausted.")?;
                     self.games.read_model_signal().wake_profile_admission();
-                    self.rebind_profile_activation_epoch(&activation_id, admission_epoch, held_epoch)?;
+                    self.rebind_profile_activation_epoch(
+                        &activation_id,
+                        admission_epoch,
+                        held_epoch,
+                    )?;
                     coordinator.bind_launch_epoch(&owner, held_epoch)?;
                     self.games.read_model_signal().watch_launch(&launch_wake);
                     self.games.arm_profile_launch(
@@ -322,12 +356,19 @@ impl GatewayManager {
                     )?
                 };
                 self.profile_wake.notify();
-                let game_name = self.games.resource_catalogue().into_iter()
+                let game_name = self
+                    .games
+                    .resource_catalogue()
+                    .into_iter()
                     .find(|game| game["id"] == game_id)
                     .and_then(|game| game["name"].as_str().map(str::to_owned))
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| game_id.to_owned());
-                self.note_profile_activation(held_epoch, "launching", &format!("Launching {game_name}…"));
+                self.note_profile_activation(
+                    held_epoch,
+                    "launching",
+                    &format!("Launching {game_name}…"),
+                );
                 let spawned = self
                     .games
                     .spawn_profile_launch(armed, |spawn| {
@@ -357,14 +398,22 @@ impl GatewayManager {
                         })
                     })
                     .map_err(|failure| failure.message)?;
-                self.note_profile_activation(held_epoch, "launching", &format!("Waiting for {game_name} to start…"));
+                self.note_profile_activation(
+                    held_epoch,
+                    "launching",
+                    &format!("Waiting for {game_name} to start…"),
+                );
                 let started = self
                     .games
                     .wait_profile_launch(spawned, &launch_wake, |owner, epoch| {
                         self.launch_held(&capture, owner, epoch).map(|_| ())
                     })
                     .map_err(|failure| failure.message)?;
-                self.note_profile_activation(held_epoch, "launching", &format!("Verifying the {game_name} process…"));
+                self.note_profile_activation(
+                    held_epoch,
+                    "launching",
+                    &format!("Verifying the {game_name} process…"),
+                );
                 let deadline = Instant::now() + Duration::from_secs(3);
                 let confirmed = loop {
                     let observed = launch_wake.observed();
@@ -373,14 +422,20 @@ impl GatewayManager {
                         return Err("The native watcher did not confirm the exact launched process before its deadline.".into());
                     }
                     if self.games.has_started_profile_process_proof(&started) {
-                        if let Some(confirmed) = self.games.confirm_started_profile_activation(&started)? {
+                        if let Some(confirmed) =
+                            self.games.confirm_started_profile_activation(&started)?
+                        {
                             break confirmed;
                         }
                     }
                     launch_wake.wait(observed, deadline.saturating_duration_since(Instant::now()));
                 };
                 let decision = self.launch_decision(&capture, &confirmed)?;
-                self.note_profile_activation(held_epoch, "configuring-game-context", &format!("Connecting {game_name} mappings and telemetry…"));
+                self.note_profile_activation(
+                    held_epoch,
+                    "configuring-game-context",
+                    &format!("Connecting {game_name} mappings and telemetry…"),
+                );
                 let mut candidate = self
                     .profile_session
                     .lock()
@@ -422,7 +477,8 @@ impl GatewayManager {
                     self.launch_current(&capture, held_epoch)?;
                     if self.launch_decision(&capture, &confirmed)? != decision {
                         return Err(
-                            "The selected native process changed during context preparation.".into(),
+                            "The selected native process changed during context preparation."
+                                .into(),
                         );
                     }
                     // Pin saved graph/assignments against the final one-use stage.
@@ -431,7 +487,9 @@ impl GatewayManager {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .compile_virtual_source(&capture.intent.profile_id)?;
-                    candidate.stage.as_ref().unwrap().validate(&Candidate { virtual_slots, launch_preparation: candidate.launch_preparation,
+                    candidate.stage.as_ref().unwrap().validate(&Candidate {
+                        virtual_slots,
+                        launch_preparation: candidate.launch_preparation,
                         document,
                         assignments,
                         read_only,
@@ -447,7 +505,8 @@ impl GatewayManager {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     coordinator.check_launch_hold(held_owner.as_ref().unwrap(), held_epoch)?;
-                    let finished = coordinator.finish_launch(held_owner.as_ref().unwrap(), candidate);
+                    let finished =
+                        coordinator.finish_launch(held_owner.as_ref().unwrap(), candidate);
                     self.profile_wake.notify();
                     finished?;
                     // Adopt the real watcher session before the parent releases its
@@ -488,12 +547,16 @@ impl GatewayManager {
                 }
                 return Err(error);
             }
-            completed_response.ok_or_else(|| "The exact completed launch response is missing.".into())
+            completed_response
+                .ok_or_else(|| "The exact completed launch response is missing.".into())
         })();
-        self.finish_profile_activation(&activation_id, &match &result {
-            Ok(_) => json!({"ok":true}),
-            Err(error) => json!({"ok":false,"error":error}),
-        });
+        self.finish_profile_activation(
+            &activation_id,
+            &match &result {
+                Ok(_) => json!({"ok":true}),
+                Err(error) => json!({"ok":false,"error":error}),
+            },
+        );
         result
     }
 }

@@ -275,6 +275,8 @@ pub(super) fn definitions() -> Value {
             variant("kind", "chord", vec![], &[]),
             variant("kind", "gate", vec![], &[]),
             variant("kind", "toggle", vec![], &[]),
+            variant("kind", "tap", vec![("edge", enumeration(&["press", "release"]))], &[]),
+            variant("kind", "repeat", vec![("frequencyHz", json!({"type":"number","minimum":0.1,"maximum":60}))], &[]),
             variant(
                 "kind",
                 "gesture",
@@ -958,7 +960,7 @@ pub(super) fn operation_catalogue(args: &Value) -> Value {
             "format"=>("text","Format a numeric input as bounded text with explicit precision, rounding, prefix, suffix and overflow behavior."),
             "action-pack"|"set-on-change"=>("action","Pack ordered declared arguments for an exact action invocation; one-shot and setter semantics remain explicit."),
             "script"=>("script","Run bounded portable mapping script logic over explicitly declared ports and scalar parameters only after native compilation and explicit profile activation."),
-            "builtin"=>("logic","Use a bounded native timing/logic Rule such as toggle, pulse, gesture, macro or controller-axis transformation with explicit input names."),
+            "builtin"=>("logic","Use a bounded native timing/logic Rule with explicit input names. Direct keyboard connections follow press and release; use tap (edge: press or release) or repeat (frequencyHz: 0.1 to 60) to change that behavior. Toggle, pulse, gesture, macro and controller-axis transformations are also supported."),
             "identity"|"constant"|"fallback"=>("logic","Provide explicit pass-through, constant, or unknown/stale/unavailable fallback behavior using typed scalar contracts."),
             _=>("other","Native typed processing operation; inspect its parameter schema and compile the proposed declared ports."),
         };
@@ -1009,3 +1011,7 @@ fn expand(value: &Value, definitions: &Value) -> Value {
         _ => value.clone(),
     }
 }
+
+#[cfg(test)]
+#[path = "key_transforms_tests.rs"]
+mod key_transforms_tests;
