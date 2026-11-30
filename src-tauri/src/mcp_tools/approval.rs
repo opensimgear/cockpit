@@ -28,6 +28,8 @@ impl ApprovalAction {
             "activity_clear" => Some(Self::ActivityClear),
             "mcp_settings_update" => Some(Self::Integration(IntegrationAction::Listener)),
             "mcp_credential_revoke" => Some(Self::Integration(IntegrationAction::Revoke)),
+            "mcp_credential_create" => Some(Self::Integration(IntegrationAction::Create)),
+            "mcp_credential_rotate" => Some(Self::Integration(IntegrationAction::Rotate)),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             _ => None,

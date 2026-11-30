@@ -1,7 +1,7 @@
 use super::*;
 use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime};
 
-fn invoke(window: &tauri::WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
+pub(super) fn invoke(window: &tauri::WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(window, tauri::webview::InvokeRequest {
         cmd: command.into(),
         callback: tauri::ipc::CallbackFn(0),
@@ -20,7 +20,7 @@ fn ipc_requires_exact_revisions_and_rotates_credentials_atomically() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), Some(path.clone()));
     let app = mock_builder().manage(server.clone())
         .invoke_handler(tauri::generate_handler![mcp_settings_get, mcp_settings_update,
-            mcp_credential_create, mcp_credential_rotate, mcp_credential_revoke])
+            mcp_credential_create, mcp_credential_rotate, mcp_credential_revoke, mcp_credential_take])
         .build(mock_context(noop_assets())).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
     let status = invoke(&window, "mcp_settings_get", json!({})).unwrap();
@@ -29,6 +29,7 @@ fn ipc_requires_exact_revisions_and_rotates_credentials_atomically() {
     assert!(invoke(&window, "mcp_settings_update", json!({"settings":{"enabled":false,"port":54389}})).is_err());
     let created = invoke(&window, "mcp_credential_create", json!({"name":"IPC writer","scope":"write","expectedSettingsRevision":0})).unwrap();
     let id = created["credential"]["id"].clone();
+    assert!(invoke(&window, "mcp_credential_take", json!({"id":id})).is_err());
     assert!(invoke(&window, "mcp_credential_rotate", json!({"id":id,"expectedSettingsRevision":0})).is_err());
     let rotated = invoke(&window, "mcp_credential_rotate", json!({"id":id,"expectedSettingsRevision":1})).unwrap();
     assert_ne!(created["token"], rotated["token"]);

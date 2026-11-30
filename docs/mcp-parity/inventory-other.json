@@ -292,9 +292,9 @@
     "mcp": "mcp_credential_create, mcp_credential_rotate, mcp_credential_revoke",
     "status": "supported",
     "input": "Name/read-or-write scope or exact id, expectedSettingsRevision",
-    "output": "One-time new/replacement token, public credential metadata/revision",
+    "output": "Safe MCP receipt and credential metadata/revision; one-time token display in desktop settings",
     "effect": "Persist only token hash; rotate atomically revokes old token; revoke immediately removes access",
-    "guard": "Exact settings revision and authorized write client; keep returned token private",
+    "guard": "Exact settings revision, authorized write client, desktop approval, native one-time token display",
     "lifecycle": "settings.mcp observation; token issued once; reconnect with replacement token after rotation",
     "scenario": "Issue read credential and reject writes; rotate/revoke and verify old token fails while other credential remains valid. Behavioral source: tests/ui/mcp-settings-ui-scenario.mjs (not executed by this audit)."
   },

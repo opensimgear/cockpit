@@ -61,6 +61,7 @@ struct State {
     error: Option<String>,
     closed: bool,
     observation: Option<settings_observation::Observation>,
+    approved_token: Option<credentials::ApprovedToken>,
 }
 pub struct Server {
     state: Mutex<State>,
@@ -105,6 +106,7 @@ impl Server {
                 generation: 0,
                 closed: false,
                 observation: None,
+                approved_token: None,
             }),
             controls: Mutex::new(()),
             tools: Arc::new(Tools::new(manager.clone())),
@@ -127,7 +129,7 @@ impl Server {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let _=self.refresh_credentials(&mut state);
         let status = state.status();
-        self.publish_settings(&mut state, status.clone());
+        self.publish_settings(&mut state);
         status
     }
     pub fn configure(self: &Arc<Self>, update: SettingsUpdate) -> Result<Value, String> {
@@ -199,8 +201,7 @@ impl Server {
                         update.port
                     );
                     state.error = Some(message.clone());
-                    let status = state.status();
-                    self.publish_settings(&mut state, status);
+                    self.publish_settings(&mut state);
                     return Err(message);
                 }
             }
@@ -251,6 +252,7 @@ impl Server {
         self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).take();
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.closed = true;
+        state.approved_token = None;
         for credential in &state.store.settings.credentials {
             self.native_authorization(&credential.id, false);
         }
@@ -268,7 +270,7 @@ impl Server {
 #[tauri::command]
 pub async fn mcp_settings_get(state: tauri::State<'_, Arc<Server>>) -> Result<Value,String> {
     let server=state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move||server.status()).await.map_err(|_|"MCP settings worker failed.".into())
+    tauri::async_runtime::spawn_blocking(move||server.desktop_status()).await.map_err(|_|"MCP settings worker failed.".into())
 }
 #[tauri::command]
 pub async fn mcp_settings_update(
@@ -309,6 +311,13 @@ pub async fn mcp_credential_revoke(
 pub async fn mcp_credential_rotate(id:String,expected_settings_revision:u64,state:tauri::State<'_,Arc<Server>>)->Result<Value,String>{
     let server=state.inner().clone();
     tauri::async_runtime::spawn_blocking(move||server.rotate_credential(&id,expected_settings_revision)).await.map_err(|_|"MCP credential worker failed.".to_owned())?
+}
+
+#[tauri::command]
+pub async fn mcp_credential_take(id: String, state: tauri::State<'_, Arc<Server>>) -> Result<Value, String> {
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || server.take_approved_token(&id))
+        .await.map_err(|_| "MCP credential worker failed.".to_owned())?
 }
 
 mod auth;

@@ -137,6 +137,13 @@ requester's credential, listener generation, revision and deadline. After an
 approved port change, reconnect at the approved port with a current credential
 to inspect the original operation.
 
+`mcp_credential_create` and `mcp_credential_rotate` use the same approval
+and commit checks. MCP receives metadata and a desktop delivery receipt.
+In **Settings → AI integration**, **Show token** reveals the approved
+token once using the same display and copy controls as a manually issued token.
+Cockpit can hold one approved token awaiting display. Revoking or replacing its
+credential, or closing Cockpit, clears the pending token.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

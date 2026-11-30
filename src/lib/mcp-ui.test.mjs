@@ -17,6 +17,9 @@ test('AI settings compile with labeled access controls, honest native status, an
   assert.match(source, /Copy token/);
   assert.match(source, /Hide token/);
   assert.match(source, /Copy client configuration/);
+  assert.match(source, /Approved token ready/);
+  assert.match(source, /Show token/);
+  assert.match(source, /settings\.revealApproved\(approved\.id\)/);
   assert.match(source, /preferences\.secret\.token/);
   assert.match(source, /settings\.dispose\(\)/);
   assert.doesNotMatch(source, /localStorage|sessionStorage|console\./);

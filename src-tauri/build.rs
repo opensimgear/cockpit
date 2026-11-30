@@ -79,6 +79,7 @@ fn main() {
             "mcp_credential_create",
             "mcp_credential_revoke",
             "mcp_credential_rotate",
+            "mcp_credential_take",
             "profile_activation_window_open",
             "profile_activation_window_update",
             "profile_activation_window_state",

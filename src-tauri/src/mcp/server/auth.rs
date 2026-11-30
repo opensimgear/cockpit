@@ -33,12 +33,13 @@ impl Server {
         let previous_revision = state.store.revision;
         let active_before=!was_error && !state.closed && previous.enabled && state.listener.as_ref().is_some_and(|listener|listener.port==previous.port);
         if let Err(error)=state.store.refresh(){
+            state.approved_token = None;
             if !was_error {for credential in &previous.credentials {self.native_authorization(&credential.id,false);}}
             state.error=Some(error.clone());
-            let status = state.status();
-            self.publish_settings(state, status);
+            self.publish_settings(state);
             return Err(error);
         }
+        state.prune_approved_token();
         let settings=&state.store.settings;
         let active=!state.closed && settings.enabled && state.listener.as_ref().is_some_and(|listener|listener.port==settings.port);
         for credential in &previous.credentials {
@@ -54,8 +55,7 @@ impl Server {
         }
         if was_error {state.error=None;}
         if was_error || previous_revision != state.store.revision || previous != state.store.settings {
-            let status = state.status();
-            self.publish_settings(state, status);
+            self.publish_settings(state);
         }
         Ok(())
     }

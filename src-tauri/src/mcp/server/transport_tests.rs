@@ -285,7 +285,8 @@ fn http_resources_tool_results_and_capacity_remain_bounded_and_authenticated() {
     let params = json!({"name":"mcp_credential_create","arguments":{"name":"Through HTTP","scope":"read","expectedSettingsRevision":2,"operationId":operation}});
     let result = rpc(&endpoint, token, "tools/call", params);
     assert_eq!(result["result"]["structuredContent"]["ok"], true);
-    assert_eq!(server.status()["credentials"].as_array().unwrap().len(), 2);
+    assert_eq!(result["result"]["structuredContent"]["data"]["state"], "awaiting-approval");
+    assert_eq!(server.status()["credentials"].as_array().unwrap().len(), 1);
     let permits = server.calls.clone().try_acquire_many_owned(12).unwrap();
     let busy = rpc(&endpoint, token, "tools/call", json!({"name":"mcp_settings_get","arguments":{}}));
     assert_eq!(busy["result"]["structuredContent"]["error"]["code"], "busy");

@@ -23,6 +23,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "activity-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
+    } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
+        "mcp-credentials".into()
     } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
@@ -40,6 +42,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
             match change {
                 IntegrationChange::Listener { .. } => "MCP listener change",
                 IntegrationChange::Revoke => "MCP credential revocation",
+                IntegrationChange::Create { .. } => "MCP credential creation",
+                IntegrationChange::Rotate => "MCP credential rotation",
             },
         ),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (

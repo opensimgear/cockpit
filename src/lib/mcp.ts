@@ -4,6 +4,7 @@ export type McpCredential = { id: string; name: string; scope: McpScope; created
 export type McpStatus = {
   settingsRevision: number; enabled: boolean; port: number; endpoint: string; running: boolean; error: string | null;
   credentials: McpCredential[]; protocolVersions: string[];
+  approvedTokenId?: string;
   readOnly?: boolean;
 };
 export type McpSecret = { credential: McpCredential; token: string };
@@ -34,6 +35,7 @@ export function parseMcpStatus(value: unknown): McpStatus {
     || new Set(value.credentials.map(item => item.id)).size !== value.credentials.length
     || !Array.isArray(value.protocolVersions) || value.protocolVersions.length > 16 || !value.protocolVersions.every(item => text(item, 80))
     || value.readOnly !== undefined && typeof value.readOnly !== 'boolean'
+    || value.approvedTokenId !== undefined && !text(value.approvedTokenId, 128)
     || value.running && !value.enabled) throw new Error('Cockpit returned invalid MCP settings. Refresh to read the current server state.');
   // Select public fields explicitly; secret-bearing responses never enter status.
   return {
@@ -41,6 +43,7 @@ export function parseMcpStatus(value: unknown): McpStatus {
     credentials: value.credentials.map(item => ({ id: item.id, name: item.name, scope: item.scope, createdAt: item.createdAt })),
     protocolVersions: [...value.protocolVersions] as string[],
     readOnly: value.readOnly === true,
+    ...(value.approvedTokenId === undefined ? {} : { approvedTokenId: value.approvedTokenId as string }),
   };
 }
 
@@ -185,6 +188,26 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     } finally { publish({ busy: '' }); }
   }
 
+  async function revealApproved(id: string) {
+    if (!writable() || state.secret || state.status?.approvedTokenId !== id
+      || !state.status.credentials.some(item => item.id === id)) return;
+    epoch++;
+    publish({ busy: `take:${id}`, error: '', message: '' });
+    try {
+      const result = await send('mcp_credential_take', { id });
+      if (!object(result) || !credential(result.credential) || result.credential.id !== id
+        || !text(result.token, 1024) || /\s/.test(result.token) || result.token.length < 32)
+        throw new Error('Cockpit did not return the approved credential token. Refresh the credential list.');
+      const status = readStatus(result.status);
+      const approved = status.credentials.find(item => item.id === id);
+      if (!approved || approved.name !== result.credential.name || approved.scope !== result.credential.scope || status.approvedTokenId === id)
+        throw new Error('The approved credential is no longer available. Refresh the credential list.');
+      publish({ status, statusCurrent: true, secret: { credential: { ...result.credential }, token: result.token }, message: 'Save this approved token in your MCP client. It is shown only once.' });
+    } catch (error) {
+      publish({ statusCurrent: false, error: `${failed(error)} Refresh to check whether the approved token is still available.` });
+    } finally { publish({ busy: '' }); }
+  }
+
   function hideSecret() {
     publish({ secret: null, message: 'Token hidden. Create a replacement if you did not save it.' });
   }
@@ -203,7 +226,7 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     finally { publish({ busy: '' }); }
   }
 
-  return { get state() { return state; }, load, invalidate, setObservationReady, update, create, revoke, rotate, hideSecret, copy,
+  return { get state() { return state; }, load, invalidate, setObservationReady, update, create, revoke, rotate, revealApproved, hideSecret, copy,
     dispose() { disposed = true; epoch++; state = { ...state, secret: null }; },
   };
 }

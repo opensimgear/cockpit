@@ -94,6 +94,12 @@
     {/if}
     {#if preferences.status?.credentials.length}
       <div class="credential-list" aria-label="MCP credentials">
+        {#if preferences.status.approvedTokenId}
+          {@const approved = preferences.status.credentials.find(item => item.id === preferences.status?.approvedTokenId)}
+          {#if approved}
+            <div class="preference-row"><div><strong>Approved token ready</strong><p>A desktop approval has a one-time token available for {approved.name}.</p></div><button class="secondary-button" aria-label={`Show token for ${approved.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.revealApproved(approved.id); }}><Icon name="lock" size={14} />Show token</button></div>
+          {/if}
+        {/if}
         {#each preferences.status.credentials as credential (credential.id)}
           <div class="preference-row credential-row"><div><strong>{credential.name}</strong><p>{credential.scope === 'read' ? 'Read only' : 'Configure'} · Created {formatDate(credential.createdAt)}</p><p class="credential-id">ID: {credential.id}</p></div><div class="credential-actions"><button class="secondary-button" aria-label={`Replace token for ${credential.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.rotate(credential.id); }}><Icon name="refresh" size={14} />{preferences.busy === `rotate:${credential.id}` ? 'Replacing…' : 'Replace token'}</button><button class="secondary-button" aria-label={`Revoke token for ${credential.name}`} disabled={unavailable} onclick={() => { void settings.revoke(credential.id); }}><Icon name="close" size={14} />{preferences.busy === `revoke:${credential.id}` ? 'Revoking…' : 'Revoke'}</button></div></div>
         {/each}

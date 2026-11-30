@@ -43,6 +43,14 @@ pub(super) fn show(
             "Approve MCP credential revocation?", "Revoke credential", "Keep credential", "MCP credential", "Settings revision",
             "Revoking this credential ends its access and retires work waiting for its approval.",
         ),
+        ApprovalAction::Integration(IntegrationAction::Create) => (
+            "Approve creating an MCP credential?", "Create credential", "Keep settings", "New MCP credential", "Settings revision",
+            "This grants the named client the displayed access. Open Settings → AI integration to show the new token.",
+        ),
+        ApprovalAction::Integration(IntegrationAction::Rotate) => (
+            "Approve replacing an MCP token?", "Replace token", "Keep token", "MCP credential", "Settings revision",
+            "This ends access for the current token. Open Settings → AI integration to show the replacement.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",

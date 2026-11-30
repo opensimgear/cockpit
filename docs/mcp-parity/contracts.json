@@ -453,6 +453,32 @@
     ]
   },
   {
+    "workflow": "MCP client credential issue/rotate/revoke",
+    "tools": ["mcp_credential_create", "mcp_credential_rotate", "mcp_credential_revoke", "operation_status"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/integration_approval_tests.rs",
+        "anchor": "approved_issuance_hands_tokens_only_to_the_desktop_once"
+      },
+      {
+        "path": "src/lib/mcp.test.mjs",
+        "anchor": "approved token status exposes only its credential ID and can be taken once"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src-tauri/src/mcp/server/mod.rs",
+        "kind": "native",
+        "anchor": "mcp_credential_take"
+      },
+      {
+        "path": "src/lib/McpSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void settings.revealApproved(approved.id); }}"
+      }
+    ]
+  },
+  {
     "workflow": "Create, rename and duplicate profile",
     "tools": [
       "profile_duplicate"

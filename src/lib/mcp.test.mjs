@@ -58,6 +58,10 @@ function host(initial = status()) {
   const send=async(command,args)=>{
     calls.push(plain({command,...(args?{args}:{})}));
     if(command==='mcp_settings_get')return plain(current);
+    if(command==='mcp_credential_take'){
+      const approved=current.credentials.find(item=>item.id===args.id);assert.ok(approved);assert.equal(current.approvedTokenId,args.id);
+      delete current.approvedTokenId;current.settingsRevision++;return {credential:plain(approved),token,status:plain(current)};
+    }
     const expected=command==='mcp_settings_update'?args.settings.expectedSettingsRevision:args.expectedSettingsRevision;
     assert.equal(expected,current.settingsRevision);
     if(command==='mcp_settings_update'){
@@ -87,6 +91,20 @@ test('public status validates local endpoint and selects only nonsecret fields',
   for (const invalid of [null, [], status({ endpoint: 'http://192.168.1.2:54438/mcp' }), status({ endpoint: 'http://127.0.0.1:54439/mcp' }), status({ enabled: false, running: true }), status({ credentials: [credential(), credential()] }), status({ credentials: [credential('bad', 'admin')] }), status({ credentials: [{ ...credential(), createdAt: 'today' }] }), status({ port: 1023 }), status({ error: {} }), status({ protocolVersions: [null] })]) assert.throws(() => parseMcpStatus(invalid), /invalid MCP settings/);
   assert.equal(mcpPortError(1024), ''); assert.equal(mcpPortError(65535), '');
   for (const value of [0, -1, 65536, 54438.5, NaN, undefined]) assert.match(mcpPortError(value), /1024 to 65535/);
+});
+
+test('approved token status exposes only its credential ID and can be taken once', async () => {
+  const h=host(status({credentials:[credential()],approvedTokenId:'client-a'})),settings=createMcpSettings(h.send,true);
+  await settings.load();
+  assert.equal(settings.state.status.approvedTokenId,'client-a');
+  assert.doesNotMatch(JSON.stringify(settings.state.status),new RegExp(token));
+  await settings.revealApproved('other-id');assert.equal(h.calls.length,1);
+  await settings.revealApproved('client-a');
+  assert.deepEqual(h.calls.at(-1),{command:'mcp_credential_take',args:{id:'client-a'}});
+  assert.equal(settings.state.secret.token,token);assert.equal(settings.state.status.approvedTokenId,undefined);
+  assert.doesNotMatch(JSON.stringify(settings.state.status),new RegExp(token));
+  await settings.revealApproved('client-a');assert.equal(h.calls.filter(call=>call.command==='mcp_credential_take').length,1);
+  settings.hideSecret();assert.equal(settings.state.secret,null);
 });
 
 test('client configuration is loopback HTTP JSON with a placeholder until explicitly given a new token', () => {

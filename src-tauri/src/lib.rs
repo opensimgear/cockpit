@@ -434,6 +434,7 @@ pub fn run() {
             mcp::mcp_credential_create,
             mcp::mcp_credential_revoke,
             mcp::mcp_credential_rotate,
+            mcp::mcp_credential_take,
             profile_activation_window::profile_activation_window_open,
             profile_activation_window::profile_activation_window_update,
             profile_activation_window::profile_activation_window_state,

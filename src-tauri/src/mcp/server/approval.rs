@@ -143,6 +143,12 @@ impl Server {
                 IntegrationChange::Revoke => self.revoke_credential_approved(
                     target, revision, &principal, expires,
                 ),
+                IntegrationChange::Create { name, scope } => self.create_credential_approved(
+                    name, scope, revision, &principal, expires,
+                ),
+                IntegrationChange::Rotate => self.rotate_credential_approved(
+                    target, revision, &principal, expires,
+                ),
             },
         );
     }
