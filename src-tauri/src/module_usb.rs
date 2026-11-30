@@ -23,6 +23,9 @@ mod input_binding;
 mod metadata_binding;
 mod metadata_control;
 mod recovery;
+mod configuration_approval;
+pub(crate) use configuration_approval::UsbConfigurationApproval;
+pub(crate) const USB_CONFIGURATION_OUTCOME_UNCERTAIN: &str = "The USB configuration command outcome is uncertain. Read the current draft and applied settings before making another change.";
 pub(crate) use crate::transport::notifications::recovery::RecoverySource;
 const STALE: &str =
     "The USB module route changed; refresh the device and establish a fresh session.";
@@ -162,12 +165,14 @@ impl Default for Timing {
     }
 }
 struct Writer {
+    claim: uuid::Uuid,
     client: String,
     owner: u32,
     route: UsbRouteToken,
     revision:u32,
 }
 struct Worker {
+    instance: uuid::Uuid,
     factory: Box<dyn Factory>,
     console: Option<StreamConsole>,
     inputs:Arc<input_binding::Inputs>,
@@ -189,6 +194,7 @@ struct Worker {
 impl Worker {
     fn new(factory: Box<dyn Factory>, timing: Timing, cancel: Arc<AtomicBool>) -> Self {
         Self {
+            instance: uuid::Uuid::new_v4(),
             factory,
             timing,
             cancel,
@@ -243,6 +249,9 @@ impl Worker {
         }
     }
     fn config_command(&mut self, child: &str) -> Result<Value, String> {
+        self.config_command_admitted(child, None)
+    }
+    fn config_command_admitted(&mut self, child: &str, admit: Option<&dyn Fn() -> Result<(), String>>) -> Result<Value, String> {
         self.metadata_updates()?;
         let read=matches!(child, "get"|"get_active");
         let claiming=child.starts_with("claim ");
@@ -250,6 +259,7 @@ impl Worker {
             Some(self.writer.as_ref().ok_or("Start a fresh USB setup claim before changing configuration.")?.revision)
         };
         let command=match expected{Some(revision)=>format!("config if_revision {revision} {child}"),None=>format!("config {child}")};
+        if let Some(admit) = admit { admit()?; }
         let Reply::Config { error, snapshot } =
             self.exchange(&command, ReplyKind::Config)?
         else {
@@ -506,6 +516,7 @@ impl Worker {
             return Err("The USB module did not grant the writer claim.".into());
         }
         self.writer = Some(Writer {
+            claim: uuid::Uuid::new_v4(),
             client: client.into(),
             owner,
             route: route.clone(),
@@ -987,6 +998,8 @@ impl Worker {
 
 enum Message {
     Request(UsbRequest, mpsc::Sender<Result<UsbSnapshot, String>>),
+    PrepareConfiguration(String, UsbRouteToken, String, bool, mpsc::Sender<Result<UsbConfigurationApproval, String>>),
+    ApplyConfiguration(UsbConfigurationApproval, Arc<dyn Fn() -> Result<(), String> + Send + Sync>, mpsc::Sender<Result<UsbSnapshot, String>>),
     Shutdown,
 }
 pub(crate) struct ModuleUsbService {
@@ -1037,6 +1050,18 @@ impl ModuleUsbService {
                         Ok(false)=>{},
                     }
                     match receiver.try_recv() {
+                        Ok(Message::PrepareConfiguration(key, route, requester, reset, reply)) => {
+                            let result = module.prepare_configuration(key, route, requester, reset);
+                            module.snapshot.error = result.as_ref().err().cloned();
+                            publish(&module);
+                            let _ = reply.send(result);
+                        }
+                        Ok(Message::ApplyConfiguration(plan, admit, reply)) => {
+                            let result = module.apply_configuration(&plan, admit);
+                            module.snapshot.error = result.as_ref().err().cloned();
+                            publish(&module);
+                            let _ = reply.send(result.map(|_| module.snapshot.clone()));
+                        }
                         Ok(Message::Request(request, reply)) => {
                             let mut result = module.handle(request);
                             module.snapshot.error = result.as_ref().err().cloned();
@@ -1050,8 +1075,12 @@ impl ModuleUsbService {
                 }
                 module.close();
                 publish(&module);
-                while let Ok(Message::Request(_, reply)) = receiver.try_recv() {
-                    let _ = reply.send(Err(CLOSED.into()));
+                while let Ok(message) = receiver.try_recv() {
+                    match message {
+                        Message::Request(_, reply) | Message::ApplyConfiguration(_, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
+                        Message::PrepareConfiguration(_, _, _, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
+                        Message::Shutdown => {}
+                    }
                 }
             });
         let worker = match worker {
@@ -1155,4 +1184,4 @@ impl Drop for ModuleUsbService {
 
 #[cfg(test)]
 #[path = "module_usb_tests.rs"]
-mod tests;
+pub(crate) mod tests;

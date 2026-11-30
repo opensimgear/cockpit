@@ -246,7 +246,7 @@ impl ServerHandler for Handler {
                     false,
                 );
             }
-            if let Some(action) = mcp_tools::ApprovalAction::from_tool(&name) {
+            if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &args) {
                 return bounded(worker_server.request_approval(worker_principal, action, args));
             }
             bounded(tools.call(&name, args, &format!("mcp-{}", worker_principal.id)))

@@ -23,6 +23,7 @@ mod companion_revocation;
 mod companion_listener_approval;
 mod companion_assignment_approval;
 mod hid_recording_approval;
+mod usb_configuration_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1157,6 +1158,11 @@ impl GatewayManager {
             && (passive_profile_reads || native_authorization.is_some())
         {
             return self.error("MCP HID recording discard requires desktop approval.", None);
+        }
+        if matches!(command, "module_usb_config_reset" | "module_usb_config_discard")
+            && (passive_profile_reads || native_authorization.is_some())
+        {
+            return self.error("MCP USB configuration reset and discard require desktop approval.", None);
         }
         if command == "can_input_inspect" {
             let result = (|| -> Result<Value, String> {

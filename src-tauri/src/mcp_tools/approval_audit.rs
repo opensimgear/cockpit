@@ -37,6 +37,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-publications".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
+    } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
+        "usb-module-configuration".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -91,6 +93,10 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::HidRecordingDiscard(_) => (
             ApprovalAction::HidRecordingDiscard, "devices", "HID recording discard",
         ),
+        TargetEvidence::UsbConfiguration { plan, .. } => (
+            ApprovalAction::UsbConfiguration { reset: plan.reset() }, "devices",
+            if plan.reset() { "USB configuration draft reset" } else { "USB configuration draft discard" },
+        ),
     };
     let (kind, level, outcome) = match stage {
         Stage::Proposed => ("proposed", "info", "requested desktop approval"),
@@ -121,6 +127,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let revision_label = match action {
         ApprovalAction::RetiredOutputAcknowledge => "Owner generation",
         ApprovalAction::HidRecordingDiscard => "Archived entries",
+        ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         _ => "Target revision",
     };
     event.detail = format!(

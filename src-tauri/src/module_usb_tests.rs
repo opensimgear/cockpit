@@ -5,6 +5,8 @@ mod stream_io;
 mod stream_worker;
 #[path="module_usb/metadata_worker_tests.rs"]
 mod metadata_worker;
+#[path="module_usb/configuration_approval_tests.rs"]
+mod configuration_approval;
 #[path = "module_usb/recovery_wait_tests.rs"]
 mod recovery_wait;
 #[path = "module_usb/recovery_topology_tests.rs"]
@@ -516,6 +518,15 @@ fn setup() -> (ModuleUsbService, Arc<Mutex<Device>>) {
         ModuleUsbService::with_factory(Box::new(FakeFactory(d.clone())), timing()),
         d,
     )
+}
+/// Real worker fixture reused by Fleet capability tests; source state stays private.
+pub(crate) fn configuration_approval_fixture() -> (Arc<ModuleUsbService>, UsbRouteToken, Arc<dyn Fn() -> usize + Send + Sync>) {
+    let (service, device) = setup();
+    let route = connect(&service).route.unwrap();
+    claim(&service, &route);
+    let writes = Arc::new(move || device.lock().unwrap().writes.iter()
+        .filter(|command| command.starts_with("config reset ") || command.starts_with("config discard ")).count());
+    (Arc::new(service), route, writes)
 }
 fn connect(service: &ModuleUsbService) -> UsbSnapshot {
     service

@@ -30,9 +30,18 @@ pub(crate) enum ApprovalAction {
     Backup(BackupAction),
     StorageRestart,
     HidRecordingDiscard,
+    UsbConfiguration { reset: bool },
 }
 
 impl ApprovalAction {
+    pub(crate) fn for_call(name: &str, args: &Value) -> Option<Self> {
+        match (name, args["action"].as_str()) {
+            ("usb_module_config_change", Some("reset")) => Some(Self::UsbConfiguration { reset: true }),
+            ("usb_module_config_change", Some("discard")) => Some(Self::UsbConfiguration { reset: false }),
+            _ => Self::from_tool(name),
+        }
+    }
+
     pub(crate) fn from_tool(name: &str) -> Option<Self> {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
@@ -92,6 +101,7 @@ impl ApprovalAction {
             Self::Backup(BackupAction::Restore) => "storage_restore",
             Self::StorageRestart => "storage_restart",
             Self::HidRecordingDiscard => "controller_hid_record_discard",
+            Self::UsbConfiguration { .. } => "usb_module_config_change",
         }
     }
 }
@@ -115,6 +125,10 @@ pub(super) enum TargetEvidence {
     Backup { action: BackupAction, epoch: String },
     StorageRestart(crate::persistence::backup::RestartApproval),
     HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
+    UsbConfiguration {
+        plan: Arc<crate::module_usb::UsbConfigurationApproval>,
+        owner: Option<crate::profile_session::RunOwner>,
+    },
 }
 
 pub(crate) struct ApprovalPrompt {
@@ -168,6 +182,9 @@ impl Tools {
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
             return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
         }
+        if let ApprovalAction::UsbConfiguration { reset } = action {
+            return self.prepare_usb_configuration_approval(manager, authorization, reset, args, client, operation);
+        }
         if matches!(action, ApprovalAction::StorageRestart) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -220,7 +237,8 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune =>
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune
+            | ApprovalAction::UsbConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {

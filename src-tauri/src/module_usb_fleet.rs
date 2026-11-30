@@ -15,6 +15,7 @@ use std::sync::{
 #[path="module_usb_fleet/input_observations.rs"]
 mod input_observations;
 mod inventory_observation;
+mod configuration_approval;
 #[path="module_usb_fleet/metadata_observations.rs"]
 pub(crate) mod metadata_observations;
 #[cfg(test)]
@@ -28,6 +29,8 @@ const MAX_PRESENT: usize = 32;
 const MAX_RETAINED: usize = 128;
 const MAX_REPLY_BYTES: usize = 110_000;
 trait Endpoint: Send + Sync {
+    fn prepare_configuration_approval(&self, _key: &str, _route: UsbRouteToken, _requester: &str, _reset: bool) -> Result<module_usb::UsbConfigurationApproval, String> { Err("Native USB configuration approvals are unavailable.".into()) }
+    fn apply_configuration_approval(&self, _plan: &module_usb::UsbConfigurationApproval, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<UsbSnapshot, String> { Err("Native USB configuration approvals are unavailable.".into()) }
     fn metadata_snapshot(&self)->UsbSnapshot{self.snapshot()}
     fn input_capture(&self)->Option<Arc<module_usb::stream::Capture>>{None}
     fn watch_inputs(&self,_wake:Arc<osg_streams::NativeWake>){}
@@ -38,6 +41,8 @@ trait Endpoint: Send + Sync {
     fn shutdown(&self);
 }
 impl Endpoint for ModuleUsbService {
+    fn prepare_configuration_approval(&self, key: &str, route: UsbRouteToken, requester: &str, reset: bool) -> Result<module_usb::UsbConfigurationApproval, String> { self.prepare_configuration_approval(key, route, requester, reset) }
+    fn apply_configuration_approval(&self, plan: &module_usb::UsbConfigurationApproval, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<UsbSnapshot, String> { self.apply_configuration_approval(plan, admit) }
     fn metadata_snapshot(&self)->UsbSnapshot{self.metadata_snapshot()}
     fn input_capture(&self)->Option<Arc<module_usb::stream::Capture>>{self.input_capture()}
     fn watch_inputs(&self,wake:Arc<osg_streams::NativeWake>){self.watch_inputs(wake)}
@@ -95,7 +100,7 @@ pub(crate) struct Fleet {
     cached_topology: Option<SerialPorts>,
     native: bool,
     create: Create,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     discovery: Mutex<()>,
     closed: AtomicBool,
     endpoint_activity: Arc<crate::output_leases::LeaseActivity>,
@@ -187,11 +192,11 @@ impl Fleet {
             cached_topology: None,
             native,
             create,
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 slots: BTreeMap::new(),
                 diagnostic: None,
                 selected: BTreeMap::new(),
-            }),
+            })),
             closed: AtomicBool::new(false),
             endpoint_activity:Arc::default(),
             discovery: Mutex::new(()),

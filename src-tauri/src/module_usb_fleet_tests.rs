@@ -1,6 +1,8 @@
 use super::*;
 #[path = "module_usb_fleet/reconciliation_tests.rs"]
 mod reconciliation;
+#[path = "module_usb_fleet/configuration_approval_tests.rs"]
+mod configuration_approval;
 #[test]
 fn fleet_cached_endpoint_activity_outlives_disconnected_or_replaced_slot_workers() {
     let (fleet, _, _) = fixture(vec![], false);

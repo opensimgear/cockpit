@@ -50,6 +50,7 @@ mod integration_removal;
 mod retired_recovery_approval;
 mod companion_approvals;
 mod hid_recording_approval;
+mod usb_configuration_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -139,7 +140,7 @@ impl Tools {
             Ok(effect) => effect,
             Err(error) => return error,
         };
-        if ApprovalAction::from_tool(name).is_some_and(|action| !action.is_conditional()) {
+        if ApprovalAction::for_call(name, &args).is_some_and(|action| !action.is_conditional()) {
             return failure("approval_required", "This operation requires a trusted desktop decision.", false);
         }
         if name == "operation_cancel" {
@@ -183,6 +184,11 @@ impl Tools {
         }
         if name == "companion_listener_save" {
             host_settings::validate_listener_arguments(args)?;
+        }
+        if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::UsbConfiguration { .. }))
+            && args.get("config").is_some()
+        {
+            return Err(failure("invalid_arguments", "Only apply or apply_save accepts a module config.", false));
         }
         effects::policy(name).map(|policy| policy.resolve(args)).ok_or_else(|| {
             failure("policy_unavailable", "The tool has no native effect policy.", false)
@@ -672,8 +678,9 @@ impl Tools {
                     "release" => "module_usb_release",
                     "apply" | "apply_save" => "module_usb_config_apply",
                     "save" => "module_usb_config_save",
-                    "discard" => "module_usb_config_discard",
-                    "reset" => "module_usb_config_reset",
+                    "discard" | "reset" => return Err(failure(
+                        "approval_required", "USB configuration reset and discard require a trusted desktop decision.", false,
+                    )),
                     _ => unreachable!(),
                 };
                 let mut fields = selected(&["key", "route", "config"]);
@@ -925,7 +932,9 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
 }
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
-    let code = if lower.contains("authorization") {
+    let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN) {
+        "outcome_uncertain"
+    } else if lower.contains("authorization") {
         "access_denied"
     } else if lower.contains("companion panel references") {
         "resource_changed"

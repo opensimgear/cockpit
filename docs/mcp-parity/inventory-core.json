@@ -335,7 +335,7 @@
     "native": "module_usb_list/status/connect/disconnect/config_read/claim/release/config_apply/config_save/config_discard/config_reset",
     "mcp": "usb_modules_list; usb_module_inspect; usb_module_session; usb_module_config_read; device_config_prepare transport usb; usb_module_config_change",
     "input": "Observed key/port; exact current route; complete RuntimeConfig; action/expectedActiveOwner", "output": "USB identity/admissibility, route, configuration baseline/diff and explicit action readback",
-    "effect": "Explicit connect/config ownership; RAM Apply and durable save remain separate", "guard": "Verified endpoint identity, current boot/route/config generation, client claim and profile ownership",
+    "effect": "Explicit connect/config ownership; RAM Apply and durable save remain separate", "guard": "Verified endpoint identity, current boot/route/config generation, client claim and profile ownership; reset/discard require desktop approval for the exact observed draft",
     "lifecycle": "Reconnect/reboot needs fresh route; release claim when editing ends",
     "scenario": "Inspect exact USB fixture, connect, read/prepare, claim/apply_save/release; reject stale route and competing owner."
   },

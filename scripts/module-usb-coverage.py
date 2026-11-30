@@ -51,7 +51,10 @@ MODULE_TEST_SOURCES = {
                                   "games/context/validation_tests"],
     "profile_session/game_publication": ["profile_session/game_publication_tests"],
 }
-MODULES.extend(["system_inventory", "system_inventory_associations"])
+MODULES.extend(["system_inventory", "system_inventory_associations",
+                "module_usb/configuration_approval", "module_usb_fleet/configuration_approval"])
+MODULE_TEST_SOURCES["module_usb/configuration_approval"] = ["module_usb/configuration_approval_tests"]
+MODULE_TEST_SOURCES["module_usb_fleet/configuration_approval"] = ["module_usb_fleet_tests"]
 TEST_FILTERS.append("system_inventory")
 
 

@@ -107,6 +107,14 @@ pub(super) fn show(
             "Approve discarding the HID recording?", "Discard recording", "Keep recording", "HID interface", "Archived entries",
             "Cockpit will release this sealed recording. It will no longer be available to export.",
         ),
+        ApprovalAction::UsbConfiguration { reset: true } => (
+            "Approve loading USB module defaults?", "Load defaults", "Keep draft", "USB module", "Configuration generation",
+            "Cockpit will replace the current module draft with build defaults. Apply and save are separate actions.",
+        ),
+        ApprovalAction::UsbConfiguration { reset: false } => (
+            "Approve discarding the USB module draft?", "Discard draft", "Keep draft", "USB module", "Configuration generation",
+            "Cockpit will discard the draft on this module and restore the applied settings in its place.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
@@ -118,7 +126,7 @@ pub(super) fn show(
         bounded_display(name, 180)
     } else if matches!(action, ApprovalAction::CompanionPairing | ApprovalAction::CompanionRevocation) {
         name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
-    } else if matches!(action, ApprovalAction::CompanionListener) || action.is_companion_assignment() {
+    } else if matches!(action, ApprovalAction::CompanionListener | ApprovalAction::UsbConfiguration { .. }) || action.is_companion_assignment() {
         name.lines().take(6).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)
@@ -126,7 +134,11 @@ pub(super) fn show(
     let message = format!(
         "An MCP client is requesting approval.\n\n{target}: {}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {}\n\n{consequence}",
         summary,
-        bounded_display(id, if matches!(action, ApprovalAction::HidRecordingDiscard) { 128 } else { 120 }),
+        bounded_display(id, match action {
+            ApprovalAction::HidRecordingDiscard => 128,
+            ApprovalAction::UsbConfiguration { .. } => 256,
+            _ => 120,
+        }),
         bounded_display(requester, 80),
     );
 

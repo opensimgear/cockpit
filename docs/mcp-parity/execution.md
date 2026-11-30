@@ -250,6 +250,16 @@ and the sealed recording before discarding it. A replacement recording on
 the same generation requires a new approval. Cancellation preserves the
 recording for export.
 
+### External USB configuration drafts
+
+The `reset` and `discard` actions of `usb_module_config_change` request
+desktop approval for the current device draft. Provide the observed USB route
+and active profile owner. The USB worker checks the exact route, claim, active
+configuration and draft before writing. Use the original operation ID to poll
+or cancel. Reset loads build defaults into the draft. Apply and save are
+separate native commands. If the module drops the reply, read the current
+draft to reconcile the uncertain result.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

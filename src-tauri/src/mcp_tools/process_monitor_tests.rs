@@ -171,6 +171,7 @@ fn native_error_text_maps_to_stable_mcp_failure_codes() {
         ("operation cancelled", "cancelled"),
         ("game not found", "not_found"),
         ("native rejected the request", "native_rejected"),
+        (crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN, "outcome_uncertain"),
     ] {
         let result = native_result(json!({"ok":false,"error":message}), Some("games"))
             .expect_err("native error should be translated");
@@ -327,5 +328,13 @@ fn gateway_and_usb_setup_tasks_validate_config_and_keep_owner_guards_separate() 
         client,
     );
     assert_eq!(invalid_usb_claim["error"]["code"], "invalid_arguments");
+    for action in ["discard", "reset"] {
+        let result = tools.call(
+            "usb_module_config_change",
+            json!({"key":"usb-module-1","route":route,"action":action,"expectedActiveOwner":null,"operationId":operation()}),
+            client,
+        );
+        assert_eq!(result["error"]["code"], "approval_required", "{action}: {result}");
+    }
     assert_eq!(backend.guarded_requests.lock().unwrap().len(), 13);
 }
