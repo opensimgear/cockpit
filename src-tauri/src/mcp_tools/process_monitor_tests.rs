@@ -47,6 +47,26 @@ fn operation() -> String {
 }
 
 #[test]
+fn retired_output_acknowledgement_requires_trusted_mcp_approval() {
+    let (tools, backend) = tools();
+    let request = json!({
+        "operationId": operation(),
+        "reference":{
+            "id":{"kind":"manual"},
+            "owner":{"session":operation(),"generation":"12"},
+            "recordHash":format!("sha256:{}", "a".repeat(64))
+        }
+    });
+    let result = tools.call("profile_retired_recovery_acknowledge", request.clone(), "recovery-client");
+    assert_eq!(result["error"]["code"], "approval_required", "{result}");
+    let mut forged = request;
+    forged["confirmed"] = json!(true);
+    let result = tools.call("profile_retired_recovery_acknowledge", forged, "recovery-client");
+    assert_eq!(result["error"]["code"], "invalid_arguments", "{result}");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn process_monitor_tasks_validate_and_forward_only_the_typed_game_identity() {
     let (tools, backend) = tools();
     let client = "authenticated-monitor-client";

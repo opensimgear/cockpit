@@ -24,7 +24,7 @@ pub(crate) enum JournalId {
     Manual,
     Companion { file: String },
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct JournalRef {
     pub id: JournalId,
@@ -519,6 +519,33 @@ impl Recovery {
         }
     }
     pub(crate) fn acknowledge(&self, reference: &JournalRef) -> Result<(), String> {
+        self.acknowledge_admitted(reference, || Ok(()))
+    }
+    pub(crate) fn preview_acknowledgement(
+        &self,
+        reference: &JournalRef,
+    ) -> Result<Option<OutputStatus>, String> {
+        if !self.ops.output_qualified() {
+            return Err(QUALIFICATION.into());
+        }
+        let Some(record) = output_journal::inspect(&self.path(&reference.id)?)? else {
+            return Ok(None);
+        };
+        Self::matches(reference, &record)?;
+        if !matches!(record.phase, Phase::Intent | Phase::Releasing) {
+            return Ok(None);
+        }
+        Ok(Some(OutputStatus {
+            reference: reference.clone(),
+            phase: record.phase,
+            slots: record.bindings.iter().map(|binding| binding.slot).collect(),
+        }))
+    }
+    pub(crate) fn acknowledge_admitted(
+        &self,
+        reference: &JournalRef,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         let _operation = self.operation.lock().unwrap_or_else(|p| p.into_inner());
         if !self.ops.output_qualified() {
             return Err(QUALIFICATION.into());
@@ -528,7 +555,7 @@ impl Recovery {
             .record()
             .ok_or("The retained ownership journal disappeared.")?;
         Self::matches(reference, record)?;
-        let result = store.acknowledge(&reference.owner);
+        let result = store.acknowledge_admitted(&reference.owner, admit);
         publish(&self.observation);
         result
     }
@@ -569,3 +596,10 @@ impl Recovery {
 #[cfg(test)]
 #[path = "profile_retired_recovery_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn mcp_test_recovery_with_retired_output(
+    root: PathBuf,
+) -> (Recovery, JournalRef) {
+    tests::mcp_test_recovery_with_retired_output(root)
+}

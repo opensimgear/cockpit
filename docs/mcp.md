@@ -375,8 +375,9 @@ For retained cleanup, pass the exact inspected `reference` to
 `profile_retired_recovery_recover`,
 `profile_retired_recovery_acknowledge` or
 `profile_retired_recovery_provision_recover`. Provisioning cancellation
-uses the observed `jobId`. Only acknowledge uncertain ownership after
-explicit confirmation.
+uses the observed `jobId`. Acknowledging uncertain output waits for an
+explicit desktop decision and sends no device output. Use the original
+`operationId` to poll or cancel a pending request.
 
 For Device Visibility, use `controller_visibility_inspect` for a fresh
 native inspection and `controller_visibility_processes` for a bounded list

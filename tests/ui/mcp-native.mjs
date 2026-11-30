@@ -74,6 +74,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   let page = await nativePage();
   const credentials = [], clients = [], profiles = new Set(), evidence = { client: '@modelcontextprotocol/sdk 1.32.1', hardwareValidation: 'Software acceptance; no physical-device qualification' };
   const artifacts = resolve('.research/mcp-native', String(Date.now())); await mkdir(artifacts, { recursive: true });
+  const recoveryApprovalOnly = process.env.OSG_MCP_RETIRED_RECOVERY_APPROVAL_ONLY === '1';
   let settings, writer, endpoint, initialCompanionState, initialCompanionCa, fixtureGameId;
   try {
     if(process.env.OSG_MCP_EXPECT_NO_COMPANIONS){
@@ -85,7 +86,7 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
-    if (process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+    if (recoveryApprovalOnly || process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
       assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
       const storage = await page.invoke('persistence_status');
       assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
@@ -112,6 +113,27 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     assert.ok(writeTools.some(tool => tool.name === 'controller_update'));
     assert.ok(!readTools.some(tool => tool.name === 'controller_update'));
     evidence.tools = { write: writeTools.length, read: readTools.length };
+    if (recoveryApprovalOnly) {
+      const name = 'profile_retired_recovery_acknowledge';
+      const before = await ok(reader, 'profile_retired_recovery_status');
+      assert.deepEqual(before.outputs, []);
+      assert.equal(effect(name)?.default, 'destructive');
+      assert.ok(!readTools.some(tool => tool.name === name));
+      assert.match(writeTools.find(tool => tool.name === name).description, /Request desktop approval/);
+      const args = mutation({reference: {
+        id: {kind: 'manual'}, owner: {session: randomUUID(), generation: '1'}, recordHash: 'sha256:' + '0'.repeat(64),
+      }});
+      const missing = await call(writer, name, args);
+      assert.equal(missing.ok, false);
+      if (before.outputQualified) assert.ok(['revision_conflict', 'ownership_conflict'].includes(missing.error.code));
+      const forged = await call(writer, name, {...args, confirmed: true});
+      assert.equal(forged.error.code, 'invalid_arguments');
+      assert.deepEqual(await ok(reader, 'profile_retired_recovery_status'), before);
+      evidence.retiredRecoveryApproval = {missingReferenceRejected: true, callerConfirmationRejected: true};
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     const integration=await ok(writer,'mcp_settings_get');assert.ok(Number.isSafeInteger(integration.settingsRevision));assert.doesNotMatch(JSON.stringify(integration),/osg_mcp_/);
     const accessApproval = process.env.OSG_MCP_ACCESS_APPROVAL_ONLY;
     const accessCases = {

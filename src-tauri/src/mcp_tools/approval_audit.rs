@@ -23,6 +23,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "activity-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::ActivityRetention { .. }) {
         "activity-retention".into()
+    } else if matches!(proposal.evidence, TargetEvidence::RetiredOutput { .. }) {
+        "retained-output".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -34,6 +36,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     };
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
+        TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
         TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
@@ -80,8 +83,13 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Some(target), Some(label.into()),
     );
     event.source = "mcp".into();
+    let revision_label = if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
+        "Owner generation"
+    } else {
+        "Target revision"
+    };
     event.detail = format!(
-        "Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}\nTarget revision {}",
+        "Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}\n{revision_label} {}",
         action.tool(), proposal.revision,
     );
     Some(event)

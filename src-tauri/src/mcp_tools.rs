@@ -46,6 +46,7 @@ mod durable_approval;
 mod integration_approval;
 #[path = "mcp_tools/integration_removal.rs"]
 mod integration_removal;
+mod retired_recovery_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -526,7 +527,7 @@ impl Tools {
             "profile_input_learn_start" => forward(name, &["resourceId","generation","capabilityRevision"], Some("profileLearning")),
             "profile_input_learn_status" | "profile_input_learn_cancel" => forward(name, &["learnId"], Some("profileLearning")),
             "profile_retired_recovery_status" => forward(name, &[], Some("retiredRecovery")),
-            "profile_retired_recovery_recover" | "profile_retired_recovery_acknowledge" | "profile_retired_recovery_provision_recover" =>
+            "profile_retired_recovery_recover" | "profile_retired_recovery_provision_recover" =>
                 forward(name, &["reference"], Some("retiredRecovery")),
             "profile_retired_recovery_provision_cancel" => forward(name, &["jobId"], Some("retiredRecovery")),
             "controller_visibility_status" | "controller_visibility_inspect" | "controller_visibility_processes" | "controller_visibility_save" =>

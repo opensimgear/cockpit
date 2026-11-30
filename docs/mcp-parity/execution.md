@@ -90,6 +90,16 @@ The server displays one dialog at a time. Cancellation or expiry invalidates
 the pending request immediately at admission. A native dialog can remain on
 screen until a person dismisses it, and its callback cannot revive the request.
 
+### External retained output acknowledgement
+
+Use `profile_retired_recovery_status` to read the exact uncertain output
+reference. `profile_retired_recovery_acknowledge` binds its journal identity,
+owner generation and full record hash to a desktop approval proposal.
+Cockpit rechecks the exact record and the requesting authority before
+committing the acknowledgement. It sends no device output. Poll or cancel
+with the original operation ID. A cancelled or stale proposal preserves
+the recovery record.
+
 ### External backup removal and restore
 
 The same proposal lifecycle protects `storage_remove` and `storage_restore`.

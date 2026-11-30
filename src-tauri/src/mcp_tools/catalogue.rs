@@ -183,7 +183,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("profile_input_learn_cancel","Cancel the exact passive input-learning capture and withdraw its candidates.",vec![("learnId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["learnId"]),
         tool("profile_retired_recovery_status","Read retained output and provisioning cleanup status without starting recovery.",vec![],&[]),
         tool("profile_retired_recovery_recover","Recover one exact confirmed retained output reference from profile_retired_recovery_status.",vec![("reference",recovery_reference(false))],&["reference"]),
-        tool("profile_retired_recovery_acknowledge","Acknowledge one exact uncertain output record without sending output. Use only after explicit confirmation.",vec![("reference",recovery_reference(false))],&["reference"]),
+        tool("profile_retired_recovery_acknowledge","Request desktop approval to acknowledge one exact uncertain output record without sending output. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("reference",recovery_reference(false))],&["reference"]),
         tool("profile_retired_recovery_provision_recover","Start native provisioning recovery for one exact retained reference.",vec![("reference",recovery_reference(true))],&["reference"]),
         tool("profile_retired_recovery_provision_cancel","Cancel the exact native provisioning recovery job.",vec![("jobId",string(36))],&["jobId"]),
         tool("controller_visibility_processes","Page running executables for a physical controller visibility preference.",vec![("sourceId",string(80)),("offset",integer(0,256))],&["sourceId"]),

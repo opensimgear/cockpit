@@ -167,6 +167,8 @@ mod integration_approval_tests;
 #[cfg(windows)]
 #[path = "integration_removal_approval_tests.rs"]
 mod integration_removal_approval_tests;
+#[path = "retired_recovery_approval_tests.rs"]
+mod retired_recovery_approval_tests;
 #[path = "durable_approval_tests.rs"]
 mod durable_approval_tests;
 

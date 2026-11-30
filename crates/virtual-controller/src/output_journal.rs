@@ -107,13 +107,19 @@ impl Store {
         self.evidence.verify()
     }
     fn save(&mut self, record: Record) -> Result<(), String> {
+        self.save_admitted(record, || Ok(()))
+    }
+    fn save_admitted(
+        &mut self,
+        record: Record,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         record.validate()?;
-        self.evidence.verify()?;
         let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
         if data.len() > LIMIT {
             return Err("Output recovery record exceeds 64 KiB.".into());
         }
-        self.evidence.write(&data)?;
+        self.evidence.write_admitted(&data, &[], admit)?;
         self.record = Some(record);
         Ok(())
     }
@@ -147,6 +153,15 @@ impl Store {
     /// An explicit user acknowledgement clears ambiguous intent without touching
     /// the driver. It requires the exact run identity shown by inspection.
     pub fn acknowledge(&mut self, token: &RunToken) -> Result<(), String> {
+        self.acknowledge_admitted(token, || Ok(()))
+    }
+    /// Acknowledge an ambiguous intent only after caller authority is rechecked
+    /// inside the SQLite writer transaction which commits the clean record.
+    pub fn acknowledge_admitted(
+        &mut self,
+        token: &RunToken,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         let record = self
             .record
             .as_ref()
@@ -156,7 +171,7 @@ impl Store {
         }
         let mut record = record.clone();
         record.phase = Phase::Clean;
-        self.save(record)
+        self.save_admitted(record, admit)
     }
 }
 #[cfg(test)]

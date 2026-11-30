@@ -108,6 +108,20 @@ fn setup() -> (tempfile::TempDir, Recovery, Arc<Fake>) {
     };
     (root, recovery, fake)
 }
+pub(super) fn mcp_test_recovery_with_retired_output(root: PathBuf) -> (Recovery, JournalRef) {
+    let fake = Arc::new(Fake::default());
+    fake.0.lock().unwrap().qualified = true;
+    fake.0.lock().unwrap().provision_qualified = true;
+    let (path, saved) = record(&root, JournalId::Manual, Phase::Intent);
+    let reference = journal_ref(JournalId::Manual, &saved);
+    let recovery = Recovery {
+        root: Some(path.parent().unwrap().to_path_buf()),
+        ops: Arc::new(fake),
+        operation: Mutex::default(),
+        observation: Arc::default(),
+    };
+    (recovery, reference)
+}
 fn token() -> RunToken {
     RunToken {
         session: uuid::Uuid::new_v4().to_string(),
@@ -396,6 +410,29 @@ fn qualification_blocks_recovery_acknowledgement_and_provision_cleanup() {
     );
     assert_eq!(fake.0.lock().unwrap().spawned, 0);
 }
+
+#[test]
+fn acknowledgement_admission_runs_inside_sqlite_commit_and_denial_preserves_record() {
+    let (root, recovery, _) = setup();
+    let (path, saved) = record(root.path(), JournalId::Manual, Phase::Intent);
+    let reference = journal_ref(JournalId::Manual, &saved);
+    let denied = recovery.acknowledge_admitted(&reference, || Err("approval expired".into()));
+    assert_eq!(denied.unwrap_err(), "approval expired");
+    let unchanged = output_journal::inspect(&path).unwrap().unwrap();
+    assert_eq!(unchanged.token, saved.token);
+    assert_eq!(unchanged.phase, saved.phase);
+
+    let admitted = std::sync::atomic::AtomicBool::new(false);
+    recovery
+        .acknowledge_admitted(&reference, || {
+            admitted.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap();
+    assert!(admitted.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(output_journal::inspect(&path).unwrap().unwrap().phase, Phase::Clean);
+}
+
 #[test]
 fn provisioning_cleanup_pins_complete_native_operation_and_only_recovers_or_cancels() {
     let (_, recovery, fake) = setup();

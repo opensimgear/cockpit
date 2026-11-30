@@ -155,9 +155,9 @@
     "native": "profile_retired_recovery_status/recover/acknowledge/provision_recover/provision_cancel",
     "mcp": "profile_retired_recovery_status; profile_retired_recovery_recover; profile_retired_recovery_acknowledge; profile_retired_recovery_provision_recover; profile_retired_recovery_provision_cancel",
     "input": "Exact inspected reference including recordHash/owner; provisioning jobId for cancel", "output": "Retained cleanup state, recovery job/outcome",
-    "effect": "Retry exact cleanup; acknowledgement sends no output", "guard": "Exact record identity/hash and explicit confirmation before uncertain ownership acknowledgement",
-    "lifecycle": "Observe profiles.retired-recovery then reread; cancel exact provisioning job",
-    "scenario": "Inspect retained fixture, recover exact record and reject stale hash/reference."
+    "effect": "Retry exact cleanup; acknowledgement sends no output", "guard": "Trusted desktop approval for uncertain ownership acknowledgement with exact record identity, owner and hash checked at commit",
+    "lifecycle": "Observe profiles.retired-recovery, poll or cancel acknowledgement with its operationId, and cancel provisioning using its exact jobId",
+    "scenario": "Inspect retained fixture, preserve it after cancellation or stale approval, and acknowledge it after a valid desktop decision."
   },
   {
     "workflow": "List registered games and read details/vehicle catalogue", "status": "supported",

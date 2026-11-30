@@ -15,6 +15,8 @@ mod debug_input;
 mod discovery_approval;
 #[path = "gateways/game_tag_approval.rs"]
 mod game_tag_approval;
+#[path = "gateways/retired_recovery_approval.rs"]
+mod retired_recovery_approval;
 mod integration_removal;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
@@ -366,6 +368,15 @@ impl GatewayManager {
         }
         let directory = crate::test_directory().keep();
         Self::with_options_at(Arc::new(NoDevices), false, Some(directory.join("config.json")))
+    }
+    #[cfg(test)]
+    pub(crate) fn mcp_test_manager_with_retired_output() -> (Self, Value) {
+        let mut manager = Self::mcp_test_manager();
+        let root = crate::test_directory().keep();
+        let (recovery, reference) =
+            crate::profile_retired_recovery::mcp_test_recovery_with_retired_output(root);
+        manager.retired_recovery = Arc::new(recovery);
+        (manager, serde_json::to_value(reference).unwrap())
     }
     #[cfg(test)]
     pub(crate) fn mcp_test_manager_with_backup(database: osg_persistence::Database, directory: std::path::PathBuf) -> Self {
@@ -1116,6 +1127,10 @@ impl GatewayManager {
                 Err(error) => return self.error(&error, None),
             },
         };
+        if command == "profile_retired_recovery_acknowledge"
+            && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP acknowledgement of uncertain retained output requires native human approval.", None);
+        }
         if command == "game_integration_remove" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP integration removal requires desktop approval.", None);
         }
@@ -2613,7 +2628,7 @@ mod tests {
             "reference":{"id":{"kind":"companion","file":"../forged"},"owner":{"session":uuid::Uuid::new_v4(),"generation":"1"},"recordHash":format!("sha256:{}", "0".repeat(64))},
             "operationId":uuid::Uuid::new_v4()
         }));
-        assert_eq!(forged_reference["error"]["code"], "native_rejected");
+        assert_eq!(forged_reference["error"]["code"], "approval_required");
         let unqualified = call("profile_retired_recovery_provision_recover", json!({
             "reference":{"operation":uuid::Uuid::new_v4(),"recordHash":format!("sha256:{}", "0".repeat(64)),"target":1,"refreshUncertain":false},
             "operationId":uuid::Uuid::new_v4()

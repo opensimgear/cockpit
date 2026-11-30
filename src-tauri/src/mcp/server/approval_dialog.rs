@@ -19,6 +19,10 @@ pub(super) fn show(
             "Approve profile deletion?", "Delete profile", "Keep profile", "Profile", "Saved revision",
             "Deleting this profile cannot be undone.",
         ),
+        ApprovalAction::RetiredOutputAcknowledge => (
+            "Approve dismissing retained output recovery?", "Dismiss recovery record", "Keep recovery record", "Retained output", "Owner generation",
+            "Cockpit will acknowledge this uncertain record and stop offering it for recovery. This action sends no output. Review the device state before dismissing the record.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -74,6 +78,8 @@ pub(super) fn show(
         }).collect::<Vec<_>>().join("\n")
     } else if action.is_conditional() {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
+    } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
+        bounded_display(name, 180)
     } else {
         bounded_display(name, 120)
     };
