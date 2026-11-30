@@ -22,6 +22,7 @@ mod companion_pairing_approval;
 mod companion_revocation;
 mod companion_listener_approval;
 mod companion_assignment_approval;
+mod hid_recording_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1148,6 +1149,11 @@ impl GatewayManager {
         }
         if command == "game_integration_remove" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP integration removal requires desktop approval.", None);
+        }
+        if command == hid_recording_approval::DISCARD
+            && (passive_profile_reads || native_authorization.is_some())
+        {
+            return self.error("MCP HID recording discard requires desktop approval.", None);
         }
         if command == "can_input_inspect" {
             let result = (|| -> Result<Value, String> {

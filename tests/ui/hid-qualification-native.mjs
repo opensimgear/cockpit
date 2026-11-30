@@ -19,7 +19,7 @@ const evidence={kind:'physical Windows HID plus authenticated HTTP MCP',started:
     'UI duration measures browser click through rendered completion; no physical actuation was requested.'],phases:[]};
 async function call(name,args={}){
   const start=performance.now();
-  const reply=await session[name.includes('_open')||name.includes('_close')||name.includes('_record_start')||name.includes('_record_stop')||name.includes('_record_discard')?'writer':'reader'].callTool({name,arguments:args});
+  const reply=await session[name.includes('_open')||name.includes('_close')||name.includes('_record_start')||name.includes('_record_stop')?'writer':'reader'].callTool({name,arguments:args});
   const ms=performance.now()-start;
   const body=reply.structuredContent??JSON.parse(reply.content.find(part=>part.type==='text').text);
   assert.equal(body.ok,true,JSON.stringify(body));
@@ -83,7 +83,11 @@ try{
     assert.ok(result.finalRecording.bytes<=64*1024*1024);
     assert.ok(result.finalRecording.recordCount<=(phase==='recording'?1000000:32));
     result.mcpRoundTripMs=stats(result.mcpRoundTripMs);result.uiReadMs=stats(result.uiReadMs);
-    evidence.phases.push(result);await mutation('controller_hid_record_discard');
+    evidence.phases.push(result);
+    const discardRequest={command:'controller_hid_record_discard',clientId:'hid-physical-desktop-cleanup',...identity};
+    const discarded=await page.evaluate(`window.__TAURI_INTERNALS__.invoke('gateway_request', ${JSON.stringify({request:discardRequest})})`);
+    assert.equal(discarded.ok,true,JSON.stringify(discarded));
+    assert.equal(discarded.state.controllers.result.discarded,true);
     writeFileSync(process.env.OSG_HID_QUALIFICATION_OUTPUT??'.tmp/h187-physical.json',JSON.stringify(evidence,null,2)+'\n');
   }
   evidence.completed=new Date().toISOString();

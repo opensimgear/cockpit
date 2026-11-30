@@ -99,6 +99,10 @@ pub(super) fn show(
             "Approve restarting Cockpit for restore?", "Restart Cockpit", "Keep Cockpit open", "Backup", "Queued restore revision",
             "Cockpit will restart and attempt to apply the queued backup. The restore replaces saved settings and content and invalidates previous credentials.",
         ),
+        ApprovalAction::HidRecordingDiscard => (
+            "Approve discarding the HID recording?", "Discard recording", "Keep recording", "HID interface", "Archived entries",
+            "Cockpit will release this sealed recording. It will no longer be available to export.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
@@ -106,7 +110,7 @@ pub(super) fn show(
         }).collect::<Vec<_>>().join("\n")
     } else if action.is_conditional() {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
-    } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
+    } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)
     } else if matches!(action, ApprovalAction::CompanionPairing | ApprovalAction::CompanionRevocation) {
         name.lines().take(4).map(|line| bounded_display(line, 120)).collect::<Vec<_>>().join("\n")
@@ -118,7 +122,7 @@ pub(super) fn show(
     let message = format!(
         "An MCP client is requesting approval.\n\n{target}: {}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {}\n\n{consequence}",
         summary,
-        bounded_display(id, 120),
+        bounded_display(id, if matches!(action, ApprovalAction::HidRecordingDiscard) { 128 } else { 120 }),
         bounded_display(requester, 80),
     );
 

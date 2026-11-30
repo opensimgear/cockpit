@@ -232,6 +232,15 @@ The approved change commits before Cockpit retires the affected sessions.
 The receipt includes any cleanup diagnostic after a successful commit.
 `companion_disconnect` remains available for stopping sessions.
 
+### External HID recording discard
+
+`controller_hid_record_discard` requests desktop approval for the exact
+sealed recording on the selected interface and capture generation. Use the
+original operation ID to poll or cancel. Cockpit rechecks requester authority
+and the sealed recording before discarding it. A replacement recording on
+the same generation requires a new approval. Cancellation preserves the
+recording for export.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

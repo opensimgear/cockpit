@@ -71,7 +71,13 @@ fn recording_and_offline_replay_use_bounded_authenticated_native_tasks() {
         if write && !definitions::is_streaming(name) {
             call["operationId"] = json!(format!("00000000-0000-4000-8000-{index:012}"));
         }
+        let request_count = backend.0.lock().unwrap().len();
         let reply = tools.call(name, call, "inspector");
+        if name == "controller_hid_record_discard" {
+            assert_eq!(reply["error"]["code"], "approval_required", "{reply}");
+            assert_eq!(backend.0.lock().unwrap().len(), request_count);
+            continue;
+        }
         assert_eq!(reply["ok"], true, "{name}: {reply}");
         assert_eq!(backend.0.lock().unwrap().last(), Some(&expected));
     }

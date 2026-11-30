@@ -39,6 +39,13 @@ test('running Debug and credentialed MCP share selected HID contract and capture
   skip:process.env.OSG_HID_NATIVE!=='1',timeout:180000,
 },async()=>{
   const page=await nativePage(),clients=[],credentials=[];let initial,ownedIdentity;
+  const discardOnDesktop=async identity=>{
+    const reply=await page.invoke('gateway_request',{request:{
+      command:'controller_hid_record_discard',clientId:'hid-native-desktop-acceptance',...identity,
+    }});
+    assert.equal(reply.ok,true,JSON.stringify(reply));
+    assert.equal(reply.state.controllers.result.discarded,true);
+  };
   const admin=async(command,args={})=>{const status=await page.invoke('mcp_settings_get');return page.invoke(command,command==='mcp_settings_update'?{settings:{...args,expectedSettingsRevision:status.settingsRevision}}:{...args,expectedSettingsRevision:status.settingsRevision});};
   const click=label=>page.evaluate(label=>{const buttons=[...document.querySelectorAll('button')];const button=buttons.find(button=>!button.closest('[aria-label="vJoy force feedback inspection"]')&&(button.textContent.trim()===label||button.getAttribute('aria-label')===label)&&!button.disabled&&button.getClientRects().length);if(!button)return false;button.click();return true;},label);
   const select=id=>page.evaluate(id=>{const select=document.querySelector('select[aria-label="HID interface"]');if(!select||select.disabled||![...select.options].some(option=>option.value===`live:${id}`))return false;select.value=`live:${id}`;select.dispatchEvent(new Event('change',{bubbles:true}));return true;},id);
@@ -57,6 +64,13 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     await until(async()=>(await page.invoke('mcp_settings_get')).running,'MCP server did not start');
     const reader=await connect(settings.endpoint,readerSecret.token),writer=await connect(settings.endpoint,writerSecret.token);clients.push(reader,writer);
     const readTools=(await reader.listTools()).tools,writeTools=(await writer.listTools()).tools;
+    const discard=writeTools.find(tool=>tool.name==='controller_hid_record_discard');
+    assert.equal(discard._meta['opensimgear.org/effect'].default,'destructive');
+    assert.match(discard.description,/desktop approval/i);
+    assert.ok(!readTools.some(tool=>tool.name==='controller_hid_record_discard'));
+    await rejected(writer,'controller_hid_record_discard',{
+      interfaceId:'missing',generation:'missing',operationId:crypto.randomUUID(),
+    });
     for(const name of ['controller_hid_list','controller_hid_inspect','controller_hid_catalog','controller_hid_snapshot','controller_hid_state','controller_hid_reports','controller_hid_report_slice','controller_hid_inspection_slice','controller_hid_descriptor_query','controller_hid_monitor_query'])assert.ok(readTools.some(tool=>tool.name===name),name);
     for(const name of ['controller_hid_open','controller_hid_get','controller_hid_close']){assert.ok(!readTools.some(tool=>tool.name===name),name);assert.ok(writeTools.some(tool=>tool.name===name),name);}
     await assert.rejects(()=>reader.callTool({name:'controller_hid_open',arguments:{interfaceId:'denied-read-scope',operationId:crypto.randomUUID()}}));
@@ -202,7 +216,12 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     const replayState=await until(()=>displayed('Current decoded state'),'Replay native state was not displayed');
     assert.ok(replayState.result,'Replay must retain native decoded state');
     await until(()=>click('Close replay'),'Replay close is unavailable');
-    await ok(writer,'controller_hid_record_discard',{...identity,operationId:crypto.randomUUID()});
+    const discardArgs={...identity,operationId:crypto.randomUUID()};
+    const pendingDiscard=await ok(writer,'controller_hid_record_discard',discardArgs);
+    assert.equal(pendingDiscard.state,'awaiting-approval');
+    assert.equal((await ok(writer,'operation_cancel',{operationId:discardArgs.operationId})).state,'cancelled');
+    assert.equal((await ok(reader,'controller_hid_record_status',identity)).result.status,'stopped');
+    await discardOnDesktop(identity);
     await until(()=>click('Refresh'),'Could not refresh inventory after the external receiver closed');
     await until(()=>select(explicit),'Could not reselect hardware after replay');
     await until(()=>click('Open'),'Could not reopen hardware after replay');
@@ -240,7 +259,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     const sealed=await until(async()=>{const status=(await ok(reader,'controller_hid_record_status',borrowedIdentity)).result;return status.status==='stopped'?status:null;},'Borrowed recording did not stop on credential revocation');
     assert.equal(sealed.reason.kind,'authorization-revoked');
     assert.equal((await ok(reader,'controller_hid_capture_status',borrowedIdentity)).result.status,'open','Recorder revocation retired the borrowed UI receiver');
-    await ok(writer,'controller_hid_record_discard',{...borrowedIdentity,operationId:crypto.randomUUID()});
+    await discardOnDesktop(borrowedIdentity);
     await until(()=>click('Close'),'Could not close UI-owned borrowed recording receiver');
     // Revoke an owner while its receive handle is open; an independent reader must
     // observe native retirement without a cooperative close from that credential.

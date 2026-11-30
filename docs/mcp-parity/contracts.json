@@ -231,6 +231,14 @@
         "anchor": "recording_and_offline_replay_use_bounded_authenticated_native_tasks"
       },
       {
+        "path": "crates/controller-input/src/hid/recording/tests.rs",
+        "anchor": "approved_discard_rejects_same_key_archive_replacement"
+      },
+      {
+        "path": "crates/controller-input/src/hid/recording/tests.rs",
+        "anchor": "approved_discard_removes_only_the_prepared_stopped_archive"
+      },
+      {
         "path": "tests/ui/controller-hid-replay-native.mjs",
         "anchor": "running Debug renders authored native HID domains through offline file replay"
       },

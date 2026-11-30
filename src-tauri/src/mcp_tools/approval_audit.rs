@@ -33,6 +33,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionAssignment { .. }) {
         "companion-assignment".into()
+    } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
+        "hid-recording".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Listener { .. })) {
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
@@ -81,6 +83,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::StorageRestart(_) => (
             ApprovalAction::StorageRestart, "configuration", "Restart for queued backup restore",
         ),
+        TargetEvidence::HidRecordingDiscard(_) => (
+            ApprovalAction::HidRecordingDiscard, "devices", "HID recording discard",
+        ),
     };
     let (kind, level, outcome) = match stage {
         Stage::Proposed => ("proposed", "info", "requested desktop approval"),
@@ -108,10 +113,10 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Some(target), Some(label.into()),
     );
     event.source = "mcp".into();
-    let revision_label = if matches!(action, ApprovalAction::RetiredOutputAcknowledge) {
-        "Owner generation"
-    } else {
-        "Target revision"
+    let revision_label = match action {
+        ApprovalAction::RetiredOutputAcknowledge => "Owner generation",
+        ApprovalAction::HidRecordingDiscard => "Archived entries",
+        _ => "Target revision",
     };
     event.detail = format!(
         "Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}\n{revision_label} {}",

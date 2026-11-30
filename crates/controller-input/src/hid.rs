@@ -52,6 +52,26 @@ pub(super) struct Service {
     replays: Mutex<replay::Store>,
 }
 
+/// A non-secret approval proof for one exact stopped native HID recording.
+#[derive(Clone)]
+pub struct HidRecordingDiscard {
+    plan: recording::DiscardPlan,
+}
+
+impl HidRecordingDiscard {
+    pub fn interface_id(&self) -> &str {
+        self.plan.interface_id()
+    }
+
+    pub fn generation(&self) -> &str {
+        self.plan.generation()
+    }
+
+    pub fn record_count(&self) -> u64 {
+        self.plan.record_count()
+    }
+}
+
 struct Active {
     generation: String,
     fingerprint: String,
@@ -82,6 +102,35 @@ impl Service {
             catalog: Mutex::new(catalog::Catalog::new(path)),
             stopped: AtomicBool::new(false),
         }
+    }
+
+    pub fn prepare_hid_recording_discard(
+        &self,
+        request: &Value,
+    ) -> Result<HidRecordingDiscard, String> {
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("HID service has stopped".into());
+        }
+        let plan = self
+            .recordings
+            .lock()
+            .map_err(|_| "HID recording store lock unavailable")?
+            .prepare_discard(request)?;
+        Ok(HidRecordingDiscard { plan })
+    }
+
+    pub fn discard_approved_hid_recording(
+        &self,
+        plan: HidRecordingDiscard,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("HID service has stopped".into());
+        }
+        self.recordings
+            .lock()
+            .map_err(|_| "HID recording store lock unavailable")?
+            .discard_approved(plan.plan, admit)
     }
 
     pub fn request(&self, command: &str, req: &Value) -> Result<Value, String> {

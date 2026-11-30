@@ -20,6 +20,8 @@ mod windows_inventory;
 mod windows_receive;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod hid;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub use hid::HidRecordingDiscard;
 #[cfg(target_os = "linux")]
 use capture::linux::Wake as CaptureWake;
 #[cfg(target_os = "macos")]
@@ -58,6 +60,29 @@ pub struct ControllerService {
     visibility: visibility::service::Service,
 }
 impl ControllerService {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub fn prepare_hid_recording_discard(
+        &self,
+        request: &Value,
+    ) -> Result<HidRecordingDiscard, String> {
+        if self.stop.load(Ordering::Acquire) {
+            return Err("Controller service has stopped.".into());
+        }
+        self.hid.prepare_hid_recording_discard(request)
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub fn discard_approved_hid_recording(
+        &self,
+        plan: HidRecordingDiscard,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        if self.stop.load(Ordering::Acquire) {
+            return Err("Controller service has stopped.".into());
+        }
+        self.hid.discard_approved_hid_recording(plan, admit)
+    }
+
     pub fn release_hid_client(&self, client: &str) {
         self.vjoy_debug.release_client(client);
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

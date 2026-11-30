@@ -115,6 +115,61 @@ fn stopped_archive_chunks_are_stable_and_discard_releases_global_memory() {
 }
 
 #[test]
+fn approved_discard_rejects_active_archive_and_preserves_it() {
+    let mut store = Store::default();
+    let req = request("active");
+    let _handle = begin(&mut store, &req);
+    assert!(store.prepare_discard(&req).err().unwrap().contains("active"));
+    assert!(store.request("controller_hid_record_status", &req).is_ok());
+}
+
+#[test]
+fn approved_discard_rejects_same_key_archive_replacement() {
+    let mut store = Store::default();
+    let req = request("replacement");
+    let handle = begin(&mut store, &req);
+    store.request("controller_hid_record_stop", &req).unwrap();
+    let plan = store.prepare_discard(&req).unwrap();
+    store.request("controller_hid_record_discard", &req).unwrap();
+    let replacement = begin(&mut store, &req);
+    assert!(!Arc::ptr_eq(&handle, &replacement));
+    let error = store.discard_approved(plan, || Ok(())).unwrap_err();
+    assert!(error.contains("stale"));
+    assert_eq!(store.request("controller_hid_record_status", &req).unwrap()["result"]["status"], "recording");
+}
+
+#[test]
+fn approved_discard_admission_rejection_preserves_archive() {
+    let mut store = Store::default();
+    let req = request("admission");
+    begin(&mut store, &req);
+    store.request("controller_hid_record_stop", &req).unwrap();
+    let plan = store.prepare_discard(&req).unwrap();
+    assert_eq!(plan.interface_id(), "admission");
+    assert_eq!(plan.generation(), "generation");
+    let error = store
+        .discard_approved(plan, || Err("approval rejected".into()))
+        .unwrap_err();
+    assert_eq!(error, "approval rejected");
+    assert_eq!(store.request("controller_hid_record_status", &req).unwrap()["result"]["status"], "stopped");
+}
+
+#[test]
+fn approved_discard_removes_only_the_prepared_stopped_archive() {
+    let mut store = Store::default();
+    let req = request("success");
+    let handle = begin(&mut store, &req);
+    handle.lock().unwrap().observe(1, 18, r#"{"sequence":"1"}"#);
+    store.request("controller_hid_record_stop", &req).unwrap();
+    let plan = store.prepare_discard(&req).unwrap();
+    assert_eq!(plan.record_count(), 2);
+    let result = store.discard_approved(plan, || Ok(())).unwrap();
+    assert_eq!(result["result"], json!({"discarded":true}));
+    assert!(result.get("recording").is_none());
+    assert!(store.request("controller_hid_record_status", &req).is_err());
+}
+
+#[test]
 fn storage_capacity_and_generation_keys_never_replace_existing_archives() {
     let mut store = Store::default();
     let req = request("first");

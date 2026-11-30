@@ -49,6 +49,7 @@ mod integration_approval;
 mod integration_removal;
 mod retired_recovery_approval;
 mod companion_approvals;
+mod hid_recording_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -301,7 +302,7 @@ impl Tools {
             "controller_hid_get_slice" =>
                 forward(name,&["interfaceId","generation","requestId","offset","limit"],Some("controllers")),
             "controller_hid_record_list" | "controller_hid_record_start" | "controller_hid_record_status" | "controller_hid_record_stop"
-            | "controller_hid_record_export" | "controller_hid_record_discard" =>
+            | "controller_hid_record_export" =>
                 forward(name, &["interfaceId","generation","maxBytes","maxRecords","offset","limit"], Some("controllers")),
             "controller_hid_replay_upload_start" | "controller_hid_replay_upload_chunk"
             | "controller_hid_replay_upload_finish" | "controller_hid_replay_upload_cancel"

@@ -5,7 +5,7 @@ use std::{
     ops::Deref,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, MutexGuard, TryLockError,
+        Arc, Mutex, MutexGuard, TryLockError, Weak,
     },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -24,7 +24,7 @@ const RESERVE: usize = 8192;
 const MAX_ARCHIVES: usize = 4;
 pub(super) type Handle = Arc<Archive>;
 
-pub(super) struct Archive {
+pub(crate) struct Archive {
     owner: Option<String>,
     live: Arc<AtomicBool>,
     inner: Mutex<Recording>,
@@ -73,7 +73,29 @@ pub(super) struct Store {
     budget: Arc<Mutex<usize>>,
 }
 
-pub(super) struct Recording {
+#[derive(Clone)]
+pub(crate) struct DiscardPlan {
+    interface_id: String,
+    generation: String,
+    archive: Weak<Archive>,
+    record_count: u64,
+}
+
+impl DiscardPlan {
+    pub(crate) fn interface_id(&self) -> &str {
+        &self.interface_id
+    }
+
+    pub(crate) fn generation(&self) -> &str {
+        &self.generation
+    }
+
+    pub(crate) fn record_count(&self) -> u64 {
+        self.record_count
+    }
+}
+
+pub(crate) struct Recording {
     metadata: Value,
     records: Vec<Box<str>>,
     positions: Vec<usize>,
@@ -91,6 +113,55 @@ pub(super) struct Recording {
 }
 
 impl Store {
+    pub fn prepare_discard(&self, req: &Value) -> Result<DiscardPlan, String> {
+        let interface_id = super::required(req, "interfaceId")?.to_owned();
+        let generation = super::required(req, "generation")?.to_owned();
+        let key = (interface_id.clone(), generation.clone());
+        let archive = self
+            .recordings
+            .get(&key)
+            .ok_or("No recording retained for this HID generation")?;
+        let recording = archive
+            .lock()
+            .map_err(|_| "HID recording lock unavailable")?;
+        if recording.active() {
+            return Err("Stop the active recording before discarding it".into());
+        }
+        Ok(DiscardPlan {
+            interface_id,
+            generation,
+            archive: Arc::downgrade(archive),
+            record_count: recording.records.len() as u64,
+        })
+    }
+
+    pub fn discard_approved(
+        &mut self,
+        plan: DiscardPlan,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        let key = (plan.interface_id.clone(), plan.generation.clone());
+        let archive = self
+            .recordings
+            .get(&key)
+            .ok_or("HID recording changed since discard preparation (stale revision)")?;
+        if !plan.archive.ptr_eq(&Arc::downgrade(archive)) {
+            return Err("HID recording changed since discard preparation (stale revision)".into());
+        }
+        let recording = archive
+            .lock()
+            .map_err(|_| "HID recording lock unavailable")?;
+        if recording.active() || recording.records.len() as u64 != plan.record_count {
+            return Err("HID recording changed since discard preparation".into());
+        }
+        admit()?;
+        let fingerprint = recording.metadata["descriptor"]["contractFingerprint"].clone();
+        drop(recording);
+        self.recordings.remove(&key);
+        Ok(json!({"interfaceId":key.0,"generation":key.1,
+            "contractFingerprint":fingerprint,"result":{"discarded":true}}))
+    }
+
     pub fn start(
         &mut self,
         req: &Value,

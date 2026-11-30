@@ -28,6 +28,7 @@ pub(crate) enum ApprovalAction {
     Integration(IntegrationAction),
     Backup(BackupAction),
     StorageRestart,
+    HidRecordingDiscard,
 }
 
 impl ApprovalAction {
@@ -54,6 +55,7 @@ impl ApprovalAction {
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             "storage_restart" => Some(Self::StorageRestart),
+            "controller_hid_record_discard" => Some(Self::HidRecordingDiscard),
             _ => None,
         }
     }
@@ -86,6 +88,7 @@ impl ApprovalAction {
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
             Self::StorageRestart => "storage_restart",
+            Self::HidRecordingDiscard => "controller_hid_record_discard",
         }
     }
 }
@@ -107,6 +110,7 @@ pub(super) enum TargetEvidence {
     Integration(IntegrationChange),
     Backup { action: BackupAction, epoch: String },
     StorageRestart(crate::persistence::backup::RestartApproval),
+    HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
 }
 
 pub(crate) struct ApprovalPrompt {
@@ -153,6 +157,9 @@ impl Tools {
         }
         if action.is_companion_assignment() {
             return self.prepare_companion_assignment(manager, authorization, action, args, client, operation);
+        }
+        if matches!(action, ApprovalAction::HidRecordingDiscard) {
+            return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
         }
         if matches!(action, ApprovalAction::StorageRestart) {
             let signature = digest(&json!([tool, args]));
@@ -206,7 +213,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart =>
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {

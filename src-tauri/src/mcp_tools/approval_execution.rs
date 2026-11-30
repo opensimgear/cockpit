@@ -122,6 +122,10 @@ impl Tools {
                 manager.mcp_approved_storage_restart(plan, authorization),
                 "storage",
             ),
+            TargetEvidence::HidRecordingDiscard(plan) => (
+                manager.mcp_approved_hid_recording_discard(plan, authorization),
+                "controllers",
+            ),
         };
         match native_result(response, Some(section)) {
             Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),
