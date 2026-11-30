@@ -185,6 +185,13 @@ impl Tools {
                 false,
             ));
         }
+        if name == "assistant_ollama_probe" && client.starts_with(ASSISTANT_RUN_PREFIX) {
+            return Err(failure(
+                "access_denied",
+                "Start a model test from Cockpit settings or an authenticated MCP client.",
+                false,
+            ));
+        }
         let Some(schema) = catalogue().into_iter().find(|tool| tool["name"] == name) else {
             return Err(failure(
                 "unknown_tool",
@@ -363,6 +370,7 @@ impl Tools {
             "ui_preferences_save"=>forward("ui_preferences_save",&["key","expectedRevision","value"],Some("uiPreferences")),
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
             "mcp_settings_get" => self.integration_status(),
+            "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
             "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),

@@ -394,6 +394,12 @@ reserves 16 additional call IDs for urgent tools.
 A retired run cannot deliver a late result.
 
 The local Ollama preview is under **Settings → AI integration → Local assistant**.
+Find models reads the names on the configured loopback port. Test model sends
+one synthetic streaming function call and reports observed support. The test
+can load the model and does not send Cockpit data or execute native tools.
+MCP exposes the same checks through `assistant_ollama_models` and
+`assistant_ollama_probe`. The latter requires write scope.
+
 Ask sends one bounded turn to the specified port on `127.0.0.1` using Ollama's
 native chat endpoint. The turn starts with two profile reads and a discovery
 tool. Exact discovery advertises the canonical schema on the next request.

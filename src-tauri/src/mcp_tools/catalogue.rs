@@ -153,6 +153,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("game_aircraft_resource","Explicitly register an installed DCS aircraft catalogue as an authoring resource in native inventory. This changes catalogue discovery but does not activate a game/provider/profile. Uses native installed catalogue validation; accepts no filesystem path.",vec![("vehicleId",string(128))],&["vehicleId"]),
         tool("companions_list","List retained companion resources with exact identities and connection state from the native inventory.",page(),&[]),
         tool("mcp_settings_get","Read this running Cockpit MCP server's public configuration, credential metadata and exact settingsRevision. Bearer tokens and hashes are excluded.",vec![],&[]),
+        tool("assistant_ollama_models","List model names from the Ollama service on the specified loopback port.",vec![("port",integer(1024,65535))],&["port"]),
+        tool("assistant_ollama_probe","Verify one Ollama model using a synthetic streaming tool call. This may load the model. The probe sends no Cockpit context and cannot execute Cockpit tools.",vec![("port",integer(1024,65535)),("model",string(128))],&["port","model"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
         tool("mcp_credential_rotate","Request desktop approval to replace a credential at exact expectedSettingsRevision while retaining its name and scope. After approval, show the replacement token in the desktop AI integration settings.",vec![("id",string(36)),("expectedSettingsRevision",integer(0,9007199254740991))],&["id","expectedSettingsRevision"]),
@@ -254,6 +256,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "ui_preferences_save"
                 | "widget_save"
                 | "mcp_settings_update"
+                | "assistant_ollama_probe"
                 | "mcp_credential_create"
                 | "mcp_credential_rotate"
                 | "mcp_credential_revoke"

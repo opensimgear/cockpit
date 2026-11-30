@@ -29,5 +29,23 @@
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_ask"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"}
     ]
+  },
+  {
+    "workflow": "Discover Ollama models and test tool support",
+    "tools": ["assistant_ollama_models", "assistant_ollama_probe"],
+    "tests": [
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"assert.equal(modelProbes, 1)"},
+      {"path":"src-tauri/src/mcp/server/ollama/readiness_tests.rs","anchor":"ollama_model_discovery_returns_only_sorted_model_names_to_mcp"},
+      {"path":"src-tauri/src/mcp/server/ollama/readiness_tests.rs","anchor":"ollama_probe_requires_a_real_streamed_tool_call_and_never_dispatches_it"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"oninput={onPortEdit}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"oninput={invalidateDiagnostics}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onchange={event => { const selected = event.currentTarget.value; if (selected) { model = selected; invalidateDiagnostics(); } }}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void findModels(); }}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void testModel(); }}"},
+      {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_models"},
+      {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_probe"}
+    ]
   }
 ]

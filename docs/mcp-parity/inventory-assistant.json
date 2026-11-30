@@ -11,5 +11,18 @@
     "guard": "Trusted desktop command, loopback transport, per-round tool advertisement, native receipts and approval policy",
     "lifecycle": "Each Ask starts a fresh native run. Stop retires only the matched request. Delayed responses cannot dispatch tools.",
     "scenario": "tests/ui/mcp-ollama-native.mjs verifies discovery, native profile creation, its displayed receipt, and late callback fencing after Stop."
+  },
+  {
+    "workflow": "Discover Ollama models and test tool support",
+    "ui": "src/lib/assistant/LocalAssistant.svelte Find models, model picker, Test model",
+    "native": "src-tauri/src/mcp/server/ollama/readiness.rs",
+    "mcp": "assistant_ollama_models, assistant_ollama_probe",
+    "status": "supported",
+    "input": "Loopback port, optional model discovery, exact model name for testing, and operation identity for the MCP probe.",
+    "output": "Sorted model names or observed streaming and tool support for one model.",
+    "effect": "Discovery reads model names. The isolated test may load the named model and perform one short synthetic inference.",
+    "guard": "Fixed loopback routes, bounded I/O, one check at a time, read scope for discovery, write scope for inference. Only the desktop or an authenticated MCP client can start a model load. The test sends a synthetic prompt and validates the callback.",
+    "lifecycle": "Each check is explicit. Editing the endpoint or model invalidates the displayed result.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs selects a model from native discovery and verifies streaming tool support through the loopback fixture."
   }
 ]

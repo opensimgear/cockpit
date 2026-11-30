@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use tauri::Manager;
 use uuid::Uuid;
 
+pub(crate) mod readiness;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -76,11 +77,7 @@ impl Server {
     ) -> Result<Answer, String> {
         let model = model.trim();
         let prompt = prompt.trim();
-        if port < 1024
-            || model.is_empty()
-            || model.len() > 128
-            || model.chars().any(char::is_control)
-        {
+        if port < 1024 || !valid_model(model) {
             return Err("Choose a local Ollama port and model name.".into());
         }
         if prompt.is_empty() || prompt.len() > 8192 {
@@ -305,6 +302,10 @@ fn operation_state(result: &Value) -> &str {
         Some("outcome_uncertain" | "native_failure" | "response_limit") => "uncertain",
         _ => "failed",
     }
+}
+
+fn valid_model(model: &str) -> bool {
+    !model.is_empty() && model.len() <= 128 && !model.chars().any(char::is_control)
 }
 
 fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {

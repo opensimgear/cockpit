@@ -84,6 +84,8 @@ fn main() {
             "mcp_approval_respond",
             "mcp_ollama_ask",
             "mcp_ollama_stop",
+            "mcp_ollama_models",
+            "mcp_ollama_probe",
             "profile_activation_window_open",
             "profile_activation_window_update",
             "profile_activation_window_state",

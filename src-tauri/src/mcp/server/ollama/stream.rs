@@ -48,28 +48,52 @@ struct Delta {
     tool_calls: Vec<ToolCall>,
 }
 
-pub(super) fn exchange(port: u16, mut body: Value) -> Result<Message, String> {
+pub(super) fn exchange(port: u16, body: Value) -> Result<Message, String> {
+    let response = chat(port, body, Duration::from_secs(180))?;
+    read_stream(response.into_reader())
+}
+
+pub(super) fn probe_exchange(port: u16, body: Value) -> Result<Message, String> {
+    let response = chat(port, body, Duration::from_secs(45))?;
+    let content_type = response.header("Content-Type").unwrap_or_default();
+    if !content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("application/x-ndjson")
+    {
+        return Err("The Ollama endpoint did not return a streaming chat response.".into());
+    }
+    read_stream(response.into_reader())
+}
+
+pub(super) fn http_agent(timeout: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .redirects(0)
+        .timeout_connect(Duration::from_secs(5))
+        .timeout_read(Duration::from_secs(30))
+        .timeout_write(Duration::from_secs(10))
+        .timeout(timeout)
+        .build()
+}
+
+fn chat(port: u16, mut body: Value, timeout: Duration) -> Result<ureq::Response, String> {
     if port == 0 {
         return Err("The local Ollama port is invalid.".into());
     }
     body.as_object_mut()
         .ok_or(INVALID)?
         .insert("stream".into(), Value::Bool(true));
-    let response = ureq::AgentBuilder::new()
-        .try_proxy_from_env(false)
-        .redirects(0)
-        .timeout_connect(Duration::from_secs(5))
-        .timeout_read(Duration::from_secs(30))
-        .timeout_write(Duration::from_secs(10))
-        .timeout(Duration::from_secs(180))
-        .build()
+    let response = http_agent(timeout)
         .post(&format!("http://127.0.0.1:{port}/api/chat"))
         .send_json(body)
         .map_err(|_| "The local Ollama chat request failed.".to_string())?;
     if response.status() != 200 {
         return Err("The local Ollama chat request failed.".into());
     }
-    read_stream(response.into_reader())
+    Ok(response)
 }
 
 fn read_stream(reader: impl Read) -> Result<Message, String> {

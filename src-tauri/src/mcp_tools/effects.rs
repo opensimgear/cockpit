@@ -99,6 +99,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "game_integration_check"
         | "controller_hid_get" => Read,
 
+        "assistant_ollama_probe" => LiveDevice,
+
         "controller_update"
         | "ui_preferences_save"
         | "widget_save"

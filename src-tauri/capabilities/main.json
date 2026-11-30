@@ -19,6 +19,8 @@
     "allow-mcp-approval-respond",
     "allow-mcp-ollama-ask",
     "allow-mcp-ollama-stop",
+    "allow-mcp-ollama-models",
+    "allow-mcp-ollama-probe",
     "allow-profile-activation-window-open",
     "allow-profile-activation-window-update",
     "allow-profile-activation-window-state",

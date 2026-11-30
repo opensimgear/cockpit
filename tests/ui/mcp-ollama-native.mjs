@@ -4,6 +4,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 
 const tool = (name, args) => ({
@@ -23,9 +25,15 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
   const operationId = randomUUID(), lateId = randomUUID();
   const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
   const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
-  let requests = 0, pending, fixtureError;
+  let requests = 0, modelLists = 0, modelProbes = 0, pending, fixtureError;
   const fixture = createServer(async (request, response) => {
     try {
+      if (request.method === 'GET' && request.url === '/api/tags') {
+        modelLists++;
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ models: [{ name: 'fixture-model' }] }));
+        return;
+      }
       assert.equal(request.method, 'POST');
       assert.equal(request.url, '/api/chat');
       const chunks = [];
@@ -35,6 +43,14 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       assert.equal(body.stream, true);
       const offered = body.tools.map(item => item.function.name);
       const last = body.messages.at(-1);
+      if (offered.includes('cockpit_connection_check')) {
+        modelProbes++;
+        assert.deepEqual(offered, ['cockpit_connection_check']);
+        assert.equal(last.content, 'Call cockpit_connection_check now.');
+        assert.equal(body.messages.length, 2);
+        send(response, tool('cockpit_connection_check', {}));
+        return;
+      }
       switch (++requests) {
         case 1:
         case 4:
@@ -68,6 +84,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
   });
   fixture.listen(0, '127.0.0.1');
   let page;
+  const clients = [];
   try {
     if (!fixture.listening) await once(fixture, 'listening');
     page = await nativePage();
@@ -80,10 +97,10 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       assert.equal(result.ok, true, result.error);
       return result.state.profiles.profiles;
     };
-    const input = (selector, value) => page.evaluate(`(() => {
+    const input = (selector, value, event = 'input') => page.evaluate(`(() => {
       const element = document.querySelector(${JSON.stringify(selector)});
       element.value = ${JSON.stringify(value)};
-      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
     })()`);
     const click = selector => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const askReady = () => until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"));
@@ -100,7 +117,41 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await click('#settings-tab-ai');
     const panel = '[aria-label="Local assistant"]';
     await input(`${panel} input[type=number]`, String(fixture.address().port));
-    await input(`${panel} input[type=text], ${panel} input:not([type])`, 'fixture-model');
+    await click('#local-assistant-find-models');
+    await until(() => page.evaluate("!!document.querySelector('#local-assistant-discovered-models option[value=fixture-model]')"));
+    await input('#local-assistant-discovered-models', 'fixture-model', 'change');
+    await click('#local-assistant-test-model');
+    await until(() => page.evaluate("document.querySelector('#local-assistant-model-test-result')?.textContent.includes('fixture-model is ready')"));
+    assert.equal(modelLists, 1);
+    assert.equal(modelProbes, 1);
+    const credentials = {};
+    for (const scope of ['read', 'write']) {
+      const { settingsRevision } = await invoke('mcp_settings_get');
+      credentials[scope] = await invoke('mcp_credential_create', {
+        name: `Ollama acceptance ${scope}`, scope, expectedSettingsRevision: settingsRevision,
+      });
+    }
+    const { port, settingsRevision } = await invoke('mcp_settings_get');
+    const settings = await invoke('mcp_settings_update', { settings: { enabled: true, port, expectedSettingsRevision: settingsRevision } });
+    await until(async () => (await invoke('mcp_settings_get')).running);
+    for (const scope of ['read', 'write']) {
+      const client = new Client({ name: `Ollama readiness acceptance ${scope}`, version: '1.0.0' });
+      clients.push(client);
+      await client.connect(new StreamableHTTPClientTransport(new URL(settings.endpoint), {
+        requestInit: { headers: { Authorization: `Bearer ${credentials[scope].token}` } },
+      }));
+    }
+    const [reader, writer] = clients;
+    const modelPort = fixture.address().port;
+    const modelArgs = { port: modelPort, model: 'fixture-model', operationId: randomUUID() };
+    const modelsViaMcp = await reader.callTool({ name: 'assistant_ollama_models', arguments: { port: modelPort } });
+    assert.deepEqual(modelsViaMcp.structuredContent.data.models, ['fixture-model']);
+    await assert.rejects(() => reader.callTool({ name: 'assistant_ollama_probe', arguments: modelArgs }), /does not permit changes/i);
+    assert.equal(modelProbes, 1, 'Read credentials must not reach the probe endpoint.');
+    const probeViaMcp = await writer.callTool({ name: 'assistant_ollama_probe', arguments: modelArgs });
+    assert.deepEqual(probeViaMcp.structuredContent.data, { model: 'fixture-model', streaming: true, tools: true });
+    assert.equal(modelLists, 2);
+    assert.equal(modelProbes, 2);
     await input(`${panel} textarea`, 'Create a profile');
     await askReady();
     await click('#local-assistant-ask');
@@ -121,13 +172,14 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       return Boolean(pending);
     });
     await click('#local-assistant-stop');
-    await until(() => page.evaluate(`document.querySelector('${panel} [role=status]').textContent === 'Stopped.'`));
+    await until(() => page.evaluate(`document.querySelector('${panel} .request-status').textContent === 'Stopped.'`));
     send(pending, tool('profile_create', { operationId: lateId, name: lateName }));
     await askReady();
     assert.equal((await profiles()).some(profile => profile.name === lateName), false);
     assert.equal(requests, 5);
     assert.ifError(fixtureError);
   } finally {
+    await Promise.allSettled(clients.map(client => client.close()));
     page?.close();
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));

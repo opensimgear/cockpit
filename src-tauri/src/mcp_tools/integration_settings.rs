@@ -1,6 +1,21 @@
 //! Read-only inspection of the same running server shown in desktop settings.
 use super::*;
 impl Tools {
+    pub(super) fn ollama_diagnostic(&self, name: &str, args: &Value) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
+        let port = args["port"].as_u64().and_then(|port| u16::try_from(port).ok())
+            .ok_or_else(|| failure("invalid_arguments", "Choose a valid Ollama port.", false))?;
+        let result = if name == "assistant_ollama_models" {
+            server.ollama_models(port).map(|result| json!(result))
+        } else {
+            let model = args["model"].as_str()
+                .ok_or_else(|| failure("invalid_arguments", "Choose an Ollama model name.", false))?;
+            server.ollama_probe(port, model).map(|result| json!(result))
+        };
+        result.map_err(|error| failure("provider_check_failed", &error, false))
+    }
+
     pub(super) fn integration_status(&self) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| failure("unavailable", "The running MCP server is unavailable.", false))?;
