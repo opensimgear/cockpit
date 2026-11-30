@@ -93,7 +93,7 @@ test('an explicit parity gap requires a complete proposed contract and test', ()
   assert.deepEqual(run(files,[planned],base,[{...row,status:'missing'}]),[]);
   assert.match(run(files,[{...planned,proposedTools:[{name:'reset'}]}],base,[{...row,status:'missing'}]).join('\n'), /missing input/);
 });
-test('CLI reads bounded source roots and every inventory shard; fails on an added action', () => {
+test('CLI reads bounded source roots, inventories and contract shards; fails on an added action', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-parity-'));
   const write = (path, text) => {
     mkdirSync(join(root, path, '..'), {recursive:true});
@@ -118,7 +118,7 @@ test('CLI reads bounded source roots and every inventory shard; fails on an adde
     write(ui, changed().get(ui));
     assert.equal(cli(), 1);
     assert.ok(messages.some(message => message.includes('Unmapped UI/native action')));
-    json('docs/mcp-parity/contracts.json', [contract(changed())]);
+    json('docs/mcp-parity/contracts-save.json', [contract(changed())]);
     assert.equal(cli(), 0);
     json('docs/mcp-parity/inventory-first.json', []);
     assert.throws(cli, /Empty parity inventory/);

@@ -26,7 +26,8 @@ fails its contract until that registration is reviewed and removed.
 `catalogue.json` similarly indexes
 the existing discoverable MCP tool names and rejects removed names.
 
-For a new action, add a workflow inventory row and a `contracts.json` entry:
+For a new action, add a workflow inventory row and an entry in the appropriate
+`contracts-*.json` file.
 
 ```json
 {

@@ -82,6 +82,8 @@ fn main() {
             "mcp_credential_take",
             "mcp_approval_review",
             "mcp_approval_respond",
+            "mcp_ollama_ask",
+            "mcp_ollama_stop",
             "profile_activation_window_open",
             "profile_activation_window_update",
             "profile_activation_window_state",

@@ -1,0 +1,15 @@
+[
+  {
+    "workflow": "Start and stop a local assistant turn",
+    "ui": "src/lib/assistant/LocalAssistant.svelte Ask and Stop",
+    "native": "src-tauri/src/mcp/server/ollama/mod.rs starts or retires the exact native assistant run",
+    "mcp": "Profile tools use the existing shared catalogue. Starting and stopping inference from MCP requires a provider-turn contract.",
+    "status": "partial",
+    "input": "Loopback port, Ollama model, prompt, and exact request UUID",
+    "output": "Assistant response and native operation summaries",
+    "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
+    "guard": "Trusted desktop command, loopback transport, per-round tool advertisement, native receipts and approval policy",
+    "lifecycle": "Each Ask starts a fresh native run. Stop retires only the matched request. Delayed responses cannot dispatch tools.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs verifies discovery, native profile creation, its displayed receipt, and late callback fencing after Stop."
+  }
+]

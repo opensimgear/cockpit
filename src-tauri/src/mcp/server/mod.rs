@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 mod caller;
 mod execution;
+pub(crate) mod ollama;
 pub(crate) mod provider;
 mod settings_observation;
 use caller::Caller;
@@ -73,6 +74,7 @@ pub struct Server {
     state: Mutex<State>,
     controls: Mutex<()>,
     assistant_control: Mutex<()>,
+    ollama: Mutex<Option<ollama::Turn>>,
     manager: Arc<GatewayManager>,
     tools: Arc<Tools>,
     calls: Arc<Semaphore>,
@@ -124,6 +126,7 @@ impl Server {
             }),
             controls: Mutex::new(()),
             assistant_control: Mutex::new(()),
+            ollama: Mutex::new(None),
             tools: Arc::new(tools),
             manager,
             calls: Arc::new(Semaphore::new(12)),

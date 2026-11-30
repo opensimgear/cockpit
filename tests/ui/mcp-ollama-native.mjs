@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+
+const tool = (name, args) => ({
+  message: { role: 'assistant', tool_calls: [{ function: { index: 0, name, arguments: args } }] },
+  done: true,
+});
+const send = (response, ...frames) => {
+  response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+  for (const frame of frames) response.write(JSON.stringify(frame) + '\n');
+  response.end();
+};
+
+test('running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn', {
+  skip: process.env.OSG_MCP_OLLAMA !== '1', timeout: 60000,
+}, async () => {
+  assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
+  const operationId = randomUUID(), lateId = randomUUID();
+  const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
+  const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
+  let requests = 0, pending, fixtureError;
+  const fixture = createServer(async (request, response) => {
+    try {
+      assert.equal(request.method, 'POST');
+      assert.equal(request.url, '/api/chat');
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.equal(body.model, 'fixture-model');
+      assert.equal(body.stream, true);
+      const offered = body.tools.map(item => item.function.name);
+      const last = body.messages.at(-1);
+      switch (++requests) {
+        case 1:
+        case 4:
+          assert.equal(offered.includes('profile_create'), false);
+          assert.ok(offered.includes('cockpit_tools'));
+          assert.equal(last.content, requests === 1 ? 'Create a profile' : 'Stop this turn');
+          send(response, tool('cockpit_tools', { name: 'profile_create' }));
+          break;
+        case 2:
+        case 5:
+          assert.ok(offered.includes('profile_create'));
+          assert.equal(last.tool_name, 'cockpit_tools');
+          assert.equal(JSON.parse(last.content).availableNextRound, 'profile_create');
+          if (requests === 5) pending = response;
+          else send(response, tool('profile_create', { operationId, name: savedName }));
+          break;
+        case 3:
+          assert.equal(last.tool_name, 'profile_create');
+          assert.equal(JSON.parse(last.content).ok, true);
+          send(response,
+            { message: { role: 'assistant', content: 'Profile ' }, done: false },
+            { message: { role: 'assistant', content: 'created.' }, done: true });
+          break;
+        default:
+          assert.fail('Unexpected Ollama request after stopping.');
+      }
+    } catch (error) {
+      fixtureError = error;
+      response.writeHead(500).end();
+    }
+  });
+  fixture.listen(0, '127.0.0.1');
+  let page;
+  try {
+    if (!fixture.listening) await once(fixture, 'listening');
+    page = await nativePage();
+    await until(() => page.evaluate("typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
+    const invoke = (command, args = {}) => page.evaluate(
+      `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`,
+    );
+    const profiles = async () => {
+      const result = await invoke('gateway_request', { request: { command: 'profile_list', clientId: 'ollama-native-acceptance' } });
+      assert.equal(result.ok, true, result.error);
+      return result.state.profiles.profiles;
+    };
+    const input = (selector, value) => page.evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      element.value = ${JSON.stringify(value)};
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    const click = selector => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const askReady = () => until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"));
+    const recorded = await invoke('persistence_status');
+    assert.equal(resolve(recorded.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
+    await until(() => page.evaluate(`(() => {
+      const button = [...document.querySelectorAll('.sidebar-bottom button')]
+        .find(item => (item.title || item.textContent.trim()) === 'Settings');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`));
+    await until(() => page.evaluate("!!document.querySelector('#settings-tab-ai')"));
+    await click('#settings-tab-ai');
+    const panel = '[aria-label="Local assistant"]';
+    await input(`${panel} input[type=number]`, String(fixture.address().port));
+    await input(`${panel} input[type=text], ${panel} input:not([type])`, 'fixture-model');
+    await input(`${panel} textarea`, 'Create a profile');
+    await askReady();
+    await click('#local-assistant-ask');
+    await until(async () => {
+      if (fixtureError) throw fixtureError;
+      return page.evaluate("document.querySelector('[aria-label=\"Assistant response\"] .answer')?.textContent === 'Profile created.'");
+    });
+    const receipt = await page.evaluate("document.querySelector('[aria-label=\"Native operations\"] li')?.textContent");
+    assert.match(receipt, /profile_create\s*completed/);
+    assert.ok(receipt.includes(operationId));
+    assert.equal((await profiles()).filter(profile => profile.name === savedName).length, 1);
+    await askReady();
+
+    await input(`${panel} textarea`, 'Stop this turn');
+    await click('#local-assistant-ask');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(pending);
+    });
+    await click('#local-assistant-stop');
+    await until(() => page.evaluate(`document.querySelector('${panel} [role=status]').textContent === 'Stopped.'`));
+    send(pending, tool('profile_create', { operationId: lateId, name: lateName }));
+    await askReady();
+    assert.equal((await profiles()).some(profile => profile.name === lateName), false);
+    assert.equal(requests, 5);
+    assert.ifError(fixtureError);
+  } finally {
+    page?.close();
+    fixture.closeAllConnections();
+    await new Promise(resolve => fixture.close(resolve));
+  }
+});

@@ -17,6 +17,8 @@
     "allow-mcp-credential-take",
     "allow-mcp-approval-review",
     "allow-mcp-approval-respond",
+    "allow-mcp-ollama-ask",
+    "allow-mcp-ollama-stop",
     "allow-profile-activation-window-open",
     "allow-profile-activation-window-update",
     "allow-profile-activation-window-state",

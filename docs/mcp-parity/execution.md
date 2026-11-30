@@ -392,6 +392,14 @@ each provider call ID once within a native run. Results carry that call ID, the
 run UUID and provider generation. A run accepts up to 256 regular calls and
 reserves 16 additional call IDs for urgent tools.
 A retired run cannot deliver a late result.
+
+The local Ollama preview is under **Settings → AI integration → Local assistant**.
+Ask sends one bounded turn to the specified port on `127.0.0.1` using Ollama's
+native chat endpoint. The turn starts with two profile reads and a discovery
+tool. Exact discovery advertises the canonical schema on the next request.
+The desktop shows the final response and native operation summaries. Stop
+retires the exact run immediately. An in-flight HTTP read can take until its
+timeout to exit, and its response cannot dispatch more tools.
 To recover a mutation outcome, use the native operation ID with
 `operation_status` or the retained run receipt.
 

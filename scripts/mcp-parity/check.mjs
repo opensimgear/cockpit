@@ -81,7 +81,8 @@ export function main(args = process.argv.slice(2), dependencies = {}) {
   const root = resolve(args[0] || '.');
   const files = tree(root), doc = join(root, 'docs/mcp-parity');
   const read = path => JSON.parse(readFileSync(path, 'utf8'));
-  const inventoryFiles = readdirSync(doc).filter(name => /^inventory-.*\.json$/.test(name)).sort();
+  const documentFiles = readdirSync(doc).sort();
+  const inventoryFiles = documentFiles.filter(name => /^inventory-.*\.json$/.test(name));
   if (!inventoryFiles.length) throw Error('No parity inventories found');
   const rows = inventoryFiles.flatMap(name => {
     const inventory = read(join(doc, name));
@@ -89,7 +90,13 @@ export function main(args = process.argv.slice(2), dependencies = {}) {
     return inventory;
   });
   const baseline = dependencies.originActions || originActions(root);
-  const contracts = read(join(doc, 'contracts.json'));
+  const contracts = read(join(doc, 'contracts.json')).concat(
+    documentFiles.filter(name => /^contracts-.*\.json$/.test(name)).flatMap(name => {
+      const entries = read(join(doc, name));
+      if (!Array.isArray(entries) || !entries.length) throw Error(`Empty parity contracts ${name}; restore the reviewed contracts`);
+      return entries;
+    }),
+  );
   const errors = check(files, rows, baseline, contracts, read(join(doc, 'catalogue.json')), read(join(doc, 'workflows.json')));
   if (errors.length) { console.error(errors.join('\n')); return 1; }
   console.log(`MCP parity: ${rows.length} workflows, ${baseline.length} action anchors, ${contracts.length} behavioral contracts checked.`);

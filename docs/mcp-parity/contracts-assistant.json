@@ -1,0 +1,33 @@
+[
+  {
+    "workflow": "Start and stop a local assistant turn",
+    "proposedTools": [
+      {
+        "name": "assistant_turn_start",
+        "input": "Configured provider identity and generation, bounded prompt, and operation identity",
+        "output": "Exact turn UUID and safe status",
+        "effect": "Start a bounded native assistant turn",
+        "guard": "Authorize the intended provider and prompt disclosure; preserve native tool permissions and approval checks",
+        "lifecycle": "Match every callback to the active provider generation and turn"
+      },
+      {
+        "name": "assistant_turn_stop",
+        "input": "Exact turn UUID and provider generation",
+        "output": "Retired status and available operation receipts",
+        "effect": "Retire the exact turn and fence new tool effects",
+        "guard": "Require trusted local authority or the authenticated owner of the turn",
+        "lifecycle": "Late provider callbacks are discarded and committed native effects remain observable"
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
+      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
+      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
+      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_ask"},
+      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"}
+    ]
+  }
+]

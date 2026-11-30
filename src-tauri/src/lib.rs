@@ -437,6 +437,8 @@ pub fn run() {
             mcp::mcp_credential_take,
             mcp::approval_review::mcp_approval_review,
             mcp::approval_review::mcp_approval_respond,
+            mcp::ollama::mcp_ollama_ask,
+            mcp::ollama::mcp_ollama_stop,
             profile_activation_window::profile_activation_window_open,
             profile_activation_window::profile_activation_window_update,
             profile_activation_window::profile_activation_window_state,

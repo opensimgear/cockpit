@@ -177,7 +177,7 @@ impl Server {
         self.deliver_provider_result(run, request.call_id, result)
     }
 
-    fn check_provider_run(&self, run: &AssistantRun) -> Result<(), ProviderToolError> {
+    pub(super) fn check_provider_run(&self, run: &AssistantRun) -> Result<(), ProviderToolError> {
         if self.caller_authorized(&Caller::Assistant(run.clone()), false) {
             Ok(())
         } else {
