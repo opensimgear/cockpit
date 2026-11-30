@@ -92,12 +92,18 @@ impl Server {
         )
     }
     pub(crate) fn open(manager: Arc<GatewayManager>, path: Option<PathBuf>) -> Arc<Self> {
-        let store = Store::open(path);
+        let store = Store::open(path.clone());
         let initial = SettingsUpdate {
             expected_settings_revision:store.revision,
             enabled: store.settings.enabled,
             port: store.settings.port,
         };
+        let mut tools = Tools::new(manager.clone());
+        if let Some(path) = path.as_deref() {
+            let clients = store.error.is_none().then(|| store.settings.credentials.iter()
+                .map(|credential| format!("mcp-{}", credential.id)).collect::<Vec<_>>());
+            tools.enable_durable_approvals(path, clients.as_deref());
+        }
         let server = Arc::new(Self {
             state: Mutex::new(State {
                 error: store.error.clone(),
@@ -109,7 +115,7 @@ impl Server {
                 approved_token: None,
             }),
             controls: Mutex::new(()),
-            tools: Arc::new(Tools::new(manager.clone())),
+            tools: Arc::new(tools),
             manager,
             calls: Arc::new(Semaphore::new(12)),
             urgent: Arc::new(Semaphore::new(4)),

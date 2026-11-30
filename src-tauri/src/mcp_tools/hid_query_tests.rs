@@ -43,6 +43,7 @@ fn tools(backend: Arc<QueryBackend>) -> Tools {
         drafts: Mutex::new(vec![]),
         workspace_uploads: Mutex::new(vec![]),
         integration: OnceLock::new(),
+        approval_journal: None,
     }
 }
 #[test]

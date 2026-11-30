@@ -5,7 +5,7 @@ impl Backend for Fixture {
     fn request(&self,request:Value)->Value{self.requests.lock().unwrap().push(request.clone());json!({"ok":true,"state":{"companions":{"accepted":request,"usb":{"connected":false}}}})}
     fn guarded(&self,_:Value,_:Value)->Value{panic!("Companion tools use native lifecycle admission")}
 }
-fn fixture()->(Tools,Arc<Fixture>){let backend=Arc::new(Fixture::default());(Tools{backend:backend.clone(),ledger:Mutex::new(Default::default()),drafts:Mutex::new(vec![]),workspace_uploads:Mutex::new(vec![]),integration:OnceLock::new()},backend)}
+fn fixture()->(Tools,Arc<Fixture>){let backend=Arc::new(Fixture::default());(Tools{backend:backend.clone(),ledger:Mutex::new(Default::default()),drafts:Mutex::new(vec![]),workspace_uploads:Mutex::new(vec![]),integration:OnceLock::new(), approval_journal: None},backend)}
 fn arguments(schema:&Value)->Value {
     let mut args=json!({});
     for key in schema["required"].as_array().unwrap(){let key=key.as_str().unwrap();let property=&schema["properties"][key];args[key]=if key=="operationId"{json!(uuid::Uuid::new_v4().to_string())}

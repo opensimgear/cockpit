@@ -45,6 +45,16 @@ timeout can leave the original worker running. Poll `operation_status` with
 the same ID for its eventual result. The current ledger survives reconnects
 within the running Cockpit process.
 
+For protected operations, Cockpit also keeps a bounded approval journal in
+the local security database. It records operation and proposal IDs, the
+requesting credential identity, an argument digest, and lifecycle states.
+Restart retires pending approvals as `stale` and recovers interrupted
+execution as `uncertain`. A recorded terminal outcome returns a summary;
+read the native target for current details. The journal stores no approval
+authority, payload or native result body, and restore excludes it. Cockpit
+keeps up to 4,096 journal entries and reclaims entries for retired credentials
+on startup.
+
 The retained operation is `completed` when the tool returns a successful
 receipt. A generic execution error is `failed` and keeps the original error
 under `result`. Read the native target to determine any effects of a failed

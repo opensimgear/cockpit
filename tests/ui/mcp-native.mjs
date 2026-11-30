@@ -527,12 +527,16 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
       assert.equal((await ok(writer, 'profile_get', { id: prepared.profileId })).document.name, `${name} saved only`);
       assert.equal((await ok(writer, 'profile_status')).profileSession.owner, null, 'Restart must not replay an applied profile');
       assert.equal((await call(writer, 'operation_status', { operationId: saveArgs.operationId })).error.code, 'operation_unknown');
+      const retained = await ok(writer, 'operation_status', {operationId: deletion.operationId});
+      assert.equal(retained.state, 'cancelled');
+      assert.equal(retained.proposalId, proposal.proposalId);
+      assert.equal((await call(writer, 'profile_delete', deletion)).error.code, 'approval_cancelled');
       if(process.env.OSG_MCP_EXPECT_NO_COMPANIONS){
         // Startup may renew the leaf and reseal the identity record; the root stays exact.
         assert.equal((await page.native({command:'companion_browser_certificate'})).companions.certificatePem,initialCompanionCa);
         assert.deepEqual((await companionState(page)).map(record=>[record.domain,record.key]),initialCompanionState.map(record=>[record.domain,record.key]));
       }
-      evidence.restart = { settingsRestored: true, credentialRestored: true, savedProfileRestored: true, appliedRunNotReplayed: true, volatileLedgerReconciled: true };
+      evidence.restart = { settingsRestored: true, credentialRestored: true, savedProfileRestored: true, appliedRunNotReplayed: true, volatileLedgerReconciled: true, protectedCancellationRetained: true };
     }
     evidence.completed = true; evidence.checkedAt = new Date().toISOString();
     await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));

@@ -1,4 +1,6 @@
 use super::{operation_ledger::Proposal, *};
+use super::approval_journal::{Phase, Record};
+use super::durable_approval::store_unavailable;
 use crate::gateways::McpAuthorization;
 
 #[derive(Clone, Copy)]
@@ -196,8 +198,30 @@ impl Tools {
         let prompt = ApprovalPrompt {
             action, operation: operation.into(), proposal: proposal.id.clone(), target: proposal.target.clone(), name, revision: proposal.revision,
         };
-        let (reply, fresh) = self.with_ledger(|ledger| ledger.submit(client, operation, signature, proposal))?;
-        Ok((reply, fresh.then_some(prompt)))
+        self.with_approval_journal(|journal| {
+            let Some(journal) = journal else {
+                let (reply, fresh) = self.with_ledger(|ledger| ledger.submit(client, operation, signature, proposal))?;
+                return Ok((reply, fresh.then_some(prompt)));
+            };
+            let admission = self.with_ledger(|ledger| ledger.begin(client, operation, signature.clone()))?;
+            if let Admission::Reply(reply) = admission {
+                return Ok((reply, None));
+            }
+            let record = Record {
+                client: client.into(),
+                operation: operation.into(),
+                signature,
+                proposal: prompt.proposal.clone(),
+                phase: Phase::Awaiting,
+            };
+            if journal.insert(record).is_err() {
+                let mut error = store_unavailable();
+                error["operationId"] = json!(operation);
+                self.with_ledger(|ledger| ledger.finish(client, operation, &error));
+                return Err(error);
+            }
+            Ok((self.with_ledger(|ledger| ledger.publish_approval(client, operation, proposal)), Some(prompt)))
+        })
     }
 
     fn inspect_profile_delete(&self, profile: &str, revision: u64, client: &str) -> Result<(String, TargetEvidence), Value> {
@@ -277,10 +301,30 @@ impl Tools {
         execute: impl FnOnce(Proposal) -> Value,
     ) {
         let proposal = self.with_ledger(|ledger| ledger.decide(client, operation, proposal_id, approved));
-        let Some(proposal) = proposal else { return; };
+        let Some(proposal) = proposal else {
+            if !approved {
+                let status = self.with_ledger(|ledger| ledger.status(client, operation));
+                if status["data"]["state"] == "rejected" && status["data"]["proposalId"] == proposal_id {
+                    let _ = self.record_approval_phase(client, operation, proposal_id, Phase::Rejected);
+                }
+            }
+            return;
+        };
+        if let Err(mut error) = self.record_approval_phase(client, operation, proposal_id, Phase::Executing) {
+            error["operationId"] = json!(operation);
+            self.with_ledger(|ledger| ledger.finish_approval(client, operation, &error));
+            return;
+        }
         let restore = matches!(&proposal.evidence, TargetEvidence::Backup { action: BackupAction::Restore, .. });
-        let Ok(mut result) = self.execute_admitted(client, operation, || execute(proposal)) else { return; };
+        let mut result = match self.execute_admitted(client, operation, || execute(proposal)) {
+            Ok(result) => result,
+            Err(_) => {
+                let _ = self.record_approval_phase(client, operation, proposal_id, Phase::Uncertain);
+                return;
+            }
+        };
         result["operationId"] = json!(operation);
+        let _ = self.record_approval_phase(client, operation, proposal_id, operation_ledger::approval_outcome(&result));
         self.with_ledger(|ledger| {
             ledger.finish_approval(client, operation, &result);
             if restore && result["ok"] == true {

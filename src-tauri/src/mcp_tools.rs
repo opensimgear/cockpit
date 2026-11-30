@@ -38,6 +38,10 @@ mod operation_ledger;
 mod approval_audit;
 #[path = "mcp_tools/approval.rs"]
 mod approval;
+#[path = "mcp_tools/approval_journal.rs"]
+mod approval_journal;
+#[path = "mcp_tools/durable_approval.rs"]
+mod durable_approval;
 #[path = "mcp_tools/integration_approval.rs"]
 mod integration_approval;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
@@ -88,6 +92,7 @@ pub struct Tools {
     drafts: Mutex<Vec<Draft>>,
     workspace_uploads: Mutex<Vec<workspace::Upload>>,
     integration:OnceLock<std::sync::Weak<crate::mcp::Server>>,
+    approval_journal: Option<Result<Mutex<approval_journal::Journal>, String>>,
 }
 impl Tools {
     fn with_ledger<R>(&self, change: impl FnOnce(&mut Ledger) -> R) -> R {
@@ -117,6 +122,7 @@ impl Tools {
             drafts: Mutex::new(vec![]),
             workspace_uploads: Mutex::new(vec![]),
             integration:OnceLock::new(),
+            approval_journal: None,
         }
     }
     pub(crate) fn bind_integration(&self,server:std::sync::Weak<crate::mcp::Server>){let _=self.integration.set(server);}
@@ -133,7 +139,7 @@ impl Tools {
         if name == "operation_cancel" {
             let operation = args["operationId"].as_str().filter(|id| canonical_uuid(id));
             return match operation {
-                Some(id) => self.with_ledger(|ledger| ledger.cancel(client, id)),
+                Some(id) => self.cancel_operation(client, id),
                 None => failure("invalid_arguments", "operationId must be a canonical lowercase UUID.", false),
             };
         }
@@ -178,6 +184,11 @@ impl Tools {
         let mutation = requires_write_scope && !definitions::is_streaming(name);
         let operation = args["operationId"].as_str().unwrap_or("");
         if mutation {
+            if self.approval_journal.as_ref().is_some_and(Result::is_err)
+                && !matches!(name, "profile_stop" | "activation_cancel" | "profile_recover")
+            {
+                return durable_approval::store_unavailable();
+            }
             if !canonical_uuid(operation) {
                 return failure(
                     "invalid_arguments",

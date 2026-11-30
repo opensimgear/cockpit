@@ -1,6 +1,7 @@
 use super::{compact_operation_result, failure, Value, MAX_CLIENTS, MAX_OPERATIONS};
 use super::approval::TargetEvidence;
 use super::approval_audit::{self, Stage};
+use super::approval_journal::{Phase, Record};
 use osg_persistence::NewActivityEvent;
 use serde_json::json;
 use std::{collections::BTreeMap, time::Instant};
@@ -89,6 +90,7 @@ impl Operation {
 #[derive(Default)]
 pub(super) struct Ledger {
     clients: BTreeMap<String, BTreeMap<String, Operation>>,
+    recovered: BTreeMap<String, BTreeMap<String, Operation>>,
     audit: Vec<NewActivityEvent>,
 }
 
@@ -98,6 +100,31 @@ pub(super) enum Admission {
 }
 
 impl Ledger {
+    pub(super) fn recover(&mut self, records: &[Record]) {
+        for record in records {
+            let (state, result) = match record.phase {
+                Phase::Awaiting | Phase::Stale => ("stale", failure("approval_stale", "The original approval authority was retired. Inspect the native target.", false)),
+                Phase::Executing | Phase::Uncertain => ("uncertain", failure("outcome_uncertain", "Inspect the current native target to reconcile this operation.", false)),
+                Phase::Completed => ("completed", json!({"ok":true,"data":{"state":"completed","reconciliation":"The original operation completed. Read the native target for its current state."}})),
+                Phase::Failed => ("failed", failure("operation_failed", "The original operation returned a failure. Inspect the native target.", false)),
+                Phase::Rejected => ("rejected", failure("approval_rejected", "The original approval was rejected.", false)),
+                Phase::Cancelled => ("cancelled", failure("approval_cancelled", "The original operation was cancelled before execution.", false)),
+                Phase::Expired => ("expired", failure("approval_expired", "The original approval expired.", false)),
+            };
+            let mut result = result;
+            result["operationId"] = json!(record.operation);
+            self.recovered.entry(record.client.clone()).or_default().insert(record.operation.clone(), Operation {
+                signature: record.signature.clone(),
+                proposal_id: Some(record.proposal.clone()),
+                state: State::Terminal(state, result),
+            });
+        }
+    }
+
+    fn recovered(&self, client: &str, id: &str) -> Option<&Operation> {
+        self.recovered.get(client)?.get(id)
+    }
+
     fn entry(&mut self, client: &str, id: &str) -> Option<&mut Operation> {
         let entry = self.clients.get_mut(client)?.get_mut(id)?;
         self.audit.extend(entry.expire(id, Instant::now()));
@@ -114,13 +141,13 @@ impl Ledger {
         id: &str,
         signature: &str,
     ) -> Result<Option<Value>, Value> {
+        if let Some(entry) = self.recovered(client, id) {
+            return replay_operation(entry, id, signature).map(Some);
+        }
         let Some(entry) = self.entry(client, id) else {
             return Ok(None);
         };
-        if entry.signature != signature {
-            return Err(failure("operation_conflict", "This operationId was already used with different arguments. Inspect operation_status and submit a new operationId.", false));
-        }
-        Ok(Some(entry.replay(id)))
+        replay_operation(entry, id, signature).map(Some)
     }
 
     pub(super) fn begin(
@@ -160,16 +187,18 @@ impl Ledger {
     ) -> Result<(Value, bool), Value> {
         match self.begin(client, id, signature)? {
             Admission::Reply(reply) => Ok((reply, false)),
-            Admission::Fresh => {
-                let entry = self.entry(client, id).expect("fresh ledger entry");
-                entry.proposal_id = Some(proposal.id.clone());
-                entry.state = State::Approval(proposal);
-                let audit = entry.audit(id, Stage::Proposed);
-                let reply = entry.snapshot(id);
-                self.audit.extend(audit);
-                Ok((reply, true))
-            }
+            Admission::Fresh => Ok((self.publish_approval(client, id, proposal), true)),
         }
+    }
+
+    pub(super) fn publish_approval(&mut self, client: &str, id: &str, proposal: Proposal) -> Value {
+        let entry = self.entry(client, id).expect("fresh ledger reservation");
+        entry.proposal_id = Some(proposal.id.clone());
+        entry.state = State::Approval(proposal);
+        let audit = entry.audit(id, Stage::Proposed);
+        let reply = entry.snapshot(id);
+        self.audit.extend(audit);
+        reply
     }
 
     pub(super) fn decide(
@@ -203,7 +232,7 @@ impl Ledger {
 
     pub(super) fn cancel(&mut self, client: &str, id: &str) -> Value {
         let Some(entry) = self.entry(client, id) else {
-            return unknown();
+            return self.recovered(client, id).map_or_else(unknown, |entry| entry.snapshot(id));
         };
         let audit = if matches!(entry.state, State::Approval(_)) {
             let audit = entry.audit(id, Stage::Cancelled);
@@ -310,13 +339,11 @@ impl Ledger {
             if !matches!(entry.state, State::Executing(_)) {
                 return;
             }
-            let (state, stage) = match result["error"]["code"].as_str() {
-                _ if result["ok"] == true => ("completed", Stage::Completed),
-                Some(
-                    "access_denied" | "revision_conflict" | "ownership_conflict" | "not_found",
-                ) => ("stale", Stage::Stale),
-                Some("expired") => ("expired", Stage::Expired),
-                Some("outcome_uncertain") => ("uncertain", Stage::Uncertain),
+            let (state, stage) = match approval_outcome(result) {
+                Phase::Completed => ("completed", Stage::Completed),
+                Phase::Stale => ("stale", Stage::Stale),
+                Phase::Expired => ("expired", Stage::Expired),
+                Phase::Uncertain => ("uncertain", Stage::Uncertain),
                 _ => ("failed", Stage::Failed),
             };
             let audit = entry.audit(id, stage);
@@ -326,13 +353,32 @@ impl Ledger {
     }
 
     pub(super) fn status(&mut self, client: &str, id: &str) -> Value {
-        self.entry(client, id)
-            .map_or_else(unknown, |entry| entry.snapshot(id))
+        if let Some(entry) = self.entry(client, id) {
+            return entry.snapshot(id);
+        }
+        self.recovered(client, id).map_or_else(unknown, |entry| entry.snapshot(id))
+    }
+}
+
+pub(super) fn approval_outcome(result: &Value) -> Phase {
+    match result["error"]["code"].as_str() {
+        _ if result["ok"] == true => Phase::Completed,
+        Some("access_denied" | "revision_conflict" | "ownership_conflict" | "not_found") => Phase::Stale,
+        Some("expired") => Phase::Expired,
+        Some("outcome_uncertain") => Phase::Uncertain,
+        _ => Phase::Failed,
     }
 }
 
 fn unknown() -> Value {
-    failure("operation_unknown", "This operation is not retained for this client/server lifetime. Inspect native state before submitting a fresh operationId.", false)
+    failure("operation_unknown", "This operation is not retained for this client. Inspect native state before submitting a fresh operationId.", false)
+}
+
+fn replay_operation(entry: &Operation, id: &str, signature: &str) -> Result<Value, Value> {
+    if entry.signature != signature {
+        return Err(failure("operation_conflict", "This operationId was already used with different arguments. Inspect operation_status and submit a new operationId.", false));
+    }
+    Ok(entry.replay(id))
 }
 
 #[cfg(test)]

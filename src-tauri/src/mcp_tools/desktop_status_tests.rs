@@ -38,6 +38,7 @@ fn desktop_preview_forwards_only_bounded_recording_frames_without_authority() {
         drafts: Mutex::new(vec![]),
         workspace_uploads: Mutex::new(vec![]),
         integration: OnceLock::new(),
+        approval_journal: None,
     };
     let args = json!({"compilationId":"00000000-0000-4000-8000-000000000001",
         "frames":[{"source":"button","generation":"1","sequence":"2","capturedUs":"0",
@@ -65,6 +66,7 @@ fn desktop_status_is_discoverable_and_projects_native_readiness_without_identiti
         drafts: Mutex::new(vec![]),
         workspace_uploads: Mutex::new(vec![]),
         integration: OnceLock::new(),
+        approval_journal: None,
     };
     let reply = tools.call(name, json!({}), "reader");
     assert_eq!(reply["ok"], true);
