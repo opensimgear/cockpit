@@ -88,6 +88,9 @@ impl Server {
             if state.closed {
                 return Err("Cockpit is shutting down.".into());
             }
+            if !self.manager.mcp_runtime_open() {
+                return Err("Cockpit is stopped for restore.".into());
+            }
             state.assistant_run.take()
         };
         if let Some(previous) = previous {
@@ -98,7 +101,12 @@ impl Server {
             provider,
             provider_generation,
         };
-        self.manager.mcp_authorize_client(&mcp_tools::native_client(&run.key), true);
+        let client = mcp_tools::native_client(&run.key);
+        self.manager.mcp_authorize_client(&client, true);
+        if !self.manager.mcp_runtime_open() {
+            self.manager.mcp_retire_assistant_client(&client);
+            return Err("Cockpit is stopped for restore.".into());
+        }
         self.tools.start_assistant_run(&run.key);
         self.state.lock().unwrap_or_else(|p| p.into_inner()).assistant_run = Some(run.clone());
         Ok(run)
@@ -124,6 +132,20 @@ impl Server {
         self.manager.observations.close_client(&client);
         self.tools.retire_assistant_run(&run.key, cancelled);
         self.dismiss_approval_review(&run.key, None);
+    }
+
+    pub(crate) fn runtime_stopped_for_restore(&self) {
+        let _transition = self.assistant_control.lock().unwrap_or_else(|p| p.into_inner());
+        let run = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            state.approved_token = None;
+            state.assistant_run.take()
+        };
+        self.tools.retire_for_restore();
+        self.dismiss_restore_reviews();
+        if let Some(run) = run {
+            self.retire_run(run, false);
+        }
     }
 
     pub(crate) async fn execute_assistant_tool(

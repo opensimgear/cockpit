@@ -152,6 +152,9 @@ impl Tools {
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok((reply, None));
         }
+        if matches!(action, ApprovalAction::Backup(BackupAction::Restore)) && !manager.mcp_runtime_open() {
+            return Err(runtime_stopped());
+        }
         let (name, evidence) = match action {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
@@ -332,6 +335,10 @@ impl Tools {
         self.with_ledger(|ledger| ledger.retire_approvals(client));
     }
 
+    pub(crate) fn retire_for_restore(&self) {
+        self.with_ledger(Ledger::retire_for_restore);
+    }
+
     pub(crate) fn approval_pending(&self, client: &str, operation: &str, proposal: &str) -> bool {
         self.with_ledger(|ledger| ledger.approval_pending(client, operation, proposal))
     }
@@ -379,7 +386,6 @@ impl Tools {
             self.with_ledger(|ledger| ledger.finish_approval(client, operation, &error));
             return;
         }
-        let restore = matches!(&proposal.evidence, TargetEvidence::Backup { action: BackupAction::Restore, .. });
         let mut result = match self.execute_admitted(client, operation, || execute(proposal)) {
             Ok(result) => result,
             Err(_) => {
@@ -389,12 +395,7 @@ impl Tools {
         };
         result["operationId"] = json!(operation);
         let _ = self.record_approval_phase(client, operation, proposal_id, operation_ledger::approval_outcome(&result));
-        self.with_ledger(|ledger| {
-            ledger.finish_approval(client, operation, &result);
-            if restore && result["ok"] == true {
-                ledger.retire_for_restore();
-            }
-        });
+        self.with_ledger(|ledger| ledger.finish_approval(client, operation, &result));
     }
 
 }

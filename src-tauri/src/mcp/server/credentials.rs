@@ -65,10 +65,7 @@ impl Server {
         if state.store.settings.credentials.len()>=32{return Err("Remove an unused credential before creating another (maximum 32).".into());}
         let(credential,token)=issue(name,scope)?;let metadata=credential.metadata();
         let mut next=state.store.settings.clone();next.credentials.push(credential.clone());
-        match approval {
-            Some((_, expires)) => state.store.save_admitted(next, || Self::check_admin_deadline(Some(expires)))?,
-            None => state.store.save(next)?,
-        }
+        self.save_settings(&mut state, next, approval)?;
         let mut result = Self::deliver_credential(&mut state, credential, token, approval.is_some());
         let enabled=state.store.settings.enabled && state.listener.is_some();drop(state);
         self.native_authorization(metadata["id"].as_str().unwrap(),enabled);
@@ -112,10 +109,7 @@ impl Server {
         let mut next=state.store.settings.clone();next.credentials.retain(|credential|credential.id!=id);
         if next.credentials.len()==state.store.settings.credentials.len(){return Err("That MCP credential no longer exists. Refresh the list.".into());}
         self.check_admin_approval(&state,approval)?;
-        match approval {
-            Some((_, expires)) => state.store.save_admitted(next, || Self::check_admin_deadline(Some(expires)))?,
-            None => state.store.save(next)?,
-        }
+        self.save_settings(&mut state, next, approval)?;
         state.prune_approved_token();
         drop(state);self.native_authorization(id,false);Ok(self.status())
     }
@@ -163,10 +157,7 @@ impl Server {
         let original=&state.store.settings.credentials[index];let(replacement,token)=issue(original.name.clone(),original.scope.clone())?;let metadata=replacement.metadata();
         let mut next=state.store.settings.clone();next.credentials[index]=replacement.clone();
         // New hash and old-credential removal become durable together.
-        match approval {
-            Some((_, expires)) => state.store.save_admitted(next, || Self::check_admin_deadline(Some(expires)))?,
-            None => state.store.save(next)?,
-        }
+        self.save_settings(&mut state, next, approval)?;
         state.prune_approved_token();
         let mut result = Self::deliver_credential(&mut state, replacement, token, approval.is_some());
         let enabled=state.store.settings.enabled && state.listener.is_some();drop(state);
@@ -193,6 +184,9 @@ impl Server {
     }
 
     pub(super) fn take_approved_token(&self, id: &str) -> Result<Value, String> {
+        if !self.manager.mcp_runtime_open() {
+            return Err("Cockpit is stopped for restore. Restart before collecting a credential.".into());
+        }
         let _control = self.controls.lock().unwrap_or_else(|p| p.into_inner());
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         self.refresh_credentials(&mut state)?;

@@ -117,6 +117,12 @@ impl Server {
         });
     }
 
+    pub(super) fn dismiss_restore_reviews(&self) {
+        self.remove_review(|review| {
+            !matches!(review.prompt.action, mcp_tools::ApprovalAction::StorageRestart)
+        });
+    }
+
     fn pending_approval_review(&self) -> Option<Value> {
         let mut slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
         if slot.as_ref().is_some_and(|review| !self.review_pending(review)) {

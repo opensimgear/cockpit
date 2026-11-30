@@ -133,6 +133,7 @@ impl Server {
             approval_lifecycle: RwLock::new(()),
         });
         server.tools.bind_integration(Arc::downgrade(&server));
+        server.manager.bind_mcp_restore_server(Arc::downgrade(&server));
         if let Err(error) = server.observe_settings() { eprintln!("Cannot start MCP settings observation: {error}"); }
         if initial.enabled {
             let _ = server.configure(initial);
@@ -227,7 +228,7 @@ impl Server {
         next.port = update.port;
         self.check_admin_approval(&state, approval)?;
         if next!=state.store.settings {
-            state.store.save_admitted(next, || Self::check_admin_deadline(approval.map(|(_, expires)| expires)))?;
+            self.save_settings(&mut state, next, approval)?;
         }
         if !unchanged && state.listener.is_some() {
             for credential in &state.store.settings.credentials {

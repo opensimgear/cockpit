@@ -387,7 +387,9 @@ impl Ledger {
     pub(super) fn retire_for_restore(&mut self) {
         for (id, entry) in self.clients.values_mut().chain(self.assistant.active_operations()).flat_map(|operations| operations.iter_mut()) {
             self.audit.extend(entry.expire(id, Instant::now()));
-            if matches!(entry.state, State::Approval(_)) {
+            if matches!(&entry.state, State::Approval(proposal)
+                if !matches!(&proposal.evidence, TargetEvidence::StorageRestart(_)))
+            {
                 self.audit.extend(entry.audit(id, Stage::Stale));
                 entry.retire(Stale, "approval_stale", "A backup restore was queued. Restart Cockpit and request a new approval.");
             }

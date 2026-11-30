@@ -64,6 +64,7 @@ impl GatewayManager {
         request: &Value,
         authorization: Option<&McpAuthorization>,
     ) -> Value {
+        let mut stopped_for_restore = false;
         let result: Result<Value, String> = (|| {
             self.check_storage_authorization(authorization)?;
             let command = request["command"].as_str().unwrap_or("");
@@ -145,8 +146,8 @@ impl GatewayManager {
                         {
                             return Err("Stop the profile and finish recovery or game setup before restoring a backup.".into());
                         }
-                        self.closed.store(true, Ordering::Release);
-                        self.profile_closed.store(true, Ordering::Release);
+                        self.stop_runtime_for_restore();
+                        stopped_for_restore = true;
                       }
                       // The restore outcome still needs the Activity writer.
                       self.shutdown_services(true);
@@ -172,6 +173,11 @@ impl GatewayManager {
                 _ => Err("Unknown storage operation.".into()),
             }
         })();
+        if stopped_for_restore {
+            // Backup controls and native admission have been released. The
+            // original restore ticket remained valid through the intent write.
+            self.notify_mcp_restore_stop();
+        }
         match result {
             Ok(value) => json!({"ok":true,"state":{"storage":value}}),
             Err(error) => json!({"ok":false,"error":error}),

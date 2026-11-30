@@ -961,6 +961,10 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
         _=>"Inspect the error and current native state before changing the request.",
     }}})
 }
+
+pub(crate) fn runtime_stopped() -> Value {
+    failure("runtime_stopped", "Cockpit is stopped for restore. Restart before starting new work.", false)
+}
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
     let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)

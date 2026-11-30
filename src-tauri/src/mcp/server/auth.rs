@@ -12,12 +12,29 @@ impl Server {
         state: &State,
         approval: Option<(&Caller, std::time::Instant)>,
     ) -> Result<(), String> {
+        if !self.manager.mcp_runtime_open() {
+            return Err("Cockpit is stopped for restore. Restart before changing MCP settings.".into());
+        }
         let Some((caller, expires)) = approval else { return Ok(()); };
         Self::check_admin_deadline(Some(expires))?;
         if !state.permits(caller, true) {
             return Err("MCP approval authorization changed before settings commit.".into());
         }
         Ok(())
+    }
+
+    pub(super) fn save_settings(
+        &self,
+        state: &mut State,
+        settings: crate::mcp_credentials::Settings,
+        approval: Option<(&Caller, std::time::Instant)>,
+    ) -> Result<(), String> {
+        // Hold native admission through persistence, then release it before
+        // listener and credential updates acquire profile admission for writes.
+        let _admission = self.manager.mcp_settings_admission()?;
+        state.store.save_admitted(settings, || {
+            Self::check_admin_deadline(approval.map(|(_, expires)| expires))
+        })
     }
     pub(super) fn refresh_credentials(&self,state:&mut State)->Result<(),String>{
         let previous=state.store.settings.clone();let was_error=state.store.error.is_some();
@@ -92,6 +109,9 @@ impl Server {
     }
 
     pub(super) fn caller_authorized(&self, caller: &Caller, mutate: bool) -> bool {
+        if matches!(caller, Caller::Assistant(_)) && !self.manager.mcp_runtime_open() {
+            return false;
+        }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if matches!(caller, Caller::Http(_)) && self.refresh_credentials(&mut state).is_err() {
             return false;

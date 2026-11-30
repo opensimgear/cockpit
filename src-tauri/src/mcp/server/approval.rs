@@ -46,7 +46,9 @@ impl Server {
             Err(error) => return error,
         };
         if let Some(prompt) = &prompt {
-            if !self.caller_authorized(&caller, true) {
+            if !self.caller_authorized(&caller, true)
+                || (!self.manager.mcp_runtime_open() && !matches!(action, ApprovalAction::StorageRestart))
+            {
                 return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
             }
         }

@@ -125,8 +125,11 @@ only after the desktop approves the exact proposal.
 The commit path rechecks the captured database incarnation, backup inventory
 revision, requester epoch and decision deadline. Restore still requires
 stopped profiles and cleared recovery and queues replacement for the next
-restart. A successfully queued restore makes other pending MCP approval
-proposals stale. Ordinary desktop backup controls retain their native review.
+restart. Whether restore starts from desktop backup controls or an approved
+MCP request, stopping the runtime retires the assistant run and makes pending
+approvals stale. MCP settings and credentials reject writes at this boundary.
+Storage status, existing operation receipts, and an exact restart approval
+remain available until Cockpit restarts.
 
 Activity records each proposal, desktop decision, cancellation and terminal
 outcome with the workflow, operation ID, proposal ID, target ID and revision.

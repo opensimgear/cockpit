@@ -315,6 +315,7 @@ pub struct GatewayManager {
     debug_ingress: crate::profile_debug_controller::ingress::Ingress,
     profile_admission: Arc<RwLock<()>>,
     mcp_clients: Arc<Mutex<BTreeMap<String, McpClientAuthorization>>>,
+    mcp_restore_server: Mutex<std::sync::Weak<crate::mcp::Server>>,
     profile_prepare: ProfilePrepare,
     profile_native: bool,
     profile_admission_epoch: Arc<AtomicU64>,
@@ -668,6 +669,7 @@ impl GatewayManager {
             debug_ingress,
             profile_admission: Arc::new(RwLock::new(())),
             mcp_clients: Arc::new(Mutex::new(BTreeMap::new())),
+            mcp_restore_server: Mutex::new(std::sync::Weak::new()),
             widget_library: crate::widget_library::Runtime::new(native.then(||crate::config_paths::config_path().with_file_name("widgets.json"))),
             profile_prepare,
             profile_native: native,
@@ -1056,6 +1058,37 @@ impl GatewayManager {
         if !authorized { self.controllers.release_hid_client(client); }
     }
 
+    pub(crate) fn mcp_runtime_open(&self) -> bool {
+        !self.closed.load(Ordering::Acquire)
+    }
+
+    fn stop_runtime_for_restore(&self) {
+        // Serialize the restore boundary against short MCP mutations that
+        // intentionally use the registry instead of profile admission.
+        let _clients = self.mcp_clients.lock().unwrap_or_else(|p| p.into_inner());
+        self.closed.store(true, Ordering::Release);
+        self.profile_closed.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn mcp_settings_admission(&self) -> Result<std::sync::RwLockReadGuard<'_, ()>, String> {
+        let admission = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        if !self.mcp_runtime_open() {
+            return Err("Cockpit is stopped for restore. Restart before changing MCP settings.".into());
+        }
+        Ok(admission)
+    }
+
+    pub(crate) fn bind_mcp_restore_server(&self, server: std::sync::Weak<crate::mcp::Server>) {
+        *self.mcp_restore_server.lock().unwrap_or_else(|p| p.into_inner()) = server;
+    }
+
+    fn notify_mcp_restore_stop(&self) {
+        let server = self.mcp_restore_server.lock().unwrap_or_else(|p| p.into_inner()).upgrade();
+        if let Some(server) = server {
+            server.runtime_stopped_for_restore();
+        }
+    }
+
     pub(crate) fn mcp_retire_assistant_client(&self, client: &str) {
         assert!(client.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX));
         let _admission = self.profile_admission.write().unwrap_or_else(|p|p.into_inner());
@@ -1106,7 +1139,11 @@ impl GatewayManager {
         &self,
         captured: Option<&McpAuthorization>,
     ) -> Result<Option<std::sync::MutexGuard<'_, BTreeMap<String, McpClientAuthorization>>>, String> {
-        Self::lock_mcp_registry(&self.mcp_clients, captured)
+        let guard = Self::lock_mcp_registry(&self.mcp_clients, captured)?;
+        if guard.is_some() && !self.mcp_runtime_open() {
+            return Err("Cockpit is stopped for restore.".into());
+        }
+        Ok(guard)
     }
 
     // Short, early mutations can use the registry without waiting for profile
@@ -1203,6 +1240,11 @@ impl GatewayManager {
                 Err(error) => return self.error(&error, None),
             },
         };
+        if native_authorization.is_some() && !self.mcp_runtime_open()
+            && !matches!(command, "storage_status" | "storage_restart")
+        {
+            return self.error("Cockpit is stopped for restore.", None);
+        }
         // Desktop capability changes cross a human approval boundary. Keep
         // the generic MCP route read-only for these commands; trusted native
         // UI requests continue through the existing desktop dispatcher.

@@ -10,6 +10,9 @@ impl Tools {
         local_password: Option<String>,
         execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) -> Value {
+        if !manager.mcp_runtime_open() && !matches!(&proposal.evidence, TargetEvidence::StorageRestart(_)) {
+            return failure("access_denied", "Cockpit stopped for restore before approval could execute.", false);
+        }
         let authorization = authorization.valid_until(proposal.expires);
         let mut request =
             json!({"clientId":native_client(client),"expectedRevision":proposal.revision});

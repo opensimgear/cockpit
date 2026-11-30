@@ -68,6 +68,12 @@ impl Server {
             );
         }
         let Invocation { name, arguments } = invocation;
+        if !self.manager.mcp_runtime_open()
+            && mcp_tools::is_mutation(&name)
+            && !matches!(name.as_str(), "storage_restore" | "storage_restart" | "operation_cancel")
+        {
+            return mcp_tools::runtime_stopped();
+        }
         if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &arguments) {
             return self.request_approval(caller, action, arguments);
         }

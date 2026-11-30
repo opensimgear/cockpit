@@ -51,6 +51,12 @@
     "tests": [{
       "path": "src-tauri/src/mcp/server/storage_approval_tests.rs",
       "anchor": "backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_desktop_decision"
+    }, {
+      "path": "src-tauri/src/mcp/server/storage_approval_tests.rs",
+      "anchor": "desktop_restore_retires_assistant_and_external_admin_approval_but_preserves_restart"
+    }, {
+      "path": "tests/ui/mcp-restore-fence-native.mjs",
+      "anchor": "desktop restore retires MCP reviews and allows a new restart review"
     }],
     "actions": [{
       "path": "src/lib/persistence/BackupSettings.svelte",
