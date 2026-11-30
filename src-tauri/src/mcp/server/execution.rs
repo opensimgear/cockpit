@@ -1,0 +1,134 @@
+use super::{mcp_tools, Arc, Duration, Principal, Server, Value, RESPONSE_LIMIT};
+use serde_json::Map;
+
+pub(super) struct Invocation {
+    name: String,
+    arguments: Value,
+}
+
+impl Invocation {
+    pub(super) fn new(name: String, arguments: Map<String, Value>) -> Self {
+        Self {
+            name,
+            arguments: Value::Object(arguments),
+        }
+    }
+
+    pub(super) fn requires_write(&self) -> bool {
+        mcp_tools::is_mutation(&self.name)
+    }
+
+    fn is_urgent(&self) -> bool {
+        matches!(
+            self.name.as_str(),
+            "profile_stop"
+                | "activation_cancel"
+                | "profile_recover"
+                | "operation_cancel"
+                | "companion_usb_flash_cancel"
+                | "companion_pair_cancel"
+                | "game_process_monitor_cancel"
+        )
+    }
+}
+
+impl Server {
+    pub(super) async fn execute_tool(
+        self: &Arc<Self>,
+        principal: Principal,
+        invocation: Invocation,
+    ) -> Value {
+        let queue = if invocation.is_urgent() {
+            &self.urgent
+        } else {
+            &self.calls
+        };
+        let Ok(permit) = queue.clone().try_acquire_owned() else {
+            return mcp_tools::failure(
+                "busy",
+                "Cockpit is serving the maximum concurrent requests. Retry this operationId later.",
+                true,
+            );
+        };
+        let operation_id = invocation.arguments.get("operationId").cloned();
+        let server = self.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            bounded(server.dispatch_tool(principal, invocation))
+        });
+        await_native_work(work, operation_id, Duration::from_secs(130)).await
+    }
+
+    fn dispatch_tool(self: &Arc<Self>, principal: Principal, invocation: Invocation) -> Value {
+        if !self.authorized(&principal, invocation.requires_write()) {
+            return mcp_tools::failure(
+                "access_denied",
+                "Credential revoked or integration disabled before dispatch.",
+                false,
+            );
+        }
+        let Invocation { name, arguments } = invocation;
+        if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &arguments) {
+            return self.request_approval(principal, action, arguments);
+        }
+        let cancelled_operation = (name == "operation_cancel")
+            .then(|| arguments["operationId"].as_str().map(str::to_owned))
+            .flatten();
+        let reply = self
+            .tools
+            .call(&name, arguments, &format!("mcp-{}", principal.id));
+        if let Some(operation) =
+            cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled")
+        {
+            self.dismiss_cancelled_usb_provision_review(&principal, &operation);
+        }
+        reply
+    }
+}
+
+pub(super) fn bounded(value: Value) -> Value {
+    if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > RESPONSE_LIMIT / 2) {
+        mcp_tools::failure(
+            "response_limit",
+            "Result exceeds 2 MiB. Use a smaller catalogue/inspection page.",
+            false,
+        )
+    } else {
+        value
+    }
+}
+
+pub(super) fn operation_error(code: &str, message: &str, operation_id: Option<Value>) -> Value {
+    let mut value = mcp_tools::failure(code, message, false);
+    if let Some(id) = operation_id.filter(Value::is_string) {
+        value["operationId"] = id;
+    }
+    value
+}
+
+async fn await_native_work(
+    work: tokio::task::JoinHandle<Value>,
+    operation_id: Option<Value>,
+    deadline: Duration,
+) -> Value {
+    match tokio::time::timeout(deadline, work).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(_)) => operation_error(
+            "native_failure",
+            "Native task failed. Inspect current state before retrying.",
+            operation_id,
+        ),
+        Err(_) => operation_error(
+            "outcome_pending",
+            "Native work may still complete. Reconcile this operationId or activation status; do not repeat with a new operationId.",
+            operation_id,
+        ),
+    }
+}
+
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "transport_timeout_tests.rs"]
+mod timeout_tests;

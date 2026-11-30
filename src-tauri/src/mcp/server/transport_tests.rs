@@ -414,13 +414,13 @@ fn live_observation_rechecks_external_credential_revocation_before_delivery() {
 
 #[test]
 fn transport_limits_preserve_operation_identity_without_returning_oversized_data() {
-    assert_eq!(transport::bounded(json!({"ok":true})), json!({"ok":true}));
+    assert_eq!(execution::bounded(json!({"ok":true})), json!({"ok":true}));
     let large = json!({"ok":true,"data":"a".repeat(RESPONSE_LIMIT / 2)});
-    assert_eq!(transport::bounded(large)["error"]["code"], "response_limit");
+    assert_eq!(execution::bounded(large)["error"]["code"], "response_limit");
     let id = json!(uuid::Uuid::new_v4().to_string());
-    let error = transport::operation_error("outcome_pending", "Reconcile", Some(id.clone()));
+    let error = execution::operation_error("outcome_pending", "Reconcile", Some(id.clone()));
     assert_eq!(error["operationId"], id);
-    assert!(transport::operation_error("native_failure", "Inspect", Some(json!(1))).get("operationId").is_none());
+    assert!(execution::operation_error("native_failure", "Inspect", Some(json!(1))).get("operationId").is_none());
 }
 
 #[test]

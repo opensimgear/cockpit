@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    execution::{bounded, Invocation},
+    *,
+};
 #[path = "observation_stream.rs"]
 mod observation_stream;
 
@@ -128,24 +131,6 @@ impl Handler {
         Ok((server, principal))
     }
 }
-pub(super) fn bounded(value: Value) -> Value {
-    if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > RESPONSE_LIMIT / 2) {
-        mcp_tools::failure(
-            "response_limit",
-            "Result exceeds 2 MiB. Use a smaller catalogue/inspection page.",
-            false,
-        )
-    } else {
-        value
-    }
-}
-pub(super) fn operation_error(code: &str, message: &str, operation_id: Option<Value>) -> Value {
-    let mut value = mcp_tools::failure(code, message, false);
-    if let Some(id) = operation_id.filter(Value::is_string) {
-        value["operationId"] = id;
-    }
-    value
-}
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_resources_subscribe().build())
@@ -211,53 +196,10 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.to_string();
-        let mutation = mcp_tools::is_mutation(&name);
         let hid = name.starts_with("controller_hid_") || name.starts_with("controller_vjoy_debug_");
-        let (server, principal) = self.principal(&context, mutation)?;
-        let urgent = matches!(
-            name.as_str(),
-            "profile_stop" | "activation_cancel" | "profile_recover" | "operation_cancel"
-                | "companion_usb_flash_cancel" | "companion_pair_cancel" | "game_process_monitor_cancel"
-        );
-        let permit = (if urgent {
-            server.urgent.clone()
-        } else {
-            server.calls.clone()
-        })
-        .try_acquire_owned();
-        let Ok(permit) = permit else {
-            return Ok(CallToolResult::structured_error(mcp_tools::failure(
-                "busy",
-                "Cockpit is serving the maximum concurrent requests. Retry this operationId later.",
-                true,
-            ))
-            .into());
-        };
-        let args = Value::Object(request.arguments.unwrap_or_default());
-        let operation_id = args.get("operationId").cloned();
-        let tools = server.tools.clone();
-        let worker_server = server.clone();
-        let worker_principal = principal.clone();
-        let work = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            if !worker_server.authorized(&worker_principal, mutation) {
-                return mcp_tools::failure(
-                    "access_denied",
-                    "Credential revoked or integration disabled before dispatch.",
-                    false,
-                );
-            }
-            if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &args) {
-                return bounded(worker_server.request_approval(worker_principal, action, args));
-            }
-            let cancelled_operation = if name == "operation_cancel" { args["operationId"].as_str().map(str::to_owned) } else { None };
-            let reply = tools.call(&name, args, &format!("mcp-{}", worker_principal.id));
-            if let Some(operation) = cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled") {
-                worker_server.dismiss_cancelled_usb_provision_review(&worker_principal, &operation);
-            }
-            bounded(reply)
-        });
-        let value = await_native_work(work, operation_id, Duration::from_secs(130)).await;
+        let invocation = Invocation::new(name, request.arguments.unwrap_or_default());
+        let (server, principal) = self.principal(&context, invocation.requires_write())?;
+        let value = server.execute_tool(principal, invocation).await;
         let mut reply = if value["ok"] == false { CallToolResult::structured_error(value) }
             else { CallToolResult::structured(value) };
         if hid && serde_json::to_vec(&reply).map_or(true, |v|v.len()>1_040_000) {
@@ -349,27 +291,3 @@ impl ServerHandler for Handler {
         Ok(result.into())
     }
 }
-
-async fn await_native_work(
-    work: tokio::task::JoinHandle<Value>,
-    operation_id: Option<Value>,
-    deadline: Duration,
-) -> Value {
-    match tokio::time::timeout(deadline, work).await {
-        Ok(Ok(value)) => value,
-        Ok(Err(_)) => operation_error(
-            "native_failure",
-            "Native task failed. Inspect current state before retrying.",
-            operation_id,
-        ),
-        Err(_) => operation_error(
-            "outcome_pending",
-            "Native work may still complete. Reconcile this operationId or activation status; do not repeat with a new operationId.",
-            operation_id,
-        ),
-    }
-}
-
-#[cfg(test)]
-#[path = "transport_timeout_tests.rs"]
-mod timeout_tests;

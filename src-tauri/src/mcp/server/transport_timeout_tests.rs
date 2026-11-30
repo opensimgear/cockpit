@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 #[tokio::test]
 async fn response_timeout_preserves_identity_and_worker_completion() {

@@ -30,6 +30,7 @@ use std::{
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+mod execution;
 mod settings_observation;
 
 const BODY_LIMIT: usize = 2_097_152;
