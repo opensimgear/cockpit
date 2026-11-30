@@ -1,19 +1,12 @@
 //! Native confirmation for protected MCP operations.
 
 use crate::mcp_tools::{ApprovalAction, BackupAction, IntegrationAction};
-use tauri_plugin_dialog::{
-    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
-};
-
-pub(super) fn show(
-    app: &tauri::AppHandle,
+pub(super) fn details(
     action: ApprovalAction,
     name: &str,
     id: &str,
     revision: u64,
-    requester: &str,
-    decide: impl FnOnce(bool) + Send + 'static,
-) {
+) -> (&'static str, &'static str, &'static str, String) {
     let (title, approve, deny, target, revision_label, consequence) = match action {
         ApprovalAction::ProfileDelete => (
             "Approve profile deletion?", "Delete profile", "Keep profile", "Profile", "Saved revision",
@@ -143,13 +136,16 @@ pub(super) fn show(
             "Approve clearing companion connection settings?", "Clear settings", "Keep settings", "USB companion", "",
             "Cockpit will clear saved connection settings on this device. Set up its connection again before using it.",
         ),
-        ApprovalAction::CompanionUsbProvision => return decide(false),
+        ApprovalAction::CompanionUsbProvision => (
+            "Approve USB companion setup?", "Apply settings", "Keep settings", "USB companion", "",
+            "Cockpit will save the connection settings on this USB device.",
+        ),
     };
     let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)
@@ -160,12 +156,11 @@ pub(super) fn show(
     } else {
         bounded_display(name, 120)
     };
-    let requester = bounded_display(requester, 80);
-    let message = if matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget) {
-        format!("Cockpit received a request for approval.\n\n{summary}\nRequester: {requester}\n\n{consequence}")
+    let message = if revision_label.is_empty() {
+        format!("{summary}\n\n{consequence}")
     } else {
         format!(
-        "Cockpit received a request for approval.\n\n{target}: {summary}\n{target} ID: {}\n{revision_label}: {revision}\nRequester: {requester}\n\n{consequence}",
+        "{target}: {summary}\n{target} ID: {}\n{revision_label}: {revision}\n\n{consequence}",
         bounded_display(id, match action {
             ApprovalAction::HidRecordingDiscard => 128,
             ApprovalAction::UsbConfiguration { .. } => 256,
@@ -174,20 +169,7 @@ pub(super) fn show(
         )
     };
 
-    app.dialog()
-        .message(message)
-        .title(title)
-        .kind(MessageDialogKind::Warning)
-        // The dialog plugin has no default-button option. Put the deny choice
-        // first so platforms that default to the first button fail closed.
-        .buttons(MessageDialogButtons::YesNoCancelCustom(
-            deny.to_owned(),
-            approve.to_owned(),
-            "Cancel".to_owned(),
-        ))
-        .show_with_result(move |result| {
-            decide(matches!(result, MessageDialogResult::Custom(label) if label == approve));
-        });
+    (title, approve, deny, message)
 }
 
 fn bounded_display(value: &str, max_chars: usize) -> String {

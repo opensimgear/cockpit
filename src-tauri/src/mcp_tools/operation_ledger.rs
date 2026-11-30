@@ -362,6 +362,12 @@ impl Ledger {
         reply
     }
 
+    pub(super) fn approval_pending(&mut self, client: &str, operation: &str, proposal: &str) -> bool {
+        self.entry(client, operation).is_some_and(|entry| {
+            matches!(&entry.state, State::Approval(current) if current.id == proposal)
+        })
+    }
+
     pub(super) fn retire_approvals(&mut self, client: &str) {
         if let Some(entries) = self.clients.get_mut(client) {
             for (id, entry) in entries {

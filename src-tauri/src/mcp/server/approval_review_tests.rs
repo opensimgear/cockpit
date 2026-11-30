@@ -1,0 +1,104 @@
+use super::*;
+use crate::mcp_tools::ApprovalAction;
+
+fn profile_review(server: &Server, caller: &Caller, authority: &McpAuthorization) -> ApprovalPrompt {
+    let client = caller.client_key();
+    let created = server.tools.call("profile_create", json!({
+        "operationId": uuid::Uuid::new_v4(), "name": uuid::Uuid::new_v4()
+    }), &client);
+    assert_eq!(created["ok"], true, "{created}");
+    let document = &created["data"]["document"];
+    let (_, review) = server.tools.prepare_approval(
+        &server.manager, authority, ApprovalAction::ProfileDelete,
+        &json!({
+            "id": document["id"],
+            "expectedRevision": document["revision"],
+            "operationId": uuid::Uuid::new_v4()
+        }),
+        &client,
+    ).unwrap();
+    review.unwrap()
+}
+
+#[tokio::test]
+async fn cancellation_releases_review_and_late_decision_cannot_take_replacement() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.clone().into();
+    let client = caller.client_key().into_owned();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let first = profile_review(&server, &caller, &authority);
+    let first_id = first.proposal.clone();
+    let operation = first.operation.clone();
+    server.show_approval_review(caller.clone(), authority.clone(), first, false).unwrap();
+    assert_eq!(server.pending_approval_review().unwrap()["proposalId"], first_id);
+    let busy = server.show_approval_review(
+        caller.clone(), authority.clone(), profile_review(&server, &caller, &authority), false,
+    ).unwrap_err();
+    assert_eq!(busy["error"]["code"], "approval_busy");
+
+    let args = serde_json::Map::from_iter([("operationId".into(), json!(operation))]);
+    let cancelled = server.execute_assistant_tool(&run, "operation_cancel".into(), args).await;
+    assert_eq!(cancelled["data"]["state"], "cancelled");
+    assert!(server.pending_approval_review().is_none());
+    let next = profile_review(&server, &caller, &authority);
+    let next_id = next.proposal.clone();
+    let target = next.target.clone();
+    server.show_approval_review(caller, authority, next, false).unwrap();
+    assert!(server.decide_approval_review(&first_id, true, None).unwrap_err().contains("no longer pending"));
+    assert!(server.decide_approval_review(&next_id, true, Some("fixture".into())).is_err());
+    assert_eq!(server.pending_approval_review().unwrap()["proposalId"], next_id);
+    server.decide_approval_review(&next_id, true, None).unwrap();
+    assert!(server.pending_approval_review().is_none());
+    assert_eq!(server.tools.call("profile_get", json!({"id":target}), &client)["ok"], false);
+    server.shutdown();
+}
+
+#[tokio::test]
+async fn expired_or_retired_review_cannot_block_a_live_proposal() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.clone().into();
+    let client = caller.client_key();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let mut expiring = profile_review(&server, &caller, &authority);
+    expiring.expires = Instant::now() + Duration::from_millis(5);
+    server.show_approval_review(caller.clone(), authority.clone(), expiring, false).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while server.pending_approval_review().is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.unwrap();
+
+    let next = profile_review(&server, &caller, &authority);
+    let stale = profile_review(&server, &caller, &authority);
+    server.show_approval_review(caller.clone(), authority.clone(), next, false).unwrap();
+    server.retire_assistant_run(&run);
+    assert!(server.pending_approval_review().is_none());
+    assert!(server.show_approval_review(caller, authority, stale, false).is_err());
+    server.shutdown();
+}
+
+#[test]
+fn ledger_cancellation_wins_before_the_renderer_is_notified() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.into();
+    let client = caller.client_key().into_owned();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let review = profile_review(&server, &caller, &authority);
+    let proposal = review.proposal.clone();
+    let operation = review.operation.clone();
+    let target = review.target.clone();
+    server.show_approval_review(caller, authority, review, false).unwrap();
+
+    // Cancel at the ledger, then deliver a desktop decision before the
+    // dispatcher has had a chance to remove the review and notify the renderer.
+    let cancelled = server.tools.call("operation_cancel", json!({"operationId":operation}), &client);
+    assert_eq!(cancelled["data"]["state"], "cancelled");
+    let late = server.decide_approval_review(&proposal, true, None).unwrap_err();
+    assert!(late.contains("no longer pending"), "{late}");
+    assert!(server.pending_approval_review().is_none());
+    assert_eq!(server.tools.call("profile_get", json!({"id":target}), &client)["ok"], true);
+    server.shutdown();
+}

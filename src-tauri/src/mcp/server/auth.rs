@@ -55,6 +55,7 @@ impl Server {
         if !authorized {
             self.manager.observations.close_client(&client);
             self.tools.retire_approvals(&format!("mcp-{id}"));
+            self.dismiss_approval_review(&format!("mcp-{id}"), None);
         }
         self.manager.mcp_authorize_client(&client, authorized);
     }

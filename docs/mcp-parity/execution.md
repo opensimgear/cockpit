@@ -30,6 +30,10 @@ elevation. Deletion, reset, restore, destructive replacement and changes to acce
 confirmation in automated execution. An operation that changes credentials also rechecks its listener
 generation and scope at commit. Pairing decisions, consent and elevation use their native human surfaces.
 An external caller can initiate a request, observe its state and cancel while pending.
+Cockpit displays the current proposal in the trusted main window. Cancellation,
+requester retirement and expiry release that review and close it in the window.
+A desktop decision names the exact pending proposal. The operating system still
+owns any separate elevation or consent.
 
 Disablement, revocation, provider switch, sign-out, shutdown and restore invalidate queued proposals for
 the retired generation. Restart does not restore approval authority. Already executed changes retain

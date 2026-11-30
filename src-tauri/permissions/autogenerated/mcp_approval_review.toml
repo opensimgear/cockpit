@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-approval-review"
+description = "Enables the mcp_approval_review command without any pre-configured scope."
+commands.allow = ["mcp_approval_review"]
+
+[[permission]]
+identifier = "deny-mcp-approval-review"
+description = "Denies the mcp_approval_review command without any pre-configured scope."
+commands.deny = ["mcp_approval_review"]

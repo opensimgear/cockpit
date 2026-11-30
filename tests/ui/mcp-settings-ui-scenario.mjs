@@ -12,6 +12,19 @@ export async function desktopUiConflict({page,writer,ok,mutation}) {
   assert.equal(initial.profileSession.owner,null,'The UI settings race must not interrupt an applied owner');
   const original={enabled:initial.settings.enabled,scope:initial.settings.scope};
   const candidate={enabled:!original.enabled,scope:{kind:original.scope.kind==='application'?'desktop-wide':'application'}};
+  const approveSettings=async(settings,expectedSettingsRevision)=>{
+    const request=mutation({...selector,expectedSettingsRevision,expectedActiveOwner:null,settings});
+    const pending=await ok(writer,'local_settings_save',request);
+    assert.equal(pending.state,'awaiting-approval');
+    await until(async()=>(await page.invoke('mcp_approval_review'))?.proposalId===pending.proposalId,
+      'The next desktop approval did not replace the cancelled profile review');
+    await until(()=>page.evaluate(()=>!!document.querySelector('.approval-review[open] button[value=approve]')),
+      'The desktop approval dialog did not open');
+    await page.evaluate(()=>document.querySelector('.approval-review[open] button[value=approve]').click());
+    await until(async()=>(await ok(writer,'operation_status',{operationId:request.operationId})).state==='completed',
+      'The approved desktop output settings were not committed');
+    return ok(writer,'local_settings_save',request);
+  };
   let changed=false;
   try {
     await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Settings').click());
@@ -25,7 +38,7 @@ export async function desktopUiConflict({page,writer,ok,mutation}) {
     },original.enabled),'The real desktop output control did not capture its current settings');
     const nativeBaseline=(await page.native({command:'profile_local_settings_get',...selector})).localSettings;
     assert.equal(nativeBaseline.revision,initial.revision);
-    const committed=await ok(writer,'local_settings_save',mutation({...selector,expectedSettingsRevision:initial.revision,expectedActiveOwner:null,settings:candidate}));
+    const committed=await approveSettings(candidate,initial.revision);
     changed=true;assert.deepEqual(committed.settings.scope,candidate.scope);
     await until(()=>page.evaluate(enabled=>{
       const input=document.querySelector('input[aria-describedby="desktop-output-help"]');
@@ -44,7 +57,7 @@ export async function desktopUiConflict({page,writer,ok,mutation}) {
     if(changed){
       const current=await ok(writer,'local_settings_get',selector);
       assert.equal(current.settings.enabled,candidate.enabled);assert.deepEqual(current.settings.scope,candidate.scope);
-      await ok(writer,'local_settings_save',mutation({...selector,expectedSettingsRevision:current.revision,expectedActiveOwner:null,settings:original}));
+      await approveSettings(original,current.revision);
       const restored=await ok(writer,'local_settings_get',selector);assert.equal(restored.settings.enabled,original.enabled);assert.deepEqual(restored.settings.scope,original.scope);
     }
   }

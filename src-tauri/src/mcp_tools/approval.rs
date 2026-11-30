@@ -332,6 +332,10 @@ impl Tools {
         self.with_ledger(|ledger| ledger.retire_approvals(client));
     }
 
+    pub(crate) fn approval_pending(&self, client: &str, operation: &str, proposal: &str) -> bool {
+        self.with_ledger(|ledger| ledger.approval_pending(client, operation, proposal))
+    }
+
     pub(crate) fn retire_proposal(&self, client: &str, operation: &str, proposal: &str, busy: bool) -> Value {
         self.with_ledger(|ledger| ledger.retire_proposal(client, operation, proposal, busy))
     }

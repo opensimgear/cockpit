@@ -79,7 +79,7 @@ impl Server {
         if let Some(operation) =
             cancelled_operation.filter(|_| reply["data"]["state"] == "cancelled")
         {
-            self.dismiss_usb_provision_review(&client, Some(&operation));
+            self.dismiss_approval_review(&client, Some(&operation));
         }
         reply
     }

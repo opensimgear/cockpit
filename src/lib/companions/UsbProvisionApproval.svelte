@@ -4,24 +4,29 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import Icon from '../Icon.svelte';
 
-  type ProvisionReview = {
+  type ApprovalReview = {
     proposalId: string;
+    title: string;
     summary: string;
     requester: string;
+    approveLabel: string;
+    declineLabel: string;
     needsPassword: boolean;
     expiresAtMs: number;
   };
 
-  let review = $state<ProvisionReview | null>(null);
+  let review = $state<ApprovalReview | null>(null);
   let password = $state('');
   let error = $state('');
   let submitting = $state(false);
   let disposed = false;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn | undefined;
+  let requestSequence = 0;
 
   function showDialog(node: HTMLDialogElement) {
     if (!node.open) node.showModal();
+    node.querySelector<HTMLButtonElement>('button[value="decline"]')?.focus();
     return () => { if (node.open) node.close(); };
   }
 
@@ -34,14 +39,14 @@
     expiryTimer = undefined;
   }
 
-  function scheduleExpiry(target: ProvisionReview) {
+  function scheduleExpiry(target: ApprovalReview) {
     expiryTimer = setTimeout(() => expire(target.proposalId), Math.max(0, target.expiresAtMs - Date.now()));
   }
 
-  async function respond(target: ProvisionReview, approved: boolean, secret: string | null): Promise<boolean> {
+  async function respond(target: ApprovalReview, approved: boolean, secret: string | null): Promise<boolean> {
     let responsePassword = approved && target.needsPassword ? secret ?? '' : null;
     try {
-      await invoke('mcp_usb_provision_respond', {
+      await invoke('mcp_approval_respond', {
         proposalId: target.proposalId,
         approved,
         password: responsePassword,
@@ -58,22 +63,29 @@
   async function decide(approved: boolean) {
     const target = review;
     if (!target || submitting) return;
+    const sequence = ++requestSequence;
     const stillCurrent = Date.now() < target.expiresAtMs;
     const accepted = approved && stillCurrent;
     let submittedPassword: string | null = accepted && target.needsPassword ? password : null;
     clearSecret();
     clearExpiry();
-    if (accepted) submitting = true;
+    if (accepted) {
+      submitting = true;
+      scheduleExpiry(target);
+    }
     else review = null;
 
     const sent = await respond(target, accepted, submittedPassword);
     submittedPassword = null;
 
-    if (review?.proposalId === target.proposalId) {
+    if (!disposed && sequence === requestSequence && review?.proposalId === target.proposalId) {
+      clearExpiry();
       submitting = false;
       if (sent || !accepted || Date.now() >= target.expiresAtMs) review = null;
       else {
-        error = 'Cockpit could not send the approval. Enter the password again and retry.';
+        error = target.needsPassword
+          ? 'Cockpit could not send the approval. Enter the password again and retry.'
+          : 'Cockpit could not send the approval. Please retry.';
         scheduleExpiry(target);
       }
     }
@@ -81,75 +93,78 @@
 
   function expire(proposalId: string) {
     const target = review;
-    if (!target || target.proposalId !== proposalId || submitting) return;
+    if (!target || target.proposalId !== proposalId) return;
+    ++requestSequence;
     clearSecret();
     clearExpiry();
     review = null;
-    void respond(target, false, null);
+    submitting = false;
   }
 
-  function showReview(payload: ProvisionReview) {
+  function clearReview() {
     clearSecret();
     error = '';
     submitting = false;
     clearExpiry();
-    review = payload;
-    if (payload.expiresAtMs <= Date.now()) {
-      review = null;
-      void respond(payload, false, null);
-      return;
-    }
-    scheduleExpiry(payload);
+    review = null;
   }
 
   function receive(payload: unknown) {
     if (!payload || typeof payload !== 'object') return;
-    const candidate = payload as Partial<ProvisionReview>;
+    const candidate = payload as Partial<ApprovalReview>;
     if (typeof candidate.proposalId !== 'string' || !candidate.proposalId.trim()) return;
-    if (candidate.expiresAtMs === 0) {
-      if (review?.proposalId === candidate.proposalId) {
-        clearSecret();
-        clearExpiry();
-        review = null;
-      }
-      return;
-    }
-    if (typeof candidate.summary !== 'string' || typeof candidate.requester !== 'string'
+    if (typeof candidate.title !== 'string' || typeof candidate.summary !== 'string'
+      || typeof candidate.requester !== 'string' || typeof candidate.approveLabel !== 'string'
+      || typeof candidate.declineLabel !== 'string'
       || typeof candidate.needsPassword !== 'boolean' || typeof candidate.expiresAtMs !== 'number'
-      || !Number.isFinite(candidate.expiresAtMs)) {
-      void respond({
-        proposalId: candidate.proposalId,
-        summary: '', requester: '', needsPassword: false, expiresAtMs: 0,
-      }, false, null);
-      return;
-    }
-    const next: ProvisionReview = {
+      || !Number.isFinite(candidate.expiresAtMs) || candidate.expiresAtMs <= Date.now()) return;
+    const next: ApprovalReview = {
       proposalId: candidate.proposalId,
-      summary: candidate.summary.slice(0, 4000),
+      title: candidate.title.slice(0, 200),
+      summary: candidate.summary,
       requester: candidate.requester.slice(0, 120),
+      approveLabel: candidate.approveLabel.slice(0, 80),
+      declineLabel: candidate.declineLabel.slice(0, 80),
       needsPassword: candidate.needsPassword,
       expiresAtMs: candidate.expiresAtMs,
     };
-    if (review && review.proposalId !== next.proposalId) {
-      const previous = review;
-      clearExpiry();
-      clearSecret();
-      review = null;
-      void respond(previous, false, null);
+    review = next;
+    scheduleExpiry(next);
+  }
+
+  async function refreshReview() {
+    const sequence = ++requestSequence;
+    clearReview();
+    try {
+      const payload = await invoke<ApprovalReview | null>('mcp_approval_review');
+      if (!disposed && sequence === requestSequence) receive(payload);
+    } catch {
+      // Only an authoritative, live pending review may be displayed.
     }
-    showReview(next);
+  }
+
+  function defaultDecline(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.target instanceof HTMLButtonElement && event.target.value === 'approve') return;
+    event.preventDefault();
+    void decide(false);
   }
 
   onMount(() => {
     disposed = false;
-    void listen<ProvisionReview>('mcp-usb-provision-review', event => receive(event.payload))
+    void refreshReview();
+    void listen('mcp-approval-review', () => { void refreshReview(); })
       .then(stop => {
         if (disposed) stop();
-        else unlisten = stop;
+        else {
+          unlisten = stop;
+          void refreshReview();
+        }
       })
       .catch(() => {});
     return () => {
       disposed = true;
+      ++requestSequence;
       unlisten?.();
       clearExpiry();
       clearSecret();
@@ -159,12 +174,12 @@
 
 {#if review}
   <div class="modal-backdrop">
-    <dialog class="modal provision-approval" aria-labelledby="usb-provision-title" aria-describedby="usb-provision-summary" {@attach showDialog}
-      oncancel={event => { event.preventDefault(); void decide(false); }}
-      onclose={() => { if (review && !submitting) void decide(false); }}>
-      <span class="modal-icon"><Icon name="usb" size={30} /></span>
-      <h2 id="usb-provision-title">Approve USB connection setup</h2>
-      <p id="usb-provision-summary" class="provision-summary">{review.summary}</p>
+    <dialog class="modal provision-approval approval-review" aria-labelledby="mcp-approval-title" aria-describedby="mcp-approval-summary" {@attach showDialog}
+      onkeydown={defaultDecline}
+      oncancel={event => { event.preventDefault(); void decide(false); }}>
+      <span class="modal-icon"><Icon name={review.needsPassword ? 'usb' : 'lock'} size={30} /></span>
+      <h2 id="mcp-approval-title">{review.title}</h2>
+      <p id="mcp-approval-summary" class="provision-summary">{review.summary}</p>
       <p class="provision-requester">Requested by <strong>{review.requester}</strong></p>
       {#if review.needsPassword}
         <label class="provision-password">
@@ -175,8 +190,8 @@
       {/if}
       {#if error}<p class="provision-error" role="alert">{error}</p>{/if}
       <div class="modal-actions">
-        <button class="secondary-button" disabled={submitting} onclick={() => decide(false)}><Icon name="close" size={14} />Reject</button>
-        <button class="primary-button" disabled={submitting} onclick={() => decide(true)}><Icon name="check" size={14} />Approve setup</button>
+        <button class="secondary-button" value="decline" disabled={submitting} onclick={() => decide(false)}><Icon name="close" size={14} />{review.declineLabel}</button>
+        <button class="primary-button" value="approve" disabled={submitting} onclick={() => decide(true)}><Icon name="check" size={14} />{review.approveLabel}</button>
       </div>
     </dialog>
   </div>

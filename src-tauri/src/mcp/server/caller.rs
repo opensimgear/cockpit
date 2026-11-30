@@ -123,7 +123,7 @@ impl Server {
         self.manager.mcp_retire_assistant_client(&client);
         self.manager.observations.close_client(&client);
         self.tools.retire_assistant_run(&run.key, cancelled);
-        self.dismiss_usb_provision_review(&run.key, None);
+        self.dismiss_approval_review(&run.key, None);
     }
 
     pub(crate) async fn execute_assistant_tool(

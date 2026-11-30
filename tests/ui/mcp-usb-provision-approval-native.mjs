@@ -47,35 +47,22 @@ test('running Cockpit keeps USB provisioning credentials local', {
     assert.equal(forged.error.code,'invalid_arguments');
     assert.equal(JSON.stringify(forged).includes('synthetic-local-secret'),false);
     assert.equal((await call('companion_usb_provision',{...args,confirmed:true})).error.code,'invalid_arguments');
-    const secretReply = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_usb_provision_respond', {
+    const secretReply = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_approval_respond', {
       proposalId:${JSON.stringify(randomUUID())},approved:true,password:'synthetic-local-secret'
     }).then(() => null, error => String(error))`);
     assert.match(secretReply,/no longer pending/);
     assert.equal(secretReply.includes('synthetic-local-secret'),false);
 
-    // Exercise the real renderer with a synthetic native event. The proposal
-    // has no ledger entry, so the fixture cannot perform a device write.
-    const event = 'mcp-usb-provision-review';
+    // A renderer notification may only invalidate its read of native state.
+    // A forged proposal has no native review and cannot open the password form.
+    const event = 'mcp-approval-review';
     await until(()=>page.evaluate(`Object.getOwnPropertyNames(window.__internal_unstable_listeners_object_id__?.[${JSON.stringify(event)}] ?? {}).length > 0`));
     const review = {proposalId:randomUUID(),summary:'Workshop screen on USB',requester:'Fixture',needsPassword:true,expiresAtMs:Date.now()+30000};
-    const show = payload => page.evaluate(`window.__internal_unstable_listeners_function_id__(
-      {event:${JSON.stringify(event)},payload:${JSON.stringify(payload)}},
+    await page.evaluate(`window.__internal_unstable_listeners_function_id__(
+      {event:${JSON.stringify(event)},payload:${JSON.stringify(review)}},
       Object.getOwnPropertyNames(window.__internal_unstable_listeners_object_id__[${JSON.stringify(event)}]).map(Number))`);
-    await show(review);
-    await until(()=>page.evaluate("document.querySelector('.provision-approval[open] input[type=password]') !== null"));
-    assert.match(await page.evaluate("document.querySelector('.provision-approval').innerText"), /Workshop screen on USB/);
-    await page.evaluate(`(() => {
-      const input = document.querySelector('.provision-approval input');
-      input.value = 'synthetic-local-secret';
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-      document.querySelector('.provision-approval .secondary-button').click();
-    })()`);
-    await until(()=>page.evaluate("document.querySelector('.provision-approval') === null"));
-    await show({...review,proposalId:randomUUID(),needsPassword:false});
-    await until(()=>page.evaluate("document.querySelector('.provision-approval[open]') !== null"));
-    assert.equal(await page.evaluate("document.querySelector('.provision-approval input') === null"),true);
-    await page.evaluate("document.querySelector('.provision-approval').dispatchEvent(new Event('cancel',{cancelable:true}))");
-    await until(()=>page.evaluate("document.querySelector('.provision-approval') === null"));
+    assert.equal(await invoke('mcp_approval_review'),null);
+    assert.equal(await page.evaluate("document.querySelector('.approval-review[open]') === null"),true);
   } finally {
     await client.close().catch(()=>{});
     page.close();

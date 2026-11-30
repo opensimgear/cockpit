@@ -1,6 +1,6 @@
 use super::*;
 use crate::gateways::McpAuthorization;
-use crate::mcp_tools::{ApprovalAction, ApprovalPrompt, IntegrationChange};
+use crate::mcp_tools::{ApprovalAction, IntegrationChange};
 
 impl Server {
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
@@ -50,74 +50,23 @@ impl Server {
                 return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
             }
         }
-        let app = self
+        let window_bound = self
             .approval_window
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .clone();
-        if let (Some(app), Some(prompt)) = (app, prompt) {
-            let Ok(permit) = self.approval_prompt.clone().try_acquire_owned() else {
-                return self.tools.retire_proposal(
-                    &client,
-                    &prompt.operation,
-                    &prompt.proposal,
-                    true,
-                );
-            };
+            .is_some();
+        if let (true, Some(prompt)) = (window_bound, prompt) {
             drop(active);
-            if matches!(action, ApprovalAction::CompanionUsbProvision) {
-                let needs_password = args["mode"] == "wifi" && args["keepWifiPassword"] != true;
-                self.show_usb_provision_review(&app, caller, authorization, prompt, permit, needs_password);
-            } else {
-                self.show_approval_prompt(&app, caller, authorization, prompt, permit);
+            let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
+                && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
+            if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password) {
+                return error;
             }
         }
         reply
     }
 
-    fn show_approval_prompt(
-        self: &Arc<Self>,
-        app: &tauri::AppHandle,
-        caller: Caller,
-        authorization: McpAuthorization,
-        prompt: ApprovalPrompt,
-        permit: tokio::sync::OwnedSemaphorePermit,
-    ) {
-        let server = Arc::downgrade(self);
-        let requester = caller.requester().to_owned();
-        let ApprovalPrompt {
-            action,
-            operation,
-            proposal,
-            target,
-            name,
-            revision,
-            ..
-        } = prompt;
-        approval_dialog::show(
-            app,
-            action,
-            &name,
-            &target,
-            revision,
-            &requester,
-            move |approved| {
-                drop(permit);
-                if let Some(server) = server.upgrade() {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        server.resolve_approval(
-                            caller,
-                            authorization,
-                            &operation,
-                            &proposal,
-                            approved,
-                        );
-                    });
-                }
-            },
-        );
-    }
-
+    #[cfg(test)]
     pub(super) fn resolve_approval(
         self: &Arc<Self>,
         caller: impl Into<Caller>,

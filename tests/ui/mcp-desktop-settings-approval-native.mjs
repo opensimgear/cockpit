@@ -56,15 +56,26 @@ test('running Cockpit asks for desktop permission before saving output settings'
     assert.equal(pending.data.state,'awaiting-approval',JSON.stringify(pending.error));
     assert.deepEqual(await call('local_settings_save',args),pending);
     assert.deepEqual((await read()).settings,before.settings);
+    const activeReview = await invoke('mcp_approval_review');
+    assert.equal(activeReview.proposalId,pending.data.proposalId);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') !== null"));
     const status = await call('operation_cancel',{operationId:args.operationId});
     assert.equal(status.data.state,'cancelled');
     assert.equal((await read()).revision,before.revision);
+    assert.equal(await invoke('mcp_approval_review'),null);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') === null"));
 
-    const desktop = await invoke('gateway_request',{request:{
-      command:'profile_desktop_configure',clientId:'desktop-approval-live-portal',
-      expectedSettingsRevision:before.revision,enabled:false,scope:{kind:'desktop-wide'},
-    }});
-    assert.equal(desktop.ok,true,desktop.error);
+    const next = {...args,operationId:randomUUID(),settings:{...args.settings,enabled:false}};
+    const nextPending = await call('local_settings_save',next);
+    assert.equal(nextPending.data.state,'awaiting-approval',JSON.stringify(nextPending));
+    const oldDecision = await invoke('mcp_approval_respond',{
+      proposalId:pending.data.proposalId,approved:true,password:null,
+    }).then(()=>null,error=>String(error));
+    assert.match(oldDecision,/no longer pending/);
+    assert.equal((await invoke('mcp_approval_review')).proposalId,nextPending.data.proposalId);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open] button[value=approve]') !== null"));
+    await page.evaluate("document.querySelector('.approval-review[open] button[value=approve]').click()");
+    await until(async()=>(await call('operation_status',{operationId:next.operationId})).data?.state==='completed');
     const after = await read();
     assert.equal(after.settings.enabled,false);
     assert.equal(after.settings.scope.kind,'desktop-wide');

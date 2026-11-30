@@ -634,11 +634,12 @@
       }
     ],
     "actions": [
-      {"path":"src-tauri/src/mcp/server/usb_provision_review.rs","kind":"native","anchor":"mcp_usb_provision_respond"},
+      {"path":"src-tauri/src/mcp/server/approval_review.rs","kind":"native","anchor":"mcp_approval_review"},
+      {"path":"src-tauri/src/mcp/server/approval_review.rs","kind":"native","anchor":"mcp_approval_respond"},
+      {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"onkeydown={defaultDecline}"},
       {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"oncancel={event => { event.preventDefault(); void decide(false); }}"},
       {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"onclick={() => decide(false)}"},
-      {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"onclick={() => decide(true)}"},
-      {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"onclose={() => { if (review && !submitting) void decide(false); }}"}
+      {"path":"src/lib/companions/UsbProvisionApproval.svelte","kind":"ui","anchor":"onclick={() => decide(true)}"}
     ]
   },
   {
