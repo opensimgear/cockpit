@@ -23,7 +23,7 @@ MODULES = [f"games/library/{name}.rs" for name in ["mod", "steam", "epic", "batt
 TEST_FILTERS = ["game_library", "game_artwork", "game_discovery", "games::discovery_review", "games::metadata_api",
                 "game_installations", "local_settings", "games::tests", "game_context", "games::context_runtime",
                 "game_integration_setup", "discovery_apply", "game_get_state", "mcp_tools::game_library::tests", "game_metadata", "games::metadata_read",
-                "game_removal_requires", "discovery_apply_requires_approval", "discovery_approval"]
+                "game_removal_requires", "discovery_apply_requires_approval", "discovery_approval", "taxonomy_removal_requires"]
 
 
 def run(args, env=None):

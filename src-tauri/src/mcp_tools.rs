@@ -113,7 +113,7 @@ impl Tools {
             Ok(effect) => effect,
             Err(error) => return error,
         };
-        if ApprovalAction::from_tool(name).is_some_and(|action| !matches!(action, ApprovalAction::DiscoveryApply)) {
+        if ApprovalAction::from_tool(name).is_some_and(|action| !action.is_conditional()) {
             return failure("approval_required", "This operation requires a trusted desktop decision.", false);
         }
         if name == "operation_cancel" {

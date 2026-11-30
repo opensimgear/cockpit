@@ -13,6 +13,8 @@ mod sample_observations;
 mod debug_input;
 #[path = "gateways/discovery_approval.rs"]
 mod discovery_approval;
+#[path = "gateways/game_tag_approval.rs"]
+mod game_tag_approval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -247,6 +249,7 @@ pub(crate) struct McpAuthorization {
     storage_epoch: Option<String>,
     approved_game_remove: bool,
     approved_discovery_apply: bool,
+    approved_tag_removal: bool,
 }
 impl McpAuthorization {
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
@@ -936,7 +939,7 @@ impl GatewayManager {
             return self.error("MCP game removal requires an explicit approved request.", None);
         }
         let preparation=if mcp_request {
-            self.games.prepare_metadata_for_mcp(request,native_authorization.is_some_and(|authorization|authorization.approved_discovery_apply))
+            self.games.prepare_metadata_for_mcp(request,native_authorization.is_some_and(|authorization|authorization.approved_discovery_apply),native_authorization.is_some_and(|authorization|authorization.approved_tag_removal))
         }else{self.games.prepare_metadata(request)};
         let prepared: crate::games::PreparedMetadata = match preparation {
             Ok(prepared) => prepared,
@@ -953,6 +956,9 @@ impl GatewayManager {
                         if mcp_request && prepared.destructive_discovery_count>0
                             && !native_authorization.is_some_and(|authorization| authorization.approved_discovery_apply) {
                             Err("MCP destructive discovery changes require an explicit approved request.".into())
+                        } else if mcp_request && prepared.removed_tag_count>0
+                            && !native_authorization.is_some_and(|authorization| authorization.approved_tag_removal) {
+                            Err("MCP tag removal requires an explicit approved request.".into())
                         } else {Ok(())}
                     })
                     .and_then(|()| self.guard_game_registration(request)).and_then(|()| {
@@ -1018,7 +1024,7 @@ impl GatewayManager {
         if current.is_some_and(|current|!current.enabled) {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false, approved_tag_removal: false }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         let Some(captured) = captured else { return Ok(()); };

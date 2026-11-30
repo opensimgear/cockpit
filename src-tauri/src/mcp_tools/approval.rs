@@ -12,6 +12,7 @@ pub(crate) enum ApprovalAction {
     ProfileDelete,
     GameRemove,
     DiscoveryApply,
+    TagDefinitions,
     Backup(BackupAction),
 }
 
@@ -21,17 +22,23 @@ impl ApprovalAction {
             "profile_delete" => Some(Self::ProfileDelete),
             "game_remove" => Some(Self::GameRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
+            "game_tag_definitions_save" => Some(Self::TagDefinitions),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             _ => None,
         }
     }
 
-    pub(super) fn tool(self) -> &'static str {
+    pub(crate) fn is_conditional(self) -> bool {
+        matches!(self, Self::DiscoveryApply | Self::TagDefinitions)
+    }
+
+    pub(crate) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",
             Self::GameRemove => "game_remove",
             Self::DiscoveryApply => "game_discovery_apply",
+            Self::TagDefinitions => "game_tag_definitions_save",
             Self::Backup(BackupAction::Remove) => "storage_remove",
             Self::Backup(BackupAction::Restore) => "storage_restore",
         }
@@ -43,6 +50,7 @@ pub(super) enum TargetEvidence {
     Profile { owner: Value },
     Game,
     Discovery { actions: Arc<Value>, plan: String },
+    TagDefinitions { arguments: Arc<Value> },
     Backup { action: BackupAction, epoch: String },
 }
 
@@ -83,7 +91,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply => return Err(failure("policy_unavailable", "Discovery approval requires the native plan preview.", false)),
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions => return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
@@ -95,39 +103,53 @@ impl Tools {
         self.submit_approval(client, operation, signature, action, name, proposal)
     }
 
-    pub(crate) fn prepare_discovery_approval(
+    pub(crate) fn prepare_conditional_approval(
         &self,
         manager: &GatewayManager,
         authorization: &McpAuthorization,
+        action: ApprovalAction,
         args: &Value,
         client: &str,
     ) -> Result<Option<(Value, Option<ApprovalPrompt>)>, Value> {
-        let action = ApprovalAction::DiscoveryApply;
         let tool = action.tool();
         Self::validate_call(tool, args, client)?;
         let operation = text(args, "operationId")?;
-        let scan = text(args, "scanId")?;
-        if !canonical_uuid(operation) || !canonical_uuid(scan) {
-            return Err(failure("invalid_arguments", "Use canonical lowercase UUIDs for scanId and operationId.", false));
+        if !canonical_uuid(operation) {
+            return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for operationId.", false));
         }
-        // Routine discovery uses the same signature, so either result is
-        // replayable even after the scan has applied or been replaced.
+        // Routine calls use the same signature and replay after the snapshot changes.
         let signature = digest(&json!([tool, args]));
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok(Some((reply, None)));
+        }
+        if matches!(action, ApprovalAction::TagDefinitions) {
+            let mut request = select(args, &["tags", "expectedTags"]);
+            request["command"] = json!(tool);
+            request["clientId"] = json!(native_client(client));
+            let Some((revision, removed, assignments, summaries)) = manager.mcp_tag_approval_preview(&request, authorization)
+                .map_err(|error| super::native_error(&error))? else { return Ok(None); };
+            let name = approval_summary(
+                format!("Tags to delete {removed}\nSaved assignments to remove {assignments}"),
+                &summaries, removed, "tags",
+            );
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(),
+                target: "game-tags".into(),
+                revision,
+                evidence: TargetEvidence::TagDefinitions { arguments: Arc::new(select(args, &["tags", "expectedTags"])) },
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            return self.submit_approval(client, operation, signature, action, name, proposal).map(Some);
+        }
+        let scan = text(args, "scanId")?;
+        if !canonical_uuid(scan) {
+            return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for scanId.", false));
         }
         let request = json!({"command":tool,"clientId":native_client(client),"scanId":scan,"actions":args["actions"]});
         let Some((revision, affected, plan, summaries)) = manager.mcp_discovery_approval_preview(&request, authorization)
             .map_err(|error| super::native_error(&error))? else { return Ok(None); };
         let installation = if affected == 1 { "installation" } else { "installations" };
-        let mut name = format!("{affected} saved {installation} affected.");
-        for summary in &summaries {
-            name.push('\n');
-            name.extend(summary.chars().map(|ch| if ch.is_control() { ' ' } else { ch }));
-        }
-        if affected > summaries.len() {
-            name.push_str(&format!("\n{} more affected installations in this batch.", affected - summaries.len()));
-        }
+        let name = approval_summary(format!("{affected} saved {installation} affected."), &summaries, affected, "installations");
         let proposal = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
             target: scan.into(),
@@ -213,6 +235,10 @@ impl Tools {
         let authorization = authorization.valid_until(proposal.expires);
         let mut request = json!({"clientId":native_client(client),"expectedRevision":proposal.revision});
         let discovery = matches!(&proposal.evidence, TargetEvidence::Discovery { .. });
+        let saved_tags = match &proposal.evidence {
+            TargetEvidence::TagDefinitions { arguments } => Some(arguments["tags"].clone()),
+            _ => None,
+        };
         let (response, section, restore) = match proposal.evidence {
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
@@ -231,6 +257,12 @@ impl Tools {
                 request["expectedPlan"] = json!(plan);
                 (manager.mcp_approved_discovery_apply(request, authorization), "games", false)
             }
+            TargetEvidence::TagDefinitions { arguments } => {
+                request["command"] = json!("game_tag_definitions_save");
+                request["tags"] = arguments["tags"].clone();
+                request["expectedTags"] = arguments["expectedTags"].clone();
+                (manager.mcp_approved_tag_definitions(request, authorization), "games", false)
+            }
             TargetEvidence::Backup { action, epoch } => {
                 request["command"] = json!(ApprovalAction::Backup(action).tool());
                 request["id"] = json!(proposal.target);
@@ -242,6 +274,7 @@ impl Tools {
             }
         };
         let mut result = match native_result(response, Some(section)) {
+            Ok(_) if saved_tags.is_some() => json!({"ok":true,"data":{"tags":saved_tags}}),
             Ok(data) if discovery => json!({"ok":true,"data":{
                 "scanId":proposal.target,"status":"applied","gameCount":data["catalogue"].as_array().map(Vec::len)
             }}),
@@ -259,4 +292,15 @@ impl Tools {
             }
         });
     }
+}
+
+fn approval_summary(mut summary: String, entries: &[String], total: usize, noun: &str) -> String {
+    for entry in entries {
+        summary.push('\n');
+        summary.extend(entry.chars().map(|ch| if ch.is_control() { ' ' } else { ch }));
+    }
+    if total > entries.len() {
+        summary.push_str(&format!("\n{} more affected {noun}.", total - entries.len()));
+    }
+    summary
 }

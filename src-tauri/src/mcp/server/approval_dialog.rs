@@ -27,6 +27,10 @@ pub(super) fn show(
             "Approve discovery changes?", "Apply changes", "Keep library", "Discovery scan", "Library revision",
             "This approval applies the complete MCP discovery batch, including the removal or replacement of saved installations.",
         ),
+        ApprovalAction::TagDefinitions => (
+            "Approve tag deletion?", "Apply tag changes", "Keep tags", "Game taxonomy", "Library revision",
+            "This change deletes saved tag definitions and removes their assignments from games.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",
@@ -36,8 +40,8 @@ pub(super) fn show(
             "Cockpit will stop native workers. On the next restart, this backup will replace saved settings and content and invalidate previous credentials.",
         ),
     };
-    let summary = if matches!(action, ApprovalAction::DiscoveryApply) {
-        name.lines().take(6).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
+    let summary = if action.is_conditional() {
+        name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)
     };

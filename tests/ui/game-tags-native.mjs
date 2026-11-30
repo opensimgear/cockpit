@@ -14,10 +14,16 @@ test('game tags support multiple chips, editable taxonomy, filtering, persistenc
   const require=createRequire(import.meta.url),module=process.env.OSG_PLAYWRIGHT_MODULE??'C:/Users/ivang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright';
   const {chromium}=require(module),{expect}=require(module+'/test');
   const browser=await chromium.connectOverCDP(process.env.OSG_NATIVE_CDP_URL??'http://127.0.0.1:9222');
-  const page=browser.contexts().flatMap(c=>c.pages()).find(p=>/127\.0\.0\.1:142[01]/.test(p.url())&&!p.url().includes('profile-activation-window'));
-  assert.ok(page);page.setDefaultTimeout(20_000);
+  let page;
+  const pageDeadline=Date.now()+15_000;
+  while(!page&&Date.now()<pageDeadline){
+    page=browser.contexts().flatMap(c=>c.pages()).find(p=>/127\.0\.0\.1:142[01]/.test(p.url())&&!p.url().includes('profile-activation-window'));
+    if(!page)await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  if(!page){await browser.close();assert.fail('The native Cockpit page did not start.');}
+  page.setDefaultTimeout(20_000);
   const artifacts=resolve('.research/game-tags-native');await mkdir(artifacts,{recursive:true});
-  const evidence={actualNativeCockpit:true,gameLaunches:false,checks:[]};let original,game,client,credentialId,settings;
+  const evidence={actualNativeCockpit:true,gameLaunches:false,checks:[]};let original,game,client,credentialId,settings,fixtureGameId;
   const invoke=(command,args={})=>page.evaluate(({command,args})=>window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
   const native=async request=>{const reply=await invoke('gateway_request',{request:{...request,clientId:'game-tags-native-acceptance'}});assert.equal(reply.ok,true,request.command+': '+reply.error);return reply.state.games;};
   const state=()=>native({command:'game_get_state'});
@@ -32,7 +38,14 @@ test('game tags support multiple chips, editable taxonomy, filtering, persistenc
   try{
     await page.reload();original=await state();assert.ok(Object.keys(original.tags).length>=47);
     for(const key of ['racing','flight','simulation','fps','rpg','rts'])assert.ok(original.tags[key]);
-    game=original.catalogue.find(item=>item.name==='SteamVR')??original.catalogue[0];assert.ok(game);
+    game=original.catalogue.find(item=>item.name==='SteamVR')??original.catalogue[0];
+    if(!game){
+      const installPath=resolve(artifacts,'tag-approval-fixture'),executable=resolve(installPath,'TagFixture.exe');
+      await mkdir(installPath,{recursive:true});await writeFile(executable,'MZ');
+      const added=await native({command:'game_add',name:'Tag approval fixture',installPath,executable});
+      fixtureGameId=added.addedGameId;game=added.catalogue.find(item=>item.id===fixtureGameId);
+    }
+    assert.ok(game);
     await setTags([]);await openGame();
     await choose(input,'Racing');await expect.poll(async()=>(await state()).catalogue.find(item=>item.id===game.id).tagIds).toContain('racing');
     await input.fill('Simulation');await page.getByRole('option',{name:'Simulation',exact:true}).click();await expect.poll(async()=>(await state()).catalogue.find(item=>item.id===game.id).tagIds).toEqual(['racing','simulation']);
@@ -73,12 +86,22 @@ test('game tags support multiple chips, editable taxonomy, filtering, persistenc
     const receipt=await call('game_tags_save',args);assert.deepEqual(receipt.data.tagIds,[tagId,'simulation'].sort());assert.ok(JSON.stringify(receipt).length<3000);assert.deepEqual(await call('game_tags_save',args),receipt);
     await page.reload();await expect(page.getByRole('button',{name:'Remove MCP edited tag',exact:true})).toBeVisible();
     evidence.checks.push('Actual MCP lists and edits taxonomy, assigns multiple tags, returns a bounded receipt and replays an operation without applying it twice.');
+    const remaining={...next};delete remaining[tagId];
+    const removal={operationId:randomUUID(),tags:remaining,expectedTags:next};
+    const pending=await call('game_tag_definitions_save',removal);
+    assert.equal(pending.data.state,'awaiting-approval');
+    assert.deepEqual(await call('game_tag_definitions_save',removal),pending);
+    assert.equal((await call('operation_cancel',{operationId:removal.operationId})).data.state,'cancelled');
+    const afterCancel=await state();
+    assert.equal(afterCancel.tags[tagId],'MCP edited tag');
+    assert.ok(afterCancel.catalogue.find(item=>item.id===game.id).tagIds.includes(tagId));
+    evidence.checks.push('Cancelling an external taxonomy deletion preserved the definition and its game assignment.');
     await page.screenshot({path:resolve(artifacts,'mcp-tags.png')});evidence.completed=true;
   }catch(error){evidence.failure=String(error);await page.screenshot({path:resolve(artifacts,'failure.png')}).catch(()=>{});throw error;}
   finally{
     if(client)await client.close().catch(()=>{});if(credentialId)await setting('mcp_credential_revoke',{id:credentialId}).catch(()=>{});
     if(settings)await setting('mcp_settings_update',{enabled:settings.enabled,port:settings.port}).catch(()=>{});
-    if(original){const current=await state();await native({command:'game_tag_definitions_save',tags:original.tags,expectedTags:current.tags});if(game)await setTags(game.tagIds);}
+    if(original){const current=await state();await native({command:'game_tag_definitions_save',tags:original.tags,expectedTags:current.tags});if(fixtureGameId)await native({command:'game_remove',gameId:fixtureGameId});else if(game)await setTags(game.tagIds);}
     await writeFile(resolve(artifacts,'evidence.json'),JSON.stringify(evidence,null,2)+'\n');await page.reload().catch(()=>{});await browser.close();
   }
 });

@@ -100,6 +100,12 @@ batch, the exact scan and saved library revision. A changed scan, library or
 effective plan makes the proposal stale. The prompt shows the total and up to
 four affected installations from the MCP plan. Add-only batches apply directly.
 
+External `game_tag_definitions_save` requests desktop approval when the proposed
+taxonomy removes existing tag IDs. The prompt shows how many tags and saved
+assignments would be removed. Changing the saved library after the proposal makes
+it stale, including assignment changes that leave the taxonomy itself unchanged.
+Adding or renaming tags applies directly.
+
 ## Provider boundary
 
 | Interface | Inputs | Output and owner |

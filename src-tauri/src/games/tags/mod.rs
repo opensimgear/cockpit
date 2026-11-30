@@ -107,6 +107,11 @@ pub(crate) fn validate_assignment(ids: &[String], tags: &BTreeMap<String, String
 }
 
 pub(crate) fn save_definitions(settings: &mut Settings, request: &Value) -> Result<(), String> {
+    if let Some(expected) = request.get("expectedRevision") {
+        if expected.as_u64() != Some(settings.revision) {
+            return Err("The game library changed after tag removal was approved. Refresh and retry.".into());
+        }
+    }
     let expected: BTreeMap<String, String> = serde_json::from_value(request["expectedTags"].clone())
         .map_err(|_| "Provide the expected tag dictionary.")?;
     if expected != settings.tags {
@@ -117,6 +122,14 @@ pub(crate) fn save_definitions(settings: &mut Settings, request: &Value) -> Resu
     for ids in settings.game_tags.values_mut() { ids.retain(|id| tags.contains_key(id)); }
     settings.tags = tags;
     Ok(())
+}
+
+/// Describe removals from the same saved snapshot used for the eventual edit.
+pub(crate) fn definition_removals(saved: &Settings, next: &Settings) -> (usize, usize, Vec<String>) {
+    let removed: BTreeSet<_> = saved.tags.keys().filter(|id| !next.tags.contains_key(*id)).collect();
+    let assignments = saved.game_tags.values().flatten().filter(|id| removed.contains(id)).count();
+    let summaries = removed.iter().take(4).map(|id| format!("{} [{}]", saved.tags[*id], id)).collect();
+    (removed.len(), assignments, summaries)
 }
 
 pub(crate) fn save_assignment(settings: &mut Settings, request: &Value) -> Result<(), String> {

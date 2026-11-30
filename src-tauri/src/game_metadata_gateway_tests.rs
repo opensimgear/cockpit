@@ -12,7 +12,12 @@ fn tag_taxonomy_commit_rechecks_authorization_and_preserves_empty_persisted_map(
     assert_eq!(denied["ok"], false, "{denied}");
     assert_eq!(manager.games.status()["tags"], before);
     manager.mcp_authorize_client(&client, true);
-    let accepted = manager.mcp_request(request.clone());
+    assert_eq!(manager.mcp_request(request.clone())["ok"], false);
+    let mut approved = request.clone();
+    let authority = manager.mcp_approval_authorization(&client).unwrap();
+    let (revision, _, _, _) = manager.mcp_tag_approval_preview(&request, &authority).unwrap().unwrap();
+    approved["expectedRevision"] = json!(revision);
+    let accepted = manager.mcp_approved_tag_definitions(approved, authority);
     assert_eq!(accepted["ok"], true, "{accepted}");
     assert_eq!(accepted["state"]["games"]["tags"], json!({}));
     assert_eq!(manager.games.status()["tags"], json!({}));

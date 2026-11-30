@@ -8,6 +8,7 @@ pub(crate) struct PreparedMetadata {
     runtime:Arc<Inner>,captured:crate::game_installations::Settings,next:crate::game_installations::Settings,
     catalogue:Vec<Value>,added_game_id:Option<String>,scan_id:Option<String>,staging:crate::game_artwork::Staging,
     pub(crate) destructive_discovery_count: usize,
+    pub(crate) removed_tag_count: usize,
 }
 fn fields(request:&Value,allowed:&[&str])->Result<(),String> {
     if !known(request,&[&["command","clientId"][..],allowed].concat()) {return Err("Unknown game library request field.".into());}Ok(())
@@ -21,6 +22,19 @@ pub(super) fn unique_executable(catalogue:&[Value],id:&str,executable:Option<&st
     }Ok(())
 }
 impl GamesRuntime {
+    pub(crate) fn tag_approval_preview(&self,request:&Value)->Result<Option<(u64,usize,usize,Vec<String>)>,String> {
+        if self.inner.closed.load(Ordering::Acquire) || !request.is_object()
+            || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {
+            return Err("Invalid tag preview or closed game runtime.".into());
+        }
+        fields(request,&["tags","expectedTags"])?;
+        self.inner.guard_installation_metadata()?;
+        let saved=self.inner.settings.lock().unwrap_or_else(|p|p.into_inner()).saved.clone();
+        let mut next=saved.clone();
+        crate::game_installations::tags::save_definitions(&mut next,request)?;
+        let (count,assignments,summaries)=crate::game_installations::tags::definition_removals(&saved,&next);
+        Ok((count>0).then_some((saved.revision,count,assignments,summaries)))
+    }
     pub(crate) fn discovery_approval_preview(&self,request:&Value)->Result<Option<(u64,usize,String,Vec<String>)>,String> {
         if self.inner.closed.load(Ordering::Acquire) || !request.is_object()
             || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {
@@ -37,12 +51,12 @@ impl GamesRuntime {
         let prepared=self.prepare_metadata(request)?;self.commit_metadata(prepared)?;self.finish_metadata();Ok(())
     }
     pub(crate) fn prepare_metadata(&self,request:&Value)->Result<PreparedMetadata,String> {
-        self.prepare_metadata_at(request,false)
+        self.prepare_metadata_at(request,false,false)
     }
-    pub(crate) fn prepare_metadata_for_mcp(&self,request:&Value,approved_discovery:bool)->Result<PreparedMetadata,String> {
-        self.prepare_metadata_at(request,!approved_discovery)
+    pub(crate) fn prepare_metadata_for_mcp(&self,request:&Value,approved_discovery:bool,approved_tag_removal:bool)->Result<PreparedMetadata,String> {
+        self.prepare_metadata_at(request,!approved_discovery,!approved_tag_removal)
     }
-    fn prepare_metadata_at(&self,request:&Value,require_discovery_approval:bool)->Result<PreparedMetadata,String> {
+    fn prepare_metadata_at(&self,request:&Value,require_discovery_approval:bool,require_tag_approval:bool)->Result<PreparedMetadata,String> {
         if self.inner.closed.load(Ordering::Acquire) {return Err("The game metadata runtime has closed.".into());}
         if !request.is_object() || request.to_string().len()>crate::gateways::GAME_METADATA_REQUEST_LIMIT {return Err("Invalid game metadata request.".into());}
         self.inner.guard_installation_metadata()?;
@@ -55,7 +69,7 @@ impl GamesRuntime {
             Some((review,next,count))
         }else{None};
         let staging=crate::game_artwork::staging(self.inner.installations.root())?;
-        let mut next=captured.clone();let mut added=None;let mut scan_id=None;let mut destructive_discovery_count=0;
+        let mut next=captured.clone();let mut added=None;let mut scan_id=None;let mut destructive_discovery_count=0;let mut removed_tag_count=0;
         match request["command"].as_str().unwrap_or("") {
             "game_rescan"=>{
                 fields(request,&["gameId"])?;
@@ -87,8 +101,10 @@ impl GamesRuntime {
                 scan_id=Some(review.scan_id);
             }
             "game_tag_definitions_save"=>{
-                fields(request,&["tags","expectedTags"])?;
+                fields(request,&["tags","expectedTags","expectedRevision"])?;
                 crate::game_installations::tags::save_definitions(&mut next,request)?;
+                removed_tag_count=crate::game_installations::tags::definition_removals(&captured,&next).0;
+                if require_tag_approval && removed_tag_count>0 {return Err("MCP tag removal requires an explicit approved request.".into());}
             }
             "game_tags_save"=>{
                 fields(request,&["gameId","tagIds","expectedTagIds"])?;
@@ -182,7 +198,7 @@ impl GamesRuntime {
         next.revision=captured.revision.checked_add(1).ok_or("Game library revision exhausted.")?;
         next.validate()?;
         let catalogue=crate::game_discovery::merged_catalogue(self.inner.platform.as_ref(),&next);
-        Ok(PreparedMetadata{runtime:self.inner.clone(),captured,next,catalogue,added_game_id:added,scan_id,staging,destructive_discovery_count})
+        Ok(PreparedMetadata{runtime:self.inner.clone(),captured,next,catalogue,added_game_id:added,scan_id,staging,destructive_discovery_count,removed_tag_count})
     }
     pub(crate) fn commit_metadata(&self,prepared:PreparedMetadata)->Result<(),String> {
         if !Arc::ptr_eq(&prepared.runtime,&self.inner) {return Err("The prepared game metadata belongs to another runtime.".into());}
