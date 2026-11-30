@@ -164,6 +164,9 @@ mod tag_approval_tests;
 mod activity_approval_tests;
 #[path = "integration_approval_tests.rs"]
 mod integration_approval_tests;
+#[cfg(windows)]
+#[path = "integration_removal_approval_tests.rs"]
+mod integration_removal_approval_tests;
 #[path = "durable_approval_tests.rs"]
 mod durable_approval_tests;
 

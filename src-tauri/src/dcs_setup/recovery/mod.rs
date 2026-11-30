@@ -62,7 +62,7 @@ impl Document {
         }
         Ok(())
     }
-    fn completed(
+    pub(super) fn completed(
         &self,
         target: &Path,
         work: &Path,
@@ -148,9 +148,15 @@ impl Ledger {
         self.document.completed(target, work)
     }
     fn save(&mut self, next: Document) -> Result<(), String> {
+        self.save_admitted(next, &[], || Ok(()))
+    }
+    fn save_admitted(
+        &mut self, next: Document, checks: &[osg_persistence::RevisionCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         next.validate()?;
         let bytes = serde_json::to_vec(&next).map_err(|_| "Cannot encode DCS setup evidence.")?;
-        self.evidence.write(&bytes)?;
+        self.evidence.write_admitted(&bytes, checks, admit)?;
         self.document = next;
         Ok(())
     }
@@ -171,6 +177,12 @@ impl Ledger {
         self.save(next)
     }
     pub fn begin_removal(&mut self, record: &Value) -> Result<(), String> {
+        self.begin_removal_admitted(record, &[], || Ok(()))
+    }
+    pub fn begin_removal_admitted(
+        &mut self, record: &Value, checks: &[osg_persistence::RevisionCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         self.verify()?;
         if self.document.pending.is_some() {
             return Err(
@@ -186,7 +198,7 @@ impl Ledger {
         let mut next = self.document.clone();
         next.receipts.remove(index);
         next.pending = Some(record.clone());
-        self.save(next)
+        self.save_admitted(next, checks, admit)
     }
     pub fn finish(&mut self, state: State) -> Result<(), String> {
         self.verify()?;

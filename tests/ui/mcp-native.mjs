@@ -85,6 +85,11 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
     }
     await until(() => page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'
       && !!document.querySelector('nav[aria-label="Main navigation"]')), 'The native UI bridge did not finish startup');
+    if (process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+      assert.ok(process.env.OSG_SQLITE_DATABASE, 'An isolated test database is required.');
+      const storage = await page.invoke('persistence_status');
+      assert.equal(resolve(storage.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
+    }
     settings = await page.invoke('mcp_settings_get');
     await page.native({ command: 'profile_stop' });
     const write = await page.invokeMcp('mcp_credential_create', { name: 'Live acceptance writer', scope: 'write' }); credentials.push(write.credential.id);
@@ -367,6 +372,27 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
       fixtureGameId = (await ok(writer, 'game_add', mutation({ name: 'X-Plane 11 fixture', installPath, executable }))).gameId;
       assert.equal(fixtureGameId, 'x-plane-11');
     }
+    if (process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+      assert.equal(fixtureGameId, 'x-plane-11', 'Use an unused X-Plane 11 fixture slot.');
+      await page.native({command: 'game_integration_setup', gameId: fixtureGameId});
+      const integration = async () => (await page.native({command: 'game_get_state'})).games.catalogue
+        .find(game => game.id === fixtureGameId).integrationSetup;
+      const before = await integration();
+      assert.equal(before.removable, true);
+      const removal = mutation({gameId: fixtureGameId});
+      const pending = await ok(writer, 'game_integration_remove', removal);
+      assert.equal(pending.state, 'awaiting-approval');
+      assert.deepEqual(await ok(writer, 'game_integration_remove', removal), pending);
+      assert.equal((await ok(writer, 'operation_cancel', {operationId: removal.operationId})).state, 'cancelled');
+      const after = await integration();
+      assert.equal(after.removable, true);
+      assert.equal(after.providerSetupRevision, before.providerSetupRevision);
+      assert.deepEqual(after.connection, before.connection);
+      evidence.integrationRemoval = {awaitedDesktopDecision: true, cancelledWithoutSettingsChange: true};
+      evidence.completed = true;
+      await writeFile(resolve(artifacts, 'evidence.json'), JSON.stringify(evidence, null, 2));
+      return;
+    }
     const mismatch = await modern('tools/list', {}, { 'Mcp-Method': 'resources/list' }); assert.equal(mismatch.status, 400); assert.equal((await mismatch.json()).error.code, -32020);
     const unsupported = await modern('tools/list', {}, { 'MCP-Protocol-Version': '2099-01-01' }); assert.equal(unsupported.status, 400); assert.ok((await unsupported.json()).error);
     const malformed = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { Authorization: `Bearer ${read.token}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', 'MCP-Protocol-Version': '2025-11-25' }, body: '{' }); assert.ok([400, 415].includes(malformed.status)); await malformed.text();
@@ -543,7 +569,12 @@ test('real MCP client configures the same running dev Cockpit as its UI', { time
   } finally {
     for (const client of clients) await client.close().catch(() => {});
     for (const id of profiles) { try { await page.native({ command: 'profile_stop' }); const state = (await page.native({ command: 'profile_get', id })).profiles; await page.native({ command: 'profile_delete', id, expectedRevision: state.document.revision }); } catch {} }
-    if (fixtureGameId) await page.native({ command: 'game_remove', gameId: fixtureGameId });
+    if (fixtureGameId) {
+      if (process.env.OSG_MCP_INTEGRATION_REMOVAL_APPROVAL_ONLY === '1') {
+        await page.native({command: 'game_integration_remove', gameId: fixtureGameId}).catch(() => {});
+      }
+      await page.native({ command: 'game_remove', gameId: fixtureGameId });
+    }
     for (const id of credentials) await page.invokeMcp('mcp_credential_revoke', { id }).catch(() => {});
     if (settings) await page.invokeMcp('mcp_settings_update', { settings: { enabled: settings.enabled, port: settings.port } }).catch(() => {});
     page.close();

@@ -15,6 +15,7 @@ mod debug_input;
 mod discovery_approval;
 #[path = "gateways/game_tag_approval.rs"]
 mod game_tag_approval;
+mod integration_removal;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
 /// (128 KiB JPEG plus its base64 and JSON envelope).
@@ -1115,6 +1116,9 @@ impl GatewayManager {
                 Err(error) => return self.error(&error, None),
             },
         };
+        if command == "game_integration_remove" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP integration removal requires desktop approval.", None);
+        }
         if command == "can_input_inspect" {
             let result = (|| -> Result<Value, String> {
                 if self.closed.load(Ordering::Acquire) || request.to_string().len() > 512 {

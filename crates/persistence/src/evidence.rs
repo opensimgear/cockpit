@@ -1,6 +1,6 @@
 //! Revisioned recovery bytes. Domain validators and OS lifetime ownership stay
 //! with the adapter; database transactions never contain external effects.
-use crate::{Change, Database, PayloadCheck};
+use crate::{Change, Database, PayloadCheck, RevisionCheck};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -101,6 +101,14 @@ impl Evidence {
         Ok(())
     }
     pub fn write(&mut self, payload: &[u8]) -> Result<(), String> {
+        self.write_admitted(payload, &[], || Ok(()))
+    }
+    pub fn write_admitted(
+        &mut self,
+        payload: &[u8],
+        checks: &[RevisionCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         bounded(Some(payload), self.limit)?;
         let change = Change {
             domain: &self.domain,
@@ -117,9 +125,9 @@ impl Evidence {
         let revisions = if let Some(live) = &self.live {
             live.try_lock()
                 .map_err(|_| "Recovery evidence verification is already in progress.")?
-                .write(self, change, prior)?
+                .write(self, change, prior, checks, admit)?
         } else {
-            self.database.commit_exact(&[change], &[], &[prior])?
+            self.database.commit_admitted(&[change], checks, &[prior], admit)?
         };
         self.revision = revisions[0];
         self.payload = Some(payload.to_vec());

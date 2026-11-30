@@ -27,7 +27,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
         "mcp-credentials".into()
-    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::TagDefinitions { .. }) {
+    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
         Uuid::parse_str(&proposal.target).ok()?.to_string()
@@ -35,6 +35,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
+        TargetEvidence::GameIntegrationRemoval { .. } => (ApprovalAction::GameIntegrationRemove, "integrations", "Game integration removal"),
         TargetEvidence::Discovery { .. } => (ApprovalAction::DiscoveryApply, "games", "Discovery Apply"),
         TargetEvidence::TagDefinitions { .. } => (ApprovalAction::TagDefinitions, "games", "Game tag deletion"),
         TargetEvidence::ActivityClear => (ApprovalAction::ActivityClear, "system", "Activity clear"),
@@ -66,6 +67,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Stage::Busy => ("busy", "warning", "could not open a second approval prompt"),
         Stage::Completed if matches!(action, ApprovalAction::Backup(BackupAction::Restore)) => {
             ("completed", "info", "was queued for restart")
+        }
+        Stage::Completed if matches!(&proposal.evidence, TargetEvidence::GameIntegrationRemoval { plan, .. } if plan.queues_job()) => {
+            ("completed", "info", "was accepted as a native job")
         }
         Stage::Completed => ("completed", "info", "completed"),
         Stage::Uncertain => ("uncertain", "warning", "stopped before its native outcome could be confirmed"),

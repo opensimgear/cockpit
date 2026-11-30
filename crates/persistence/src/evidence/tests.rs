@@ -1,5 +1,33 @@
 use super::*;
 #[test]
+fn denied_evidence_admission_preserves_durable_payload_and_cached_revision() {
+    for live in [false, true] {
+        let dir = crate::test_directory();
+        let anchor = dir.path().join("run.json");
+        let mut evidence = if live { Evidence::open_live(&anchor, "recovery", 32) }
+            else { Evidence::open(&anchor, "recovery", 32) }.unwrap();
+        evidence.write(b"before").unwrap();
+        assert!(evidence.write_admitted(b"after", &[], || Err("Approval expired.".into())).is_err());
+        assert_eq!(evidence.payload(), Some(b"before".as_slice()));
+        evidence.verify().unwrap();
+        assert_eq!(Evidence::inspect(&anchor, "recovery", 32).unwrap().unwrap(), b"before");
+        evidence.database.commit(&[Change {
+            domain: "settings",
+            key: "provider",
+            expected_revision: 0,
+            payload: Some(b"changed"),
+        }]).unwrap();
+        let stale = RevisionCheck { domain: "settings", key: "provider", expected_revision: 0 };
+        assert!(evidence.write_admitted(b"stale", &[stale], || Ok(()))
+            .unwrap_err().contains("reference revision conflict"));
+        evidence.verify().unwrap();
+        assert_eq!(evidence.payload(), Some(b"before".as_slice()));
+        evidence.write(b"accepted").unwrap();
+        assert_eq!(Evidence::inspect(&anchor, "recovery", 32).unwrap().unwrap(), b"accepted");
+    }
+}
+
+#[test]
 fn passive_missing_and_retired_files_are_not_authority() {
     let dir = crate::test_directory();
     let anchor = dir.path().join("nested/run.json");

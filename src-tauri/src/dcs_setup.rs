@@ -4,6 +4,8 @@ mod aircraft;
 mod discovery;
 mod physics;
 mod recovery;
+mod removal_approval;
+pub(crate) use removal_approval::{removal_plan, remove_planned, RemovalPlan};
 mod setup_watch_paths;
 
 use serde_json::{json, Value};
@@ -1418,37 +1420,9 @@ pub(crate) fn remove(
     progress: impl Fn(&str, u8),
     write_boundary: impl Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut ledger = recovery::Ledger::open(work)?;
-    if ledger.pending().is_some() {
-        return Err("Recover the interrupted DCS integration operation before removing it.".into());
-    }
-    let receipts = ledger.completed(target, work)?;
-    if receipts.is_empty() {
-        return Err("This DCS-BIOS installation was not installed by Cockpit. Its files were preserved; remove it with its original installer.".into());
-    }
-    let total = receipts.len();
-    for (index, (_, _path, value)) in receipts.into_iter().enumerate() {
-        cancelled(&check)?;
-        removal_preflight(work, &value)?;
-        ledger.verify()?;
-        write_boundary()?;
-        progress(
-            "Restoring DCS export scripts and removing owned integration files",
-            (index * 100 / total) as u8,
-        );
-        // Commit pending intent before touching the installation.
-        ledger.begin_removal(&value)?;
-        let restored = restore(work, &value, &mut ledger)?;
-        if restored["restored"] != true {
-            return Err(format!(
-                "Integration removal preserved external changes. Recovery is required: {}",
-                restored["conflicts"]
-            ));
-        }
-    }
-    progress("DCS integration removed", 100);
-    Ok(())
+    remove_planned(target, work, None, check, progress, write_boundary, |commit| commit(), || Ok(()))
 }
+
 fn install_guarded_for_installation(
     installation: Option<&Path>,
     target: &Path,

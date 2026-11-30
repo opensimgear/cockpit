@@ -130,6 +130,13 @@ assignments would be removed. Changing the saved library after the proposal make
 it stale, including assignment changes that leave the taxonomy itself unchanged.
 Adding or renaming tags applies directly.
 
+`game_integration_remove` requires desktop approval for the selected
+installation and exact saved provider setup. DCS approval also binds the
+resolved Saved Games folder and the Cockpit-managed recovery receipts.
+For an API-based provider, the receipt confirms the settings write.
+For DCS, the receipt is `queued` and includes the native job ID.
+Inspect `games.jobs` for the file-removal outcome.
+
 ### External Activity clear
 
 `activity_clear` returns a pending proposal for the retained Activity history.

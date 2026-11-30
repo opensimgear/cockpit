@@ -105,7 +105,7 @@ impl Ledger {
             let (state, result) = match record.phase {
                 Phase::Awaiting | Phase::Stale => ("stale", failure("approval_stale", "The original approval authority was retired. Inspect the native target.", false)),
                 Phase::Executing | Phase::Uncertain => ("uncertain", failure("outcome_uncertain", "Inspect the current native target to reconcile this operation.", false)),
-                Phase::Completed => ("completed", json!({"ok":true,"data":{"state":"completed","reconciliation":"The original operation completed. Read the native target for its current state."}})),
+                Phase::Completed => ("completed", json!({"ok":true,"data":{"state":"completed","reconciliation":"Cockpit retained a successful tool receipt. Read the native target for its current state."}})),
                 Phase::Failed => ("failed", failure("operation_failed", "The original operation returned a failure. Inspect the native target.", false)),
                 Phase::Rejected => ("rejected", failure("approval_rejected", "The original approval was rejected.", false)),
                 Phase::Cancelled => ("cancelled", failure("approval_cancelled", "The original operation was cancelled before execution.", false)),

@@ -225,7 +225,7 @@
     "native": "game_integration_check/setup/cancel/remove/recover; games/integration/*",
     "mcp": "game_integration_check; game_integration_setup; game_integration_cancel; game_integration_remove; game_integration_recover",
     "input": "Registered gameId; optional DCS userFolder/provider connection; exact jobId for cancel", "output": "Bounded acknowledgement; games.jobs/detail carries setup phase/result/recovery",
-    "effect": "Native integration workflow can modify managed setup files or start bounded verification", "guard": "Selected installation/provider validation; DCS closed for retained recovery; native managed-file cleanup checks",
+    "effect": "Native integration workflow can modify managed setup files or start bounded verification", "guard": "Selected installation/provider validation; DCS closed for retained recovery; desktop approval for removal of the exact saved setup and managed files",
     "lifecycle": "Subscribe jobs/detail before action; acknowledgement may precede completion; resolve immutable detail pages",
     "scenario": "Set up disposable integration fixture, observe progress, cancel exact job, check/remove and recover interrupted DCS fixture."
   },

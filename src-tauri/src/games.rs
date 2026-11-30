@@ -79,6 +79,9 @@ pub(crate) struct GamesRuntime {
     activation_observer: Mutex<Option<JoinHandle<()>>>,
     prepared_sources_worker: Mutex<Option<JoinHandle<()>>>,
 }
+#[path = "games/integration_removal.rs"]
+mod integration_removal;
+pub(crate) use integration_removal::{IntegrationRemovalAdmission, IntegrationRemovalPlan, IntegrationRemovalRecheck};
 #[path = "game_activation_runtime.rs"]
 mod activation_runtime;
 #[path = "games/context_sdk_watch.rs"]

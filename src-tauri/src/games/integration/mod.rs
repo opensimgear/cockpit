@@ -94,6 +94,8 @@ mod inspection;
 mod provider_settings;
 pub(crate) use provider_settings::sdk_source_path;
 mod provision;
+mod removal_approval;
+pub(crate) use removal_approval::RemovalApproval;
 mod requests;
 /// Resolve a title's explicit binding before entering the adapter's dialect.
 fn bound_game(game: &Value) -> Result<Value, String> {

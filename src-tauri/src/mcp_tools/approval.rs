@@ -13,6 +13,7 @@ pub(crate) enum BackupAction {
 pub(crate) enum ApprovalAction {
     ProfileDelete,
     GameRemove,
+    GameIntegrationRemove,
     DiscoveryApply,
     TagDefinitions,
     ActivityClear,
@@ -26,6 +27,7 @@ impl ApprovalAction {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
             "game_remove" => Some(Self::GameRemove),
+            "game_integration_remove" => Some(Self::GameIntegrationRemove),
             "game_discovery_apply" => Some(Self::DiscoveryApply),
             "game_tag_definitions_save" => Some(Self::TagDefinitions),
             "activity_clear" => Some(Self::ActivityClear),
@@ -48,6 +50,7 @@ impl ApprovalAction {
         match self {
             Self::ProfileDelete => "profile_delete",
             Self::GameRemove => "game_remove",
+            Self::GameIntegrationRemove => "game_integration_remove",
             Self::DiscoveryApply => "game_discovery_apply",
             Self::TagDefinitions => "game_tag_definitions_save",
             Self::ActivityClear => "activity_clear",
@@ -63,6 +66,7 @@ impl ApprovalAction {
 pub(super) enum TargetEvidence {
     Profile { owner: Value },
     Game,
+    GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
     Discovery { actions: Arc<Value>, plan: String },
     TagDefinitions { arguments: Arc<Value> },
     ActivityClear,
@@ -98,6 +102,9 @@ impl Tools {
         if let ApprovalAction::Integration(action) = action {
             return self.prepare_integration_approval(action, args, client, operation);
         }
+        if matches!(action, ApprovalAction::GameIntegrationRemove) {
+            return self.prepare_integration_removal(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::ActivityClear) {
             let signature = digest(&json!([tool, args]));
             if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
@@ -130,7 +137,7 @@ impl Tools {
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
             ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear
-            | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) =>
+            | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
         };
         let proposal = Proposal {
@@ -300,7 +307,7 @@ impl Tools {
 
     pub(crate) fn decide_approval(
         &self,
-        manager: &GatewayManager,
+        manager: &Arc<GatewayManager>,
         authorization: McpAuthorization,
         client: &str,
         operation: &str,
@@ -355,7 +362,7 @@ impl Tools {
     }
 
     fn execute_native_approval(
-        manager: &GatewayManager,
+        manager: &Arc<GatewayManager>,
         authorization: McpAuthorization,
         client: &str,
         proposal: Proposal,
@@ -378,6 +385,10 @@ impl Tools {
                 request["command"] = json!("game_remove");
                 request["gameId"] = json!(proposal.target);
                 (manager.mcp_approved_game_remove(request, authorization), "games")
+            }
+            TargetEvidence::GameIntegrationRemoval { plan, folder } => {
+                let request = integration_removal::integration_removal_request(client, &proposal.target, folder.as_deref());
+                (manager.mcp_approved_integration_removal(request, plan, authorization), "integrationRemoval")
             }
             TargetEvidence::Discovery { actions, plan } => {
                 request["command"] = json!("game_discovery_apply");

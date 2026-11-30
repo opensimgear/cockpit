@@ -167,7 +167,7 @@ fn existing_record_update_checks_exact_revision_and_payload_inside_the_writer() 
             payload: Some(b"replacement"),
         };
         assert!(live
-            .commit(&evidence.database, change, prior)
+            .commit(&evidence.database, change, prior, &[], || Ok(()))
             .unwrap_err()
             .contains("changed externally"));
         let record = evidence.database.read("live", &evidence.key).unwrap().unwrap();

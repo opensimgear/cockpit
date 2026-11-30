@@ -44,6 +44,8 @@ mod approval_journal;
 mod durable_approval;
 #[path = "mcp_tools/integration_approval.rs"]
 mod integration_approval;
+#[path = "mcp_tools/integration_removal.rs"]
+mod integration_removal;
 pub(crate) use integration_approval::{IntegrationAction, IntegrationChange};
 use operation_ledger::{Admission, Ledger};
 pub(crate) use approval::{ApprovalAction, ApprovalPrompt, BackupAction};
@@ -446,10 +448,10 @@ impl Tools {
             }
             "game_vehicles_list" => self.game_vehicles(args, client),
             "game_process_monitor_enable" | "game_process_monitor_cancel" => forward(name, &["gameId"], Some("games")),
-            "game_integration_check" | "game_integration_remove" | "game_integration_setup"
+            "game_integration_check" | "game_integration_setup"
             | "game_integration_cancel" | "game_integration_recover" => {
                 let fields: &[&str] = match name {
-                    "game_integration_check" | "game_integration_remove" => &["gameId", "userFolder"],
+                    "game_integration_check" => &["gameId", "userFolder"],
                     "game_integration_setup" => &["gameId", "userFolder", "connection"],
                     "game_integration_cancel" => &["gameId", "jobId"],
                     _ => &["gameId"],

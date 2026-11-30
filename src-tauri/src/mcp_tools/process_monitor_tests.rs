@@ -112,7 +112,6 @@ fn integration_workflow_tools_forward_the_same_bounded_actions_as_the_portal() {
         ("game_integration_check", json!({"userFolder":"C:/Saved Games/DCS"})),
         ("game_integration_setup", json!({"userFolder":"C:/Saved Games/DCS","connection":{"freshnessMs":2000}})),
         ("game_integration_cancel", json!({"jobId":operation()})),
-        ("game_integration_remove", json!({"userFolder":"C:/Saved Games/DCS"})),
         ("game_integration_recover", json!({})),
     ] {
         assert!(is_mutation(command));
@@ -130,11 +129,14 @@ fn integration_workflow_tools_forward_the_same_bounded_actions_as_the_portal() {
         expected["clientId"] = json!(native_client(client));
         assert_eq!(backend.requests.lock().unwrap().last(), Some(&expected));
     }
-    assert_eq!(backend.requests.lock().unwrap().len(), 5);
+    let removal = tools.call("game_integration_remove",
+        json!({"gameId":"dcs","operationId":operation(),"userFolder":"C:/Saved Games/DCS"}), client);
+    assert_eq!(removal["error"]["code"], "approval_required");
+    assert_eq!(backend.requests.lock().unwrap().len(), 4);
     let invalid = tools.call("game_integration_cancel",
         json!({"gameId":"dcs","operationId":operation(),"userFolder":"C:/unexpected"}), client);
     assert_eq!(invalid["error"]["code"], "invalid_arguments");
-    assert_eq!(backend.requests.lock().unwrap().len(), 5);
+    assert_eq!(backend.requests.lock().unwrap().len(), 4);
 }
 
 #[test]

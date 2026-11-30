@@ -23,6 +23,10 @@ pub(super) fn show(
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
         ),
+        ApprovalAction::GameIntegrationRemove => (
+            "Approve game integration removal?", "Remove integration", "Keep integration", "Game integration", "Library revision",
+            "Cockpit will remove the saved provider settings. For DCS, it will also queue removal of Cockpit-managed integration files.",
+        ),
         ApprovalAction::DiscoveryApply => (
             "Approve discovery changes?", "Apply changes", "Keep library", "Discovery scan", "Library revision",
             "This approval applies the complete MCP discovery batch, including the removal or replacement of saved installations.",
@@ -64,7 +68,11 @@ pub(super) fn show(
             "Cockpit will stop native workers. On the next restart, this backup will replace saved settings and content and invalidate previous credentials.",
         ),
     };
-    let summary = if action.is_conditional() {
+    let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
+        name.lines().take(2).map(|line| {
+            line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
+        }).collect::<Vec<_>>().join("\n")
+    } else if action.is_conditional() {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else {
         bounded_display(name, 120)

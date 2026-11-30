@@ -11,11 +11,23 @@ pub(super) fn settings_snapshot(inner: &Inner) -> Value {
 /// Writers serialize durable commits, while readers continue to observe the
 /// previous committed snapshot. A draft must still match its captured base.
 pub(super) fn commit_settings(inner: &Inner, base: &Value, draft: Value) -> Result<(), String> {
+    commit_settings_at_revision(inner, base, draft, None, || Ok(()))
+}
+pub(super) fn commit_settings_at_revision(
+    inner: &Inner, base: &Value, draft: Value, expected_revision: Option<u64>,
+    admit: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     let _writer = inner.settings_writer.lock().unwrap_or_else(|p| p.into_inner());
     {
         let saved = inner.saved.lock().unwrap_or_else(|p| p.into_inner());
         if &*saved != base {
             return Err("Game provider settings changed while preparing this update. Reload before saving.".into());
+        }
+    }
+    if let Some(expected) = expected_revision {
+        let database = osg_persistence::Database::for_namespace(&inner.path)?;
+        if database.read_with_revision("games", "setup")?.0 != expected {
+            return Err("The approved integration settings revision changed. Request a new approval.".into());
         }
     }
     #[cfg(test)]
@@ -27,7 +39,7 @@ pub(super) fn commit_settings(inner: &Inner, base: &Value, draft: Value) -> Resu
     }
     // Repository::save validates and uses its last-read durable revision CAS.
     // No reader mutex is held over validation, SQLite access, or filesystem I/O.
-    inner.store.as_ref().map_err(Clone::clone)?.save(&draft)?;
+    inner.store.as_ref().map_err(Clone::clone)?.save_admitted(&draft, admit)?;
     // Every production mutation shares the writer gate, so the successful CAS
     // and this publication are one serialized writer operation.
     *inner.saved.lock().unwrap_or_else(|p| p.into_inner()) = draft;

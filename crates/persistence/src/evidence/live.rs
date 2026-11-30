@@ -1,7 +1,7 @@
 //! A retained connection, never a retained read snapshot. Each statement ends
 //! before native dispatch, so commits between deliveries are always observable.
 use super::Evidence;
-use crate::{failure, Change, Database, PayloadCheck, APPLICATION_ID, BUSY_TIMEOUT};
+use crate::{failure, Change, Database, PayloadCheck, RevisionCheck, APPLICATION_ID, BUSY_TIMEOUT};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::{path::Path, time::Duration};
 
@@ -72,6 +72,8 @@ impl LiveEvidence {
         evidence: &Evidence,
         change: Change<'_>,
         prior: PayloadCheck<'_>,
+        checks: &[RevisionCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
     ) -> Result<Vec<u64>, String> {
         let path = evidence.database.path();
         self.storage.check(&self.connection, path)?;
@@ -80,7 +82,7 @@ impl LiveEvidence {
         self.connection
             .busy_timeout(BUSY_TIMEOUT)
             .map_err(failure)?;
-        let result = self.commit(&evidence.database, change, prior);
+        let result = self.commit(&evidence.database, change, prior, checks, admit);
         self.connection.busy_timeout(READ_BUSY).map_err(failure)?;
         result
     }
@@ -89,6 +91,8 @@ impl LiveEvidence {
         database: &Database,
         change: Change<'_>,
         prior: PayloadCheck<'_>,
+        checks: &[RevisionCheck<'_>],
+        admit: impl FnOnce() -> Result<(), String>,
     ) -> Result<Vec<u64>, String> {
         let tx = self
             .connection
@@ -119,8 +123,8 @@ impl LiveEvidence {
                 return Err("Cannot protect SQLite database.".into());
             }
         }
-        let revisions = if change.expected_revision == 0 {
-            database.apply_exact(&tx, &[change], &[], &[prior])?
+        let revisions = if change.expected_revision == 0 || !checks.is_empty() {
+            database.apply_exact(&tx, &[change], checks, &[prior])?
         } else {
             database.verify_epoch(&tx)?;
             let next = crate::next_revision(change.expected_revision)?;
@@ -140,6 +144,7 @@ impl LiveEvidence {
             vec![next]
         };
         self.storage.check(&tx, path)?;
+        admit()?;
         tx.commit().map_err(failure)?;
         self.storage.check(&self.connection, path)?;
         Ok(revisions)

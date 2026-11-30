@@ -129,3 +129,4 @@ mod car_publication;
 mod dcs;
 mod passive_views;
 mod writer_readers;
+mod removal_approval;
