@@ -58,10 +58,7 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
 #[test]
 fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
-    for (revision, provider) in [Provider::AcpClaude, Provider::AcpCodex]
-        .into_iter()
-        .enumerate()
-    {
+    for (revision, provider) in Provider::ACP.into_iter().enumerate() {
         let revision = revision as u64;
         let selected = server
             .select_desktop_assistant(revision, provider, || Ok(()))
@@ -87,8 +84,7 @@ fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
 #[test]
 fn saved_connection_requires_an_explicit_provider_choice() {
     let available = Available {
-        claude: Some((8, "Claude ACP".into())),
-        codex: None,
+        connections: vec![(Provider::AcpClaude, (8, "Claude ACP".into()))],
     };
     let default = available.snapshot(0, None);
     assert_eq!(
@@ -101,6 +97,48 @@ fn saved_connection_requires_an_explicit_provider_choice() {
         .snapshot(5, Some(Provider::AcpClaude))
         .ready_for(5, 8));
     assert!(!available.snapshot(6, Some(Provider::AcpCodex)).ready);
+}
+
+#[test]
+fn all_installed_acp_provider_ids_roundtrip_and_admit_only_the_selected_agent() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    for (revision, (provider, id, native)) in [
+        (Provider::AcpClaude, "acpClaude", NativeProvider::Claude),
+        (Provider::AcpCodex, "acpCodex", NativeProvider::Codex),
+        (Provider::AcpGemini, "acpGemini", NativeProvider::Gemini),
+        (
+            Provider::AcpOpenCode,
+            "acpOpenCode",
+            NativeProvider::OpenCode,
+        ),
+        (Provider::AcpPi, "acpPi", NativeProvider::Pi),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(serde_json::to_value(provider).unwrap(), id);
+        assert_eq!(
+            serde_json::from_value::<Provider>(json!(id)).unwrap(),
+            provider
+        );
+        let selected = server
+            .select_desktop_assistant(revision as u64, provider, || Ok(()))
+            .unwrap();
+        let (run, admitted) = server
+            .begin_desktop_assistant_with(
+                Uuid::new_v4(),
+                selected.selection_revision,
+                42,
+                |requested| {
+                    assert_eq!(requested, native);
+                    Some((42, id.to_owned()))
+                },
+            )
+            .unwrap();
+        assert_eq!(admitted, native);
+        assert!(server.check_provider_run(&run).is_ok());
+    }
+    server.shutdown();
 }
 
 #[test]

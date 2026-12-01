@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-export type AssistantProvider = 'off' | 'acpClaude' | 'acpCodex';
+export type AssistantProvider = 'off' | 'acpClaude' | 'acpCodex' | 'acpGemini' | 'acpOpenCode' | 'acpPi';
 
 export type AssistantConnection = {
   selectionRevision: number;

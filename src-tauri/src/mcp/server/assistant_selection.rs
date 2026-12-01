@@ -18,13 +18,27 @@ pub(crate) enum Provider {
     Off,
     AcpClaude,
     AcpCodex,
+    AcpGemini,
+    AcpOpenCode,
+    AcpPi,
 }
 
 impl Provider {
+    const ACP: [Self; 5] = [
+        Self::AcpClaude,
+        Self::AcpCodex,
+        Self::AcpGemini,
+        Self::AcpOpenCode,
+        Self::AcpPi,
+    ];
+
     fn acp(self) -> Option<NativeProvider> {
         match self {
             Self::AcpClaude => Some(NativeProvider::Claude),
             Self::AcpCodex => Some(NativeProvider::Codex),
+            Self::AcpGemini => Some(NativeProvider::Gemini),
+            Self::AcpOpenCode => Some(NativeProvider::OpenCode),
+            Self::AcpPi => Some(NativeProvider::Pi),
             _ => None,
         }
     }
@@ -90,17 +104,14 @@ impl Store {
 }
 
 struct Available {
-    claude: Option<(u64, String)>,
-    codex: Option<(u64, String)>,
+    connections: Vec<(Provider, (u64, String))>,
 }
 
 impl Available {
     fn connection(&self, provider: Provider) -> Option<&(u64, String)> {
-        match provider {
-            Provider::Off => None,
-            Provider::AcpClaude => self.claude.as_ref(),
-            Provider::AcpCodex => self.codex.as_ref(),
-        }
+        self.connections
+            .iter()
+            .find_map(|(available, connection)| (*available == provider).then_some(connection))
     }
 
     fn snapshot(&self, selection_revision: u64, choice: Option<Provider>) -> Snapshot {
@@ -146,8 +157,13 @@ impl Server {
 
     fn available_assistant_connections(&self) -> Available {
         Available {
-            claude: managed_acp::native_connection(NativeProvider::Claude),
-            codex: managed_acp::native_connection(NativeProvider::Codex),
+            connections: Provider::ACP
+                .into_iter()
+                .filter_map(|provider| {
+                    managed_acp::native_connection(provider.acp()?)
+                        .map(|connection| (provider, connection))
+                })
+                .collect(),
         }
     }
 

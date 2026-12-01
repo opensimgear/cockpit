@@ -35,7 +35,8 @@ fn installed_in(provider: NativeProvider, paths: Vec<PathBuf>) -> Option<Launch>
         .into_iter()
         .filter(|path| path.is_absolute())
         .collect();
-    // A standalone adapter anywhere on PATH takes precedence over npm shims.
+    let arguments = || provider.arguments().iter().map(PathBuf::from).collect();
+    // A standalone adapter anywhere on PATH takes precedence over npm installations.
     if let Some(executable) = paths
         .iter()
         .map(|directory| directory.join(provider.executable()))
@@ -43,9 +44,24 @@ fn installed_in(provider: NativeProvider, paths: Vec<PathBuf>) -> Option<Launch>
     {
         return Some(Launch {
             executable,
-            arguments: vec![],
+            arguments: arguments(),
             stamps: vec![],
         });
+    }
+    let npm_roots: Vec<_> = paths
+        .iter()
+        .flat_map(|directory| {
+            [
+                directory.join("node_modules"),
+                directory.join("../lib/node_modules"),
+                directory.join("../node_modules"),
+            ]
+        })
+        .collect();
+    if provider == NativeProvider::OpenCode {
+        return npm_roots
+            .iter()
+            .find_map(|root| opencode_package(root, arguments()));
     }
     let node_name = if cfg!(windows) { "node.exe" } else { "node" };
     let node = paths
@@ -54,22 +70,33 @@ fn installed_in(provider: NativeProvider, paths: Vec<PathBuf>) -> Option<Launch>
         .find(|path| path.is_file())?
         .canonicalize()
         .ok()?;
-    let package_name = match provider {
-        NativeProvider::Claude => "claude-agent-acp",
-        NativeProvider::Codex => "codex-acp",
+    let pi_package = if provider == NativeProvider::Pi {
+        let name = "@earendil-works/pi-coding-agent";
+        Some(npm_roots.iter().find_map(|root| {
+            let (root, manifest, _) = package_metadata(&root.join(name), name)?;
+            Some((root, manifest))
+        })?)
+    } else {
+        None
     };
-    let expected_name = format!("@agentclientprotocol/{package_name}");
-    for directory in paths {
-        let root = directory
-            .join("node_modules/@agentclientprotocol")
-            .join(package_name);
-        let Some((entry, manifest)) = package_entry(&root, &expected_name, package_name) else {
+    for directory in &npm_roots {
+        let root = directory.join(provider.package());
+        let Some((entry, manifest)) = package_entry(&root, provider.package(), provider.command())
+        else {
             continue;
         };
+        let mut launch_arguments = vec![node_entry(&entry)];
+        launch_arguments.extend(arguments());
+        let mut stamps = vec![entry, manifest];
+        if let Some((pi_root, pi_manifest)) = pi_package {
+            launch_arguments.push(PathBuf::from("--pi-package-dir"));
+            launch_arguments.push(node_entry(&pi_root));
+            stamps.push(pi_manifest);
+        }
         return Some(Launch {
             executable: node,
-            arguments: vec![node_entry(&entry)],
-            stamps: vec![entry, manifest],
+            arguments: launch_arguments,
+            stamps,
         });
     }
     None
@@ -83,7 +110,10 @@ fn node_entry(entry: &Path) -> PathBuf {
     entry.to_owned()
 }
 
-fn package_entry(root: &Path, expected_name: &str, command: &str) -> Option<(PathBuf, PathBuf)> {
+fn package_metadata(
+    root: &Path,
+    expected_name: &str,
+) -> Option<(PathBuf, PathBuf, serde_json::Value)> {
     let root = root.canonicalize().ok()?;
     let manifest = root.join("package.json").canonicalize().ok()?;
     if !manifest.starts_with(&root) || manifest.metadata().ok()?.len() > 64 * 1024 {
@@ -94,6 +124,58 @@ fn package_entry(root: &Path, expected_name: &str, command: &str) -> Option<(Pat
     if package["name"].as_str() != Some(expected_name) {
         return None;
     }
+    Some((root, manifest, package))
+}
+
+fn opencode_package(root: &Path, arguments: Vec<PathBuf>) -> Option<Launch> {
+    let executable = NativeProvider::OpenCode.executable();
+    let platform = match std::env::consts::OS {
+        "windows" => "windows",
+        "macos" => "darwin",
+        "linux" => "linux",
+        _ => return None,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    let native = format!("opencode-{platform}-{arch}");
+    for (base, name) in [
+        (root.join("opencode-ai"), "opencode-ai".to_owned()),
+        (root.join(&native), native.clone()),
+        (
+            root.join("opencode-ai/node_modules").join(&native),
+            native.clone(),
+        ),
+        (
+            root.join(format!("{native}-baseline")),
+            format!("{native}-baseline"),
+        ),
+    ] {
+        let Some((base, manifest, _)) = package_metadata(&base, &name) else {
+            continue;
+        };
+        let Ok(path) = base.join("bin").join(&executable).canonicalize() else {
+            continue;
+        };
+        if path.starts_with(&base)
+            && path
+                .metadata()
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 4096)
+        {
+            return Some(Launch {
+                executable: path,
+                arguments,
+                stamps: vec![manifest],
+            });
+        }
+    }
+    None
+}
+
+fn package_entry(root: &Path, expected_name: &str, command: &str) -> Option<(PathBuf, PathBuf)> {
+    let (root, manifest, package) = package_metadata(root, expected_name)?;
     let bin = package["bin"]
         .as_str()
         .or_else(|| package["bin"][command].as_str())?;
@@ -180,5 +262,45 @@ mod tests {
                 package_entry(&package, "@agentclientprotocol/codex-acp", "codex-acp").is_none()
             );
         }
+    }
+
+    #[test]
+    fn resolves_gemini_and_pi_npm_launches_with_the_exact_commands() {
+        let root = tempfile::tempdir().unwrap();
+        let prefix = root.path();
+        let node = prefix.join(if cfg!(windows) { "node.exe" } else { "node" });
+        std::fs::write(&node, "synthetic node").unwrap();
+        let modules = prefix.join("node_modules");
+        for provider in [NativeProvider::Gemini, NativeProvider::Pi] {
+            let package = modules.join(provider.package());
+            std::fs::create_dir_all(&package).unwrap();
+            std::fs::write(package.join("index.js"), "synthetic adapter").unwrap();
+            std::fs::write(package.join("package.json"), serde_json::json!({
+                "name":provider.package(),"bin":{"unused":"wrong.js", (provider.command()):"index.js"}
+            }).to_string()).unwrap();
+        }
+        let paths = vec![prefix.to_owned()];
+        let gemini = installed_in(NativeProvider::Gemini, paths.clone()).unwrap();
+        assert_eq!(gemini.arguments[1], Path::new("--acp"));
+        assert!(installed_in(NativeProvider::Pi, paths.clone()).is_none());
+        let pi = modules.join("@earendil-works/pi-coding-agent");
+        std::fs::create_dir_all(&pi).unwrap();
+        std::fs::write(
+            pi.join("package.json"),
+            r#"{"name":"@earendil-works/pi-coding-agent"}"#,
+        )
+        .unwrap();
+        let launch = installed_in(NativeProvider::Pi, paths).unwrap();
+        assert_eq!(launch.arguments[1], Path::new("--pi-package-dir"));
+        assert_eq!(launch.arguments[2], pi);
+    }
+
+    #[test]
+    fn launches_opencode_in_acp_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let standalone = root.path().join(NativeProvider::OpenCode.executable());
+        std::fs::write(standalone, "synthetic standalone").unwrap();
+        let launch = installed_in(NativeProvider::OpenCode, vec![root.path().to_owned()]).unwrap();
+        assert_eq!(launch.arguments, vec![PathBuf::from("acp")]);
     }
 }

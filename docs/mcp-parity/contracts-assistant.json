@@ -16,7 +16,7 @@
       },
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
-        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
+        "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
       }
     ],
     "actions": [
@@ -103,7 +103,7 @@
       },
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
-        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
+        "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
       }
     ],
     "actions": [
@@ -139,7 +139,7 @@
     "tests": [
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
-        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
+        "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
       }
     ],
     "actions": [

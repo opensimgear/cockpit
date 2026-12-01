@@ -235,6 +235,7 @@ async fn open(handler: Handler) -> Result<Bridge, String> {
         endpoint: NativeMcpEndpoint {
             url: format!("{origin}/mcp"),
             token,
+            gemini_name: format!("cockpit_{}", Uuid::new_v4().simple()),
         },
         cancellation,
         listener,

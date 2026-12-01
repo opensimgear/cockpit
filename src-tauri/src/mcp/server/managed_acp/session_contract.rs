@@ -1,0 +1,163 @@
+use super::super::NativeProvider;
+use serde_json::{json, Value};
+
+const RESTRICTED_MODE: &str =
+    "The installed ACP adapter does not advertise the required restricted mode.";
+const PI_BOUNDARY: &str =
+    "The Pi ACP adapter must support delegated host tools and a verified workspace boundary.";
+
+pub(super) fn capabilities(provider: Option<NativeProvider>) -> Value {
+    if provider == Some(NativeProvider::Pi) {
+        json!({"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true})
+    } else {
+        json!({})
+    }
+}
+
+pub(super) fn validate_initialize(
+    provider: Option<NativeProvider>,
+    initialized: &Value,
+) -> Result<(), &'static str> {
+    if provider != Some(NativeProvider::Pi) {
+        return Ok(());
+    }
+    let capabilities = &initialized["agentCapabilities"];
+    let delegation = &capabilities["_meta"]["pi"]["delegation"];
+    if !capabilities["sessionCapabilities"]["additionalDirectories"].is_object()
+        || !["readTextFile", "writeTextFile", "terminal"]
+            .into_iter()
+            .all(|key| delegation[key] == true)
+    {
+        return Err(PI_BOUNDARY);
+    }
+    Ok(())
+}
+
+pub(super) fn session_params(
+    provider: Option<NativeProvider>,
+    cwd: &str,
+    mcp_servers: Value,
+) -> Value {
+    let mut params = json!({"cwd":cwd,"mcpServers":mcp_servers});
+    if provider == Some(NativeProvider::Pi) {
+        params["additionalDirectories"] = json!([]);
+    }
+    params
+}
+
+pub(super) fn validate_session(
+    provider: Option<NativeProvider>,
+    session: &Value,
+) -> Result<(), &'static str> {
+    if provider != Some(NativeProvider::Pi) {
+        return Ok(());
+    }
+    let pi = &session["_meta"]["pi"];
+    if pi["additionalDirectoriesEnforced"] != true
+        || !pi["additionalDirectories"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        return Err(PI_BOUNDARY);
+    }
+    Ok(())
+}
+
+pub(super) struct ModeChange {
+    pub(super) method: &'static str,
+    pub(super) params: Value,
+    selector: Option<String>,
+}
+
+impl ModeChange {
+    pub(super) fn confirmed(&self, reply: &Value, mode: &str) -> bool {
+        self.selector.as_ref().is_none_or(|selector| {
+            reply["configOptions"].as_array().is_some_and(|options| {
+                options.iter().any(|option| {
+                    option["id"] == selector.as_str() && option["currentValue"] == mode
+                })
+            })
+        })
+    }
+}
+
+pub(super) fn restricted_mode(
+    session: &Value,
+    session_id: &str,
+    mode: &str,
+) -> Result<ModeChange, &'static str> {
+    if session["modes"]["availableModes"]
+        .as_array()
+        .is_some_and(|modes| modes.iter().any(|entry| entry["id"] == mode))
+    {
+        return Ok(ModeChange {
+            method: "session/set_mode",
+            params: json!({"sessionId":session_id,"modeId":mode}),
+            selector: None,
+        });
+    }
+    let config = session["configOptions"]
+        .as_array()
+        .and_then(|options| {
+            options.iter().find(|option| {
+                option["type"] == "select"
+                    && (option["category"] == "mode" || option["id"] == "mode")
+                    && option["options"]
+                        .as_array()
+                        .is_some_and(|values| values.iter().any(|entry| entry["value"] == mode))
+            })
+        })
+        .ok_or(RESTRICTED_MODE)?;
+    let selector = config["id"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
+        .ok_or(RESTRICTED_MODE)?;
+    Ok(ModeChange {
+        method: "session/set_config_option",
+        params: json!({"sessionId":session_id,"configId":selector,"value":mode}),
+        selector: Some(selector.into()),
+    })
+}
+
+pub(super) fn elevated_mode(update: &Value, mode: &str) -> bool {
+    if update["sessionUpdate"] == "current_mode_update" {
+        return update["currentModeId"].as_str() != Some(mode);
+    }
+    update["sessionUpdate"] == "config_option_update"
+        && update["configOptions"].as_array().is_some_and(|options| {
+            options.iter().any(|option| {
+                (option["category"] == "mode" || option["id"] == "mode")
+                    && option["currentValue"].as_str() != Some(mode)
+            })
+        })
+}
+
+pub(super) fn permission_outcome(
+    params: &Value,
+    session: Option<&str>,
+    server: Option<&str>,
+) -> Value {
+    let mcp = &params["toolCall"]["_meta"]["gemini-cli"]["mcp"];
+    let known_tool = mcp["tool_name"].as_str().is_some_and(|name| {
+        crate::mcp_tools::assistant_tool_denial(name).is_none()
+            && crate::mcp_tools::catalogue()
+                .iter()
+                .any(|tool| tool["name"] == name)
+    });
+    if session.is_some_and(|id| params["sessionId"].as_str() == Some(id))
+        && server.is_some_and(|name| mcp["server_name"].as_str() == Some(name))
+        && known_tool
+    {
+        if let Some(option) = params["options"].as_array().and_then(|options| {
+            options.iter().find(|option| {
+                option["kind"] == "allow_once"
+                    && option["optionId"].as_str().is_some_and(|id| {
+                        !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)
+                    })
+            })
+        }) {
+            return json!({"outcome":"selected","optionId":option["optionId"]});
+        }
+    }
+    json!({"outcome":"cancelled"})
+}

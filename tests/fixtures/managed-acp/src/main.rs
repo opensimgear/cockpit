@@ -176,16 +176,22 @@ impl Bridge {
 fn main() {
     let executable = std::env::current_exe().unwrap();
     let provider = executable.file_stem().unwrap().to_str().unwrap().to_owned();
-    assert!(matches!(
-        provider.as_str(),
-        "claude-agent-acp" | "codex-acp"
-    ));
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match provider.as_str() {
+        "gemini" => {
+            assert_eq!(args[0], "--acp");
+            assert!(matches!(args.len(), 1 | 5));
+        }
+        "opencode" => assert_eq!(args, ["acp"]),
+        "claude-agent-acp" | "codex-acp" | "openma-pi-acp" => assert!(args.is_empty()),
+        _ => panic!("Unexpected ACP fixture name"),
+    }
     let root = executable.parent().unwrap();
     let log_path = root.join(format!("{provider}.jsonl"));
-    let required = if provider == "claude-agent-acp" {
-        "plan"
-    } else {
-        "read-only"
+    let required = match provider.as_str() {
+        "codex-acp" => Some("read-only"),
+        "openma-pi-acp" => None,
+        _ => Some("plan"),
     };
     let session = "synthetic-session";
     log(
@@ -207,19 +213,38 @@ fn main() {
         let id = message["id"].clone();
         match message["method"].as_str().unwrap_or("") {
             "initialize" => {
-                assert_eq!(message["params"]["clientCapabilities"], json!({}));
-                send(
-                    json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":1,
+                let mut reply = json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":1,
                     "agentInfo":{"name":format!("SYNTHETIC {provider}")},
-                    "agentCapabilities":{"mcpCapabilities":{"http":true}}}}),
-                );
+                    "agentCapabilities":{"mcpCapabilities":{"http":true}}}});
+                if required.is_none() {
+                    let caps = &message["params"]["clientCapabilities"];
+                    assert_eq!(caps["fs"]["readTextFile"], true);
+                    assert_eq!(caps["fs"]["writeTextFile"], true);
+                    assert_eq!(caps["terminal"], true);
+                    let caps = &mut reply["result"]["agentCapabilities"];
+                    caps["sessionCapabilities"] = json!({"additionalDirectories":{}});
+                    caps["_meta"] = json!({"pi":{"delegation":{"readTextFile":true,"writeTextFile":true,"terminal":true}}});
+                } else {
+                    assert_eq!(message["params"]["clientCapabilities"], json!({}));
+                }
+                send(reply);
             }
             "session/new" => {
                 let servers = message["params"]["mcpServers"].as_array().unwrap();
                 assert!(servers.len() <= 1);
                 if let Some(server) = servers.first() {
                     assert_eq!(server["type"], "http");
-                    assert_eq!(server["name"], "cockpit");
+                    if provider == "gemini" {
+                        let name = server["name"].as_str().unwrap();
+                        assert!(name.starts_with("cockpit_"));
+                        assert_eq!(args[1], "--policy");
+                        assert_eq!(args[3], "--allowed-mcp-server-names");
+                        assert_eq!(args[4], name);
+                        let policy = std::fs::read_to_string(&args[2]).unwrap();
+                        assert!(policy.contains(&format!("mcpName = \"{name}\"")));
+                    } else {
+                        assert_eq!(server["name"], "cockpit");
+                    }
                     bridge = Some(Bridge {
                         url: server["url"].as_str().unwrap().into(),
                         token: server["headers"][0]["value"].as_str().unwrap().into(),
@@ -236,14 +261,33 @@ fn main() {
                 } else {
                     json!([{"id":required,"name":"Synthetic restricted mode"}])
                 };
-                send(
-                    json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":session,
+                let mut reply = json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":session,
                     "configOptions":[{"type":"select","id":"model","category":"model","currentValue":"full",
                         "options":[{"value":"full"},{"value":lightweight}]}],
-                    "modes":{"currentModeId":"default","availableModes":available}}}),
-                );
+                    "modes":{"currentModeId":"default","availableModes":available}}});
+                if provider == "opencode" {
+                    reply["result"].as_object_mut().unwrap().remove("modes");
+                    reply["result"]["configOptions"].as_array_mut().unwrap().push(
+                        json!({"type":"select","id":"mode","category":"mode","currentValue":"build","options":[{"value":"plan"}]}));
+                }
+                if required.is_none() {
+                    assert_eq!(message["params"]["additionalDirectories"], json!([]));
+                    reply["result"]["_meta"] = json!({"pi":{"additionalDirectoriesEnforced":true,"additionalDirectories":[]}});
+                    restricted = true;
+                    log(&log_path, json!({"event":"restricted","mode":null}));
+                }
+                send(reply);
             }
             "session/set_config_option" => {
+                if message["params"]["configId"] == "mode" && provider == "opencode" {
+                    assert_eq!(message["params"]["value"], "plan");
+                    restricted = true;
+                    log(&log_path, json!({"event":"restricted","mode":"plan"}));
+                    send(json!({"jsonrpc":"2.0","id":id,"result":{"configOptions":[
+                        {"type":"select","id":"mode","category":"mode","currentValue":"plan"}
+                    ]}}));
+                    continue;
+                }
                 assert!(
                     bridge.is_none(),
                     "Only a tool-free validation session selects a lightweight model."
@@ -256,7 +300,7 @@ fn main() {
                 ]}}));
             }
             "session/set_mode" => {
-                assert_eq!(message["params"]["modeId"], required);
+                assert_eq!(message["params"]["modeId"].as_str(), required);
                 restricted = true;
                 log(&log_path, json!({"event":"restricted","mode":required}));
                 send(json!({"jsonrpc":"2.0","id":id,"result":{}}));

@@ -373,7 +373,7 @@ the game. A Windows consent dialog can stay open until the OS call returns.
 
 ## Assistant and external MCP
 
-The built-in Assistant uses the installed Claude or Codex ACP adapter. It requires the adapter’s plan or read-only mode and gives each turn an authenticated IPv4 loopback MCP connection to Cockpit’s existing native tools. Native task validation, approval, and receipt handling apply before any effect. Provider changes and Stop retire the turn’s authority.
+The built-in Assistant shows the installed Claude, Codex, Gemini, OpenCode, and Pi ACP agents. Gemini uses Gemini CLI, OpenCode uses its ACP subcommand, and Pi uses the `@openma/pi-acp` adapter with a supported local Pi SDK. Cockpit requires a restricted ACP session and gives each turn an authenticated IPv4 loopback MCP connection to its native tools. Native task validation, approval, and receipt handling apply before any effect. Provider changes and Stop retire the turn’s authority.
 
 External Codex clients connect to the configured Cockpit MCP server with their own credential and call native tools directly. The external server cannot start or manage a built-in Assistant conversation.
 

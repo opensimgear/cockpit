@@ -37,4 +37,19 @@ fn external_clients_operate_cockpit_without_starting_nested_assistants() {
         assert!(catalogue.iter().any(|tool| tool["name"] == name), "{name}");
     }
     assert_eq!(tools.call("profiles_list", json!({}), CLIENT)["ok"], true);
+    let selection = catalogue
+        .iter()
+        .find(|tool| tool["name"] == "assistant_provider_select")
+        .unwrap();
+    assert_eq!(
+        selection["inputSchema"]["properties"]["provider"]["enum"],
+        json!([
+            "off",
+            "acpClaude",
+            "acpCodex",
+            "acpGemini",
+            "acpOpenCode",
+            "acpPi"
+        ])
+    );
 }

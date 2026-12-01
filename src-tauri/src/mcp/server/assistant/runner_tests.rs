@@ -50,7 +50,7 @@ async fn unavailable_or_changed_adapter_retires_the_assistant_turn() {
         .await;
     let error = result.err().unwrap();
     assert!(
-        error.starts_with("Install the official @agentclientprotocol/codex-acp adapter")
+        error.starts_with("Install @agentclientprotocol/codex-acp and sign in first.")
             || error == "The installed ACP adapter changed. Refresh assistant settings first.",
         "{error}"
     );

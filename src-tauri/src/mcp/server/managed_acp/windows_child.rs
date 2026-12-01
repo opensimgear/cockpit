@@ -101,6 +101,8 @@ fn environment(native: bool) -> Result<Vec<u16>, String> {
         "ANTHROPIC_API_KEY",
         "APPDATA",
         "CODEX_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
         "HOME",
         "LOCALAPPDATA",
         "OPENAI_API_KEY",
@@ -115,6 +117,7 @@ fn environment(native: bool) -> Result<Vec<u16>, String> {
             && matches!(
                 name,
                 "HOME" | "PATH" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "CODEX_API_KEY"
+                    | "GEMINI_API_KEY" | "GOOGLE_API_KEY"
             )
         {
             continue;

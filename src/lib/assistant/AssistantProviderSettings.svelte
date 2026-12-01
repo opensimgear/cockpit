@@ -5,14 +5,22 @@
   import { observeAssistantConnection, type AssistantConnection, type AssistantProvider } from './connection';
   import { uiPreference, uiPreferences } from '../persistence/ui-preferences';
 
-  type Agent = 'claude' | 'codex';
+  type Agent = 'claude' | 'codex' | 'gemini' | 'openCode' | 'pi';
   type AgentStatus = { provider: Agent; installed: boolean; executable: string };
+  const providers: { value: AssistantProvider; agent: Agent; label: string }[] = [
+    { value: 'acpClaude', agent: 'claude', label: 'Claude via ACP' },
+    { value: 'acpCodex', agent: 'codex', label: 'Codex via ACP' },
+    { value: 'acpGemini', agent: 'gemini', label: 'Gemini via ACP' },
+    { value: 'acpOpenCode', agent: 'openCode', label: 'OpenCode via ACP' },
+    { value: 'acpPi', agent: 'pi', label: 'Pi via ACP' },
+  ];
 
   const native = isTauri();
   const toolCalls = uiPreference('assistant-tool-calls');
   let connection = $state<AssistantConnection | null>(null);
   let provider = $state<AssistantProvider>('off');
   let agents = $state<AgentStatus[]>([]);
+  let agentsLoaded = $state(false);
   let saving = $state(false);
   let testing = $state(false);
   let error = $state('');
@@ -20,12 +28,19 @@
   let editing = false;
   let disposed = false;
 
-  const agent = $derived(provider === 'acpClaude' ? 'claude' : provider === 'acpCodex' ? 'codex' : null);
+  const availableProviders = $derived(providers.filter(item => agents.some(status => status.provider === item.agent && status.installed)));
+  const agent = $derived(providers.find(item => item.value === provider)?.agent ?? null);
   const adapter = $derived(agents.find(item => item.provider === agent));
+  const unavailableSelection = $derived(agentsLoaded && connection?.provider !== 'off'
+    && !!connection && !availableProviders.some(item => item.value === connection?.provider));
+
+  function availableSelection(value: AssistantProvider): AssistantProvider {
+    return !agentsLoaded || availableProviders.some(item => item.value === value) ? value : 'off';
+  }
 
   function applyConnection(value: AssistantConnection | null) {
     connection = value;
-    if (value && !editing) provider = value.provider;
+    if (value && !editing) provider = availableSelection(value.provider);
   }
 
   function failure(cause: unknown, fallback: string) {
@@ -35,7 +50,11 @@
   async function loadAgents() {
     try {
       const current = await invoke<AgentStatus[]>('mcp_managed_acp_providers');
-      if (!disposed) agents = current;
+      if (!disposed) {
+        agents = current;
+        agentsLoaded = true;
+        provider = availableSelection(provider);
+      }
     } catch (cause) {
       if (!disposed) error = failure(cause, 'Cockpit could not inspect the installed ACP adapters.');
     }
@@ -99,29 +118,31 @@
 <section class="panel preferences-panel assistant-provider" aria-label="Assistant provider">
   <div class="panel-heading"><h2>Assistant provider</h2></div>
   {#if native}
-    <div class="settings-form" aria-busy={saving || testing || !connection}>
+    <div class="settings-form" aria-busy={saving || testing || !connection || !agentsLoaded}>
       <label for="assistant-provider">
         <span class="field-label">Provider</span>
-        <select id="assistant-provider" class="text-input" value={provider} onchange={edit} disabled={saving || testing || !connection}>
+        <select id="assistant-provider" class="text-input" value={provider} onchange={edit} disabled={saving || testing || !connection || !agentsLoaded}>
           <option value="off">Off</option>
-          <option value="acpClaude">Claude via ACP</option>
-          <option value="acpCodex">Codex via ACP</option>
+          {#each availableProviders as item (item.value)}
+            <option value={item.value}>{item.label}</option>
+          {/each}
         </select>
       </label>
-      {#if adapter && !adapter.installed}
-        <p class="diagnostic-message" role="status">Install the official adapter and make {adapter.executable} available on PATH.</p>
+      {#if unavailableSelection}
+        <p class="diagnostic-message" role="status">The saved agent is unavailable. Choose an installed agent or turn the Assistant off.</p>
+      {:else if agentsLoaded && !availableProviders.length}
+        <p class="diagnostic-message" role="status">No supported ACP agents are available on this system. Install an agent, then check again.</p>
       {:else if adapter}
         <p class="diagnostic-message">Sign in through the installed adapter before sending a message.</p>
       {/if}
       <div class="actions">
-        <button id="assistant-provider-save" class="primary-button" type="button" disabled={saving || testing || !connection || provider === connection?.provider} onclick={() => { void selectProvider(); }}>
+        <button id="assistant-provider-save" class="primary-button" type="button" disabled={saving || testing || !connection || !agentsLoaded || provider === connection?.provider} onclick={() => { void selectProvider(); }}>
           <Icon name="save" size={14} />{saving ? 'Saving…' : provider === 'off' ? 'Turn off' : 'Save'}
         </button>
         {#if adapter?.installed}
           <button type="button" class="secondary-button" disabled={saving || testing} onclick={testAdapter}><Icon name="check" size={14} />{testing ? 'Testing…' : 'Test'}</button>
-        {:else if agent}
-          <button type="button" class="secondary-button" onclick={loadAgents}><Icon name="refresh" size={14} />Check again</button>
         {/if}
+        <button type="button" class="secondary-button" disabled={saving || testing} onclick={loadAgents}><Icon name="refresh" size={14} />Check again</button>
       </div>
       <div class="preference-row tool-call-setting">
         <div><strong>Show tool calls</strong><p id="assistant-tool-calls-help">Show compact activity while the Assistant uses Cockpit tools.</p></div>

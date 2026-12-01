@@ -34,6 +34,7 @@ async fn protected_http_bridge_is_sent_only_after_capability_negotiation() {
         let endpoint = super::super::NativeMcpEndpoint {
             url: "http://127.0.0.1:1234/mcp".into(),
             token: zeroize::Zeroizing::new("test-only-token".into()),
+            gemini_name: "cockpit_test".into(),
         };
         let result = check_restricted(
             BufReader::new(read),
@@ -161,6 +162,7 @@ async fn restricted_turn_stops_when_agent_reports_an_elevated_mode() {
         &mut Vec::new(),
         &CancellationToken::new(),
         Some("plan"),
+        None,
     )
     .await
     .unwrap_err();

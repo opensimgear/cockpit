@@ -3,6 +3,8 @@ use std::path::Path;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{timeout_at, Duration, Instant};
 use tokio_util::sync::CancellationToken;
+#[path = "session_contract.rs"]
+mod session_contract;
 
 const MAX_OUTGOING_FRAME_BYTES: usize = 64 * 1024;
 // Adapters can echo a bridge result in both structured and escaped text fields.
@@ -57,6 +59,7 @@ where
         required_mode,
         mcp,
         None,
+        None,
     )
     .await
 }
@@ -71,6 +74,7 @@ pub(super) async fn check_session<R, W>(
     required_mode: Option<&str>,
     mcp: Option<&super::NativeMcpEndpoint>,
     validator: Option<super::NativeProvider>,
+    provider: Option<super::NativeProvider>,
 ) -> Result<super::Probe, String>
 where
     R: AsyncBufRead + Unpin,
@@ -95,7 +99,7 @@ where
             "method":"initialize",
             "params":{
                 "protocolVersion":1,
-                "clientCapabilities":{},
+                "clientCapabilities":session_contract::capabilities(provider),
                 "clientInfo":{
                     "name":"opensimgear-cockpit",
                     "title":"OpenSimGear Cockpit",
@@ -117,18 +121,23 @@ where
         &mut line,
         cancellation,
         None,
+        None,
     ) => result?,
     };
     let version = initialized["protocolVersion"].as_u64().ok_or(INVALID)?;
     if version != 1 {
         return Err("The installed agent does not support ACP version 1.".into());
     }
+    session_contract::validate_initialize(provider, &initialized)?;
 
+    let permission_server = mcp
+        .filter(|_| provider == Some(super::NativeProvider::Gemini))
+        .map(|endpoint| endpoint.gemini_name.as_str());
     let mcp_servers = if let Some(endpoint) = mcp {
         if initialized["agentCapabilities"]["mcpCapabilities"]["http"] != true {
             return Err("The installed ACP adapter does not advertise HTTP MCP support. Update the official adapter before using Cockpit tools.".into());
         }
-        json!([{"type":"http","name":"cockpit","url":endpoint.url,
+        json!([{"type":"http","name":permission_server.unwrap_or("cockpit"),"url":endpoint.url,
             "headers":[{"name":"Authorization","value":format!("Bearer {}", endpoint.token.as_str())}]}])
     } else {
         json!([])
@@ -144,7 +153,7 @@ where
             "jsonrpc":"2.0",
             "id":2,
             "method":"session/new",
-            "params":{"cwd":cwd.to_string_lossy(),"mcpServers":mcp_servers}
+            "params":session_contract::session_params(provider, &cwd.to_string_lossy(), mcp_servers)
         }),
     ) => result?,
     }
@@ -160,8 +169,10 @@ where
         &mut line,
         cancellation,
         None,
+        None,
     ) => result?,
     };
+    session_contract::validate_session(provider, &session)?;
     let session_id = session["sessionId"].as_str().ok_or(INVALID)?;
     if session_id.is_empty()
         || session_id.len() > MAX_SESSION_ID_BYTES
@@ -179,27 +190,23 @@ where
         .then(|| name.to_owned())
     });
     if let Some(mode) = required_mode {
-        if !session["modes"]["availableModes"]
-            .as_array()
-            .is_some_and(|modes| modes.iter().any(|entry| entry["id"].as_str() == Some(mode)))
-        {
-            return Err(
-                "The installed ACP adapter does not advertise the required restricted mode.".into(),
-            );
-        }
+        let change = session_contract::restricted_mode(&session, session_id, mode)?;
         send(
             &mut write,
             json!({
-                "jsonrpc":"2.0", "id":4, "method":"session/set_mode",
-                "params":{"sessionId":session_id,"modeId":mode}
+                "jsonrpc":"2.0", "id":4, "method":change.method,
+                "params":change.params
             }),
         )
         .await?;
-        tokio::select! {
+        let configured = tokio::select! {
             _ = cancellation.cancelled() => return Err(CANCELLED.into()),
             result = response(&mut read, &mut write, 4, None, &mut ignored_answer,
-                &mut on_text, &mut line, cancellation, None) => result?,
+                &mut on_text, &mut line, cancellation, None, None) => result?,
         };
+        if !change.confirmed(&configured, mode) {
+            return Err("The ACP adapter did not select the required restricted mode.".into());
+        }
     }
     if let Some(provider) = validator {
         if let Some(change) = super::model::select(&session, session_id, provider)? {
@@ -210,7 +217,7 @@ where
                 result = async {
                     send(&mut write, request).await?;
                     response(&mut read, &mut write, 5, None, &mut ignored_answer,
-                        &mut on_text, &mut line, cancellation, None).await
+                        &mut on_text, &mut line, cancellation, None, None).await
                 } => result?,
             };
             if !change.confirmed(&configured) {
@@ -261,6 +268,7 @@ where
                         &mut line,
                         cancellation,
                         required_mode,
+                        None,
                     )).await;
                 }
                 return Ok(super::Probe {
@@ -279,6 +287,7 @@ where
                 &mut line,
                 cancellation,
                 required_mode,
+                permission_server,
             ) => result?,
         };
         let stop_reason = result["stopReason"].as_str().ok_or(INVALID)?;
@@ -329,6 +338,7 @@ async fn response<R, W>(
     line: &mut Vec<u8>,
     cancellation: &CancellationToken,
     required_mode: Option<&str>,
+    permission_server: Option<&str>,
 ) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
@@ -370,9 +380,7 @@ where
                 && update_session
                     .is_some_and(|session| message["params"]["sessionId"].as_str() == Some(session))
                 && required_mode.is_some_and(|mode| {
-                    let update = &message["params"]["update"];
-                    update["sessionUpdate"] == "current_mode_update"
-                        && update["currentModeId"].as_str() != Some(mode)
+                    session_contract::elevated_mode(&message["params"]["update"], mode)
                 })
             {
                 return Err("The ACP adapter left the required restricted mode.".into());
@@ -381,10 +389,19 @@ where
                 if !id.is_string() && !id.is_number() {
                     return Err(INVALID.into());
                 }
-                // Native adapter permissions never authorize Cockpit effects.
-                // No permission choice can grant terminal or file capabilities.
+                // This only permits delivery to our registered MCP bridge.
+                // The bridge independently enforces the native effect policy.
                 let reply = if method == "session/request_permission" {
-                    json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}})
+                    let outcome = if cancellation.is_cancelled() {
+                        json!({"outcome":"cancelled"})
+                    } else {
+                        session_contract::permission_outcome(
+                            &message["params"],
+                            update_session,
+                            permission_server,
+                        )
+                    };
+                    json!({"jsonrpc":"2.0","id":id,"result":{"outcome":outcome}})
                 } else {
                     json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported ACP method."}})
                 };
@@ -442,3 +459,7 @@ mod tests;
 #[cfg(test)]
 #[path = "restricted_tests.rs"]
 mod restricted_tests;
+
+#[cfg(test)]
+#[path = "provider_session_tests.rs"]
+mod provider_session_tests;

@@ -7,7 +7,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Cargo.toml') -Destination (Join
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/main.rs') -Destination (Join-Path $buildRoot 'src/main.rs')
 & cargo build --manifest-path (Join-Path $buildRoot 'Cargo.toml') --offline
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic ACP fixture build failed.' }
-foreach ($provider in @('claude-agent-acp', 'codex-acp')) {
+foreach ($provider in @('claude-agent-acp', 'codex-acp', 'gemini', 'opencode', 'openma-pi-acp')) {
     Copy-Item -LiteralPath (Join-Path $buildRoot 'target/debug/cockpit-synthetic-acp.exe') -Destination (Join-Path $fixtureRoot "$provider.exe")
 }
 Write-Output "Synthetic ACP fixtures: $fixtureRoot"

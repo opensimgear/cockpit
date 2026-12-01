@@ -10,6 +10,7 @@ fn lightweight(provider: NativeProvider, id: &str) -> bool {
         return false;
     }
     let id = id.to_ascii_lowercase();
+    let id = id.rsplit_once('/').map_or(id.as_str(), |(_, model)| model);
     let words = id.split(|character: char| !character.is_ascii_alphanumeric());
     match provider {
         NativeProvider::Claude => words.into_iter().any(|word| word == "haiku"),
@@ -19,6 +20,12 @@ fn lightweight(provider: NativeProvider, id: &str) -> bool {
                     .into_iter()
                     .any(|word| matches!(word, "mini" | "nano"))
         }
+        NativeProvider::Gemini => {
+            id.starts_with("gemini-") && words.into_iter().any(|word| word == "flash")
+        }
+        NativeProvider::OpenCode | NativeProvider::Pi => words
+            .into_iter()
+            .any(|word| matches!(word, "haiku" | "flash" | "mini" | "nano")),
     }
 }
 
@@ -57,6 +64,10 @@ pub(super) fn select<'a>(
         if config["currentValue"].as_str().is_some_and(acceptable) {
             return Ok(None);
         }
+        // The Pi adapter saves model selection as the user's default.
+        if provider == NativeProvider::Pi {
+            return Err(UNAVAILABLE);
+        }
         let selector = config["id"]
             .as_str()
             .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
@@ -83,6 +94,9 @@ pub(super) fn select<'a>(
     let models = &session["models"];
     if models["currentModelId"].as_str().is_some_and(acceptable) {
         return Ok(None);
+    }
+    if provider == NativeProvider::Pi {
+        return Err(UNAVAILABLE);
     }
     let model = models["availableModels"]
         .as_array()

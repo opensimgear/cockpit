@@ -1,9 +1,8 @@
 //! Explicitly selected, already-installed official ACP adapters.
 //!
 //! These are account-authenticated native tools, not the offline fixture's
-//! AppContainer. Their read-only/plan mode is required before prompting, but
-//! is not a host filesystem read sandbox. No client filesystem or terminal
-//! capabilities are exposed, and ACP permission requests are denied. A caller
+//! AppContainer. Provider-specific restrictions are negotiated before prompting.
+//! Cockpit declines host tool requests and uses no OS read sandbox here. A caller
 //! may supply an ephemeral, authenticated Cockpit MCP bridge retaining the
 //! existing server authority and approvals.
 use super::{wire, Probe, EXIT_GRACE, REAP_TIMEOUT};
@@ -19,6 +18,7 @@ mod discovery;
 pub(crate) struct NativeMcpEndpoint {
     pub(crate) url: String,
     pub(crate) token: zeroize::Zeroizing<String>,
+    pub(crate) gemini_name: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -26,22 +26,61 @@ pub(crate) struct NativeMcpEndpoint {
 pub(crate) enum NativeProvider {
     Claude,
     Codex,
+    Gemini,
+    OpenCode,
+    Pi,
 }
 
 impl NativeProvider {
-    fn executable(self) -> &'static str {
-        match (self, cfg!(windows)) {
-            (Self::Claude, true) => "claude-agent-acp.exe",
-            (Self::Codex, true) => "codex-acp.exe",
-            (Self::Claude, false) => "claude-agent-acp",
-            (Self::Codex, false) => "codex-acp",
+    const ALL: [Self; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Gemini,
+        Self::OpenCode,
+        Self::Pi,
+    ];
+
+    fn command(self) -> &'static str {
+        match self {
+            Self::Claude => "claude-agent-acp",
+            Self::Codex => "codex-acp",
+            Self::Gemini => "gemini",
+            Self::OpenCode => "opencode",
+            Self::Pi => "openma-pi-acp",
         }
     }
 
-    fn mode(self) -> &'static str {
+    fn executable(self) -> String {
+        format!(
+            "{}{}",
+            self.command(),
+            if cfg!(windows) { ".exe" } else { "" }
+        )
+    }
+
+    fn package(self) -> &'static str {
         match self {
-            Self::Claude => "plan",
-            Self::Codex => "read-only",
+            Self::Claude => "@agentclientprotocol/claude-agent-acp",
+            Self::Codex => "@agentclientprotocol/codex-acp",
+            Self::Gemini => "@google/gemini-cli",
+            Self::OpenCode => "opencode-ai",
+            Self::Pi => "@openma/pi-acp",
+        }
+    }
+
+    fn arguments(self) -> &'static [&'static str] {
+        match self {
+            Self::Gemini => &["--acp"],
+            Self::OpenCode => &["acp"],
+            _ => &[],
+        }
+    }
+
+    fn mode(self) -> Option<&'static str> {
+        match self {
+            Self::Claude | Self::Gemini | Self::OpenCode => Some("plan"),
+            Self::Codex => Some("read-only"),
+            Self::Pi => None,
         }
     }
 
@@ -49,6 +88,9 @@ impl NativeProvider {
         match self {
             Self::Claude => "Claude ACP",
             Self::Codex => "Codex ACP",
+            Self::Gemini => "Gemini ACP",
+            Self::OpenCode => "OpenCode ACP",
+            Self::Pi => "Pi ACP",
         }
     }
 }
@@ -64,10 +106,10 @@ pub(crate) fn native_connection(provider: NativeProvider) -> Option<(u64, String
 pub(crate) struct ProviderStatus {
     provider: NativeProvider,
     title: &'static str,
-    executable: &'static str,
+    executable: String,
     installed: bool,
     connection_revision: u64,
-    required_mode: &'static str,
+    required_mode: Option<&'static str>,
     limitation: &'static str,
 }
 
@@ -76,13 +118,13 @@ pub(crate) fn mcp_managed_acp_providers(
     window: tauri::WebviewWindow,
 ) -> Result<Vec<ProviderStatus>, String> {
     super::super::assistant::require_local(&window)?;
-    Ok([NativeProvider::Claude, NativeProvider::Codex].into_iter().map(|provider| {
+    Ok(NativeProvider::ALL.into_iter().map(|provider| {
         let connection = native_connection(provider);
         ProviderStatus {
             provider, title: provider.label(), executable: provider.executable(),
             installed: connection.is_some(), connection_revision: connection.map(|value| value.0).unwrap_or_default(),
             required_mode: provider.mode(),
-            limitation: "Uses the adapter's configured login and provider network. Plan/read-only mode is required; native reads are not isolated by Cockpit. Client file and terminal capabilities are not exposed. ACP permission requests are denied; Cockpit tools retain their existing approvals.",
+            limitation: "Uses the adapter's configured login and provider network. Cockpit requires restricted agent settings and declines native host tool requests. The adapter runs under your account. Cockpit permissions apply to Cockpit tool calls.",
         }
     }).collect())
 }
@@ -136,8 +178,8 @@ async fn talk_native(
 ) -> Result<Probe, String> {
     validate_native_prompt(prompt)?;
     let launch = discovery::installed(provider).ok_or_else(|| format!(
-        "Install the official @agentclientprotocol/{} adapter and sign in first. Cockpit accepts {} on PATH or the official npm package with node.exe; shell wrappers are never executed.",
-        match provider { NativeProvider::Claude => "claude-agent-acp", NativeProvider::Codex => "codex-acp" },
+        "Install {} and sign in first. Cockpit looks for {} on PATH or in a supported local npm installation.",
+        provider.package(),
         provider.executable(),
     ))?;
     if launch.revision() != Some(expected_revision) {
@@ -150,8 +192,23 @@ async fn talk_native(
         .prefix("osg-native-acp-")
         .tempdir()
         .map_err(|_| "Cockpit could not create the ACP working directory.")?;
-    let arguments: Vec<&OsStr> = launch
-        .arguments
+    let mut launch_arguments = launch.arguments;
+    if let (NativeProvider::Gemini, Some(endpoint)) = (provider, mcp) {
+        let policy = workspace.path().join("cockpit-mcp.toml");
+        // Plan mode keeps host tools restricted. Only the exact private MCP
+        // server delegates tool authorization to Cockpit's bridge.
+        std::fs::write(&policy, format!(
+            "[[rule]]\ntoolName = \"*\"\nmcpName = \"{}\"\ndecision = \"allow\"\npriority = 100\nmodes = [\"plan\"]\n",
+            endpoint.gemini_name,
+        )).map_err(|_| "Cockpit could not prepare the Gemini MCP policy.")?;
+        launch_arguments.extend([
+            "--policy".into(),
+            policy,
+            "--allowed-mcp-server-names".into(),
+            endpoint.gemini_name.clone().into(),
+        ]);
+    }
+    let arguments: Vec<&OsStr> = launch_arguments
         .iter()
         .map(|path| path.as_os_str())
         .collect();
@@ -170,9 +227,10 @@ async fn talk_native(
                 Some(prompt),
                 cancellation,
                 on_text,
-                Some(provider.mode()),
+                provider.mode(),
                 mcp,
                 validate.then_some(provider),
+                Some(provider),
             ),
         )
         .await
@@ -216,6 +274,8 @@ fn spawn_native(
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "CODEX_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
     ] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
@@ -245,9 +305,12 @@ mod tests {
 
     #[test]
     fn providers_have_fixed_executables_and_required_restricted_modes() {
-        assert_eq!(NativeProvider::Claude.mode(), "plan");
-        assert_eq!(NativeProvider::Codex.mode(), "read-only");
-        for provider in [NativeProvider::Claude, NativeProvider::Codex] {
+        assert_eq!(NativeProvider::Claude.mode(), Some("plan"));
+        assert_eq!(NativeProvider::Codex.mode(), Some("read-only"));
+        assert_eq!(NativeProvider::Gemini.arguments(), &["--acp"]);
+        assert_eq!(NativeProvider::OpenCode.arguments(), &["acp"]);
+        assert_eq!(NativeProvider::Pi.mode(), None);
+        for provider in NativeProvider::ALL {
             assert!(!provider.executable().contains(['/', '\\', ' ']));
             assert_eq!(
                 serde_json::from_value::<NativeProvider>(serde_json::to_value(provider).unwrap())

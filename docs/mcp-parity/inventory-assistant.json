@@ -66,15 +66,15 @@
   },
   {
     "workflow": "Test a managed ACP agent connection",
-    "ui": "Assistant provider Settings checks for the installed official Claude and Codex ACP adapters.",
-    "native": "Native launcher resolves a fixed adapter, negotiates ACP and requires its designated restricted mode before prompting.",
+    "ui": "Assistant settings lists locally installed Claude, Codex, Gemini, OpenCode, and Pi ACP agents. Off and Check again are always available.",
+    "native": "Native launcher resolves a fixed adapter and requires its supported restricted mode or verified workspace boundary before prompting.",
     "mcp": "External clients use their own connection and can inspect or select the desktop provider through assistant_provider_get and assistant_provider_select.",
     "status": "partial",
-    "input": "Exact installed Claude or Codex adapter.",
+    "input": "Exact installed ACP agent or adapter.",
     "output": "Negotiated protocol version, optional bounded agent name, and incremental answer text and stop reason for a prompt.",
     "effect": "Launch a subprocess in a temporary working directory, create an ACP session, and optionally exercise one text turn.",
-    "guard": "Trusted desktop, fixed install identity, restricted ACP negotiation and native tool approval. No arbitrary commands come from the UI or MCP.",
+    "guard": "Trusted desktop, fixed install identity, provider-specific restricted ACP negotiation and native tool approval. No arbitrary commands come from the UI or MCP.",
     "lifecycle": "Each check owns one child. Stop sends a session cancellation for the active prompt, fences later text, and reaps a child that ignores cancellation.",
-    "scenario": "Windows dev tests use synthetic standalone adapters to exercise both provider paths, and an isolated fixture to verify cancellation."
+    "scenario": "Windows dev tests exercise all five provider paths with controlled adapters and verify connection, native tool readback, and cancellation."
   }
 ]

@@ -10,10 +10,16 @@ import { verifySavedProfileNavigation } from './mcp-assistant-profile-navigation
 import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 
 const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR ?? '.tmp/acp-native');
+const agents = [
+  ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
+  ['codex', 'acpCodex', 'codex-acp', 'read-only'],
+  ['gemini', 'acpGemini', 'gemini', 'plan'],
+  ['openCode', 'acpOpenCode', 'opencode', 'plan'],
+  ['pi', 'acpPi', 'openma-pi-acp', null],
+];
 const records = provider => {
-  const file = join(fixtureRoot, `${provider}-agent-acp.jsonl`);
-  // The official Codex executable name is codex-acp, not codex-agent-acp.
-  const log = provider === 'codex' ? join(fixtureRoot, 'codex-acp.jsonl') : file;
+  const executable = agents.find(([agent]) => agent === provider)[2];
+  const log = join(fixtureRoot, `${executable}.jsonl`);
   return existsSync(log) ? readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)) : [];
 };
 const exited = pid => {
@@ -23,7 +29,7 @@ const exited = pid => {
   }
 };
 
-test('both installed ACP paths use restricted native stdio and authenticated Cockpit tools', {
+test('all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools', {
   skip: process.env.OSG_MCP_ACP_ASSISTANT_NATIVE !== '1', timeout: 120000,
 }, async () => {
   const page = await nativePage();
@@ -36,14 +42,13 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
   try {
     await until(() => page.evaluate(`Boolean(document.querySelector('.cockpit'))
       && typeof window.__TAURI_INTERNALS__?.invoke === 'function'`), Boolean, 45000);
-    for (const executable of ['claude-agent-acp.exe', 'codex-acp.exe']) {
-      assert.ok(existsSync(join(fixtureRoot, executable)), 'Build the controlled Rust fixtures first.');
+    for (const [,, executable] of agents) {
+      assert.ok(existsSync(join(fixtureRoot, `${executable}.exe`)), 'Build the controlled Rust fixtures first.');
     }
     original = await invoke('mcp_assistant_settings_get');
     const providers = await invoke('mcp_managed_acp_providers');
-    assert.deepEqual(providers.map(value => [value.provider, value.installed, value.requiredMode]), [
-      ['claude', true, 'plan'], ['codex', true, 'read-only'],
-    ]);
+    assert.deepEqual(providers.map(value => [value.provider, value.installed, value.requiredMode]),
+      agents.map(([provider,,, requiredMode]) => [provider, true, requiredMode]));
     const openAiSettings = async () => {
       await until(() => page.evaluate(`(() => {
         const settings = [...document.querySelectorAll('.sidebar-bottom button')]
@@ -66,10 +71,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer.open #assistant-draft')`));
     };
 
-    for (const [provider, selection, executable, requiredMode] of [
-      ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
-      ['codex', 'acpCodex', 'codex-acp', 'read-only'],
-    ]) {
+    for (const [provider, selection, executable, requiredMode] of agents) {
       // This refuses a real provider before exercising any test-only behavior.
       const probe = await invoke('mcp_managed_acp_probe', { provider });
       assert.equal(probe.agentName, `SYNTHETIC ${executable}`,
@@ -81,7 +83,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
         await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.ariaChecked === 'false'`));
       }
       const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
-      assert.deepEqual(options, ['off', 'acpClaude', 'acpCodex'], 'Assistant settings expose only ACP providers.');
+      assert.deepEqual(options, ['off', ...agents.map(([, selection]) => selection)]);
       await page.evaluate(`(() => {
         const select = document.querySelector('#assistant-provider');
         select.value = ${JSON.stringify(selection)}; select.dispatchEvent(new Event('change', {bubbles:true}));
@@ -170,6 +172,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       assert.notEqual(started.cwd.toLowerCase(), process.cwd().toLowerCase());
       await until(() => exited(started.pid));
       assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
+      if (provider !== 'claude' && provider !== 'codex') continue;
 
       const beforeWait = records(provider).length;
       await page.evaluate(`(() => {
@@ -238,7 +241,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       enabled: true, port, expectedSettingsRevision: mcpCurrent.settingsRevision,
     } });
     await until(() => invoke('mcp_settings_get'), value => value.running);
-    const beforeDirect = [records('claude').length, records('codex').length];
+    const beforeDirect = agents.map(([provider]) => records(provider).length);
     const requests = [];
     directClient = new Client({ name: 'Synthetic external MCP client', version: '1' }, { capabilities: {} });
     await directClient.connect(new StreamableHTTPClientTransport(new URL(listening.endpoint), {
@@ -261,7 +264,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
     assert.equal(result.ok, true);
     assert.ok(requests.some(request => request.method === 'tools/call' && request.tool === 'profiles_list'));
     assert.ok(requests.every(request => request.tool !== 'assistant_turn_start'));
-    assert.deepEqual([records('claude').length, records('codex').length], beforeDirect,
+    assert.deepEqual(agents.map(([provider]) => records(provider).length), beforeDirect,
       'Direct external MCP tools must not launch either ACP provider.');
   } finally {
     for (const marker of markers) rmSync(marker, { force: true });
