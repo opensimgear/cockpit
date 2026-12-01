@@ -125,7 +125,8 @@ def main():
                          'games/vehicles/observation.rs', 'games/review/mod.rs',
                          'games/review/completion.rs', 'game_activation.rs', 'game_context.rs'])
     if os.name == 'nt':
-        module_names.append('mcp/server/managed_acp/windows_child.rs')
+        module_names.extend(['mcp/server/managed_acp/windows_child.rs',
+                             'mcp/server/managed_acp/windows_container.rs'])
         module_names.append('profile_session/desktop_foreground.rs')
         module_names.extend(['xplane/process_events.rs', 'xplane/process_events/native.rs',
                              'xplane/process_events/windows.rs', 'xplane/process_events/sink.rs',

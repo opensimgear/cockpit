@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { connect, createServer } from 'node:net';
 import test from 'node:test';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 
@@ -117,6 +118,46 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
         'The Windows job process limit must deny a managed agent from launching a child process.');
       await until(() => exited(boundary.started.pid));
       assert.equal(existsSync(boundary.started.cwd), false);
+
+      const observationDir = dirname(log);
+      const sentinel = join(dirname(observationDir), 'acp-boundary-secret.txt');
+      const portFile = join(observationDir, 'acp-boundary-port.txt');
+      const sentinelContents = 'host-only sentinel';
+      let acceptedConnections = 0;
+      const broker = createServer(socket => { acceptedConnections++; socket.destroy(); });
+      writeFileSync(sentinel, sentinelContents);
+      try {
+        await new Promise((resolve, reject) => {
+          broker.once('error', reject);
+          broker.listen(0, '127.0.0.1', resolve);
+        });
+        const port = broker.address().port;
+        await new Promise((resolve, reject) => {
+          const socket = connect({ host: '127.0.0.1', port });
+          socket.once('error', reject);
+          socket.once('close', resolve);
+        });
+        assert.equal(acceptedConnections, 1, 'The fixture broker must accept a host connection.');
+        writeFileSync(portFile, String(port));
+        const isolationPrompt = 'check workspace isolation';
+        const isolationResult = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_probe', {prompt:${JSON.stringify(isolationPrompt)}})`);
+        assert.deepEqual(JSON.parse(isolationResult.answer.text), {
+          workspaceRead: true,
+          outsideReadDenied: true,
+          outsideWriteDenied: true,
+          networkDenied: true,
+        });
+        const isolation = await until(() => records(log).find(record => record.event === 'workspace-isolation'));
+        const isolated = await until(() => records(log).find(record => record.pid === isolation.pid && record.event === 'started'));
+        await until(() => exited(isolated.pid));
+        assert.equal(existsSync(isolated.cwd), false);
+        assert.equal(readFileSync(sentinel, 'utf8'), sentinelContents, 'The fixture must not change the host sentinel.');
+        assert.equal(acceptedConnections, 1, 'The AppContainer agent must not connect to the loopback broker.');
+      } finally {
+        rmSync(sentinel, { force: true });
+        rmSync(portFile, { force: true });
+        await new Promise(resolve => broker.close(resolve));
+      }
     }
 
     const requestId = '7db394f9-b08e-41c9-92ec-d4564ca35563';

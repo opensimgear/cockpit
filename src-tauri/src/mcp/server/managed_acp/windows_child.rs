@@ -1,4 +1,5 @@
-//! Creates the ACP process inside its job before its first instruction executes.
+//! Creates the ACP process inside its job and AppContainer before it executes.
+use super::windows_container::Container;
 use std::{
     ffi::OsStr,
     fs::File,
@@ -15,7 +16,7 @@ use windows_sys::Win32::{
     Foundation::{
         GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
     },
-    Security::SECURITY_ATTRIBUTES,
+    Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenIsAppContainer},
     Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     },
@@ -27,10 +28,11 @@ use windows_sys::Win32::{
         },
         Pipes::CreatePipe,
         Threading::{
-            CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+            CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
             DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
+            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, ResumeThread,
             STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
         },
     },
@@ -93,8 +95,17 @@ fn command_line(executable: &OsStr, arguments: &[&OsStr]) -> Result<Vec<u16>, St
 
 fn environment() -> Result<Vec<u16>, String> {
     let mut block = Vec::new();
-    // Keep the environment block ordered case-insensitively as required by Win32.
-    for name in ["SystemRoot", "WINDIR"] {
+    // Windows uses the profile directories when constructing an AppContainer
+    // environment. Supply only those directories and the Windows system root.
+    for name in [
+        "APPDATA",
+        "LOCALAPPDATA",
+        "SystemRoot",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "WINDIR",
+    ] {
         if let Some(value) = std::env::var_os(name) {
             let mut entry = std::ffi::OsString::from(name);
             entry.push("=");
@@ -144,13 +155,13 @@ struct Attributes(Vec<usize>);
 impl Attributes {
     fn new() -> Result<Self, String> {
         let mut bytes = 0;
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut bytes) };
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 3, 0, &mut bytes) };
         if bytes == 0 {
             return Err(failure("size process attributes"));
         }
         let mut storage = vec![0; bytes.div_ceil(size_of::<usize>())];
         if unsafe {
-            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 2, 0, &mut bytes)
+            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &mut bytes)
         } == 0
         {
             return Err(failure("initialize process attributes"));
@@ -163,13 +174,22 @@ impl Attributes {
     }
 
     fn handles(&mut self, attribute: u32, handles: &[HANDLE]) -> Result<(), String> {
+        self.set(attribute, handles.as_ptr().cast(), size_of_val(handles))
+    }
+
+    fn set(
+        &mut self,
+        attribute: u32,
+        value: *const std::ffi::c_void,
+        size: usize,
+    ) -> Result<(), String> {
         if unsafe {
             UpdateProcThreadAttribute(
                 self.pointer(),
                 0,
                 attribute as usize,
-                handles.as_ptr().cast(),
-                size_of_val(handles),
+                value,
+                size,
                 ptr::null_mut(),
                 ptr::null(),
             )
@@ -191,6 +211,7 @@ pub(super) fn spawn(
     executable: &Path,
     arguments: &[&OsStr],
     cwd: &Path,
+    container: &Container,
 ) -> Result<super::AgentChild, String> {
     if !executable.is_absolute() || !cwd.is_absolute() {
         return Err("The ACP executable and working directory must be absolute paths.".into());
@@ -247,9 +268,15 @@ pub(super) fn spawn(
         stderr.as_raw_handle(),
     ];
     let jobs = [job.as_raw_handle()];
+    let capabilities = container.capabilities();
     let mut attributes = Attributes::new()?;
     attributes.handles(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited)?;
     attributes.handles(PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs)?;
+    attributes.set(
+        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+        ptr::from_ref(&capabilities).cast(),
+        size_of_val(&capabilities),
+    )?;
 
     let mut startup = STARTUPINFOEXW::default();
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -266,7 +293,10 @@ pub(super) fn spawn(
             ptr::null(),
             ptr::null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+            EXTENDED_STARTUPINFO_PRESENT
+                | CREATE_UNICODE_ENVIRONMENT
+                | CREATE_NO_WINDOW
+                | CREATE_SUSPENDED,
             environment.as_ptr().cast(),
             directory.as_ptr(),
             &startup.StartupInfo,
@@ -280,6 +310,10 @@ pub(super) fn spawn(
     // handles in the parent so EOF is observable once the agent exits.
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
+    verify_appcontainer(&process_handle)?;
+    if unsafe { ResumeThread(thread_handle.as_raw_handle()) } == u32::MAX {
+        return Err(failure("start the verified AppContainer thread"));
+    }
     drop(thread_handle);
     drop(child_stdin);
     drop(child_stdout);
@@ -290,6 +324,32 @@ pub(super) fn spawn(
         process: Arc::new(process_handle),
         job,
     })
+}
+
+fn verify_appcontainer(process: &OwnedHandle) -> Result<(), String> {
+    let mut token = ptr::null_mut();
+    if unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(failure("inspect the agent process token"));
+    }
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let mut contained = 0u32;
+    let mut result_len = 0u32;
+    if unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenIsAppContainer,
+            (&mut contained as *mut u32).cast(),
+            size_of_val(&contained) as u32,
+            &mut result_len,
+        )
+    } == 0
+    {
+        return Err(failure("verify the agent AppContainer token"));
+    }
+    if contained != 1 {
+        return Err("The ACP agent did not receive an AppContainer token.".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

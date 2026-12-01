@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 #[cfg(windows)]
 mod windows_child;
+#[cfg(windows)]
+mod windows_container;
 mod wire;
 
 #[cfg(windows)]
@@ -97,13 +99,83 @@ fn spawn(executable: &Path, arguments: &[&OsStr], cwd: &Path) -> Result<AgentChi
 #[cfg(windows)]
 use windows_child::spawn;
 
+#[cfg(windows)]
+fn prepare_workspace(
+    root: &Path,
+    container: &windows_container::Container,
+) -> Result<(PathBuf, PathBuf), String> {
+    let runtime = root.join("runtime");
+    let session = root.join("session");
+    for path in [&runtime, &session] {
+        std::fs::create_dir(path).map_err(|_| "Cockpit could not stage the ACP workspace.")?;
+    }
+    container.grant_read(root, true)?;
+    container.grant_read(&runtime, true)?;
+    container.grant_workspace(&session)?;
+    Ok((runtime, session))
+}
+
+#[cfg(windows)]
+fn stage_runtime_file(
+    input: &Path,
+    output: &Path,
+    container: &windows_container::Container,
+) -> Result<(), String> {
+    std::fs::copy(input, output).map_err(|_| "Cockpit could not stage the ACP fixture runtime.")?;
+    container.grant_read(output, false)
+}
+
+#[cfg(windows)]
+fn spawn_fixture(
+    executable: &Path,
+    script: &Path,
+    root: &Path,
+    container: &windows_container::Container,
+) -> Result<(AgentChild, PathBuf), String> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    let observations = script
+        .parent()
+        .ok_or("The ACP fixture has no parent directory.")?
+        .join("observations");
+    let metadata = std::fs::symlink_metadata(&observations)
+        .map_err(|_| "Create the ACP fixture observations directory first.")?;
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err("The ACP fixture observations path must be a regular directory.".into());
+    }
+    let (runtime, session) = prepare_workspace(root, container)?;
+    let fixture_executable = runtime.join("agent.exe");
+    let fixture_script = runtime.join("fixture.mjs");
+    stage_runtime_file(executable, &fixture_executable, container)?;
+    stage_runtime_file(script, &fixture_script, container)?;
+    container.grant_workspace(&observations)?;
+    // The Node fixture can open the staged script directly. Its usual
+    // realpath walk would require access to directories outside the grant.
+    let child = spawn(
+        &fixture_executable,
+        &[
+            OsStr::new("--preserve-symlinks-main"),
+            fixture_script.as_os_str(),
+            OsStr::new("--fixture-io"),
+            observations.as_os_str(),
+        ],
+        &session,
+        container,
+    )?;
+    Ok((child, session))
+}
+
 #[cfg(all(test, windows))]
 #[tokio::test]
 async fn windows_agent_launcher_pipes_output_and_waits_for_exit() {
     use tokio::io::AsyncReadExt;
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
     let workspace = tempfile::tempdir().unwrap();
-    let mut child = spawn(&system.join("hostname.exe"), &[], workspace.path()).unwrap();
+    let container = windows_container::Container::new().unwrap();
+    let (runtime, session) = prepare_workspace(workspace.path(), &container).unwrap();
+    let executable = runtime.join("hostname.exe");
+    stage_runtime_file(&system.join("hostname.exe"), &executable, &container).unwrap();
+    let mut child = spawn(&executable, &[], &session, &container).unwrap();
     let mut output = String::new();
     time::timeout(
         REAP_TIMEOUT,
@@ -181,7 +253,7 @@ struct PromptAnswer {
 
 async fn probe(
     executable: &Path,
-    arguments: &[&OsStr],
+    script: &Path,
     prompt: Option<&str>,
     on_text: Option<tauri::ipc::Channel<String>>,
     lease: &ProbeLease,
@@ -190,8 +262,16 @@ async fn probe(
         .prefix("osg-acp-")
         .tempdir()
         .map_err(|_| "Cockpit could not create the ACP working directory.")?;
+    #[cfg(windows)]
+    let container = windows_container::Container::new()?;
+    #[cfg(windows)]
+    let (mut child, cwd) = spawn_fixture(executable, script, workspace.path(), &container)?;
+    #[cfg(windows)]
+    let cwd = cwd.as_path();
+    #[cfg(not(windows))]
     let cwd = workspace.path();
-    let mut child = spawn(executable, arguments, cwd)?;
+    #[cfg(not(windows))]
+    let mut child = spawn(executable, &[script.as_os_str()], cwd)?;
     let (timeout, timeout_error) = if prompt.is_some() {
         (
             PROMPT_TIMEOUT,
@@ -274,7 +354,7 @@ pub async fn mcp_managed_acp_probe(
     }
     let on_text = on_text.map(|id| id.channel_on(window.as_ref().clone()));
     let lease = ProbeLease::acquire(prompt.and(request_id))?;
-    probe(&executable, &[script.as_os_str()], prompt, on_text, &lease).await
+    probe(&executable, &script, prompt, on_text, &lease).await
 }
 
 #[tauri::command]
