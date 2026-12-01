@@ -144,7 +144,14 @@ impl Server {
             let reply = tokio::select! {
                 biased;
                 _ = run.cancelled() => return Err(STOPPED.into()),
-                reply = work => reply.map_err(|_| "The local assistant worker stopped.")??,
+                reply = work => reply.map_err(|_| "The local assistant worker stopped.")?,
+            };
+            let reply = match reply {
+                Ok(reply) => reply,
+                Err(error) => {
+                    progress.flush_text()?;
+                    return Err(error);
+                }
             };
             self.check_provider_run(run).map_err(|_| STOPPED)?;
             if reply.tool_calls.is_empty() {

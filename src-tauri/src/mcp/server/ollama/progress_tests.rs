@@ -50,7 +50,10 @@ fn progress_is_ordered_cumulative_and_resets_each_round() {
 fn retirement_fences_stop_and_provider_replacement() {
     let (mut reporter, receive) = fixture();
     reporter.text("before", false).unwrap();
+    reporter.delivery.lock().unwrap().last_sent = Some(Instant::now() + Duration::from_secs(1));
+    reporter.text("before retirement", false).unwrap();
     assert!(reporter.server.cancel_ollama(reporter.request));
+    assert_eq!(reporter.flush_text().unwrap_err(), STOPPED);
     assert_eq!(reporter.text("after", true).unwrap_err(), STOPPED);
     assert!(reporter
         .tool_finished("profile_status", "completed", None)
@@ -65,6 +68,29 @@ fn retirement_fences_stop_and_provider_replacement() {
         .unwrap();
     assert!(reporter.round_started().is_err());
     assert!(receive.try_iter().next().is_none());
+    reporter.server.shutdown();
+}
+
+#[test]
+fn flush_delivers_only_the_latest_throttled_text_in_the_current_round() {
+    let (mut reporter, receive) = fixture();
+    reporter.text("one", false).unwrap();
+    reporter.delivery.lock().unwrap().last_sent = Some(Instant::now() + Duration::from_secs(1));
+    reporter.text("one two", false).unwrap();
+    reporter.text("one two three", false).unwrap();
+    assert_eq!(receive.try_recv().unwrap()["text"], "one");
+    assert!(receive.try_recv().is_err());
+    reporter.flush_text().unwrap();
+    reporter.flush_text().unwrap();
+    assert_eq!(receive.try_recv().unwrap()["text"], "one two three");
+    assert!(receive.try_recv().is_err());
+
+    reporter.delivery.lock().unwrap().last_sent = Some(Instant::now() + Duration::from_secs(1));
+    reporter.text("one two three four", false).unwrap();
+    reporter.round_started().unwrap();
+    reporter.flush_text().unwrap();
+    assert_eq!(receive.try_recv().unwrap()["kind"], "round-started");
+    assert!(receive.try_recv().is_err());
     reporter.server.shutdown();
 }
 

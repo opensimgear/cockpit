@@ -449,7 +449,10 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     };
     await verifyFailedTurns({
       page, ask, profiles, operationId:failedOperationId, profileName:failedOperationName,
-      failStream:rawError => failingResponse.end(rawError + '\n'),
+      failStream:(rawError, trailingText) => failingResponse.end([
+        ...trailingText.map(content => JSON.stringify({ message: { role: 'assistant', content }, done: false })),
+        rawError, '',
+      ].join('\n')),
       checkFixture:() => { if (fixtureError) throw fixtureError; },
     });
     await ask('Check the assistant tool catalogue');

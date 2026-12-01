@@ -100,6 +100,7 @@ struct Delivery {
     text_bytes: usize,
     last_text: String,
     last_sent: Option<Instant>,
+    pending_text: Option<String>,
 }
 
 #[derive(Clone)]
@@ -152,6 +153,7 @@ impl Reporter {
         self.with_active(|delivery| {
             delivery.last_text.clear();
             delivery.last_sent = None;
+            delivery.pending_text = None;
             delivery.send(self.request, Update::RoundStarted);
         })
     }
@@ -159,17 +161,28 @@ impl Reporter {
     pub(super) fn text(&mut self, text: &str, done: bool) -> Result<(), String> {
         self.with_active(|delivery| {
             let text = prefix(text, MAX_TEXT_BYTES);
-            if text == delivery.last_text
-                || (!done
-                    && delivery
-                        .last_sent
-                        .is_some_and(|sent| sent.elapsed() < Duration::from_millis(40)))
-            {
+            if text == delivery.last_text {
+                delivery.pending_text = None;
                 return;
             }
-            delivery.last_text = text.into();
-            delivery.last_sent = Some(Instant::now());
-            delivery.send(self.request, Update::Text { text: text.into() });
+            if !done
+                && delivery
+                    .last_sent
+                    .is_some_and(|sent| sent.elapsed() < Duration::from_millis(40))
+            {
+                delivery.pending_text = Some(text.into());
+                return;
+            }
+            delivery.pending_text = None;
+            delivery.send_text(self.request, text.into());
+        })
+    }
+
+    pub(super) fn flush_text(&self) -> Result<(), String> {
+        self.with_active(|delivery| {
+            if let Some(text) = delivery.pending_text.take() {
+                delivery.send_text(self.request, text);
+            }
         })
     }
 
@@ -209,6 +222,12 @@ impl Reporter {
 }
 
 impl Delivery {
+    fn send_text(&mut self, request: Uuid, text: String) {
+        self.last_text.clone_from(&text);
+        self.last_sent = Some(Instant::now());
+        self.send(request, Update::Text { text });
+    }
+
     fn send(&mut self, request: Uuid, update: Update) {
         if self.channel.is_none() && self.log.is_none() {
             return;
