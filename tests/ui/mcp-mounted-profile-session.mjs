@@ -3,6 +3,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {until} from '../../scripts/reactive/cdp.mjs';
 import {verifyMountedProfileOpen} from './mcp-mounted-profile-open.mjs';
 import {verifyMountedProfileOutputs} from './mcp-mounted-profile-outputs.mjs';
+import {verifyMountedVehicleRoutes} from './mcp-mounted-profile-vehicle-routes.mjs';
 
 export async function verifyMountedProfileSession({page, writer, reader, outsider, call, title}) {
   const tool = 'profile_editor_status';
@@ -105,6 +106,7 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(same.ok, true, JSON.stringify(same));
   assert.equal(same.data.changed, false);
   await verifyMountedProfileOutputs({page, writer, read, change, history});
+  await verifyMountedVehicleRoutes({page, writer, call, sessionId, read, change, history});
   assert.deepEqual(await call(writer, 'profiles_list', {}), savedBeforeEdits);
   const saveDraft = await read({});
   assert.equal(saveDraft.ok, true, JSON.stringify(saveDraft));
@@ -128,6 +130,9 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(storedOutputs.ok, true, JSON.stringify(storedOutputs));
   assert.deepEqual(storedOutputs.data.document.desktopOutputs, exactDraft.document.desktopOutputs);
   assert.deepEqual(storedOutputs.data.document.virtualOutputs, exactDraft.document.virtualOutputs);
+  assert.deepEqual(storedOutputs.data.document.processingNodes, exactDraft.document.processingNodes);
+  assert.deepEqual(storedOutputs.data.document.vehicleTabs, exactDraft.document.vehicleTabs);
+  assert.deepEqual(storedOutputs.data.document.bindings, exactDraft.document.bindings);
   assert.deepEqual(savedDraft.data.effects, {saved:true, applied:false});
   assert.equal(savedDraft.data.saveApplication.state, 'saved');
   assert.deepEqual(await call(writer, 'profile_editor_save', saveArgs), savedDraft);
@@ -146,11 +151,9 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(savedList.ok, true, JSON.stringify(savedList));
   assert.ok(savedList.data.profiles.some(row => row.name === 'Replaced mounted fixture'));
   // The following activation scenario uses no workstation-specific output slots.
-  const changedAfterSave = await change(writer, {edits:[
-    {kind:'set_name',name:'Replaced mounted fixture update'},
-    {kind:'replace_desktop_outputs',outputs:[]},
-    {kind:'replace_virtual_outputs',outputs:[]},
-  ]}, postSave.data.editorRevision);
+  const changedAfterSave = await change(writer, {
+    document:{...currentDraft.document, revision:postSave.data.baseRevision, name:'Replaced mounted fixture update'},
+  }, postSave.data.editorRevision);
   assert.equal(changedAfterSave.ok, true, JSON.stringify(changedAfterSave));
   const updateArgs = mutation({sessionId, editorId:metadata.editorId,
     expectedEditorRevision:changedAfterSave.data.editorRevision, expectedSavedRevision:postSave.data.baseRevision,

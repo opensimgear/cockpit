@@ -20,10 +20,9 @@ visible editor's working copy or apply its active run.
 
 `tests/ui/mcp-software-scenarios.mjs#softwareScenarios` supplies actual MCP
 prepare/save/readback, compiler agreement and competing-writer evidence for
-the common authoring transport. It exercises a Boolean graph, not every
-desktop, virtual or timing variant. The focused UI tests above provide the
-variant evidence; their presence must not be read as direct MCP coverage of
-each variant. `authoring.rs#typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics`
+the common authoring transport. The focused UI and mounted MCP tests cover
+the variants described below.
+`authoring.rs#typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics`
 checks strict edits and retained diagnostics rather than silently repairing
 every removed-node binding.
 
@@ -79,3 +78,18 @@ owner unchanged.
 This scenario qualifies editing and persistence. Virtual output activation
 still requires an eligible backend slot with the exact layout. The separate
 activation scenario uses a profile with no workstation-specific outputs.
+
+## Mounted processing and vehicle routes
+
+`tests/ui/mcp-mounted-profile-vehicle-routes.mjs` uses typed edits to put a
+release-triggered tap and a 7.5 Hz repeat in separate vehicle scopes. Both
+routes can use the same keyboard input because only one vehicle scope runs
+at a time. The mounted editor displays each transform's parameters. Native
+Save rejects a cross-vehicle connection, and undo restores the exact valid
+draft. A separate edit removes the tap, reconnects the original source to the
+keyboard, and preserves both the source's vehicle membership and the other
+route. The session fixture restores both transforms, saves and reads back
+their settings, routes, and vehicle memberships through MCP.
+
+The test uses authored vehicle identifiers and unassigned input sources.
+Simulator detection, telemetry and physical output are outside this scenario.
