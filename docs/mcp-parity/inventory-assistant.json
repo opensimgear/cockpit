@@ -63,5 +63,18 @@
     "guard": "The assistant run must own the operation. Native review presentation and decisions remain scoped to the trusted window.",
     "lifecycle": "A native change signal refreshes the drawer. Retired run associations are bounded and permit receipt readback only.",
     "scenario": "tests/ui/mcp-ollama-native.mjs verifies exact review details, no early deletion, and rejected and completed phases after trusted desktop decisions."
+  },
+  {
+    "workflow": "Test an API-key-backed assistant connection",
+    "ui": "src/lib/assistant/ApiConnectionProbe.svelte in Settings AI integration",
+    "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream.",
+    "mcp": "A test contract using a locally configured provider identity is pending. The desktop supplies the transient key.",
+    "status": "partial",
+    "input": "Configured endpoint base URL, model, and a one-use API key from the trusted desktop window.",
+    "output": "Model and verified streaming and function-tool capability, or a sanitized error.",
+    "effect": "Send a bounded synthetic chat request to the configured endpoint and require the expected harmless tool call.",
+    "guard": "Allow HTTPS or literal loopback HTTP. Reject redirects, URL credentials, and remote error details. The key is used only as transport authorization.",
+    "lifecycle": "The input clears on submission or navigation. The probe creates no saved provider or assistant run.",
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies the probe in the running desktop with a fragmented tool call and a sanitized key rejection."
   }
 ]

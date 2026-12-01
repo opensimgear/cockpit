@@ -31,6 +31,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 mod caller;
+pub(crate) mod chat_completions;
 mod execution;
 pub(crate) mod ollama;
 pub(crate) mod provider;

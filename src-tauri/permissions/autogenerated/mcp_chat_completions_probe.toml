@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-chat-completions-probe"
+description = "Enables the mcp_chat_completions_probe command without any pre-configured scope."
+commands.allow = ["mcp_chat_completions_probe"]
+
+[[permission]]
+identifier = "deny-mcp-chat-completions-probe"
+description = "Denies the mcp_chat_completions_probe command without any pre-configured scope."
+commands.deny = ["mcp_chat_completions_probe"]

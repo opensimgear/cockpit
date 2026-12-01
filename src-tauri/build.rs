@@ -85,6 +85,7 @@ fn main() {
             "mcp_ollama_ask",
             "mcp_ollama_stop",
             "mcp_ollama_approval_state",
+            "mcp_chat_completions_probe",
             "mcp_ollama_models",
             "mcp_ollama_probe",
             "mcp_ollama_settings_get",

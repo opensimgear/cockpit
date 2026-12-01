@@ -440,6 +440,7 @@ pub fn run() {
             mcp::ollama::mcp_ollama_ask,
             mcp::ollama::mcp_ollama_stop,
             mcp::ollama::mcp_ollama_approval_state,
+            mcp::chat_completions::mcp_chat_completions_probe,
             mcp::ollama::readiness::mcp_ollama_models,
             mcp::ollama::readiness::mcp_ollama_probe,
             mcp::ollama::settings::mcp_ollama_settings_get,

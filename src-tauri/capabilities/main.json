@@ -20,6 +20,7 @@
     "allow-mcp-ollama-ask",
     "allow-mcp-ollama-stop",
     "allow-mcp-ollama-approval-state",
+    "allow-mcp-chat-completions-probe",
     "allow-mcp-ollama-models",
     "allow-mcp-ollama-probe",
     "allow-mcp-ollama-settings-get",

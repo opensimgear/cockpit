@@ -10,6 +10,7 @@
   import CompanionListenerSettings from './CompanionListenerSettings.svelte';
   import McpSettings from './McpSettings.svelte';
   import LocalAssistant from './assistant/LocalAssistant.svelte';
+  import ApiConnectionProbe from './assistant/ApiConnectionProbe.svelte';
   import { canvasStyling, setArrowStyle, setCornerRadius, type CanvasArrowStyle } from './canvas-styling';
   import { canvasNavigation, setWheelAction, type CanvasWheelAction } from './canvas-navigation';
   import { diagramPendingPath } from './profile-diagram';
@@ -118,6 +119,7 @@
 
 <div class="settings-content" id="settings-panel-ai" role="tabpanel" aria-labelledby="settings-tab-ai" tabindex="0" hidden={selected !== 'ai'}>
   {#if selected === 'ai'}<McpSettings />{/if}
+  {#if selected === 'ai'}<ApiConnectionProbe />{/if}
   {#if selected === 'ai'}<LocalAssistant />{/if}
 </div>
 

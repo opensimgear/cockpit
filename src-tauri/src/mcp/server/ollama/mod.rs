@@ -332,7 +332,7 @@ fn validate_history(history: &[HistoryTurn]) -> Result<(), String> {
     Ok(())
 }
 
-fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {
+pub(super) fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == "main"
         && window.url().ok().is_some_and(|url| {
             crate::local_document(&url, window.app_handle().config().build.dev_url.as_ref())

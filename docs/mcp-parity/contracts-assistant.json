@@ -104,5 +104,27 @@
     "actions": [
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_approval_state"}
     ]
+  },
+  {
+    "workflow": "Test an API-key-backed assistant connection",
+    "proposedTools": [
+      {
+        "name": "assistant_api_connection_probe",
+        "input": "The exact locally configured provider identity and configuration revision.",
+        "output": "Verified streaming and function-tool capability, or a sanitized error.",
+        "effect": "Send a bounded synthetic chat request using the locally configured provider's endpoint and credential.",
+        "guard": "Require authorized use of the configured provider and preserve its destination and credential binding.",
+        "lifecycle": "The probe never executes a Cockpit tool. Verification applies to the exact current provider revision."
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"running Cockpit tests an API connection using a transient key and a fragmented tool call"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/probe_tests.rs","anchor":"refuses_redirects_to_other_destinations"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={edited}"},
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void testConnection(); }}"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/mod.rs","kind":"native","anchor":"mcp_chat_completions_probe"}
+    ]
   }
 ]
