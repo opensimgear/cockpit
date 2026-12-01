@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 #[tokio::test]
 async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
-    use super::super::tests::{receive, respond};
+    use super::super::tests::{assert_connection_closed, receive, respond};
     use crate::mcp::SettingsUpdate;
     use serde_json::json;
     use std::{net::TcpListener, thread};
@@ -57,20 +57,12 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     assert!(server.ollama.lock().unwrap().is_none());
     server.select_desktop_assistant(0, Provider::Ollama, || Ok(())).unwrap();
     let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
-    let (release, wait_for_finish) = std::sync::mpsc::channel();
     let (continued, wait_for_continuation) = tokio::sync::oneshot::channel();
-    let (release_continuation, finish_continuation) = std::sync::mpsc::channel();
     let fixture = thread::spawn(move || {
         let (mut socket, _) = provider.accept().unwrap();
         receive(&mut socket);
         arrived.send(()).unwrap();
-        wait_for_finish
-            .recv_timeout(Duration::from_secs(8))
-            .unwrap();
-        respond(
-            &mut socket,
-            &[json!({"message":{"role":"assistant","content":"late"},"done":true})],
-        );
+        assert_connection_closed(&mut socket);
         let (mut socket, _) = provider.accept().unwrap();
         let accepted = receive(&mut socket);
         assert_eq!(accepted["messages"].as_array().unwrap().len(), 2);
@@ -86,7 +78,7 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
             json!({"role":"user","content":"continue"}),
         ]);
         continued.send(()).unwrap();
-        finish_continuation.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert_connection_closed(&mut socket);
     });
 
     let id = Uuid::new_v4();
@@ -138,7 +130,6 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     })
     .await
     .unwrap();
-    release.send(()).unwrap();
 
     let call = |name, args| server.external_turn_tool(owner.clone().into(), name, args);
     let conversation = json!({"conversationId":id,"selectionRevision":1,"expectedRevision":1});
@@ -180,7 +171,6 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     assert_eq!(cleared["data"]["receiptRequestIds"], json!([id, completed, active]));
     assert_eq!(call(clear, conversation.clone()), cleared);
     assert_eq!(wait_for(active, "cancelled").await.unwrap()["data"]["conversationCleared"], true);
-    release_continuation.send(()).unwrap();
     assert_eq!(call(get, conversation.clone())["ok"], false);
     assert_eq!(call("assistant_turn_start", args)["ok"], false);
     assert_eq!(start(Uuid::new_v4(), "new request on cleared history")["ok"], false);

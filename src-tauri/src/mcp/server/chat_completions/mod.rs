@@ -7,6 +7,7 @@ use tokio::sync::Semaphore;
 
 pub(in crate::mcp) mod sse;
 mod turn;
+pub(in crate::mcp) use turn::read_exchange;
 pub(in crate::mcp) use turn::Connection;
 pub(crate) mod settings;
 

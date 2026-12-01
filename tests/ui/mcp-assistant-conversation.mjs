@@ -69,6 +69,15 @@ export async function verifyOwnedProgress({writer, turnStatus, request, mutation
   return completed;
 }
 
+export async function publishPartialReply(response, status) {
+  response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+  response.write('data: ' + JSON.stringify({
+    choices: [{ index: 0, delta: { content: 'Provider is still responding.' }, finish_reason: null }],
+  }) + '\n\n');
+  await until(status, result => result.structuredContent.data.progress.events.some(
+    event => event.text === 'Provider is still responding.'));
+}
+
 export async function verifyOwnedConversation({
   writer,
   otherWriter,

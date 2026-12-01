@@ -7,7 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
-import { checkConversationProviderInput, handleOwnedAnswer, verifyOwnedConversation, verifyOwnedProgress } from './mcp-assistant-conversation.mjs';
+import { checkConversationProviderInput, handleOwnedAnswer, publishPartialReply, verifyOwnedConversation, verifyOwnedProgress } from './mcp-assistant-conversation.mjs';
 import { verifyApiDraftProbe } from './mcp-api-draft-probe.mjs';
 
 const tool = 'cockpit_connection_check';
@@ -36,7 +36,6 @@ function completeTool(response, id, name, args) {
   }
   response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\r\n\r\ndata: [DONE]\r\n\r\n');
 }
-
 function toolResult(body, callId) {
   const result = body.messages.findLast(message => message.role === 'tool');
   assert.equal(result?.tool_call_id, callId, 'Tool results must retain the exact provider call ID.');
@@ -372,10 +371,11 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     const stoppedArgs = { ...ownedArgs, conversationId: ownedArgs.operationId, operationId: randomUUID(), prompt: 'MCP owned stop' };
     await startTurn(writer, stoppedArgs);
     await until(() => { if (fixtureError) throw fixtureError; return !!ownedStoppedResponse; });
+    await publishPartialReply(ownedStoppedResponse, () => turnStatus(writer, stoppedArgs.operationId));
     await stopTurn(writer, stoppedArgs.operationId);
     await until(() => turnStatus(writer, stoppedArgs.operationId), result => result.structuredContent.data.state === 'cancelled', 5000);
     assert.equal(ownedStoppedResponse.writableEnded, false, 'MCP Stop must settle its owned turn before the provider replies.');
-    completeText(ownedStoppedResponse, 'Late MCP reply.');
+    await until(() => ownedStoppedResponse.destroyed, Boolean, 5000);
     assert.equal((await turnStatus(writer, stoppedArgs.operationId)).structuredContent.data.state, 'cancelled');
     assert.equal(ownedRequests, 4);
     const assertFixtureHealthy = () => { if (fixtureError) throw fixtureError; };

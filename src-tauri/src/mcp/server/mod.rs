@@ -38,6 +38,7 @@ mod external_turns;
 pub(crate) mod managed_acp;
 pub(crate) mod ollama;
 pub(crate) mod provider;
+mod provider_http;
 mod settings_observation;
 #[cfg(test)]
 mod controller_reassignment_tests;

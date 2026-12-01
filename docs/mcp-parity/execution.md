@@ -441,9 +441,9 @@ while a turn is active. Desktop and MCP progress identify finished mutations
 by their owned native operation ID as soon as the receipt is available.
 If the provider fails, the drawer retains the prompt,
 partial text, and native operation receipts in the failed turn. Only completed
-replies enter the next request's history. Stop
-retires the exact run immediately. An in-flight HTTP read can take until its
-timeout to exit, and its response cannot dispatch more tools.
+replies enter the next request's history. Stop retires the exact run, cancels
+the in-flight HTTP exchange, and releases its capacity once the bounded
+decoder exits. Retired responses cannot dispatch more tools.
 To recover a mutation outcome, use the native operation ID with
 `operation_status` or the retained run receipt.
 

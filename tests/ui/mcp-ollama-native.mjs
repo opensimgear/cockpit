@@ -371,6 +371,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await input(`${drawer} textarea`, 'Ready after Stop');
     await until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"), Boolean, 5000);
     assert.equal(pending.writableEnded, false, 'Stop must settle the Ask while Ollama still withholds its reply.');
+    await until(() => pending.destroyed, Boolean, 5000);
     send(pending,
       { message: { role: 'assistant', content: 'Late text after cancellation' }, done: false },
       tool('profile_create', { operationId: lateId, name: lateName }));

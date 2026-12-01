@@ -38,6 +38,15 @@ pub(super) fn respond(socket: &mut TcpStream, frames: &[Value]) {
     write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}", payload.len()).unwrap();
 }
 
+pub(super) fn assert_connection_closed(socket: &mut TcpStream) {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionReset};
+    match socket.read(&mut [0u8; 1]) {
+        Ok(0) => {}
+        Err(error) if matches!(error.kind(), ConnectionReset | ConnectionAborted) => {}
+        result => panic!("Stop must close the unanswered request: {result:?}"),
+    }
+}
+
 pub(super) fn calls(calls: &[(&str, Value)]) -> Value {
     let calls = calls.iter().enumerate().map(|(index, (name, args))| {
         json!({"function":{"index":index,"name":name,"arguments":args}})
@@ -326,13 +335,11 @@ async fn late_cleanup_cannot_retire_a_new_run_and_retained_ids_cannot_be_reused(
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
-    let (finish, wait_to_reply) = std::sync::mpsc::channel();
     let fixture = thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         receive(&mut socket);
         arrived.send(()).unwrap();
-        wait_to_reply.recv_timeout(Duration::from_secs(5)).unwrap();
-        respond(&mut socket, &[json!({"error":"fixture failure"})]);
+        assert_connection_closed(&mut socket);
     });
 
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
@@ -351,10 +358,9 @@ async fn late_cleanup_cannot_retire_a_new_run_and_retained_ids_cannot_be_reused(
     let settled = tokio::time::timeout(Duration::from_secs(2), turn).await;
     assert_eq!(
         server.provider_exchanges.available_permits(),
-        super::super::MAX_PROVIDER_EXCHANGES - 1,
-        "A worker waiting for provider bytes must retain its capacity slot",
+        super::super::MAX_PROVIDER_EXCHANGES,
+        "Stop releases capacity before returning the turn outcome",
     );
-    finish.send(()).unwrap();
     assert_eq!(
         settled
             .expect("Stop must settle before the fixture sends its reply")

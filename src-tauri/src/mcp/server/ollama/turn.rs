@@ -1,9 +1,11 @@
 use super::*;
+use crate::mcp::{chat_completions, provider_http};
+use std::time::Duration;
 
 #[derive(Clone)]
 pub(in crate::mcp) enum Transport {
     Ollama(u16),
-    ChatCompletions(Arc<super::super::chat_completions::Connection>),
+    ChatCompletions(Arc<chat_completions::Connection>),
 }
 
 struct Message {
@@ -19,14 +21,40 @@ struct Call {
 }
 
 impl Transport {
-    fn exchange(
-        &self,
-        body: Value,
-        observer: impl FnMut(&str, bool) -> Result<(), String>,
-    ) -> Result<Message, String> {
+    async fn open(&self, body: Value) -> Result<reqwest::Response, String> {
         match self {
             Self::Ollama(port) => {
-                let reply = stream::exchange_observed(*port, body, observer)?;
+                let (url, body) = stream::chat_request(*port, body)?;
+                let response = provider_http::client(Duration::from_secs(30))?
+                    .post(url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|_| "The local Ollama chat request failed.")?;
+                if response.status() != 200 {
+                    return Err("The local Ollama chat request failed.".into());
+                }
+                Ok(response)
+            }
+            Self::ChatCompletions(connection) => connection.open(body).await,
+        }
+    }
+
+    async fn exchange(
+        &self,
+        run: &AssistantRun,
+        body: Value,
+        observer: impl FnMut(&str, bool) -> Result<(), String> + Send + 'static,
+    ) -> Result<Message, String> {
+        let response = tokio::select! {
+            biased;
+            _ = run.cancelled() => return Err(STOPPED.into()),
+            response = self.open(body) => response?,
+        };
+        let ollama = matches!(self, Self::Ollama(_));
+        provider_http::decode(run, response, move |reader| {
+            if ollama {
+                let reply = stream::read_stream_observed(reader, observer)?;
                 let assistant = json!(&reply);
                 Ok(Message {
                     content: reply.content,
@@ -41,9 +69,8 @@ impl Transport {
                         .collect(),
                     assistant,
                 })
-            }
-            Self::ChatCompletions(connection) => {
-                let reply = connection.exchange(body, observer)?;
+            } else {
+                let reply = chat_completions::read_exchange(reader, observer)?;
                 let assistant = json!({
                     "role":"assistant",
                     "content":reply.content,
@@ -67,7 +94,7 @@ impl Transport {
                     assistant,
                 })
             }
-        }
+        }).await
     }
 
     fn tool_result(&self, id: Option<&str>, name: &str, content: String) -> Value {
@@ -125,9 +152,6 @@ impl Server {
             }
             progress.round_started()?;
             let mut observer = progress.clone();
-            let exchange = transport.clone();
-            let server = self.clone();
-            let active = run.clone();
             let permit = self
                 .provider_exchanges
                 .clone()
@@ -135,17 +159,10 @@ impl Server {
                 .map_err(|_| {
                     "Provider connections from earlier turns are still closing. Try again shortly."
                 })?;
-            let work = tauri::async_runtime::spawn_blocking(move || {
-                // A stopped blocking exchange keeps its slot until the transport returns.
-                let _permit = permit;
-                server.check_provider_run(&active).map_err(|_| STOPPED)?;
-                exchange.exchange(body, |text, done| observer.text(text, done))
-            });
-            let reply = tokio::select! {
-                biased;
-                _ = run.cancelled() => return Err(STOPPED.into()),
-                reply = work => reply.map_err(|_| "The local assistant worker stopped.")?,
-            };
+            let reply = transport
+                .exchange(run, body, move |text, done| observer.text(text, done))
+                .await;
+            drop(permit);
             let reply = match reply {
                 Ok(reply) => reply,
                 Err(error) => {

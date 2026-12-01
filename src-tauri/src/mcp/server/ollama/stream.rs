@@ -50,16 +50,7 @@ struct Delta {
 
 #[cfg(test)]
 pub(super) fn exchange(port: u16, body: Value) -> Result<Message, String> {
-    exchange_observed(port, body, |_, _| Ok(()))
-}
-
-pub(super) fn exchange_observed(
-    port: u16,
-    body: Value,
-    observer: impl FnMut(&str, bool) -> Result<(), String>,
-) -> Result<Message, String> {
-    let response = chat(port, body, Duration::from_secs(180))?;
-    read_stream_observed(response.into_reader(), observer)
+    read_stream(chat(port, body, Duration::from_secs(180))?.into_reader())
 }
 
 pub(super) fn probe_exchange(port: u16, body: Value) -> Result<Message, String> {
@@ -88,15 +79,20 @@ pub(super) fn http_agent(timeout: Duration) -> ureq::Agent {
         .build()
 }
 
-fn chat(port: u16, mut body: Value, timeout: Duration) -> Result<ureq::Response, String> {
+pub(super) fn chat_request(port: u16, mut body: Value) -> Result<(String, Value), String> {
     if port == 0 {
         return Err("The local Ollama port is invalid.".into());
     }
     body.as_object_mut()
         .ok_or(INVALID)?
         .insert("stream".into(), Value::Bool(true));
+    Ok((format!("http://127.0.0.1:{port}/api/chat"), body))
+}
+
+fn chat(port: u16, body: Value, timeout: Duration) -> Result<ureq::Response, String> {
+    let (url, body) = chat_request(port, body)?;
     let response = http_agent(timeout)
-        .post(&format!("http://127.0.0.1:{port}/api/chat"))
+        .post(&url)
         .send_json(body)
         .map_err(|_| "The local Ollama chat request failed.".to_string())?;
     if response.status() != 200 {
@@ -109,7 +105,7 @@ fn read_stream(reader: impl Read) -> Result<Message, String> {
     read_stream_observed(reader, |_, _| Ok(()))
 }
 
-fn read_stream_observed(
+pub(super) fn read_stream_observed(
     reader: impl Read,
     mut observer: impl FnMut(&str, bool) -> Result<(), String>,
 ) -> Result<Message, String> {
