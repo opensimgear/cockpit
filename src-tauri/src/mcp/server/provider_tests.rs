@@ -11,12 +11,35 @@ fn call(id: &str, name: &str, arguments: Value) -> ProviderToolCall {
 }
 
 #[test]
-fn assistant_catalogue_pages_reach_every_native_schema() {
+fn assistant_catalogue_pages_reach_every_callable_native_schema() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
     let run = server
         .start_assistant_run(RunProvider::Embedded, 1)
         .unwrap();
+    let operator_tools = [
+        "assistant_api_connection_enroll",
+        "assistant_api_connection_get",
+        "assistant_api_connection_probe",
+        "assistant_api_connection_probe_draft",
+        "assistant_api_connection_remove",
+        "assistant_conversation_clear",
+        "assistant_conversation_get",
+        "assistant_ollama_probe",
+        "assistant_ollama_settings_save",
+        "assistant_provider_select",
+        "assistant_turn_start",
+        "assistant_turn_status",
+        "assistant_turn_stop",
+    ];
     let mut expected = mcp_tools::catalogue();
+    for name in operator_tools {
+        assert!(expected.iter().any(|tool| tool["name"] == name));
+        assert_eq!(
+            server.assistant_tool_definition(&run, name).unwrap_err(),
+            ProviderToolError::UnknownTool
+        );
+    }
+    expected.retain(|tool| !operator_tools.contains(&tool["name"].as_str().unwrap()));
     expected.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
     let mut discovered = Vec::new();
     let mut offset = 0;
@@ -78,6 +101,39 @@ fn assistant_catalogue_pages_reach_every_native_schema() {
         server.assistant_tool_catalogue(&run, "", 0).unwrap_err(),
         ProviderToolError::Retired
     );
+    server.shutdown();
+}
+
+#[tokio::test]
+async fn provider_callbacks_cannot_invoke_operator_only_assistant_management() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    for (generation, provider) in [
+        RunProvider::Embedded,
+        RunProvider::ApiKey,
+        RunProvider::ManagedAcp,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let run = server
+            .start_assistant_run(provider, generation as u64 + 1)
+            .unwrap();
+        let request =
+            json!({"operationId":uuid::Uuid::new_v4(),"expectedRevision":0,"provider":"ollama"});
+        let denied = server
+            .call_assistant_provider(&run, call("select", "assistant_provider_select", request))
+            .await
+            .unwrap();
+        assert_eq!(denied.result["error"]["code"], "access_denied");
+        let current = server
+            .call_assistant_provider(&run, call("status", "assistant_provider_get", json!({})))
+            .await
+            .unwrap();
+        assert_eq!(current.result["data"]["provider"], "off");
+        let disabled = server.call_assistant_provider(&run, call("turn", "assistant_turn_start",
+            json!({"operationId":uuid::Uuid::new_v4(),"selectionRevision":0,"expectedRevision":0,"prompt":"fixture"}))).await.unwrap();
+        assert_eq!(disabled.result["error"]["code"], "access_denied");
+    }
     server.shutdown();
 }
 

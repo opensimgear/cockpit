@@ -405,7 +405,10 @@ and [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come
-from the same catalogue used by the loopback MCP transport. The adapter submits
+from the same catalogue used by the loopback MCP transport. Assistant runs
+discover the schemas they can call. Provider configuration and management of
+MCP-owned turns and conversations require the desktop or an authenticated
+external MCP client. The adapter submits
 each provider call ID once within a native run. Results carry that call ID, the
 run UUID and provider generation. A run accepts up to 256 regular calls and
 reserves 16 additional call IDs for urgent tools.

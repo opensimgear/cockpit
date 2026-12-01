@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { turnOutcome, verifyFailedTurns } from './mcp-ollama-failure-scenario.mjs';
 
 const tool = (name, args) => ({
   message: { role: 'assistant', tool_calls: [{ function: { index: 0, name, arguments: args } }] },
@@ -165,6 +166,29 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
           'A failed turn and its completed operation must not be replayed to Ollama.');
           send(response, { message: { role: 'assistant', content: 'Recovered after commit.' }, done: true });
           break;
+        case 23:
+          assert.equal(last.content, 'Check the assistant tool catalogue');
+          send(response, tool('cockpit_tools', { prefix: 'assistant_' }));
+          break;
+        case 24: {
+          assert.equal(last.tool_name, 'cockpit_tools');
+          const catalogueResult = JSON.parse(last.content);
+          assert.equal(catalogueResult.ok, true);
+          const catalogueNames = catalogueResult.catalogue.tools.map(item => item.name);
+          assert.ok(catalogueNames.includes('assistant_provider_get'));
+          assert.equal(catalogueNames.includes('assistant_provider_select'), false);
+          assert.equal(catalogueNames.includes('assistant_turn_start'), false);
+          assert.ok(offered.includes('cockpit_tools'));
+          assert.equal(offered.includes('assistant_provider_select'), false);
+          send(response, tool('cockpit_tools', { name: 'assistant_provider_select' }));
+          break;
+        }
+        case 25:
+          assert.equal(last.tool_name, 'cockpit_tools');
+          assert.equal(JSON.parse(last.content).ok, false);
+          assert.equal(offered.includes('assistant_provider_select'), false, 'Denied tools must not have a schema offered.');
+          send(response, { message: { role: 'assistant', content: 'Catalogue access checked.' }, done: true });
+          break;
         default:
           assert.fail('Unexpected Ollama request after stopping.');
       }
@@ -263,6 +287,9 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       }));
     }
     const [reader, writer] = clients;
+    const externalToolNames = (await writer.listTools()).tools.map(item => item.name);
+    assert.ok(externalToolNames.includes('assistant_provider_select'));
+    assert.ok(externalToolNames.includes('assistant_turn_start'));
     const modelPort = fixture.address().port;
     const modelArgs = { port: modelPort, model: 'fixture-model', operationId: randomUUID() };
     const modelsViaMcp = await reader.callTool({ name: 'assistant_ollama_models', arguments: { port: modelPort } });
@@ -412,63 +439,21 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     assert.equal(reselected.selectionRevision, switchedOff.selectionRevision + 1);
     await until(() => page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"));
     await click('#assistant-drawer-toggle');
-    await input(`${drawer} textarea`, 'Fail after partial output');
-    await askReady();
-    await click('#local-assistant-ask');
-    const streamed = text => until(() => {
-      if (fixtureError) throw fixtureError;
-      return page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent === ${JSON.stringify(text)}`);
+    const ask = async prompt => {
+      await input(`${drawer} textarea`, prompt);
+      await askReady();
+      await click('#local-assistant-ask');
+    };
+    await verifyFailedTurns({
+      page, ask, profiles, operationId:failedOperationId, profileName:failedOperationName,
+      failStream:rawError => failingResponse.end(rawError + '\n'),
+      checkFixture:() => { if (fixtureError) throw fixtureError; },
     });
-    const outcomeVisible = (outcome, text) => page.evaluate(`[...document.querySelectorAll('[data-turn-outcome="${outcome}"]')]
-      .some(turn => turn.querySelector('.user-message')?.textContent.includes(${JSON.stringify(text)}))`);
-    await streamed('Partial fixture answer');
-    failingResponse.end('fixture secret upstream detail\n');
-    await until(() => outcomeVisible('failed', 'Fail after partial output'));
-    const failedTurn = await page.evaluate(`(() => {
-      const turn = document.querySelector('[data-turn-outcome="failed"]');
-      return {
-        alert: turn?.querySelector('[role="alert"]')?.textContent ?? '',
-        prompt: turn?.querySelector('.user-message')?.textContent ?? '',
-        answer: turn?.querySelector('.answer')?.textContent ?? '',
-        pending: !!document.querySelector('.user-message.pending'),
-      };
-    })()`);
-    assert.match(failedTurn.alert, /^Turn failed\./);
-    assert.match(failedTurn.prompt, /Fail after partial output/);
-    assert.match(failedTurn.answer, /Partial fixture answer/);
-    assert.doesNotMatch(failedTurn.alert, /fixture secret upstream detail/);
-    assert.equal(failedTurn.pending, false, 'The failed turn must be settled.');
-    await input(`${drawer} textarea`, 'Ask after failed turn');
-    await askReady();
-    await click('#local-assistant-ask');
-    await until(() => outcomeVisible('completed', 'Ask after failed turn'));
-    await input(`${drawer} textarea`, 'Fail after completed tool');
-    await askReady();
-    await click('#local-assistant-ask');
-    await streamed('Partial after commit');
-    failingResponse.end('fixture secret after completed operation\n');
-    await until(() => outcomeVisible('failed', 'Fail after completed tool'));
-    await until(() => phaseVisible(failedOperationId, 'completed'));
-    const committedFailure = await page.evaluate(`(() => {
-      const turns = [...document.querySelectorAll('[data-turn-outcome="failed"]')];
-      const turn = turns.find(item => item.querySelector('.user-message')?.textContent.includes('Fail after completed tool'));
-      return {
-        alert: turn?.querySelector('[role="alert"]')?.textContent ?? '',
-        prompt: turn?.querySelector('.user-message')?.textContent ?? '',
-        answer: turn?.querySelector('.answer')?.textContent ?? '',
-        receipt: !!turn?.querySelector(${JSON.stringify(`[data-operation-id="${failedOperationId}"][data-phase="completed"]`)}),
-      };
-    })()`);
-    assert.match(committedFailure.alert, /^Turn failed\./);
-    assert.match(committedFailure.prompt, /Fail after completed tool/);
-    assert.match(committedFailure.answer, /Partial after commit/);
-    assert.doesNotMatch(committedFailure.alert, /fixture secret after completed operation/);
-    assert.equal(committedFailure.receipt, true, 'The completed operation receipt must stay on the failed turn.');
-    assert.ok((await profiles()).some(profile => profile.name === failedOperationName));
-    await input(`${drawer} textarea`, 'Ask after committed failure');
-    await askReady();
-    await click('#local-assistant-ask');
-    await until(() => outcomeVisible('completed', 'Ask after committed failure'));
+    await ask('Check the assistant tool catalogue');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return turnOutcome(page, 'completed', 'Check the assistant tool catalogue');
+    });
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
@@ -487,7 +472,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const off = await until(selection, value => value.provider === 'off');
     assert.equal(off.selectionRevision, stillSelected.selectionRevision + 1);
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
-    assert.equal(requests, 22);
+    assert.equal(requests, 25);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

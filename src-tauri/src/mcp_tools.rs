@@ -22,6 +22,7 @@ mod host_settings;
 mod companion_controls;
 #[path="mcp_tools/integration_settings.rs"]
 mod integration_settings;
+pub(crate) use integration_settings::assistant_tool_denial;
 #[path = "mcp_tools/game_library.rs"]
 mod game_library;
 #[path = "mcp_tools/game_launch_approval.rs"]
@@ -235,30 +236,10 @@ impl Tools {
                 false,
             ));
         }
-        if matches!(name, "assistant_ollama_probe" | "assistant_ollama_settings_save") && client.starts_with(ASSISTANT_RUN_PREFIX) {
-            return Err(failure(
-                "access_denied",
-                "Manage the Ollama connection from Cockpit settings or an authenticated MCP client.",
-                false,
-            ));
-        }
-        if matches!(name, "assistant_turn_start" | "assistant_turn_status" | "assistant_turn_stop" | "assistant_conversation_get" | "assistant_conversation_clear")
-            && client.starts_with(ASSISTANT_RUN_PREFIX)
-        {
-            return Err(failure(
-                "access_denied",
-                "Embedded assistant identities cannot manage assistant turns or conversations.",
-                false,
-            ));
-        }
-        if matches!(name, "assistant_api_connection_get" | "assistant_api_connection_probe" | "assistant_api_connection_remove" | "assistant_api_connection_enroll" | "assistant_api_connection_probe_draft" | "assistant_provider_select")
-            && client.starts_with(ASSISTANT_RUN_PREFIX)
-        {
-            return Err(failure(
-                "access_denied",
-                "Manage the API connection from Cockpit settings or an authenticated MCP client.",
-                false,
-            ));
+        if client.starts_with(ASSISTANT_RUN_PREFIX) {
+            if let Some(message) = assistant_tool_denial(name) {
+                return Err(failure("access_denied", message, false));
+            }
         }
         let Some(schema) = catalogue().into_iter().find(|tool| tool["name"] == name) else {
             return Err(failure(

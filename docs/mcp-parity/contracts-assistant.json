@@ -27,9 +27,12 @@
     "tests": [
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must fence late API tool calls."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Selecting an unconfigured provider must not contact it."},
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Denied tools must not have a schema offered."},
       {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"explicit_off_is_persisted_and_retires_the_exact_desktop_request"},
       {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"saved_connection_requires_an_explicit_provider_choice"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"provider_selection_mcp_requires_authority_and_reports_safe_revision"}
+      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"provider_selection_mcp_requires_authority_and_reports_safe_revision"},
+      {"path":"src-tauri/src/mcp/server/provider_tests.rs","anchor":"assistant_catalogue_pages_reach_every_callable_native_schema"},
+      {"path":"src-tauri/src/mcp/server/provider_tests.rs","anchor":"provider_callbacks_cannot_invoke_operator_only_assistant_management"}
     ],
     "actions": [
       {"path":"src/lib/assistant/AssistantProviderSettings.svelte","kind":"ui","anchor":"onclick={() => { void selectProvider(); }}"},
@@ -75,7 +78,7 @@
     "tools": ["assistant_conversation_get", "assistant_turn_start", "assistant_turn_status", "assistant_conversation_clear"],
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"A new conversation should have no previous messages."},
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"The completed operation receipt must stay on the failed turn."},
+      {"path":"tests/ui/mcp-ollama-failure-scenario.mjs","anchor":"The completed operation receipt must stay on the failed turn."},
       {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Clear must settle the active turn before the provider replies."},
       {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Only completed plain-text pairs from this conversation may reach the provider."},
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_places_bounded_plain_text_history_before_the_current_prompt"}

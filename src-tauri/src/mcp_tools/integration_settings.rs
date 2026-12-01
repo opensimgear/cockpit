@@ -1,5 +1,32 @@
 //! Native integration settings shared by Cockpit and MCP.
 use super::*;
+
+/// Management commands require an operator or an authenticated external
+/// client. Use the same rule for provider discovery and dispatch.
+pub(crate) fn assistant_tool_denial(name: &str) -> Option<&'static str> {
+    match name {
+        "assistant_ollama_probe" | "assistant_ollama_settings_save" => Some(
+            "Manage the Ollama connection from Cockpit settings or an authenticated MCP client.",
+        ),
+        "assistant_turn_start"
+        | "assistant_turn_status"
+        | "assistant_turn_stop"
+        | "assistant_conversation_get"
+        | "assistant_conversation_clear" => Some(
+            "Embedded assistant identities cannot manage assistant turns or conversations.",
+        ),
+        "assistant_api_connection_get"
+        | "assistant_api_connection_probe"
+        | "assistant_api_connection_remove"
+        | "assistant_api_connection_enroll"
+        | "assistant_api_connection_probe_draft"
+        | "assistant_provider_select" => Some(
+            "Manage assistant providers from Cockpit settings or an authenticated MCP client.",
+        ),
+        _ => None,
+    }
+}
+
 impl Tools {
     pub(super) fn desktop_autostart_status(&self) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)

@@ -107,9 +107,9 @@ impl Server {
         let mut tools: Vec<_> = mcp_tools::catalogue()
             .into_iter()
             .filter(|tool| {
-                tool["name"]
-                    .as_str()
-                    .is_some_and(|name| name.starts_with(prefix))
+                tool["name"].as_str().is_some_and(|name| {
+                    name.starts_with(prefix) && mcp_tools::assistant_tool_denial(name).is_none()
+                })
             })
             .collect();
         tools.sort_unstable_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
@@ -145,6 +145,9 @@ impl Server {
         self.check_provider_run(run)?;
         if name.is_empty() || !tool_name(name) {
             return Err(ProviderToolError::InvalidCatalogueQuery);
+        }
+        if mcp_tools::assistant_tool_denial(name).is_some() {
+            return Err(ProviderToolError::UnknownTool);
         }
         let definition = mcp_tools::catalogue()
             .into_iter()
