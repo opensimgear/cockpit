@@ -299,45 +299,6 @@
     "scenario": "Issue read credential and reject writes; rotate/revoke and verify old token fails while other credential remains valid. Behavioral source: tests/ui/mcp-settings-ui-scenario.mjs (not executed by this audit)."
   },
   {
-    "workflow": "Planned in-cockpit AI provider/model configuration",
-    "ui": "No AI settings view in HEAD src/lib/SettingsPanel.svelte",
-    "native": "No AI provider execution/configuration module found in committed src/src-tauri tree",
-    "mcp": "No AI provider/model configuration tools in src-tauri/src/mcp_tools/catalogue.rs",
-    "status": "missing",
-    "input": "Planned provider/model/endpoint configuration (contract not implemented)",
-    "output": "No native result contract",
-    "effect": "No provider configuration workflow at HEAD",
-    "guard": "Do not mistake named MCP credentials for AI provider authentication",
-    "lifecycle": "No AI session/settings observation or teardown contract",
-    "scenario": "Inventory requires future concrete provider configuration behavior before parity tests can exist."
-  },
-  {
-    "workflow": "Planned AI account authentication and credential storage",
-    "ui": "No AI sign-in/API-key management view found in committed source",
-    "native": "Existing mcp/server/auth.rs authenticates incoming MCP clients only; companion auth is separate",
-    "mcp": "No AI login/logout/provider-secret tools",
-    "status": "missing",
-    "input": "Planned provider sign-in or API credential (contract not implemented)",
-    "output": "No AI account/session result contract",
-    "effect": "No AI authentication workflow at HEAD",
-    "guard": "Existing MCP credential hashing and companion protected stores do not establish AI provider support",
-    "lifecycle": "No AI token refresh/logout/revocation lifecycle implemented",
-    "scenario": "Future audit must distinguish AI auth from current MCP bearer and companion pairing."
-  },
-  {
-    "workflow": "Planned embedded chat, history, cancellation and tool approvals",
-    "ui": "No chat composer/conversation/approval view found in committed src tree",
-    "native": "No AI chat execution/history/tool-approval owner found in committed native modules",
-    "mcp": "No chat send/history/cancel/approve tools",
-    "status": "missing",
-    "input": "Planned messages, thread identity and explicit tool action choices (contracts absent)",
-    "output": "No chat stream/history/approval result contract",
-    "effect": "No embedded AI chat or native approval workflow at HEAD",
-    "guard": "Do not infer chat permission from external MCP write credentials",
-    "lifecycle": "No streaming request cancellation, chat persistence or session cleanup contract",
-    "scenario": "Future workflow must define send/reopen/cancel/approve/reject behavior and MCP parity; current MCP lets an external client operate explicit tasks."
-  },
-  {
     "workflow": "Browser trust certificate export",
     "ui": "src/lib/CompanionListenerSettings.svelte certificate export",
     "native": "src-tauri/src/companion/host/commands.rs companion_browser_certificate",

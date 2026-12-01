@@ -381,9 +381,27 @@ the game. A Windows consent dialog can stay open until the OS call returns.
 | Resume tool result | Run UUID, provider generation, call ID, bounded structured result | Adapter delivers only the matched result. Provider text and tool output carry no authorization. ACP uses a managed restricted session. |
 | Stop / retire | Run UUID and generation | Cancel inference and pending uncommitted calls. Report committed, pending or uncertain effects separately. Reject delayed provider fragments. |
 
-Subscription OAuth, API-key endpoints, local Ollama and ACP implement these same operations.
-Each advertises its actual capabilities and errors. A provider change requires a new generation.
-Credentials remain in protected native storage. The client receives identifiers and safe status only.
+Local Ollama and saved API-key connections use this boundary for assistant
+turns. Managed ACP currently exercises a restricted development fixture.
+A provider change requires a new generation. Public status exposes identifiers
+and safe metadata from protected native storage.
+
+### ChatGPT plan usage
+
+The Cockpit repository reserves all rights in its [license](../../LICENSE).
+OpenAI's Quickstart describes ChatGPT plan usage for open-source clients
+and selected private clients. For the current Cockpit distribution,
+qualification depends on an approved private client registration with plan
+usage enabled. The repository has no record of that approval. See
+[Sign in with ChatGPT Quickstart](https://developers.openai.com/siwc/quickstart)
+and [Request a client ID](https://developers.openai.com/siwc/request-client-id).
+
+Once qualified, the native adapter must own the browser consent, callback
+validation, refresh and protected storage. Eligible inference uses the
+streaming Responses API with function calls executed through Cockpit's local
+dispatcher. See
+[Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+and [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come
@@ -407,7 +425,7 @@ Changing or disabling the saved connection retires the previous run. Read and sa
 the same settings from MCP with `assistant_ollama_settings_get` and
 `assistant_ollama_settings_save`.
 
-Ask uses the enabled saved connection and sends one bounded turn to
+Ask uses the explicitly selected, enabled saved connection and sends one bounded turn to
 `127.0.0.1` using Ollama's native chat endpoint. The turn starts with two profile reads and a discovery
 tool. Exact discovery advertises the canonical schema on the next request.
 The bottom bar opens the assistant across Cockpit pages. Closing it preserves

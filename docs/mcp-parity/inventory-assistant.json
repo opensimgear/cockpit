@@ -104,6 +104,19 @@
     "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies trusted key entry, verified enrollment, declined and approved MCP removal, replay, and desktop recovery of a damaged key record."
   },
   {
+    "workflow": "Continue with ChatGPT and manage the linked account",
+    "ui": "Continue with ChatGPT, account status, cancel, and sign-out are planned for Settings AI integration.",
+    "native": "A native browser flow with PKCE and OpenID Connect validation, protected account storage, and the eligible Responses API route is planned under #174.",
+    "mcp": "The proposed subscription authentication contract in other-contracts.md covers start, status, cancel, and logout. Browser consent stays with the user.",
+    "status": "missing",
+    "input": "Observed provider configuration revision and exact authentication attempt for cancel.",
+    "output": "Safe account and model status, request identity, and public lifecycle state.",
+    "effect": "Link or sign out a ChatGPT account. Sign-out retires that provider's active authority.",
+    "guard": "Cockpit's all-rights-reserved distribution requires an approved private client route for ChatGPT plan usage. Release eligibility is unverified.",
+    "lifecycle": "Validate returned state, nonce, issuer, audience, and granted plan scopes before committing credentials. Fence late callbacks and refreshes after cancel and sign-out.",
+    "scenario": "Exercise consent, denial, refresh, sign-out, and stale callbacks in Cockpit, then qualify the approved client and eligible account against the official subscription inference route."
+  },
+  {
     "workflow": "Test a managed ACP agent connection",
     "ui": "The dev Cockpit can exercise the connection through a native fixture. Installed-agent settings are pending.",
     "native": "src-tauri/src/mcp/server/managed_acp/mod.rs launches the development fixture, creates an ACP v1 session, streams a text prompt, stops the exact active turn, and reaps the child.",
