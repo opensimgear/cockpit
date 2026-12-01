@@ -305,7 +305,8 @@ pub async fn mcp_assistant_ask(
     .map_err(|_| "The assistant settings worker stopped.")??;
     server
         .finish_assistant(
-            run, request_id, transport, &model, prompt, &history, channel,
+            run, request_id, transport, &model, prompt, &history,
+            channel.map(super::ollama::ProgressSink::Desktop),
         )
         .await
 }

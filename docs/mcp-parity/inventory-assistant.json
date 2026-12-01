@@ -3,14 +3,14 @@
     "workflow": "Start and stop a local assistant turn",
     "ui": "src/lib/assistant/AssistantDrawer.svelte Ask and Stop",
     "native": "src-tauri/src/mcp/server/assistant_selection.rs starts the selected provider at its exact revision. src-tauri/src/mcp/server/ollama/turn.rs executes the shared tool loop.",
-    "mcp": "assistant_turn_start, assistant_turn_status, and assistant_turn_stop manage authenticated MCP-owned turns. MCP status reports lifecycle and retained results; live text and tool progress remain in the desktop.",
+    "mcp": "assistant_turn_start, assistant_turn_status, and assistant_turn_stop manage authenticated MCP-owned turns. MCP status returns lifecycle, ordered live text and tool progress, and the retained result. Clients continue from progress.nextSequence using afterSequence. A progress gap signals expired events and truncation signals a delivery budget limit.",
     "status": "partial",
     "input": "Selection revision, enabled saved connection revision, prompt, optional bounded plain-text history, and exact request UUID",
     "output": "Live response text, native tool progress, final response and native operation summaries",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Trusted desktop command, configured transport and destination, per-round tool advertisement, native receipts and approval policy",
     "lifecycle": "Each Ask starts a fresh native run. An MCP owner can read or stop its retained request and replace its own current run. Replay avoids repeat inference while the request is retained. Revocation fences the child at native admission.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs verify both transports settle cancellation while the provider still withholds its reply."
+    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs verify both transports settle cancellation while the provider still withholds its reply. The API fixture also observes live tool and text progress through owner-only MCP status."
   },
   {
     "workflow": "Select the active assistant provider",

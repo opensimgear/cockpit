@@ -1,7 +1,7 @@
 //! MCP turn state belongs to the exact authenticated client incarnation.
 use super::{mcp_tools, ollama, Arc, AssistantRun, Caller, Principal, Server, Value};
 use serde_json::json;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::Mutex};
 use uuid::Uuid;
 
 const RETAINED_TURNS: usize = 32;
@@ -13,6 +13,7 @@ struct Turn {
     request: Uuid,
     signature: String,
     run: AssistantRun,
+    progress: Arc<Mutex<ollama::ProgressLog>>,
     stopping: bool,
     outcome: Option<Result<Value, String>>,
 }
@@ -107,8 +108,18 @@ impl Server {
                 turn.stopping = true;
             }
             self.stop_ollama(request, Some(&turn.run));
+            return turn.snapshot(self);
         }
-        turn.snapshot(self)
+        let after = usize::try_from(args["afterSequence"].as_u64().unwrap_or(0))
+            .unwrap_or(usize::MAX);
+        let progress = turn
+            .progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .page(after);
+        let mut snapshot = turn.snapshot(self);
+        snapshot["data"]["progress"] = progress;
+        snapshot
     }
 
     fn start_external_turn(self: &Arc<Self>, owner: Principal, args: Value) -> Value {
@@ -162,10 +173,12 @@ impl Server {
                 .expect("settled turn");
             turns.0.remove(oldest);
         }
+        let progress = Arc::new(Mutex::new(ollama::ProgressLog::default()));
         turns.0.push_back(Turn {
             request,
             signature,
             run: run.clone(),
+            progress: progress.clone(),
             stopping: false,
             outcome: None,
         });
@@ -175,7 +188,10 @@ impl Server {
         let prompt = prompt.to_owned();
         tauri::async_runtime::spawn(async move {
             let result = server
-                .finish_assistant(run.clone(), request, transport, &model, &prompt, &[], None)
+                .finish_assistant(
+                    run.clone(), request, transport, &model, &prompt, &[],
+                    Some(ollama::ProgressSink::Mcp(progress)),
+                )
                 .await
                 .and_then(|answer| {
                     serde_json::to_value(answer)
@@ -223,6 +239,7 @@ mod tests {
             request: Uuid::new_v4(),
             signature: String::new(),
             run,
+            progress: Default::default(),
             stopping: false,
             outcome: Some(Ok(json!({"text":"answer","operations":[]}))),
         };

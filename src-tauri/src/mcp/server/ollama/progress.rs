@@ -1,6 +1,8 @@
 use super::{Arc, AssistantRun, Server, STOPPED};
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::{
+    collections::VecDeque,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -10,6 +12,9 @@ const MAX_TEXT_BYTES: usize = 32 * 1024;
 const MAX_EVENTS: usize = 2304;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TEXT_BUDGET: usize = 1024 * 1024;
+const RETAINED_EVENTS: usize = 64;
+const RETAINED_BYTES: usize = 256 * 1024;
+const PAGE_EVENTS: usize = 4;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,9 +45,56 @@ enum Update {
     },
 }
 
+pub(in crate::mcp) enum ProgressSink {
+    Desktop(tauri::ipc::Channel<Progress>),
+    Mcp(Arc<Mutex<ProgressLog>>),
+}
+
+#[derive(Default)]
+pub(in crate::mcp) struct ProgressLog {
+    events: VecDeque<(Progress, usize)>,
+    bytes: usize,
+    truncated: bool,
+}
+
+impl ProgressLog {
+    fn push(&mut self, event: Progress, bytes: usize) {
+        while self.events.len() >= RETAINED_EVENTS || self.bytes + bytes > RETAINED_BYTES {
+            let Some((_, removed)) = self.events.pop_front() else {
+                self.truncated = true;
+                return;
+            };
+            self.bytes -= removed;
+        }
+        self.bytes += bytes;
+        self.events.push_back((event, bytes));
+    }
+
+    pub(in crate::mcp) fn page(&self, after: usize) -> Value {
+        let last = self.events.back().map_or(0, |(event, _)| event.sequence);
+        let after = after.min(last);
+        let first = self.events.front().map(|(event, _)| event.sequence);
+        let events: Vec<_> = self
+            .events
+            .iter()
+            .map(|(event, _)| event)
+            .filter(|event| event.sequence > after)
+            .take(PAGE_EVENTS)
+            .collect();
+        let next = events.last().map_or(after, |event| event.sequence);
+        json!({
+            "events":events,"nextSequence":next,"hasMore":next < last,
+            "firstAvailableSequence":first,
+            "gap":first.is_some_and(|first| first > after + 1),
+            "truncated":self.truncated
+        })
+    }
+}
+
 #[derive(Default)]
 struct Delivery {
     channel: Option<tauri::ipc::Channel<Progress>>,
+    log: Option<Arc<Mutex<ProgressLog>>>,
     sequence: usize,
     bytes: usize,
     text_bytes: usize,
@@ -63,16 +115,19 @@ impl Reporter {
         server: Arc<Server>,
         run: AssistantRun,
         request: Uuid,
-        channel: Option<tauri::ipc::Channel<Progress>>,
+        sink: Option<ProgressSink>,
     ) -> Self {
+        let mut delivery = Delivery::default();
+        match sink {
+            Some(ProgressSink::Desktop(channel)) => delivery.channel = Some(channel),
+            Some(ProgressSink::Mcp(log)) => delivery.log = Some(log),
+            None => {}
+        }
         Self {
             server,
             run,
             request,
-            delivery: Arc::new(Mutex::new(Delivery {
-                channel,
-                ..Default::default()
-            })),
+            delivery: Arc::new(Mutex::new(delivery)),
         }
     }
 
@@ -163,7 +218,7 @@ fn prefix(text: &str, limit: usize) -> &str {
 
 impl Delivery {
     fn send(&mut self, request: Uuid, update: Update) {
-        if self.channel.is_none() {
+        if self.channel.is_none() && self.log.is_none() {
             return;
         }
         let is_text = matches!(update, Update::Text { .. });
@@ -179,6 +234,9 @@ impl Delivery {
             || self.bytes + bytes.len() > MAX_BYTES
             || (is_text && self.text_bytes + bytes.len() > MAX_TEXT_BUDGET)
         {
+            if let Some(log) = self.log.as_ref() {
+                log.lock().unwrap_or_else(|p| p.into_inner()).truncated = true;
+            }
             return;
         }
         self.sequence += 1;
@@ -188,7 +246,10 @@ impl Delivery {
         }
         // Renderer delivery is advisory. A disconnected renderer must never
         // turn a native operation into a failure or erase its receipt.
-        if self
+        if let Some(log) = self.log.as_ref() {
+            log.lock().unwrap_or_else(|p| p.into_inner())
+                .push(event, bytes.len());
+        } else if self
             .channel
             .as_ref()
             .is_some_and(|channel| channel.send(event).is_err())

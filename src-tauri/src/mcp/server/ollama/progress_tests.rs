@@ -12,7 +12,10 @@ fn fixture() -> (Reporter, mpsc::Receiver<Value>) {
         send.send(body.deserialize::<Value>()?).unwrap();
         Ok(())
     });
-    (Reporter::new(server, run, request, Some(channel)), receive)
+    (
+        Reporter::new(server, run, request, Some(ProgressSink::Desktop(channel))),
+        receive,
+    )
 }
 
 #[test]
@@ -113,4 +116,40 @@ fn optional_or_disconnected_delivery_preserves_native_authority() {
         .unwrap();
     assert!(reporter.server.check_provider_run(&reporter.run).is_ok());
     reporter.server.shutdown();
+}
+
+#[test]
+fn mcp_retains_bounded_cursor_pages_and_stop_fences_late_progress() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let request = Uuid::new_v4();
+    let run = server.begin_ollama(request).unwrap();
+    let log = Arc::new(Mutex::new(ProgressLog::default()));
+    let mut reporter = Reporter::new(server.clone(), run, request, Some(ProgressSink::Mcp(log.clone())));
+    let page = |after| log.lock().unwrap().page(after);
+    assert_eq!(page(0)["firstAvailableSequence"], Value::Null);
+    for _ in 0..6 {
+        reporter.tool_started("profiles_list", None).unwrap();
+    }
+    assert_eq!(page(0)["nextSequence"], 4);
+    assert_eq!(page(0)["hasMore"], true);
+    assert_eq!(page(4)["events"][0]["sequence"], 5);
+    assert_eq!(page(4)["nextSequence"], 6);
+    assert_eq!(page(4)["hasMore"], false);
+    assert_eq!(page(99)["nextSequence"], 6);
+
+    let escaped_text = "\0".repeat(MAX_TEXT_BYTES);
+    for index in 0..10 {
+        reporter.text(&format!("{index}{escaped_text}"), true).unwrap();
+    }
+    let retained = page(0);
+    assert_eq!(retained["gap"], true);
+    assert_eq!(retained["truncated"], true);
+    assert_eq!(retained["events"][0]["sequence"], retained["firstAvailableSequence"]);
+    assert_eq!(retained["events"][0]["text"].as_str().unwrap().len(), MAX_TEXT_BYTES);
+    assert!(log.lock().unwrap().bytes <= RETAINED_BYTES);
+
+    assert!(server.cancel_ollama(request));
+    assert_eq!(reporter.text("late", true).unwrap_err(), STOPPED);
+    assert_eq!(page(0), retained);
+    server.shutdown();
 }

@@ -17,6 +17,7 @@ mod stream;
 mod turn;
 pub(in crate::mcp) use turn::Transport;
 pub(crate) use progress::Progress;
+pub(in crate::mcp) use progress::{ProgressLog, ProgressSink};
 #[cfg(test)]
 mod tests;
 
@@ -191,7 +192,10 @@ impl Server {
         history: &[HistoryTurn],
         channel: Option<tauri::ipc::Channel<Progress>>,
     ) -> Result<Answer, String> {
-        self.finish_assistant(run, request, Transport::Ollama(port), model, prompt, history, channel)
+        self.finish_assistant(
+            run, request, Transport::Ollama(port), model, prompt, history,
+            channel.map(ProgressSink::Desktop),
+        )
             .await
     }
 
@@ -203,9 +207,9 @@ impl Server {
         model: &str,
         prompt: &str,
         history: &[HistoryTurn],
-        channel: Option<tauri::ipc::Channel<Progress>>,
+        sink: Option<ProgressSink>,
     ) -> Result<Answer, String> {
-        let progress = progress::Reporter::new(self.clone(), run.clone(), request, channel);
+        let progress = progress::Reporter::new(self.clone(), run.clone(), request, sink);
         let mut answer = Answer::default();
         let result = self
             .run_assistant(&run, transport, model, prompt, history, &mut answer, progress)
