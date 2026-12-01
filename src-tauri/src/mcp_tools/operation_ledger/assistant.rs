@@ -1,5 +1,6 @@
 use super::{Operation, State};
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 use uuid::Uuid;
 
@@ -26,6 +27,19 @@ pub(crate) struct OperationReceipt {
     pub(crate) operation_id: Uuid,
     pub(crate) proposal_id: Option<Uuid>,
     pub(crate) phase: OperationPhase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) profile_id: Option<Uuid>,
+}
+
+pub(super) fn saved_profile_id(tool: &str, result: &Value) -> Option<Uuid> {
+    if !matches!(
+        tool,
+        "profile_create" | "profile_duplicate" | "profile_rename" | "profile_import" | "profile_save_prepared"
+    ) {
+        return None;
+    }
+    let id = result["data"]["document"]["id"].as_str()?;
+    Uuid::parse_str(id).ok().filter(|parsed| parsed.to_string() == id)
 }
 
 #[derive(Default)]

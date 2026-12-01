@@ -38,7 +38,7 @@ fn retired_receipts_update_without_payloads_and_evicted_runs_cannot_return() {
     assert_eq!(ledger.assistant_receipt(&first, operation).unwrap().phase, Pending);
 
     let result = json!({"ok":true,"data":{"nonReceiptValue":"native fixture"}});
-    ledger.finish(&first, &id, &result);
+    ledger.finish(&first, &id, "profiles_list", &result);
     let receipt = ledger.assistant_receipt(&first, operation).unwrap();
     assert_eq!(serde_json::to_value(receipt).unwrap(), json!({
         "operationId": operation, "proposalId": null, "phase": "completed"
@@ -53,9 +53,34 @@ fn retired_receipts_update_without_payloads_and_evicted_runs_cannot_return() {
         assert!(matches!(ledger.begin(&next, &id, "args".into()), Ok(Admission::Fresh)));
         ledger.retire_assistant_run(&next, false);
     }
-    ledger.finish(&first, &id, &result);
+    ledger.finish(&first, &id, "profiles_list", &result);
     assert!(ledger.assistant_receipt(&first, operation).is_none());
     assert!(ledger.begin(&first, &id, "args".into()).is_err());
+}
+
+#[test]
+fn retired_profile_receipts_retain_only_the_verified_destination() {
+    let mut ledger = Ledger::default();
+    let profile = uuid::Uuid::new_v4();
+    let writes = [
+        ("profile_create", json!({"ok":true,"data":{"document":{"id":profile,"name":"Saved"}}}), Some(profile)),
+        ("profile_delete", json!({"ok":true,"data":{"document":{"id":profile}}}), None),
+        ("profile_rename", json!({"ok":false,"data":{"document":{"id":profile}}}), None),
+        ("profile_import", json!({"ok":true,"data":{"document":{"id":"foreign://example"}}}), None),
+    ];
+    for (tool, result, profile_id) in writes {
+        let client = assistant();
+        ledger.start_assistant_run(&client);
+        let operation = uuid::Uuid::new_v4();
+        let id = operation.to_string();
+        assert!(matches!(ledger.begin(&client, &id, tool.into()), Ok(Admission::Fresh)));
+        ledger.finish(&client, &id, tool, &result);
+        assert_eq!(ledger.assistant_receipt(&client, operation).unwrap().profile_id, profile_id);
+        ledger.retire_assistant_run(&client, true);
+        assert_eq!(ledger.assistant_receipt(&client, operation).unwrap().profile_id, profile_id);
+        let (entry, active) = ledger.completion_entry(&client, &id).unwrap();
+        assert!(!active && matches!(entry.state, State::Terminal(_, Value::Null)));
+    }
 }
 
 fn proposal(deadline: Instant) -> Proposal {

@@ -35,7 +35,7 @@ export function handleOwnedAnswer({ body, response, completeTool, toolResult, mu
   return true;
 }
 
-export async function verifyOwnedProgress({writer, turnStatus, request, mutation, response}) {
+export async function verifyOwnedProgress({writer, turnStatus, request, mutation, response, profileName}) {
   const status = async after => (await turnStatus(writer, request, after)).structuredContent.data;
   const running = await status();
   assert.equal(running.state, 'running');
@@ -66,6 +66,10 @@ export async function verifyOwnedProgress({writer, turnStatus, request, mutation
   response.end(chunk('answer complete.', 'stop') + 'data: [DONE]\r\n\r\n');
   const completed = await until(() => status(), current => current.state === 'completed');
   assert.equal(completed.answer.text, 'MCP owned answer complete.');
+  const receipt = completed.answer.operations.find(operation => operation.operationId === mutation);
+  assert.ok(receipt?.profileId);
+  const saved = await writer.callTool({ name: 'profile_get', arguments: { id: receipt.profileId } });
+  assert.equal(saved.structuredContent.data.document.name, profileName);
   return completed;
 }
 

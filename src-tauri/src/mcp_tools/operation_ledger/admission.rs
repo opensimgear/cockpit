@@ -89,6 +89,7 @@ impl Ledger {
             Operation {
                 signature,
                 proposal_id: None,
+                profile_id: None,
                 state: State::Pending,
                 lane,
             },

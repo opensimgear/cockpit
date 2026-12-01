@@ -449,6 +449,12 @@ decoder exits. Retired responses cannot dispatch more tools.
 To recover a mutation outcome, use the native operation ID with
 `operation_status` or the retained run receipt.
 
+Completed profile creates, renames, copies, imports, and prepared saves carry
+the saved profile ID in the assistant's native receipt. The drawer can open
+that exact profile through normal Cockpit navigation and its unsaved-draft
+prompt. MCP-owned turns expose the same ID in `assistant_turn_status` for
+`profile_get` or `profile_editor_begin` with the current saved revision.
+
 The drawer displays the existing native review's title and effect summary for
 its own pending operation. The trusted desktop dialog remains the decision
 surface. A native approval signal refreshes the scoped receipt after a decision

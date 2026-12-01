@@ -374,7 +374,7 @@ impl Tools {
             if journal.insert(record).is_err() {
                 let mut error = store_unavailable();
                 error["operationId"] = json!(operation);
-                self.with_ledger(|ledger| ledger.finish(client, operation, &error));
+                self.with_ledger(|ledger| ledger.finish(client, operation, "", &error));
                 return Err(error);
             }
             let published = self.with_ledger(|ledger| ledger.publish_approval(client, operation, proposal));

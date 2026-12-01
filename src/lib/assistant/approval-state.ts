@@ -1,5 +1,5 @@
 export type ApprovalIdentity = { requestId: string; operationId: string };
-export type ApprovalReceipt = ApprovalIdentity & { phase: string };
+export type ApprovalReceipt = ApprovalIdentity & { phase: string; profileId?: string };
 export type PendingApproval = ApprovalIdentity & { title: string; summary: string; expiresAtMs: number };
 export type ApprovalState = { pending: PendingApproval | null; receipts: ApprovalReceipt[] };
 

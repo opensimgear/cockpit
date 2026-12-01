@@ -252,6 +252,13 @@ impl Server {
     pub(super) fn reconcile_owned_turn(&self, run: &AssistantRun, answer: &mut Value) {
         if let Some(operations) = answer["operations"].as_array_mut() {
             for operation in operations {
+                if let Some(profile_id) = operation["operationId"].as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .and_then(|id| self.assistant_operation_receipt(run, id))
+                    .and_then(|receipt| receipt.profile_id)
+                {
+                    operation["profileId"] = json!(profile_id);
+                }
                 if matches!(operation["state"].as_str(), Some("pending" | "awaiting-approval" | "executing")) {
                     if let Some(phase) = self.ollama_receipt_state(run, operation["operationId"].as_str()) {
                         operation["state"] = json!(phase);

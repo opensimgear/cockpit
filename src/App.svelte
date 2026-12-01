@@ -600,7 +600,7 @@
         {/if}
         </div>
       </main>
-      <AssistantDrawer />
+      <AssistantDrawer openProfile={async profileId => {const route=await restoreRoute({view:'profiles',profileId});if(!route)return 'cancelled';navigationHistory?.record(route);return route.profileId===profileId?'opened':'unavailable';}} />
     </div>
   </div>
 

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { verifySavedProfileNavigation } from './mcp-assistant-profile-navigation.mjs';
 import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 import { finishTranscriptCheck, reviewEarlierMessages, verifyReadingPosition } from './mcp-assistant-transcript.mjs';
 import { invalidMediaPrompt, sendInvalidMediaReply, stopAfterPartialReply, turnOutcome, verifyFailedTurns, verifyInvalidMediaFailure } from './mcp-ollama-failure-scenario.mjs';
@@ -19,7 +20,6 @@ const send = (response, ...frames) => {
   for (const frame of frames) response.write(JSON.stringify(frame) + '\n');
   response.end();
 };
-
 test('running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn', {
   skip: process.env.OSG_MCP_OLLAMA !== '1', timeout: 60000,
 }, async () => {
@@ -399,7 +399,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`), Boolean, 5000);
     assert.equal(committedResponse.writableEnded, false, 'Stop must return the committed receipt before Ollama replies.');
     send(committedResponse, { message: { role: 'assistant', content: 'Completed.' }, done: true });
-    assert.ok((await profiles()).some(profile => profile.name === committedName));
+    await verifySavedProfileNavigation({page, operationId:committedId, profile:(await profiles()).find(profile => profile.name === committedName)});
     const savedProfile = (await profiles()).find(profile => profile.name === savedName);
     const reviewDocument = await invoke('gateway_request', {
       request: { command: 'profile_get', clientId: 'ollama-native-acceptance', id: savedProfile.id },

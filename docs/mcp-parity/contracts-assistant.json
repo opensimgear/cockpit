@@ -1,13 +1,14 @@
 [
   {
     "workflow": "Start and stop a local assistant turn",
-    "tools": ["assistant_turn_start", "assistant_turn_status", "assistant_turn_stop"],
+    "tools": ["assistant_turn_start", "assistant_turn_status", "assistant_turn_stop", "profile_get", "profile_editor_begin"],
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Tool results must retain the exact provider call ID."},
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Stop must return the committed receipt before Ollama replies."},
+      {"path":"tests/ui/mcp-assistant-profile-navigation.mjs","anchor":"The receipt opens the exact saved profile without bypassing the unsaved draft prompt."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must settle the Ask before the provider responds."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Another MCP client must not stop an owned turn."},
       {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"MCP must expose partial text before the provider finishes."},
@@ -18,6 +19,7 @@
     "actions": [
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void showProfile(profileId); }}"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"},
       {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_ask"}
     ]

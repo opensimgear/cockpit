@@ -24,6 +24,8 @@ pub(crate) struct Receipt {
     request_id: Uuid,
     operation_id: Uuid,
     phase: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -55,8 +57,10 @@ impl Server {
         });
         let receipts = operations.iter().filter_map(|operation| {
             let (_, run) = associations.iter().find(|(id, _)| *id == operation.request_id)?;
-            let phase = self.ollama_receipt_state(run, Some(&operation.operation_id.to_string()))?;
-            Some(Receipt { request_id: operation.request_id, operation_id: operation.operation_id, phase })
+            let receipt = self.assistant_operation_receipt(run, operation.operation_id)?;
+            let phase = serde_json::to_value(receipt.phase).ok()?.as_str()?.to_owned();
+            Some(Receipt { request_id: operation.request_id, operation_id: operation.operation_id,
+                phase, profile_id: receipt.profile_id })
         }).collect();
         Ok(ApprovalState { pending, receipts })
     }

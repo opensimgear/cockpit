@@ -348,7 +348,7 @@ impl Tools {
             Err(uncertain) => return uncertain,
         };
         result["operationId"] = json!(operation);
-        self.with_ledger(|ledger| ledger.finish(client, operation, &result));
+        self.with_ledger(|ledger| ledger.finish(client, operation, name, &result));
         result
     }
     pub fn read_resource(&self, uri: &str, client: &str) -> Value {

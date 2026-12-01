@@ -6,6 +6,9 @@
   import { observeAssistantConnection, type AssistantConnection } from './connection';
   import { operationLabel, receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
 
+  let { openProfile }: {
+    openProfile?: (profileId: string) => Promise<'opened' | 'cancelled' | 'unavailable'>;
+  } = $props();
   type Operation = { tool: string; operationId: string | null; state: string };
   type Answer = { text: string; operations: Operation[]; error?: string };
   type Turn = Answer & {
@@ -32,6 +35,7 @@
   let requestId = $state<string | null>(null);
   let lastRunId: string | null = null;
   let stopping = $state(false);
+  let openingProfile = $state(false);
   let resetting = $state(false);
   let streamingText = $state('');
   let toolProgress = $state<Operation[]>([]);
@@ -75,6 +79,21 @@
 
   function operationPhase(id: string, operation: Operation) {
     return receiptPhase(id, operation.operationId, approvalReceipts);
+  }
+
+  async function showProfile(profileId: string) {
+    if (!openProfile || openingProfile) return;
+    openingProfile = true;
+    const runGeneration = generation;
+    error = '';
+    try {
+      const result = await openProfile(profileId);
+      if (disposed || generation !== runGeneration) return;
+      if (result === 'opened') await setOpen(false);
+      else if (result === 'unavailable') error = 'This saved profile is no longer available.';
+    } finally {
+      openingProfile = false;
+    }
   }
 
   function visibleOperations(id: string, operations: Operation[]): Operation[] {
@@ -343,6 +362,19 @@
 
 <svelte:window onkeydown={keydown} />
 
+{#snippet receiptRow(id: string, operation: Operation)}
+  {@const phase = operationPhase(id, operation)}
+  {@const profileId = phase === 'completed' && approvalReceipts.find(receipt =>
+    receipt.requestId === id && receipt.operationId === operation.operationId)?.profileId}
+  <li data-operation-id={operation.operationId} data-phase={phase}>
+    <strong>{operation.tool}</strong><span>{operationLabel(phase, operation.state)}</span>
+    {#if operation.operationId}<code>{operation.operationId}</code>{/if}
+    {#if profileId && openProfile}
+      <button class="text-button" type="button" disabled={openingProfile} onclick={() => { void showProfile(profileId); }}><Icon name="folder" size={14} />Open profile</button>
+    {/if}
+  </li>
+{/snippet}
+
 {#if connection && connection.provider !== 'off'}
   <div class="assistant-dock">
     <button id="assistant-drawer-toggle" class="dock-toggle" bind:this={toggleButton} type="button" aria-expanded={open} aria-controls="assistant-drawer" onclick={() => { void setOpen(!open); }}>
@@ -374,7 +406,7 @@
             {#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}
           </div>
           {#if visibleOperations(turn.requestId, turn.operations).length}
-            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each visibleOperations(turn.requestId, turn.operations) as operation}<li data-operation-id={operation.operationId} data-phase={operationPhase(turn.requestId, operation)}><strong>{operation.tool}</strong><span>{operationLabel(operationPhase(turn.requestId, operation), operation.state)}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul></div>
+            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each visibleOperations(turn.requestId, turn.operations) as operation}{@render receiptRow(turn.requestId, operation)}{/each}</ul></div>
           {/if}
         </article>
       {/each}
@@ -383,7 +415,7 @@
         <section class="turn" aria-label="Assistant progress" aria-live="off">
           <div><h3>Assistant</h3><p id="assistant-streaming-text" class="answer">{streamingText}</p></div>
           <div id="assistant-tool-progress" class:receipts={visibleOperations(requestId, toolProgress).length > 0}>
-            {#if visibleOperations(requestId, toolProgress).length}<h3>Native actions</h3><ul>{#each visibleOperations(requestId, toolProgress) as operation}<li data-operation-id={operation.operationId} data-phase={operationPhase(requestId, operation)}><strong>{operation.tool}</strong><span>{operationLabel(operationPhase(requestId, operation), operation.state)}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul>{/if}
+            {#if visibleOperations(requestId, toolProgress).length}<h3>Native actions</h3><ul>{#each visibleOperations(requestId, toolProgress) as operation}{@render receiptRow(requestId, operation)}{/each}</ul>{/if}
           </div>
         </section>
       {/if}

@@ -36,6 +36,7 @@ enum State {
 struct Operation {
     signature: String,
     proposal_id: Option<String>,
+    profile_id: Option<uuid::Uuid>,
     state: State,
     lane: Lane,
 }
@@ -147,6 +148,7 @@ impl Ledger {
             self.recovered.entry(record.client.clone()).or_default().insert(record.operation.clone(), Operation {
                 signature: record.signature.clone(),
                 proposal_id: Some(record.proposal.clone()),
+                profile_id: None,
                 state: State::Terminal(state, result),
                 lane: Lane::Regular,
             });
@@ -209,6 +211,7 @@ impl Ledger {
             operation_id: operation,
             proposal_id: entry.proposal_id.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok()),
             phase: entry.phase(),
+            profile_id: entry.profile_id,
         })
     }
 
@@ -376,7 +379,7 @@ impl Ledger {
         }
     }
 
-    pub(super) fn finish(&mut self, client: &str, id: &str, result: &Value) {
+    pub(super) fn finish(&mut self, client: &str, id: &str, tool: &str, result: &Value) {
         if let Some((entry, retain_result)) = self.completion_entry(client, id) {
             if !matches!(entry.state, State::Pending) {
                 return;
@@ -387,6 +390,9 @@ impl Ledger {
                 Some("outcome_uncertain") => Uncertain,
                 _ => Failed,
             };
+            if state == Completed && assistant_client(client) {
+                entry.profile_id = assistant::saved_profile_id(tool, result);
+            }
             entry.state = State::Terminal(state, retained_result(result, id, retain_result));
         }
     }

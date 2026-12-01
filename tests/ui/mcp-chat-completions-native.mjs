@@ -364,7 +364,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal((await stopTurn(otherWriter, ownedArgs.operationId)).structuredContent.ok, false, 'Another MCP client must not stop an owned turn.');
     assert.equal((await startTurn(writer, ownedArgs)).structuredContent.data.requestId, ownedArgs.operationId);
     assert.equal(ownedRequests, 3, 'Replaying a running turn must not repeat inference.');
-    const completed = await verifyOwnedProgress({writer, turnStatus, request:ownedArgs.operationId, mutation, response:ownedResponse});
+    const completed = await verifyOwnedProgress({writer, turnStatus, request:ownedArgs.operationId, mutation, response:ownedResponse, profileName:ownedName});
     assert.ok(!JSON.stringify(completed).includes(fixtureKey));
     await startTurn(writer, ownedArgs);
     assert.equal(ownedRequests, 3, 'Replaying a completed turn must not repeat inference.');

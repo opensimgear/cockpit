@@ -6,7 +6,7 @@
     "mcp": "assistant_turn_start, assistant_turn_status, and assistant_turn_stop manage authenticated MCP-owned turns. MCP status returns lifecycle, ordered live text and tool progress, and the retained result. Clients continue from progress.nextSequence using afterSequence. A progress gap signals expired events and truncation signals a delivery budget limit.",
     "status": "supported",
     "input": "Selection revision, enabled saved connection revision, prompt, exact request UUID, and optional retained conversation identity",
-    "output": "Live response text, native tool progress with owned operation IDs once receipts are available, final response and native operation summaries",
+    "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Trusted desktop command or exact authenticated MCP owner, configured transport and destination, per-round tool advertisement, native receipts and approval policy",
     "lifecycle": "Each Ask starts a fresh native run. An MCP owner can read or stop its retained request and replace its own current run. Replay avoids repeat inference while the request is retained. Revocation fences the child at native admission.",

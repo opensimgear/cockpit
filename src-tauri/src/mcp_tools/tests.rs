@@ -317,7 +317,7 @@ fn pending_duplicates_and_full_ledger_fail_closed_without_eviction() {
         Admission::Reply(_)
     ));
     let result = json!({"ok":true,"data":{"document":{"id":"profile","revision":2,"graph":"x".repeat(MAX_OPERATION_REPLY)}}});
-    ledger.finish(CLIENT, &first, &result);
+    ledger.finish(CLIENT, &first, "profile_create", &result);
     let retained = ledger.status(CLIENT, &first);
     assert_eq!(
         retained["data"]["result"]["data"]["document"]["id"],
