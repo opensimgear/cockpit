@@ -87,7 +87,7 @@
   let mountedPanel: MountedEditor<CompiledDraft> | undefined;
   function trackPanel() {
     mountedPanel = new MountedEditor('panel', () => ({
-      draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy, history: [past, future],
+      draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy: busy || saving || !!drag, history: [past, future],
     }));
   }
   async function send(command: CompanionCommand, companion: Record<string, unknown> = {}, current?: () => boolean) {
@@ -126,6 +126,14 @@
       if (!active) return undefined;
       if (widgetEditor) return widgetDesigner?.inspectDraft(includeDraft);
       return draft ? mountedPanel?.inspect(includeDraft) : undefined;
+    }, ticket => {
+      if (!active) return undefined;
+      if (widgetEditor) return widgetDesigner?.editDraft(ticket);
+      return draft ? mountedPanel?.apply(ticket, {
+        validate: input => validateCompiledDraft(input, workspace.sources),
+        replace(next) { past=[...past.slice(-49),structuredClone(draft!)];future=[];draft=next;dirty=true;error='';invalidate(); },
+        undo, redo,
+      }) : undefined;
     });
     const visibility = () => { shown = !document.hidden; };
     visibility();

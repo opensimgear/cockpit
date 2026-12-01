@@ -53,6 +53,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.ok(tools.some(tool => tool.name === 'designer_compile_start'),'MCP exposes the shared designer compiler');
     assert.ok(tools.some(tool => tool.name === 'designer_try_begin'),'MCP exposes local designer Try');
     assert.ok(tools.some(tool => tool.name === 'designer_editor_attach'),'MCP exposes mounted designer inspection');
+    assert.ok(tools.some(tool => tool.name === 'designer_editor_edit'),'MCP exposes mounted designer editing');
     await assert.rejects(() => invoke('designer_compiler_take'),/not allowed|cannot operate/i);
     await assert.rejects(() => invoke('designer_try_take'),/not allowed|cannot operate/i);
     const target = {kind:'browser',motion:false,audio:false};
@@ -100,6 +101,11 @@ test('native MCP compiles browser widgets and panels into private immutable arti
       sessionId,...(expectedEditorRevision === undefined ? {} : {expectedEditorRevision}),
     });
     const draftOf = ({data}) => JSON.parse(Buffer.from(data.base64,'base64').toString('utf8'));
+    const editArgs = (state,edit) => ({
+      operationId:randomUUID(),sessionId:state.sessionId,expectedEditorRevision:state.editorRevision,edit,
+    });
+    const editDraft = (client,args) => call(client,'designer_editor_edit',args);
+    const editorValue = label => page.evaluate(`document.querySelector(${JSON.stringify('[aria-label="'+label+'"]')}).value`);
     const click = async selector => {
       await until(() => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`));
       await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -134,6 +140,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal((await readEditor(outsider,widgetEditor.sessionId)).ok,false);
     await changeTitle('Widget name','Unsaved MCP inspection fixture');
     assert.equal((await readEditor(writer,widgetEditor.sessionId,widgetStatus.editorRevision)).ok,false);
+    assert.equal((await editDraft(writer,editArgs(widgetEditor,{kind:'undo'}))).ok,false);
     const editedWidget = await readEditor(writer,widgetEditor.sessionId);
     assert.equal(draftOf(editedWidget).title,'Unsaved MCP inspection fixture');
     assert.equal(editedWidget.data.canUndo,true);
@@ -142,7 +149,33 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(draftOf(undoneWidget).title,'Toggle');
     assert.equal(undoneWidget.data.canRedo,true);
     await click('section.generic-designer [aria-label="Redo"]');
-    assert.equal(draftOf(await readEditor(writer,widgetEditor.sessionId)).title,'Unsaved MCP inspection fixture');
+    const beforeRemote = await readEditor(writer,widgetEditor.sessionId);
+    assert.equal(draftOf(beforeRemote).title,'Unsaved MCP inspection fixture');
+    await page.evaluate(`[...document.querySelectorAll('nav[aria-label="Designer workspaces"] button')].find(button=>button.textContent.trim()==='Preview').click()`);
+    await until(() => page.evaluate(`!!document.querySelector('.try-canvas .compiled-widget canvas')`));
+    const replacement = {...draftOf(beforeRemote),title:'Widget changed through MCP'};
+    const requestEdit = editArgs(beforeRemote.data,{kind:'replace',draft:replacement});
+    assert.equal((await editDraft(outsider,requestEdit)).ok,false);
+    await assert.rejects(() => editDraft(reader,requestEdit),/does not permit changes/i);
+    const changed = await editDraft(writer,requestEdit);
+    assert.equal(changed.ok,true,JSON.stringify(changed));
+    assert.ok(changed.data.editorRevision > beforeRemote.data.editorRevision);
+    assert.equal(await editorValue('Widget name'),replacement.title);
+    assert.deepEqual(draftOf(await readEditor(writer,widgetEditor.sessionId)),replacement);
+    assert.equal(await page.evaluate(`document.querySelector('.generic-designer .buildbar [role="status"]').textContent`),'Compile required');
+    assert.equal(await page.evaluate(`!!document.querySelector('.try-canvas .compiled-widget')`),false);
+    assert.deepEqual(await editDraft(writer,requestEdit),changed);
+    assert.equal((await editDraft(writer,editArgs(beforeRemote.data,{kind:'undo'}))).ok,false);
+    assert.equal((await editDraft(writer,editArgs(changed.data,{
+      kind:'replace',draft:{...replacement,id:'replacement-widget'},
+    }))).ok,false);
+    assert.equal(await editorValue('Widget name'),replacement.title);
+    const undoRemote = await editDraft(writer,editArgs(changed.data,{kind:'undo'}));
+    assert.equal(undoRemote.ok,true,JSON.stringify(undoRemote));
+    assert.equal(await editorValue('Widget name'),'Unsaved MCP inspection fixture');
+    const redoRemote = await editDraft(writer,editArgs(undoRemote.data,{kind:'redo'}));
+    assert.equal(redoRemote.ok,true,JSON.stringify(redoRemote));
+    assert.equal(await editorValue('Widget name'),replacement.title);
     assert.equal((await call(writer,'designer_editor_release',{
       operationId:randomUUID(),sessionId:widgetEditor.sessionId,
     })).data.released,true);
@@ -158,7 +191,31 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(panelStatus.dirty,true);
     const panelEditor = (await attachEditor(writer,panelStatus)).data;
     await changeTitle('Panel name','Unsaved panel inspection fixture');
-    assert.equal(draftOf(await readEditor(writer,panelEditor.sessionId)).title,'Unsaved panel inspection fixture');
+    const beforePanelEdit = await readEditor(writer,panelEditor.sessionId);
+    assert.equal(draftOf(beforePanelEdit).title,'Unsaved panel inspection fixture');
+    const panelReplacement = {...draftOf(beforePanelEdit),title:'Panel changed through MCP'};
+    const panelBytes = Buffer.from(JSON.stringify(panelReplacement));
+    const editorUpload = await call(writer,'designer_editor_upload_begin',{
+      operationId:randomUUID(),byteLength:panelBytes.length,expectedHash:'sha256:'+createHash('sha256').update(panelBytes).digest('hex'),
+    });
+    assert.equal(editorUpload.ok,true,JSON.stringify(editorUpload));
+    const panelUploadId = editorUpload.data.uploadId;
+    for (let offset=0;offset<panelBytes.length;offset+=64) {
+      const chunk = await call(writer,'designer_editor_upload_chunk',{
+        uploadId:panelUploadId,offset,base64:panelBytes.subarray(offset,offset+64).toString('base64'),
+      });
+      assert.equal(chunk.ok,true,JSON.stringify(chunk));
+    }
+    const changedPanel = await editDraft(writer,editArgs(beforePanelEdit.data,{kind:'replace',uploadId:panelUploadId}));
+    assert.equal(changedPanel.ok,true,JSON.stringify(changedPanel));
+    assert.equal(await editorValue('Panel name'),panelReplacement.title);
+    assert.deepEqual(draftOf(await readEditor(writer,panelEditor.sessionId)),panelReplacement);
+    const invalidPanel = await editDraft(writer,editArgs(changedPanel.data,{kind:'replace',draft:{...panelReplacement,pages:[]}}));
+    assert.equal(invalidPanel.ok,false);
+    assert.equal((await readEditor(writer,panelEditor.sessionId)).data.editorRevision,changedPanel.data.editorRevision);
+    const undonePanel = await editDraft(writer,editArgs(changedPanel.data,{kind:'undo'}));
+    assert.equal(undonePanel.ok,true,JSON.stringify(undonePanel));
+    assert.equal(await editorValue('Panel name'),'Unsaved panel inspection fixture');
     await back('.compiled-designer button.header-back');
     assert.equal((await readEditor(writer,panelEditor.sessionId)).ok,false);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
@@ -244,7 +301,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(cancelled.data.state,'cancelled');
     assert.equal(cancelled.data.result,undefined);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
-    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,
+    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,mountedEditsVerified:true,
       ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true,
       widgetTryVerified:true,panelPageSelectionVerified:true,rejectedStepRetainedState:true}));
   } finally {

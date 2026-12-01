@@ -1322,6 +1322,12 @@ impl GatewayManager {
         Ok(guard)
     }
 
+    pub(crate) fn take_designer_edit(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::edit::EditTask>, String> {
+        let Some(authorization) = self.designer_editor.edit_authorization(id) else { return Ok(None); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.designer_editor.take_edit(id))
+    }
+
     // Short, early mutations can use the registry without waiting for profile
     // admission. Drop this guard before acquiring profile or game admission.
     fn lock_mcp_registry<'a>(
@@ -1448,8 +1454,13 @@ impl GatewayManager {
             let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
                 return self.error("Designer editor tools require an authenticated MCP requester.", None);
             };
-            let result = self.designer_editor.request(command, &authorization.client, &request,
-                || self.mcp_authorization_guard(Some(authorization)));
+            let authorize = || self.mcp_authorization_guard(Some(authorization));
+            let result = match command {
+                "designer_editor_edit" => self.designer_editor.edit_request(&authorization.client, &request, authorization.clone(), authorize),
+                "designer_editor_upload_begin" | "designer_editor_upload_chunk" =>
+                    self.designer_editor.edit_upload(command, &authorization.client, &request, authorize),
+                _ => self.designer_editor.request(command, &authorization.client, &request, authorize),
+            };
             if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
                 return self.error(&error,None);
             }

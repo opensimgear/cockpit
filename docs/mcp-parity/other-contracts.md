@@ -15,16 +15,28 @@ bounded bytes and an atomic database commit. Reuse it for persisted authoring. T
 operations below cover the unsaved panel or widget in the mounted editor.
 
 The desktop exposes `designer_editor_status`, `designer_editor_attach`,
-`designer_editor_inspect` and `designer_editor_release`. Status reads the visible editor's ID,
+`designer_editor_inspect`, `designer_editor_edit` and `designer_editor_release`. Status reads the visible editor's ID,
 revision and edit flags. Attachment requires an exact ID and revision and a write credential.
 The owner's inspection reads JSON in 32 KiB base64-encoded chunks, with an exact revision for
 later offsets. The attachment expires after two minutes idle and is retired when its credential
 is revoked or the main window reloads. Release leaves the mounted draft as it was.
 
+Edit takes the session UUID, exact editor revision, operation UUID, and a replacement, undo, or
+redo action. A replacement keeps the current draft ID and passes the panel or widget editor's
+validator. Large replacements use `designer_editor_upload_begin` and
+`designer_editor_upload_chunk` to stage up to 8 MiB of UTF-8 JSON with a verified SHA-256 digest.
+Edit returns the resulting revision and history flags. The UI shows the result in its existing
+history, and the saved workspace changes only through Save. A rejected edit leaves the draft
+and edit history intact.
+
+The local Cockpit window claims each authorized edit once. Release cancels an unclaimed edit.
+If an admitted edit is still pending, release returns busy. Inspect the result and retry release
+with a new operation UUID. If delivery cannot be confirmed, inspect the draft before issuing
+another edit.
+
 | Proposed operation | Typed request | Readback and admission |
 | --- | --- | --- |
 | Open or inspect | Open takes an operation UUID, kind (panel or widget), source (blank or saved ID), expected workspace/library revisions and optional exact visible editor ID. Inspect takes the returned session UUID. | Return kind, session and editor revisions, saved base, dirty flag and bounded draft. Check caller ownership and existing dirty editor before attachment. Refuse replacement unless its exact draft is explicitly discarded. |
-| Edit, undo or redo | Session UUID, expected editor revision, operation UUID and a discriminated edit: replace with a validated widget source or panel draft, undo one step, or redo one step. Reuse workspace upload limits for large documents and assets. | Advance the editor revision and notify the attached view. Report dirty state plus undo/redo availability. A stale edit leaves both drafts intact. |
 | Discard | Session UUID, operation UUID and exact editor revision. | Retire the owned session. Dirty discard uses trusted review. Return the saved base revision. Neither library revision nor panel selection advances. |
 | Save | Session UUID, operation UUID, expected editor, workspace and library revisions. Panel Save additionally binds the compiler result hash, target and observed host selection token. | Delegate to existing workspace/widget storage and guarded publication. Return authoring commit, publication hash and selection outcome separately. Reconcile a committed authoring save before retrying host selection. |
 

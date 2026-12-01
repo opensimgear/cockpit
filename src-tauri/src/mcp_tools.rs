@@ -424,6 +424,9 @@ impl Tools {
             "designer_editor_attach" => forward(name, &["editorId","expectedEditorRevision"], Some("designerEditor")),
             "designer_editor_inspect" => forward(name, &["sessionId","expectedEditorRevision","offset"], Some("designerEditor")),
             "designer_editor_release" => forward(name, &["sessionId"], Some("designerEditor")),
+            "designer_editor_edit" => forward(name, &["sessionId","expectedEditorRevision","edit"], Some("designerEditor")),
+            "designer_editor_upload_begin" => forward(name, &["byteLength","expectedHash"], Some("designerEditor")),
+            "designer_editor_upload_chunk" => forward(name, &["uploadId","offset","base64"], Some("designerEditor")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"
             | "controller_vjoy_debug_export" | "controller_vjoy_debug_replay" =>

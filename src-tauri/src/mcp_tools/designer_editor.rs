@@ -3,6 +3,12 @@ use super::{definitions::tool, json, Value};
 pub(super) fn catalogue() -> Vec<Value> {
     let uuid = || json!({"type":"string","format":"uuid","minLength":36,"maxLength":36});
     let revision = || json!({"type":"integer","minimum":0,"maximum":9_007_199_254_740_991u64});
+    let bytes = |minimum| json!({"type":"integer","minimum":minimum,"maximum":8*1024*1024});
+    let edit = json!({"oneOf":[
+        {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["undo","redo"]}}},
+        {"type":"object","additionalProperties":false,"required":["kind","draft"],"properties":{"kind":{"const":"replace"},"draft":{"type":"object"}}},
+        {"type":"object","additionalProperties":false,"required":["kind","uploadId"],"properties":{"kind":{"const":"replace"},"uploadId":uuid()}}
+    ]});
     vec![
         tool("designer_editor_status", "Read the identity and revision of the visible panel or widget editor. Draft contents require an owned attachment.", vec![], &[]),
         tool("designer_editor_attach", "Attach to the exact visible designer and revision for private inspection. Attachment leaves the editor and saved workspace unchanged.",
@@ -11,5 +17,12 @@ pub(super) fn catalogue() -> Vec<Value> {
             vec![("sessionId",uuid()),("expectedEditorRevision",revision()),("offset",json!({"type":"integer","minimum":0,"maximum":8*1024*1024}))], &["sessionId"]),
         tool("designer_editor_release", "Release your designer attachment. The unsaved draft stays in the mounted editor.",
             vec![("sessionId",uuid())], &["sessionId"]),
+        tool("designer_editor_edit", "Replace, undo, or redo the exact revision of your attached unsaved widget or panel. Replacement preserves the draft identity and uses the mounted editor validators. Inspect the new revision to read the draft.",
+            vec![("sessionId",uuid()),("expectedEditorRevision",revision()),("edit",edit)], &["sessionId","expectedEditorRevision","edit"]),
+        tool("designer_editor_upload_begin", "Reserve a private upload of up to 8 MiB for a replacement designer draft JSON document.",
+            vec![("byteLength",bytes(1)),("expectedHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$","minLength":71,"maxLength":71}))], &["byteLength","expectedHash"]),
+        tool("designer_editor_upload_chunk", "Append at most 48 KiB of base64 to your designer draft upload. An exact repeated chunk returns the current offset.",
+            vec![("uploadId",uuid()),("offset",bytes(0)),("base64",json!({"type":"string","minLength":4,"maxLength":65536}))],
+            &["uploadId","offset","base64"]),
     ]
 }

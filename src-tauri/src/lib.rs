@@ -444,6 +444,8 @@ pub fn run() {
             designer_compiler::try_worker::designer_try_finish,
             designer_compiler::try_worker::designer_try_fail,
             designer_editor::designer_editor_snapshot,
+            designer_editor::edit::designer_editor_take_edit,
+            designer_editor::edit::designer_editor_edit_result,
             mcp::mcp_settings_get,
             mcp::mcp_settings_update,
             mcp::mcp_credential_create,

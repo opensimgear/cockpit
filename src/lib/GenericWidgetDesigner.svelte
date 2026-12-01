@@ -8,12 +8,12 @@
   import { lowerWidgetDesign, appearanceScene, patchAppearance, designLayers, setLayerProperty, emptyDesign, designValues as resolveDesignValues, removeDesignLayer, duplicateDesignLayer } from '../../packages/widget-compiler/src/index.ts';
   import CompiledArtifactInspector from './CompiledArtifactInspector.svelte';
   import CompiledWidget from '../../packages/companion-ui/src/CompiledWidget.svelte';
-  import { compileWidget } from '../../packages/widget-compiler/src/index.ts';
+  import { compileWidget, validateWidgetSource } from '../../packages/widget-compiler/src/index.ts';
   import type { WidgetSource, VisualNode, WidgetParameter, VisualValue, WidgetPort } from '../../packages/widget-compiler/src/types.ts';
   import { BROWSER_WIDGET_CAPABILITIES, type CompiledWidgetBundle } from '../../packages/widget-runtime/src/artifact.ts';
   import { createBehaviorState, evaluateExpression, type Expression, type Scalar, type BehaviorSignal, type BehaviorState, type BehaviorFeedback } from '../../packages/widget-runtime/src/behavior.ts';
   import { createSourceHistory, editSource, undoSource, redoSource, sourceIdentity, CompilationFence, moveLayer, resizeSelection, type ResizeHandle, type SelectionBounds, type LayerPlacement, type SourceHistory } from './generic-widget-editor.ts';
-  import { MountedEditor } from './designer-compiler/mounted-editor';
+  import { MountedEditor, type DesignerEditTicket } from './designer-compiler/mounted-editor';
   let { source, onsave, oncancel, active=true, saveConflict='' }: { active?:boolean; source: WidgetSource; onsave: (source: WidgetSource, bundle: CompiledWidgetBundle) => Promise<void>; oncancel: () => void; saveConflict?:string } = $props();
   let history = $state.raw(untrack(() => createSourceHistory(source)));
   const draft = $derived(history.present);
@@ -193,9 +193,16 @@
   export function canLeave(){return !saving&&(sourceIdentity(draft)===sourceIdentity(source)||window.confirm('Discard unsaved design changes?'));}
   const mountedEditor = new MountedEditor('widget', () => ({
     draft, dirty: sourceIdentity(draft) !== sourceIdentity(source),
-    canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving, history: [history],
+    canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving || !!drag, history: [history],
   }));
   export function inspectDraft(includeDraft: boolean) { return mountedEditor.inspect(includeDraft); }
+  export function editDraft(ticket: DesignerEditTicket) {
+    if (!active) return undefined;
+    return mountedEditor.apply(ticket, {
+      validate(input) { const result=validateWidgetSource(input);if(!result.ok)throw new Error(result.error);return result.value; },
+      replace(next) { history=editSource(history,next);invalidate();error=''; }, undo, redo,
+    });
+  }
   function cancel(){if(!canLeave())return;invalidate();oncancel();}
   function download(){if(!compiled||fence.get(compileIdentity())!==compiled)return;const url=URL.createObjectURL(new Blob([JSON.stringify(compiled)],{type:'application/json'})),anchor=document.createElement('a');anchor.href=url;anchor.download=`${draft.id}.compiled-widget.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function scalar(signal:BehaviorSignal,value:string):Scalar{return signal.type==='boolean'?value==='true':signal.type==='number'?Number(value):value;}

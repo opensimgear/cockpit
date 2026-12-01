@@ -83,6 +83,8 @@ fn main() {
             "designer_try_finish",
             "designer_try_fail",
             "designer_editor_snapshot",
+            "designer_editor_take_edit",
+            "designer_editor_edit_result",
             "mcp_settings_get",
             "mcp_settings_update",
             "mcp_credential_create",

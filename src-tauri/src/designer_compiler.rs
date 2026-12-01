@@ -8,7 +8,7 @@ use tauri::{Emitter, Manager, WebviewWindow};
 mod jobs;
 mod try_sessions;
 pub(crate) mod try_worker;
-mod uploads;
+pub(crate) mod uploads;
 use jobs::Jobs;
 use uploads::Uploads;
 

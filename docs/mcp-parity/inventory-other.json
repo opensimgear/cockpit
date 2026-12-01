@@ -353,14 +353,14 @@
   {
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
     "ui": "src/lib/CompiledCompanionDesigner.svelte openPanel/createPanel/change; src/lib/GenericWidgetDesigner.svelte source history",
-    "native": "src-tauri/src/companion/storage/workspace.rs owns saved data; src-tauri/src/designer_editor.rs binds private inspection to the current mounted UI draft",
-    "mcp": "designer_editor_status/attach/inspect/release inspect a mounted draft; designer_workspace_read/commit address persisted authoring data",
+    "native": "src-tauri/src/companion/storage/workspace.rs owns saved data. src-tauri/src/designer_editor.rs binds private editor access to the current mounted UI draft.",
+    "mcp": "designer_editor_status/attach/inspect/release and designer_editor_edit operate on a mounted draft. designer_editor_upload_begin/chunk stage larger replacements.",
     "status": "partial",
-    "input": "Exact visible editor ID and revision to attach; owner session UUID and read offset for inspection.",
-    "output": "Mounted draft JSON chunks with editor revision, dirty state and undo/redo availability; workspace reads return the committed snapshot.",
-    "effect": "Attach, inspect, and release a visible draft. MCP editor creation, editing, discard, and Save remain open.",
-    "guard": "Owner-only draft access, exact revision on attach and paged reads, local-main-window snapshot response, and native credential retirement.",
+    "input": "Exact visible editor ID and revision to attach. Owner session UUID and exact editor revision to replace, undo, or redo.",
+    "output": "Mounted draft JSON chunks and edit metadata with revision, dirty state and undo/redo availability.",
+    "effect": "Edits update the mounted draft and its UI history. MCP editor creation, discard, and Save remain open.",
+    "guard": "Owner-only access, exact editor revision, one-time native edit claim by the local main window, and shared draft validation.",
     "lifecycle": "New panel is local until saved; import persists source then opens dirty; panel Save commits workspace then separately synchronizes host publication/selection.",
-    "scenario": "tests/ui/mcp-designer-compiler-native.mjs exercises mounted widget and panel edits, undo/redo, owner isolation, and unchanged workspace; tests/ui/mcp-designer-observation.mjs covers committed changes."
+    "scenario": "tests/ui/mcp-designer-compiler-native.mjs exercises MCP and local edits, undo/redo, upload, rejected edits, owner isolation, and unchanged workspace."
   }
 ]

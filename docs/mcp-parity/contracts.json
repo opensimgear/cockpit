@@ -29,10 +29,17 @@
   },
   {
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
-    "tools": ["designer_editor_status", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release"],
+    "tools": ["designer_editor_status", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release", "designer_editor_edit", "designer_editor_upload_begin", "designer_editor_upload_chunk"],
     "actions": [
       {"path":"src-tauri/src/designer_editor.rs","kind":"native","anchor":"designer_editor_snapshot"},
-      {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_snapshot"}
+      {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_snapshot"},
+      {"path":"src-tauri/src/designer_editor/edit.rs","kind":"native","anchor":"designer_editor_take_edit"},
+      {"path":"src-tauri/src/designer_editor/edit.rs","kind":"native","anchor":"designer_editor_edit_result"},
+      {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_take_edit"},
+      {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_edit_result"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_edit"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_upload_begin"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_upload_chunk"}
     ],
     "tests": [
       {"path":"tests/ui/mcp-designer-compiler-native.mjs","anchor":"native MCP compiles browser widgets and panels into private immutable artifacts"}

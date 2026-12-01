@@ -320,7 +320,7 @@ fn activity_catalogue() -> Vec<Value> {
     ]
 }
 
-pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"designer_compile_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
+pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"designer_compile_upload_chunk"|"designer_editor_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
 
 pub fn is_mutation(name: &str) -> bool {
     if matches!(name,"controller_vjoy_debug_open"|"controller_vjoy_debug_close"|"controller_vjoy_debug_record_start"|"controller_vjoy_debug_record_stop") { return true; }
@@ -374,6 +374,8 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_try_end"
                 | "designer_editor_attach"
                 | "designer_editor_release"
+                | "designer_editor_edit"
+                | "designer_editor_upload_begin"
                 | "profile_duplicate"
                 | "profile_rename"
                 | "profile_reset"

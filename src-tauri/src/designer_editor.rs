@@ -1,3 +1,4 @@
+use crate::designer_compiler::uploads::Uploads;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -6,6 +7,8 @@ use std::sync::{mpsc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, WebviewWindow};
 use uuid::Uuid;
+
+pub(crate) mod edit;
 
 const EVENT: &str = "designer-editor-snapshot";
 const LEASE_IDLE: Duration = Duration::from_secs(120);
@@ -70,6 +73,7 @@ struct Lease {
 struct State {
     pending: HashMap<Uuid, mpsc::SyncSender<Option<Snapshot>>>,
     lease: Option<Lease>,
+    edit: Option<edit::PendingEdit>,
     page: u64,
     stopped: bool,
 }
@@ -128,6 +132,7 @@ impl State {
 pub(crate) struct EditorBridge {
     desktop: OnceLock<tauri::AppHandle>,
     state: Mutex<State>,
+    uploads: Uploads,
 }
 
 impl EditorBridge {
@@ -143,6 +148,7 @@ impl EditorBridge {
         if label == "main" {
             let mut state = self.lock();
             state.pending.clear();
+            state.edit = None;
             state.lease = None;
             state.page = state.page.wrapping_add(1);
         }
@@ -152,11 +158,22 @@ impl EditorBridge {
         let mut state = self.lock();
         state.stopped = true;
         state.pending.clear();
+        state.edit = None;
         state.lease = None;
+        drop(state);
+        self.uploads.clear();
     }
 
     pub(crate) fn retire_owner(&self, owner: &str) {
+        self.uploads.retire_owner(owner);
         let mut state = self.lock();
+        if state
+            .edit
+            .as_ref()
+            .is_some_and(|pending| pending.unclaimed_by(owner))
+        {
+            state.edit = None;
+        }
         if state
             .lease
             .as_ref()
@@ -211,6 +228,9 @@ impl EditorBridge {
                 | "designer_editor_attach"
                 | "designer_editor_inspect"
                 | "designer_editor_release"
+                | "designer_editor_edit"
+                | "designer_editor_upload_begin"
+                | "designer_editor_upload_chunk"
         )
     }
 
@@ -234,16 +254,7 @@ impl EditorBridge {
         authorize: impl FnOnce() -> Result<G, String>,
         sample: impl FnOnce(Option<Uuid>, bool) -> Result<(u64, Snapshot), String>,
     ) -> Result<Value, String> {
-        let id = |field: &str| {
-            request[field]
-                .as_str()
-                .and_then(|value| {
-                    Uuid::parse_str(value)
-                        .ok()
-                        .filter(|id| id.to_string() == value)
-                })
-                .ok_or_else(|| format!("Provide an exact canonical {field}."))
-        };
+        let id = |field: &str| canonical_id(request, field);
         let session = matches!(
             command,
             "designer_editor_inspect" | "designer_editor_release"
@@ -253,12 +264,23 @@ impl EditorBridge {
         if command == "designer_editor_release" {
             let _guard = authorize()?;
             let mut state = self.lock();
-            state.owned(
-                owner,
-                session.expect("release requires a session"),
-                Instant::now(),
-            )?;
+            let session = session.expect("release requires a session");
+            state.owned(owner, session, Instant::now())?;
+            if state
+                .edit
+                .as_ref()
+                .is_some_and(|pending| pending.claimed_for(session))
+            {
+                return Err("The designer is finishing an admitted edit. Inspect the result before releasing.".into());
+            }
             state.lease = None;
+            if state
+                .edit
+                .as_ref()
+                .is_some_and(|pending| pending.unclaimed_by(owner))
+            {
+                state.edit = None;
+            }
             return Ok(json!({"released":true}));
         }
         let (editor, previous_attachment) = if command == "designer_editor_attach" {
@@ -321,20 +343,36 @@ impl EditorBridge {
     }
 }
 
-#[tauri::command]
-pub(crate) async fn designer_editor_snapshot(
-    window: WebviewWindow,
-    request_id: Uuid,
-    snapshot: Option<Snapshot>,
-) -> Result<bool, String> {
+fn canonical_id(request: &Value, field: &str) -> Result<Uuid, String> {
+    request[field]
+        .as_str()
+        .and_then(|value| {
+            Uuid::parse_str(value)
+                .ok()
+                .filter(|id| id.to_string() == value)
+        })
+        .ok_or_else(|| format!("Provide an exact canonical {field}."))
+}
+
+fn require_main(window: &WebviewWindow) -> Result<(), String> {
     if window.label() != "main"
         || !crate::local_document(
             &window.url().map_err(|error| error.to_string())?,
             window.app_handle().config().build.dev_url.as_ref(),
         )
     {
-        return Err("Only the local Cockpit window can answer designer snapshot requests.".into());
+        return Err("Only the local Cockpit window can answer designer editor requests.".into());
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn designer_editor_snapshot(
+    window: WebviewWindow,
+    request_id: Uuid,
+    snapshot: Option<Snapshot>,
+) -> Result<bool, String> {
+    require_main(&window)?;
     Ok(window
         .state::<crate::NativeGateway>()
         .0

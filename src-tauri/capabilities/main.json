@@ -9,6 +9,8 @@
     "allow-persistence-status",
     "allow-persistence-workspace",
     "allow-designer-editor-snapshot",
+    "allow-designer-editor-take-edit",
+    "allow-designer-editor-edit-result",
     "allow-gateway-request",
     "allow-mcp-settings-get",
     "allow-mcp-settings-update",
