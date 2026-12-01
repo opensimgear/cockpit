@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-compiler-append"
+description = "Enables the designer_compiler_append command without any pre-configured scope."
+commands.allow = ["designer_compiler_append"]
+
+[[permission]]
+identifier = "deny-designer-compiler-append"
+description = "Denies the designer_compiler_append command without any pre-configured scope."
+commands.deny = ["designer_compiler_append"]

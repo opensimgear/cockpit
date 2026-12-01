@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-compiler-progress"
+description = "Enables the designer_compiler_progress command without any pre-configured scope."
+commands.allow = ["designer_compiler_progress"]
+
+[[permission]]
+identifier = "deny-designer-compiler-progress"
+description = "Denies the designer_compiler_progress command without any pre-configured scope."
+commands.deny = ["designer_compiler_progress"]

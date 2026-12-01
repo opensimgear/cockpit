@@ -25,13 +25,14 @@ The scenarios specify what to observe. See the [live verification record](verifi
   a library entry. The UI's Save can replace its own active run after committing the document. MCP
   prepared save persists the graph and assignments while the existing applied revision keeps running.
   Preserve both outcomes, including a successful save followed by a failed application.
-* A companion designer workspace read returns committed authoring data. Open editor changes, compiler
-  diagnostics and local Try interactions have additional state. Publication upload and assignment
-  already have native MCP tools. A workspace commit and later host selection have separate outcomes.
+* A companion designer workspace read returns committed authoring data. MCP compilation provides
+  private jobs, resource diagnostics, cancellation, and artifact reads for the Browser target.
+  Unsaved editor state and local Try remain separate. A workspace commit and later host selection
+  have separate outcomes.
 * Game launch, parts of inventory cleanup, gateway controller
   layout publication, standalone device actions and simulated gateway controls
-  need typed adapters. Driver inspection already exists. Installing a bundled driver or opening its
-  fixed configuration utility also needs an adapter and retains native elevation.
+  need typed adapters. Driver inspection, bundled setup, and fixed configuration utility launch
+  are exposed through MCP. Protected driver actions preserve the Windows elevation step.
 * The MCP administration panel manages external access today. Provider setup, authentication,
   conversation state and trusted approval for the embedded assistant are planned.
 

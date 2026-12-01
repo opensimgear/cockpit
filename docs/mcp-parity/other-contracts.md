@@ -28,9 +28,18 @@ workspace observation. A second client must be unable to read or discard the fir
 
 ## Compile and local Try
 
+The compiler tools are implemented for the desktop Browser target. Compile start and cancel
+require write scope for their caller-owned job state. They send no device commands and leave the
+saved workspace alone. Read status or artifacts using the same authenticated caller.
+Designer inputs above the normal MCP request body limit can use an upload of up to 8 MiB.
+Call `designer_compile_upload_begin({operationId,byteLength,expectedHash})` with a SHA-256 of
+the exact UTF-8 input JSON and `designer_compile_upload_chunk({uploadId,offset,base64})`
+with up to 48 KiB decoded per chunk and at most 1,024 chunks. Then pass `input:{kind:"uploaded",uploadId}` to compile
+start. An exact repeated chunk returns the retained offset. Try remains proposed.
+
 Common types: `Id` is 1–64 printable ASCII characters matching current designer IDs; `Hash` is `sha256:` plus 64 lowercase hex characters; `Revision` is a safe nonnegative integer; `Scalar` is boolean, finite number or UTF-8 string at most 120 characters. Compile admission reuses current source, draft, capability and asset validators. No filesystem paths, executable code strings, arbitrary worker URLs or device target IDs are accepted.
 
-| Proposed task | Strict input | Success data | Boundaries and negative outcomes |
+| Task | Strict input | Success data | Boundaries and negative outcomes |
 | --- | --- | --- | --- |
 | `designer_compile_start` | `{operationId, input: {kind:"widget", source:WidgetSource, parameters:Record<Id,Scalar>, width:int[1,8192], height:int[1,8192]} \| {kind:"panel", draft:CompiledDraft, sources:WidgetSource[0..256]}, target:{kind:"browser", motion:boolean, audio:boolean}}`; serialized authoring input <=8 MiB; panel retains 192 placements/16 pages | `{compileId:UUID,inputHash:Hash,targetHash:Hash,state:"queued"}` | Pure compile job owned by caller; no workspace save, publication, assignment or output authority. Exact typed union; reject unsupported target, invalid source/binding, stale referenced content, excessive resource estimate, exhausted capacity. ESP32 is not silently substituted. |
 | `designer_compile_status` | `{compileId:UUID}` | `{state:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", completed:int,total:int, diagnostics:Diagnostic[0..256], result?:{artifactId:UUID,artifactHash:Hash,byteLength:int,resources:ResourceSummary,fallbacks:Fallback[0..64]}}` | IDs scoped to requesting principal; unknown/expired/wrong owner rejects. Diagnostics carry source/node/property path, severity and bounded message; cap reply at 256 KiB and report truncation explicitly. |

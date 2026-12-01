@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "designer-compiler",
+  "description": "The hidden local worker compiles browser-target designer sources and returns bounded results.",
+  "windows": ["designer-compiler"],
+  "permissions": [
+    "allow-designer-compiler-take",
+    "allow-designer-compiler-progress",
+    "allow-designer-compiler-append",
+    "allow-designer-compiler-finish",
+    "allow-designer-compiler-fail",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

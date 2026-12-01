@@ -435,6 +435,7 @@ pub struct GatewayManager {
     sessions: Arc<Mutex<BTreeMap<String, Arc<dyn Adapter>>>>,
     inventory: Mutex<Vec<Value>>,
     system_inventory: Arc<crate::system_inventory::Runtime>,
+    pub(crate) designer_compiler: Arc<crate::designer_compiler::Compiler>,
     driver_installer: std::sync::OnceLock<driver_installer::DriverInstaller>,
     pub(crate) ui_preferences:crate::persistence::ui::Preferences,
     configuration_gate: Arc<Mutex<()>>,
@@ -795,6 +796,7 @@ impl GatewayManager {
             sessions,
             inventory: Mutex::new(Vec::new()),
             system_inventory,
+            designer_compiler: Arc::default(),
             driver_installer: std::sync::OnceLock::new(),
             ui_preferences,
             configuration_gate,
@@ -1278,9 +1280,11 @@ impl GatewayManager {
                 }
             }
             self.companion_host.retire_pairing_intent(Some(client));
+            self.designer_compiler.retire_owner(client);
             crate::xplane::permissions::cancel_approval_client(client);
             for (child, _) in children {
                 self.controllers.release_hid_client(&child);
+                self.designer_compiler.retire_owner(&child);
                 self.companion_host.retire_pairing_intent(Some(&child));
                 crate::xplane::permissions::cancel_approval_client(&child);
             }
@@ -1436,6 +1440,19 @@ impl GatewayManager {
         }
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if crate::designer_compiler::Compiler::handles(command) {
+            let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
+                return self.error("Designer compiler jobs require an authenticated MCP requester.", None);
+            };
+            let _guard = match self.mcp_authorization_guard(Some(authorization)) {
+                Ok(guard) => guard,
+                Err(error) => return self.error(&error,None),
+            };
+            return match self.designer_compiler.request(command, &authorization.client, &request) {
+                Ok(data) => json!({"ok":true,"state":{"designerCompiler":data}}),
+                Err(error) => self.error(&error,None),
+            };
+        }
         if command == "optional_driver_utility_launch" {
             return self.error("Driver configuration utility launch requires explicit native approval.", None);
         }
@@ -2492,6 +2509,7 @@ impl GatewayManager {
             let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
             self.closed.store(true, Ordering::Release);
         }
+        self.designer_compiler.shutdown();
         let clients = self.mcp_clients.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect::<Vec<_>>();
         for client in clients {
             crate::xplane::permissions::cancel_approval_client(&client);

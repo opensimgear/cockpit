@@ -78,7 +78,7 @@ fn fields(
     base.extend(extra);
     base
 }
-fn tool(name: &str, description: &str, properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
+pub(super) fn tool(name: &str, description: &str, properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
     let mutation = is_mutation(name);
     let mut props = properties
         .into_iter()
@@ -299,6 +299,7 @@ pub fn catalogue() -> Vec<Value> {
     tools.extend(activity_catalogue());
     tools.extend(hid_catalogue::catalogue());
     tools.extend(vjoy_debug_catalogue::catalogue());
+    tools.extend(super::designer_compiler::catalogue());
     tools.extend(super::hid_query::catalogue());
     for tool in &mut tools {
         let policy = tool["name"].as_str().and_then(super::effects::policy);
@@ -317,7 +318,7 @@ fn activity_catalogue() -> Vec<Value> {
     ]
 }
 
-pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
+pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"designer_compile_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
 
 pub fn is_mutation(name: &str) -> bool {
     if matches!(name,"controller_vjoy_debug_open"|"controller_vjoy_debug_close"|"controller_vjoy_debug_record_start"|"controller_vjoy_debug_record_stop") { return true; }
@@ -363,6 +364,9 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_workspace_chunk"
                 | "designer_workspace_commit"
                 | "designer_workspace_abort"
+                | "designer_compile_upload_begin"
+                | "designer_compile_start"
+                | "designer_compile_cancel"
                 | "profile_duplicate"
                 | "profile_rename"
                 | "profile_reset"

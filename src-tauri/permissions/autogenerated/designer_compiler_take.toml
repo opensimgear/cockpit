@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-compiler-take"
+description = "Enables the designer_compiler_take command without any pre-configured scope."
+commands.allow = ["designer_compiler_take"]
+
+[[permission]]
+identifier = "deny-designer-compiler-take"
+description = "Denies the designer_compiler_take command without any pre-configured scope."
+commands.deny = ["designer_compiler_take"]

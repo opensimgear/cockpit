@@ -175,6 +175,7 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
                 "assistant_turn_stop"=>&["requestId"],
                 "assistant_conversation_clear"=>&["conversationId","selectionRevision","expectedRevision"],
                 "controller_hid_replay_upload_chunk"=>&["uploadId","offset","chunk"],
+                "designer_compile_upload_chunk"=>&["uploadId","offset","base64"],
                 name=>panic!("Undocumented non-ledger mutation: {name}"),
             };
             for required in required {assert!(tool["inputSchema"]["required"].as_array().unwrap().contains(&json!(required)));}

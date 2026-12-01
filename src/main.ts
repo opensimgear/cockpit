@@ -7,8 +7,14 @@ import { bootstrapUiPreferences } from './lib/persistence/native-ui-preferences'
 
 const target = document.getElementById('app')!;
 async function start() {
+  const query = new URLSearchParams(window.location.search);
+  if (query.has('designer-compiler-worker')) {
+    const { runDesignerCompilerWorker } = await import('./lib/designer-compiler/worker');
+    await runDesignerCompilerWorker();
+    return;
+  }
   await bootstrapUiPreferences();
   installNumericInputWheel(target);
-  mount(new URLSearchParams(window.location.search).has('profile-activation-window') ? ProfileActivationWindow : App, { target });
+  mount(query.has('profile-activation-window') ? ProfileActivationWindow : App, { target });
 }
 void start();

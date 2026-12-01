@@ -107,14 +107,14 @@
     "workflow": "Widget/panel compilation, resource diagnostics and local Try simulation",
     "ui": "src/lib/GenericWidgetDesigner.svelte compile/simulation; CompiledCompanionDesigner.svelte compile/Try",
     "native": "packages/widget-compiler/src/index.ts compileWidget; src/lib/compiled-companion-library.ts compilePanelDraft; frontend TypeScript execution",
-    "mcp": "No compiler, simulation or compilation-cancel MCP tool; workspace/save/publication tools only accept data",
+    "mcp": "designer_compile_start/status/cancel, designer_compiled_read, and designer_compile_upload_begin/chunk use the same Browser compiler in a local desktop worker. Try simulation remains open.",
     "status": "partial",
     "input": "Widget source, panel draft, motion/audio target toggles, simulated input/feedback",
     "output": "Compiled artifact/resource/fallback diagnostics and local requested outputs",
     "effect": "Frontend compiles and previews; Try inputs stay in simulator",
     "guard": "Compilation fence invalidates on edits; UI save/export requires fresh compiled artifact; no device output from Try Generic designer is Browser target; ESP32 compiled rendering is outside current feature, separate from existing firmware tools.",
-    "lifecycle": "AbortController and epoch invalidation on cancel/edit/hide; compilation progress is UI-owned",
-    "scenario": "MCP can author source, but cannot request same compile/Try diagnostics without separately running shared compiler outside MCP. Behavioral source: tests/ui/generic-widget-designer-native.mjs (not executed by this audit)."
+    "lifecycle": "MCP jobs, uploads, progress and artifact chunks are private to each authenticated caller. Cancel or credential retirement fences publication of a result. UI compilation retains its local edit/cancel fence.",
+    "scenario": "tests/ui/mcp-designer-compiler-native.mjs compares widget and panel artifacts with the shared compiler and checks upload replay, owner scope, immutable hashes and unchanged workspace. Local Try still requires its own parity scenario."
   },
   {
     "workflow": "Embedded image/audio assets",

@@ -41,7 +41,7 @@ export function nativeMainTarget(pages) {
     try {
       const url=new URL(value.url);
       const local=(['127.0.0.1','localhost'].includes(url.hostname)&&url.port==='1420')||url.hostname==='tauri.localhost';
-      return local&&['/','/index.html'].includes(url.pathname)&&!url.searchParams.has('profile-activation-window');
+      return local&&['/','/index.html'].includes(url.pathname)&&!url.searchParams.has('profile-activation-window')&&!url.searchParams.has('designer-compiler-worker');
     } catch { return false; }
   });
 }

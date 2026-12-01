@@ -80,6 +80,8 @@ mod profile_reset;
 #[path = "mcp_tools/driver_utility.rs"]
 mod driver_utility;
 mod driver_installer;
+mod designer_compiler;
+pub(crate) use designer_compiler::validate_input as validate_designer_compile_input;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
 mod cleanup_checkpoint;
 #[path = "mcp_tools/device_cleanup_batch.rs"]
@@ -408,6 +410,11 @@ impl Tools {
             self.native(command, selected(keys), client, section)
         };
         match name {
+            "designer_compile_upload_begin" => forward(name, &["byteLength","expectedHash"], Some("designerCompiler")),
+            "designer_compile_upload_chunk" => forward(name, &["uploadId","offset","base64"], Some("designerCompiler")),
+            "designer_compile_start" => forward(name, &["input","target"], Some("designerCompiler")),
+            "designer_compile_status" | "designer_compile_cancel" => forward(name, &["compileId"], Some("designerCompiler")),
+            "designer_compiled_read" => forward(name, &["artifactId","expectedHash","offset"], Some("designerCompiler")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"
             | "controller_vjoy_debug_export" | "controller_vjoy_debug_replay" =>
@@ -1110,6 +1117,7 @@ pub(crate) fn is_urgent(name: &str) -> bool {
             | "companion_usb_flash_cancel"
             | "companion_pair_cancel"
             | "game_process_monitor_cancel"
+            | "designer_compile_cancel"
     )
 }
 fn native_error(message: &str) -> Value {
