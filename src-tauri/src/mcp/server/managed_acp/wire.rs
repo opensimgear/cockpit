@@ -4,6 +4,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_INTERVENING_MESSAGES: usize = 8;
+const MAX_PROMPT_FRAMES: usize = 512;
+const MAX_PROMPT_BYTES: usize = 16 * 1024;
+const MAX_ANSWER_BYTES: usize = 32 * 1024;
 const MAX_SESSION_ID_BYTES: usize = 256;
 const MAX_AGENT_NAME_BYTES: usize = 128;
 const INVALID: &str = "The installed agent returned an invalid ACP handshake.";
@@ -12,11 +15,18 @@ pub(super) async fn check<R, W>(
     mut read: R,
     mut write: W,
     cwd: &Path,
+    prompt: Option<&str>,
+    mut on_text: impl FnMut(&str),
 ) -> Result<super::Probe, String>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    if prompt.is_some_and(|prompt| prompt.trim().is_empty() || prompt.len() > MAX_PROMPT_BYTES) {
+        return Err("The prompt is empty or exceeds the ACP message limit.".into());
+    }
+
+    let mut ignored_answer = String::new();
     send(
         &mut write,
         json!({
@@ -35,7 +45,15 @@ where
         }),
     )
     .await?;
-    let initialized = response(&mut read, &mut write, 1).await?;
+    let initialized = response(
+        &mut read,
+        &mut write,
+        1,
+        None,
+        &mut ignored_answer,
+        &mut on_text,
+    )
+    .await?;
     let version = initialized["protocolVersion"].as_u64().ok_or(INVALID)?;
     if version != 1 {
         return Err("The installed agent does not support ACP version 1.".into());
@@ -51,7 +69,15 @@ where
         }),
     )
     .await?;
-    let session = response(&mut read, &mut write, 2).await?;
+    let session = response(
+        &mut read,
+        &mut write,
+        2,
+        None,
+        &mut ignored_answer,
+        &mut on_text,
+    )
+    .await?;
     let session_id = session["sessionId"].as_str().ok_or(INVALID)?;
     if session_id.is_empty()
         || session_id.len() > MAX_SESSION_ID_BYTES
@@ -68,14 +94,57 @@ where
             && !name.chars().any(char::is_control))
         .then(|| name.to_owned())
     });
+    let answer = if let Some(prompt) = prompt {
+        send(
+            &mut write,
+            json!({
+                "jsonrpc":"2.0",
+                "id":3,
+                "method":"session/prompt",
+                "params":{
+                    "sessionId":session_id,
+                    "prompt":[{"type":"text","text":prompt}]
+                }
+            }),
+        )
+        .await?;
+        let mut text = String::new();
+        let result = response(
+            &mut read,
+            &mut write,
+            3,
+            Some(session_id),
+            &mut text,
+            &mut on_text,
+        )
+        .await?;
+        let stop_reason = result["stopReason"].as_str().ok_or(INVALID)?;
+        if !matches!(
+            stop_reason,
+            "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled"
+        ) {
+            return Err(INVALID.into());
+        }
+        Some(super::PromptAnswer {
+            text,
+            stop_reason: stop_reason.to_owned(),
+        })
+    } else {
+        None
+    };
+
     Ok(super::Probe {
         protocol_version: 1,
         agent_name,
+        answer,
     })
 }
 
 async fn send<W: AsyncWrite + Unpin>(write: &mut W, message: Value) -> Result<(), String> {
     let mut bytes = serde_json::to_vec(&message).map_err(|_| INVALID.to_owned())?;
+    if bytes.len() >= MAX_FRAME_BYTES {
+        return Err("The ACP message exceeds the configured size limit.".into());
+    }
     bytes.push(b'\n');
     write
         .write_all(&bytes)
@@ -87,12 +156,24 @@ async fn send<W: AsyncWrite + Unpin>(write: &mut W, message: Value) -> Result<()
         .map_err(|_| "The installed agent stopped during ACP initialization.".into())
 }
 
-async fn response<R, W>(read: &mut R, write: &mut W, expected: u64) -> Result<Value, String>
+async fn response<R, W>(
+    read: &mut R,
+    write: &mut W,
+    expected: u64,
+    update_session: Option<&str>,
+    answer: &mut String,
+    on_text: &mut impl FnMut(&str),
+) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    for _ in 0..=MAX_INTERVENING_MESSAGES {
+    let max_messages = if update_session.is_some() {
+        MAX_PROMPT_FRAMES
+    } else {
+        MAX_INTERVENING_MESSAGES
+    };
+    for _ in 0..=max_messages {
         let mut line = Vec::new();
         let count = (&mut *read)
             .take((MAX_FRAME_BYTES + 1) as u64)
@@ -124,7 +205,25 @@ where
                     json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported ACP method."}}),
                 )
                 .await?;
-            } else if method.is_empty() || method.len() > MAX_AGENT_NAME_BYTES {
+                continue;
+            }
+            if method == "session/update"
+                && update_session.is_some_and(|session_id| {
+                    message["params"]["sessionId"].as_str() == Some(session_id)
+                        && message["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+                        && message["params"]["update"]["content"]["type"] == "text"
+                })
+            {
+                if let Some(text) = message["params"]["update"]["content"]["text"].as_str() {
+                    if answer.len().saturating_add(text.len()) > MAX_ANSWER_BYTES {
+                        return Err("The installed agent exceeded the ACP answer limit.".into());
+                    }
+                    answer.push_str(text);
+                    on_text(text);
+                }
+                continue;
+            }
+            if method.is_empty() || method.len() > MAX_AGENT_NAME_BYTES {
                 return Err(INVALID.into());
             }
             continue;
@@ -134,9 +233,11 @@ where
             return Err(INVALID.into());
         }
         if message.get("error").is_some() {
-            return Err(
-                "The installed agent rejected ACP initialization or session creation.".into(),
-            );
+            return Err(if expected == 3 {
+                "The installed agent rejected the ACP prompt.".into()
+            } else {
+                "The installed agent rejected ACP initialization or session creation.".into()
+            });
         }
         return message
             .get("result")
@@ -144,7 +245,7 @@ where
             .cloned()
             .ok_or_else(|| INVALID.into());
     }
-    Err("The installed agent sent too many messages during ACP initialization.".into())
+    Err("The installed agent sent too many messages during ACP communication.".into())
 }
 
 #[cfg(test)]

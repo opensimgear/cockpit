@@ -66,6 +66,8 @@ async fn initializes_and_creates_a_session_over_newline_delimited_json_rpc() {
         BufReader::new(client_read),
         client_write,
         Path::new("C:/cockpit"),
+        None,
+        |_| {},
     )
     .await
     .unwrap();
@@ -100,6 +102,8 @@ async fn refuses_a_different_protocol_version_and_sanitizes_agent_errors() {
             BufReader::new(client_read),
             client_write,
             Path::new("C:/cockpit"),
+            None,
+            |_| {},
         )
         .await
         .unwrap_err();
@@ -136,6 +140,8 @@ async fn rejects_mismatched_response_ids_and_invalid_session_ids() {
             BufReader::new(client_read),
             client_write,
             Path::new("C:/cockpit"),
+            None,
+            |_| {},
         )
         .await;
         if invalid_session {
@@ -161,9 +167,131 @@ async fn rejects_oversized_frames() {
         BufReader::new(client_read),
         client_write,
         Path::new("C:/cockpit"),
+        None,
+        |_| {},
     )
     .await
     .unwrap_err();
     assert_eq!(error, "The installed agent exceeded the ACP message limit.");
     worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn streams_only_text_chunks_for_the_created_session_and_returns_stop_reason() {
+    let (client, agent) = tokio::io::duplex(8192);
+    let (client_read, client_write) = split(client);
+    let (agent_read, mut agent_write) = split(agent);
+    let mut agent_read = BufReader::new(agent_read);
+    let worker = tokio::spawn(async move {
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}),
+        )
+        .await;
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"chosen-session"}}),
+        )
+        .await;
+        let prompt = receive(&mut agent_read).await;
+        assert_eq!(prompt["id"], 3);
+        assert_eq!(prompt["method"], "session/prompt");
+        assert_eq!(prompt["params"]["sessionId"], "chosen-session");
+        assert_eq!(
+            prompt["params"]["prompt"],
+            json!([{"type":"text","text":"Summarize this fixture."}])
+        );
+
+        for (session_id, kind, text) in [
+            ("other-session", "agent_message_chunk", "ignored"),
+            ("chosen-session", "agent_thought_chunk", "private"),
+            ("chosen-session", "agent_message_chunk", "Fixture "),
+            ("chosen-session", "agent_message_chunk", "answer."),
+        ] {
+            respond(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","method":"session/update","params":{
+                    "sessionId":session_id,"update":{"sessionUpdate":kind,
+                    "content":{"type":"text","text":text}}
+                }}),
+            )
+            .await;
+        }
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}),
+        )
+        .await;
+    });
+
+    let mut chunks = Vec::new();
+    let result = check(
+        BufReader::new(client_read),
+        client_write,
+        Path::new("C:/cockpit"),
+        Some("Summarize this fixture."),
+        |chunk| chunks.push(chunk.to_owned()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(chunks, ["Fixture ", "answer."]);
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["answer"],
+        json!({"text":"Fixture answer.","stopReason":"end_turn"})
+    );
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn rejects_unknown_stop_reasons_and_oversized_prompts() {
+    let (client, agent) = tokio::io::duplex(8192);
+    let (client_read, client_write) = split(client);
+    let (agent_read, mut agent_write) = split(agent);
+    let mut agent_read = BufReader::new(agent_read);
+    let worker = tokio::spawn(async move {
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}),
+        )
+        .await;
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"session"}}),
+        )
+        .await;
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"unexpected"}}),
+        )
+        .await;
+    });
+    let error = check(
+        BufReader::new(client_read),
+        client_write,
+        Path::new("C:/cockpit"),
+        Some("prompt"),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, INVALID);
+    worker.await.unwrap();
+
+    let (client, _agent) = tokio::io::duplex(8192);
+    let (client_read, client_write) = split(client);
+    let error = check(
+        BufReader::new(client_read),
+        client_write,
+        Path::new("C:/cockpit"),
+        Some(&"x".repeat(MAX_PROMPT_BYTES + 1)),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, "The prompt is empty or exceeds the ACP message limit.");
 }
