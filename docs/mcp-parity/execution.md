@@ -413,10 +413,12 @@ S256 verifier for each attempt, and checks the callback's host, path, state,
 and optional client ID before consuming the code. Completion, cancellation,
 and expiry close the listener. The native identity verifier uses RS256 and
 checks the signing key, issuer, client audience, expiry, nonce, and selected
-account subject. A synthetic signed token exercises that verifier through the
-development callback, without contacting OpenAI. Client approval, live key
-retrieval, token exchange and scope checks, protected account storage, and
-signed-in inference remain open under #174.
+account subject. Native code exchange submits the original redirect and PKCE
+verifier and checks the grant scopes from the token endpoint. The OpenAI token
+and key URLs are fixed. Both requests are bounded and cancel together. The
+development callback exercises the exchange with a local synthetic issuer and
+never contacts the OpenAI endpoints. Client approval, live qualification,
+protected account storage, and signed-in inference remain open under #174.
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come

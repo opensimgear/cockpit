@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 const CALLBACK_PATH: &str = "/auth/callback";
 const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
-const RESOURCE: &str = "https://api.openai.com/v1";
+pub(super) const RESOURCE: &str = "https://api.openai.com/v1";
 const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const MAX_QUERY: usize = 4096;
@@ -47,6 +47,7 @@ pub(super) struct Attempt {
 }
 
 pub(super) struct Completed {
+    pub(super) client_id: String,
     pub(super) callback_uri: Url,
     pub(super) verifier: Zeroizing<String>,
     pub(super) nonce: String,
@@ -142,6 +143,7 @@ impl Attempt {
             let _ = server.await;
         }
         Ok(Completed {
+            client_id: self.callback.client_id.clone(),
             outcome: result?,
             callback_uri: self.callback_uri,
             verifier: self.verifier,

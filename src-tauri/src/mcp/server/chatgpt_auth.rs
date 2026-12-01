@@ -1,4 +1,6 @@
 //! Native OAuth callback plumbing. The development fixture never contacts OpenAI.
+#[path = "chatgpt_auth/exchange.rs"]
+mod exchange;
 #[path = "chatgpt_auth/host_id.rs"]
 mod host_id;
 #[path = "chatgpt_auth/loopback.rs"]
@@ -6,17 +8,13 @@ mod loopback;
 #[path = "chatgpt_auth/oidc.rs"]
 mod oidc;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use loopback::{Attempt, Outcome};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::{sync::Mutex, time::Duration};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const FIXTURE_CLIENT: &str = "oaiapp_cockpit_dev_fixture";
-const FIXTURE_CODE: &str = "cockpit-synthetic-authorization-code";
-const FIXTURE_WRONG_NONCE_CODE: &str = "cockpit-synthetic-wrong-nonce";
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(6);
 static ACTIVE_FIXTURE: Mutex<Option<FixtureAttempt>> = Mutex::new(None);
 
@@ -88,7 +86,8 @@ pub async fn mcp_chatgpt_callback_fixture(
         FixtureLease(request_id)
     };
     let host = host_id::load().await?;
-    let attempt = Attempt::bind(FIXTURE_CLIENT, host, FIXTURE_TIMEOUT, cancellation).await?;
+    let attempt =
+        Attempt::bind(FIXTURE_CLIENT, host, FIXTURE_TIMEOUT, cancellation.clone()).await?;
     let authorization_uri = attempt.authorize_uri.clone();
     let channel = on_ready.channel_on(window.as_ref().clone());
     channel
@@ -98,31 +97,18 @@ pub async fn mcp_chatgpt_callback_fixture(
         })
         .map_err(|_| "The ChatGPT callback fixture window closed.")?;
     let completed = attempt.wait().await?;
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(completed.verifier.as_bytes()));
-    let pairs: std::collections::BTreeMap<_, _> = authorization_uri.query_pairs().collect();
-    if pairs.get("code_challenge").map(|value| value.as_ref()) != Some(challenge.as_str())
-        || pairs.get("nonce").map(|value| value.as_ref()) != Some(completed.nonce.as_str())
-        || pairs.get("redirect_uri").map(|value| value.as_ref())
-            != Some(completed.callback_uri.as_str())
-    {
-        return Err(
-            "The ChatGPT callback fixture did not retain the original authorization proof.".into(),
-        );
-    }
     let state = match completed.outcome {
-        Outcome::Granted(code)
-            if matches!(code.as_str(), FIXTURE_CODE | FIXTURE_WRONG_NONCE_CODE) =>
-        {
-            #[cfg(debug_assertions)]
-            oidc::fixture::verify(
-                &completed.nonce,
-                FIXTURE_CLIENT,
-                code.as_str() == FIXTURE_WRONG_NONCE_CODE,
-            )?;
-            "identity-verified"
-        }
+        #[cfg(debug_assertions)]
         Outcome::Granted(_) => {
-            return Err("The ChatGPT callback fixture received a different synthetic code.".into())
+            match exchange::fixture::verify(completed, &authorization_uri, &cancellation).await {
+                Ok(()) => "exchange-verified",
+                Err(error) if error == exchange::CANCELLED => "cancelled",
+                Err(error) => return Err(error),
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        Outcome::Granted(_) => {
+            return Err("The ChatGPT exchange fixture is only available in development.".into())
         }
         Outcome::Denied => "denied",
         Outcome::ProviderError => "provider-error",

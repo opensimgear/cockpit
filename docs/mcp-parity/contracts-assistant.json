@@ -23,7 +23,8 @@
       {"path":"tests/ui/mcp-chatgpt-callback-native.mjs","anchor":"dev Cockpit accepts only the matching ChatGPT loopback attempt"},
       {"path":"src-tauri/src/mcp/server/chatgpt_auth/loopback_tests.rs","anchor":"attempts_expire_cancel_and_reject_malformed_callbacks"},
       {"path":"src-tauri/src/mcp/server/chatgpt_auth/host_id.rs","anchor":"concurrent_first_reads_converge_on_one_persisted_host"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/oidc_tests.rs","anchor":"rejects_signed_tokens_for_a_different_attempt_or_account_context"}
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth/oidc_tests.rs","anchor":"rejects_signed_tokens_for_a_different_attempt_or_account_context"},
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth/exchange_tests.rs","anchor":"valid_credentials_require_a_verified_identity_and_token_response_scopes"}
     ],
     "actions": [
       {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture"},
