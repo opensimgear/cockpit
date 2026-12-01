@@ -1,10 +1,22 @@
-//! Read-only inspection of the same running server shown in desktop settings.
+//! Native integration settings shared by Cockpit and MCP.
 use super::*;
 impl Tools {
     pub(super) fn desktop_autostart_status(&self) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| failure("unavailable", "The running desktop is unavailable.", false))?;
         Ok(server.desktop_autostart_status())
+    }
+
+    pub(super) fn desktop_autostart_set<Guard>(
+        &self, args: &Value, authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("registration_unavailable", "The running desktop is unavailable.", false))?;
+        let enabled = args["enabled"].as_bool()
+            .ok_or_else(|| failure("invalid_arguments", "Choose an enabled state.", false))?;
+        let expected = text(args, "expectedRegistrationHash")?;
+        server.desktop_autostart_set(enabled, expected, authorize)
+            .map_err(|error| failure(error.code(), error.message(), false))
     }
 
     pub(super) fn assistant_provider_selection<Guard>(
@@ -85,6 +97,26 @@ impl Tools {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autostart_write_requires_a_valid_fingerprint_and_a_running_desktop() {
+        let manager = Arc::new(GatewayManager::mcp_test_manager());
+        let server = crate::mcp::Server::open(manager.clone(), None);
+        let tools = Tools::new(manager);
+        tools.bind_integration(Arc::downgrade(&server));
+        let invalid = json!({"operationId":uuid::Uuid::new_v4(),"enabled":false,"expectedRegistrationHash":"sha256:stale"});
+        let reply = tools.call_with_authority("desktop_autostart_set", invalid, "writer", || Ok(()));
+        assert_eq!(reply["error"]["code"], "invalid_arguments", "{reply}");
+        let valid = json!({"operationId":uuid::Uuid::new_v4(),"enabled":false,"expectedRegistrationHash":format!("sha256:{}", "a".repeat(64))});
+        let reply = tools.call_with_authority("desktop_autostart_set", valid, "writer", || Ok(()));
+        assert_eq!(reply["error"]["code"], if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+            "registration_unavailable"
+        } else {
+            "unsupported_platform"
+        }, "{reply}");
+        server.shutdown();
+    }
+
     #[test]
     fn autostart_read_without_a_desktop_reports_unavailable() {
         let manager = Arc::new(GatewayManager::mcp_test_manager());

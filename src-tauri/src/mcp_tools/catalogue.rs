@@ -162,6 +162,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("companions_list","List retained companion resources with exact identities and connection state from the native inventory.",page(),&[]),
         tool("mcp_settings_get","Read this running Cockpit MCP server's public configuration, credential metadata and exact settingsRevision. Bearer tokens and hashes are excluded.",vec![],&[]),
         tool("desktop_autostart_get","Read Cockpit's OS sign-in registration and its opaque fingerprint.",vec![],&[]),
+        tool("desktop_autostart_set","Change whether Cockpit starts at OS sign-in. Use the exact fingerprint from desktop_autostart_get. Success requires verified native registration.",vec![("enabled",json!({"type":"boolean"})),("expectedRegistrationHash",json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"}))],&["enabled","expectedRegistrationHash"]),
         tool("assistant_ollama_models","List model names from the Ollama service on the specified loopback port.",vec![("port",integer(1024,65535))],&["port"]),
         tool("assistant_ollama_settings_get","Read saved machine-local Ollama enablement, port, model and settings revision.",vec![],&[]),
         tool("assistant_ollama_settings_save","Save Ollama enablement, port and model at the exact revision. Test a new enabled connection with assistant_ollama_probe before saving. Changing settings stops the old assistant turn.",vec![("expectedRevision",integer(0,9007199254740991)),("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("model",json!({"type":"string","maxLength":128}))],&["expectedRevision","enabled","port","model"]),
@@ -282,6 +283,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "ui_preferences_save"
                 | "widget_save"
                 | "mcp_settings_update"
+                | "desktop_autostart_set"
                 | "assistant_ollama_probe"
                 | "assistant_api_connection_probe"
                 | "assistant_api_connection_remove"

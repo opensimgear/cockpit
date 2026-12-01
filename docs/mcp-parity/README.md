@@ -29,7 +29,7 @@ The scenarios specify what to observe. See the [live verification record](verifi
   diagnostics and local Try interactions have additional state. Publication upload and assignment
   already have native MCP tools. A workspace commit and later host selection have separate outcomes.
 * Game launch, host-controller identity reassignment, parts of inventory cleanup, gateway controller
-  layout publication, standalone device actions, simulated gateway controls and OS autostart changes
+  layout publication, standalone device actions and simulated gateway controls
   need typed adapters. Driver inspection already exists. Installing a bundled driver or opening its
   fixed configuration utility also needs an adapter and retains native elevation.
 * The MCP administration panel manages external access today. Provider setup, authentication,

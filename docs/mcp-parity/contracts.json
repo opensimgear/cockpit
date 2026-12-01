@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "OS sign-in autostart",
+    "tools": ["desktop_autostart_get", "desktop_autostart_set"],
+    "tests": [
+      {
+        "path": "src-tauri/src/desktop/autostart_registration.rs",
+        "anchor": "stale_write_never_touches_the_os_and_disable_requires_actual_removal"
+      },
+      {
+        "path": "tests/ui/desktop-autostart-observation-native.mjs",
+        "anchor": "Replaying a completed operation must preserve a later external registration"
+      }
+    ]
+  },
+  {
     "workflow": "Read, prepare, claim and configure CAN/gateway module",
     "tools": ["gateway_config_change"],
     "tests": [

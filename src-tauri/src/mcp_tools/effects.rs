@@ -111,6 +111,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         "assistant_ollama_settings_save" | "assistant_provider_select"
         | "controller_update"
         | "ui_preferences_save"
+        | "desktop_autostart_set"
         | "widget_save"
         | "profile_create"
         | "profile_duplicate"

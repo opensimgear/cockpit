@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
-import {homedir, tmpdir, release} from 'node:os';
+import {homedir, release} from 'node:os';
 import {join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import {Readable} from 'node:stream';
@@ -11,13 +11,15 @@ import {createServer} from 'vite';
 assert.equal(process.platform,'darwin');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted','Use a disposable GitHub-hosted Mac');
 const key=randomUUID(), route='/__autostart_'+key;
-const scratch=await mkdtemp(join(await realpath(tmpdir()),'cockpit-autostart-'));
+await mkdir('.tmp',{recursive:true});
+const scratch=await mkdtemp(join(await realpath('.tmp'),'cockpit-autostart-'));
 const uri='cockpit://observations/settings.autostart';
 const origin='http://127.0.0.1:1420';
 const receipt=Promise.withResolvers();
 const abort=new AbortController();
 let file, ownsFile=false, frames, child, server;
 const transitions=[];
+let lastHash;
 const planned=['open','create','replace','remove','create','remove','done'];
 const plist=revision=>`<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>qualification.${key}.${revision}</string><key>Disabled</key><true/></dict></plist>`;
 async function observe(enabled) {
@@ -32,7 +34,12 @@ async function observe(enabled) {
     const frame=message.params._meta['opensimgear.com/observation'];
     assert.notEqual(frame.kind,'loss',JSON.stringify(frame));
     if (frame.payload.enabled===null && !transitions.length) continue;
-    assert.deepEqual(frame.payload,{enabled,error:null});
+    assert.equal(frame.payload.enabled,enabled);
+    assert.equal(frame.payload.error,null);
+    assert.match(frame.payload.registrationHash,/^sha256:[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(frame.payload),/qualification\.|LaunchAgents|<plist/);
+    assert.notEqual(frame.payload.registrationHash,lastHash,'Exact registration changes must publish a new fingerprint');
+    lastHash=frame.payload.registrationHash;
     transitions.push(enabled);
     return;
   }
@@ -69,7 +76,8 @@ async function action(data) {
       assert.ok(ownsFile);
       const replacement=join(scratch,'replacement.plist');
       await writeFile(replacement,plist(2),{flag:'wx'});
-      await rename(replacement,file); break;
+      await rename(replacement,file);
+      await observe(true); break;
     }
     case 'remove':
       assert.ok(ownsFile);

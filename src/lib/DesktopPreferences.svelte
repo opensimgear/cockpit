@@ -16,6 +16,7 @@
     autostartSupported: boolean;
     autostartObserved: boolean;
     autostartEnabled: boolean;
+    autostartRegistrationHash: string | null;
     autostartError: string | null;
   };
   let { active }: { active: boolean } = $props();
@@ -28,16 +29,20 @@
   let message = $state('');
   const visible = $derived(desktop && active && documentVisible);
   let windowStateError = $state<string | null>(null);
-  let observedAutostart = $state<{ enabled: boolean | null; error: string | null }>();
+  type Autostart = { enabled: boolean | null; registrationHash: string | null; error: string | null };
+  let observedAutostart = $state<Autostart>();
   const autostartEnabled = $derived(preferences?.autostartObserved ? observedAutostart?.enabled : preferences?.autostartEnabled);
+  const autostartRegistrationHash = $derived(preferences?.autostartObserved ? observedAutostart?.registrationHash : preferences?.autostartRegistrationHash);
   const autostartError = $derived(preferences?.autostartObserved ? observedAutostart?.error : preferences?.autostartError);
   let readEpoch = 0;
 
-  async function load() {
+  function load() { return loadPreferences(true); }
+
+  async function loadPreferences(clearError: boolean) {
     if (!visible || busy) return;
     const epoch = ++readEpoch;
     loading = true;
-    error = '';
+    if (clearError) error = '';
     try {
       const current = await invoke<Preferences>('desktop_preferences');
       if (epoch === readEpoch) preferences = current;
@@ -89,13 +94,15 @@
     const observations = new SharedObservations();
     observations.subscribe('settings.autostart', state => {
       if (state.status === 'connecting') return;
-      const payload = state.frame?.payload as Partial<{ enabled: boolean | null; error: string | null }> | undefined;
+      const payload = state.frame?.payload as Partial<Autostart> | undefined;
       if (state.status === 'ready' && state.frame?.source === 'desktop-autostart' && payload
           && (typeof payload.enabled === 'boolean' || payload.enabled === null)
+          && (payload.registrationHash === null || (typeof payload.registrationHash === 'string'
+            && /^sha256:[a-f0-9]{64}$/.test(payload.registrationHash)))
           && (typeof payload.error === 'string' || payload.error === null)) {
-        observedAutostart = { enabled: payload.enabled, error: payload.error };
+        observedAutostart = { enabled: payload.enabled, registrationHash: payload.registrationHash, error: payload.error };
       } else {
-        observedAutostart = { enabled: null, error: state.error ?? 'The auto-start observation is unavailable.' };
+        observedAutostart = { enabled: null, registrationHash: null, error: state.error ?? 'The auto-start observation is unavailable.' };
       }
     });
     return () => { observations.close(); observedAutostart = undefined; };
@@ -108,11 +115,15 @@
     error = ''; message = '';
     try {
       if (key === 'autostartEnabled') {
-        if (autostartEnabled == null) return;
+        if (autostartEnabled == null || !autostartRegistrationHash) return;
         const enabled = !autostartEnabled;
-        const applied = await invoke<boolean>('set_autostart', { enabled });
-        if (!current.autostartObserved && preferences === current) preferences = { ...current, autostartEnabled: applied, autostartError: null };
-        if (applied !== enabled) throw new Error('The operating system did not apply the auto-start change.');
+        const applied = await invoke<{ supported: boolean; enabled: boolean; registrationHash: string }>('set_autostart', {
+          enabled, expectedRegistrationHash: autostartRegistrationHash,
+        });
+        if (!current.autostartObserved && preferences === current) {
+          preferences = { ...current, autostartEnabled: applied.enabled, autostartRegistrationHash: applied.registrationHash, autostartError: null };
+        }
+        if (applied.enabled !== enabled) throw new Error('The operating system did not apply the auto-start change.');
       } else {
         const next = { ...$tray.value, [key]: !$tray.value[key] };
         await tray.save(next);
@@ -123,6 +134,7 @@
     finally {
       busy = false;
       if (!preferences) void load();
+      else if (error && key === 'autostartEnabled' && !current.autostartObserved) void loadPreferences(false);
     }
   }
 </script>
@@ -144,7 +156,7 @@
     </div>
     <div class="preference-row">
       <div><strong>Start Cockpit when I sign in</strong><p>{preferences.autostartSupported ? 'Automatically launch Cockpit when you sign in to this computer.' : 'Auto-start is not supported on this platform.'}</p></div>
-      <button class="toggle" class:on={autostartEnabled === true} role="switch" aria-label="Start Cockpit when I sign in" aria-checked={autostartEnabled ?? false} disabled={busy || !preferences.autostartSupported || autostartEnabled == null} onclick={() => toggle('autostartEnabled')}><span></span></button>
+      <button class="toggle" class:on={autostartEnabled === true} role="switch" aria-label="Start Cockpit when I sign in" aria-checked={autostartEnabled ?? false} disabled={busy || !preferences.autostartSupported || autostartEnabled == null || !autostartRegistrationHash} onclick={() => toggle('autostartEnabled')}><span></span></button>
     </div>
     {#if windowStateError}
       <div class="preference-row"><p class="geometry-error" role="status">Window geometry could not be saved or restored: {windowStateError}</p></div>

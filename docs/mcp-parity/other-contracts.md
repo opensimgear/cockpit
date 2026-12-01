@@ -44,13 +44,11 @@ Proposed capacity: 2 concurrent compile jobs/client, 8 globally, 32 MiB aggregat
 
 ## OS autostart
 
-The UI calls native `set_autostart` from `DesktopPreferences.svelte`. The `settings.autostart` observation follows the platform's registration file or registry values. MCP can read the registration now. The shared write and fingerprint check are pending.
+The UI calls native `set_autostart` from `DesktopPreferences.svelte` with the fingerprint from `settings.autostart`. Cockpit publishes an updated fingerprint for file or registry edits even when the effective enabled state stays the same.
 
-- `desktop_autostart_get({}) -> {supported:boolean,enabled:boolean|null,registrationHash:Hash|null,error:PublicError|null}` reads actual OS registration and known executable identity. Read never registers anything.
-- Proposed `desktop_autostart_set({operationId,enabled:boolean,expectedRegistrationHash:Hash}) -> {supported:true,enabled:boolean,registrationHash:Hash}` atomically checks currently observed registration identity, changes only Cockpit's fixed registration and re-reads the result. No program path, arguments, registry path or desktop file text is caller-controlled.
-- Unsupported OS => `unsupported_platform`; unreadable/ambiguous current registration => `registration_unavailable`; external change => `registration_conflict`; OS write denied => `permission_denied`; success cannot be reported until native observation confirms requested registration. On uncertain OS outcome return `reconciliation_required` and fresh read guidance. Disabling does not kill Cockpit. Never route this through `ui_preferences_save`.
-
-The existing UI native command currently accepts a boolean without this hash fence. The shared implementation must add the fence for both UI and MCP, rather than inventing MCP-only protection. Test external registry/file edits, denied writes, unsupported OS and reopen observation.
+- `desktop_autostart_get({}) -> {supported:boolean,enabled:boolean|null,registrationHash:Hash|null,error:{code,message}|null}` reads OS registration and the known executable identity.
+- `desktop_autostart_set({operationId,enabled:boolean,expectedRegistrationHash:Hash}) -> {supported:true,enabled:boolean,registrationHash:Hash}` requires write scope. Cockpit serializes its own writes, checks the fingerprint just before applying the change, and verifies both the effective state and registration presence afterward. The native service chooses the executable, registration location and contents. An exact operation replay returns the original outcome.
+- A stale fingerprint returns `registration_conflict`. `unsupported_platform` and `registration_unavailable` describe preflight failures. A denied OS write with confirmed unchanged state returns `permission_denied`. If the result cannot be confirmed, `reconciliation_required` asks the client to read the current registration before trying again. Disabling affects future sign-ins and leaves the running app open.
 
 ## Planned AI settings and provider credentials
 

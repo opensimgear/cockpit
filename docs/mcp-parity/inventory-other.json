@@ -210,15 +210,15 @@
   {
     "workflow": "OS sign-in autostart",
     "ui": "src/lib/DesktopPreferences.svelte toggle(autostartEnabled)",
-    "native": "src-tauri/src/desktop.rs set_autostart; desktop/autostart_observation.rs; autostart_files.rs; autostart_registry.rs",
-    "mcp": "desktop_autostart_get reads current OS registration and its opaque fingerprint. The MCP write is pending.",
-    "status": "partial",
-    "input": "Boolean enabled; actual platform registration state",
-    "output": "Applied OS registration boolean/error",
-    "effect": "Create/remove actual OS startup registration",
-    "guard": "UI disables unsupported/unknown-state action; autostart cannot be changed through ui_preferences_save",
+    "native": "src-tauri/src/desktop.rs set_autostart; desktop/autostart_native.rs and autostart_registration.rs share the write; autostart_observation.rs follows OS changes",
+    "mcp": "desktop_autostart_get, desktop_autostart_set",
+    "status": "supported",
+    "input": "Requested enabled state, exact expectedRegistrationHash, and operationId for MCP",
+    "output": "Confirmed enabled state and fresh registrationHash, or a structured error",
+    "effect": "Configuration write to Cockpit's fixed OS startup registration",
+    "guard": "Write scope and current authorization, exact registration fingerprint, native readback and operation replay",
     "lifecycle": "settings.autostart observes file/registry state; UI subscriptions scoped to visibility",
-    "scenario": "Toggle in UI and inspect OS registration. Read through MCP and verify that changes to the exact registration change its fingerprint. Behavioral source: tests/ui/desktop-autostart-observation-native.mjs (not executed by this audit)."
+    "scenario": "Reject stale UI and MCP writes after a same-enabled OS edit, then enable and disable through MCP and check the exact OS record. Replay a completed operation after an external edit and verify the edit remains. Behavioral source: tests/ui/desktop-autostart-observation-native.mjs (not executed by this audit)."
   },
   {
     "workflow": "Activity search/filter/pagination and clear",

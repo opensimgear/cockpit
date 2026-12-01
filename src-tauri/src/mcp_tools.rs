@@ -247,6 +247,9 @@ impl Tools {
         if name == "game_launch" && !args["expectedCandidatesHash"].as_str().is_some_and(crate::gateways::valid_game_launch_hash) {
             return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by game_profile_candidates.", false));
         }
+        if name == "desktop_autostart_set" && !args["expectedRegistrationHash"].as_str().is_some_and(crate::desktop::valid_registration_hash) {
+            return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by desktop_autostart_get.", false));
+        }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
             && ["imageData", "crop", "positionX", "positionY"].iter().any(|key| args.get(key).is_some())
         {
@@ -406,6 +409,7 @@ impl Tools {
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
             "mcp_settings_get" => self.integration_status(),
             "desktop_autostart_get" => self.desktop_autostart_status(),
+            "desktop_autostart_set" => self.desktop_autostart_set(args, authorize),
             "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
             "assistant_ollama_settings_get" | "assistant_ollama_settings_save" => self.ollama_configuration(name, args, authorize),
             "assistant_api_connection_get" | "assistant_api_connection_probe" => self.api_connection(name, args, authorize),
@@ -1016,6 +1020,7 @@ pub fn failure(code: &str, message: &str, retryable: bool) -> Value {
         "revision_conflict"=>"Reload the saved profile/settings and prepare the changes again.",
         "ownership_conflict"=>"Inspect profile_status and current device ownership; do not reuse an expired owner or route.",
         "resource_changed"=>"Refresh the resource descriptor and compile the current draft again.",
+        "registration_conflict"=>"Call desktop_autostart_get to review the current OS registration before sending a new operation.",
         _=>"Inspect the error and current native state before changing the request.",
     }}})
 }

@@ -13,6 +13,8 @@ use tauri::{
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod autostart_observation;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod autostart_native;
 #[cfg(windows)]
 mod autostart_registry;
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
@@ -23,6 +25,7 @@ use autostart_registry as autostart_source;
 use autostart_files as autostart_source;
 
 mod autostart_registration;
+pub(crate) use autostart_registration::{valid_registration_hash, ChangeError as AutostartError};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase",deny_unknown_fields)]
@@ -101,13 +104,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    {
-        let builder = tauri_plugin_autostart::Builder::new()
-            .app_name(autostart_registration_name(app.handle()));
-        #[cfg(target_os = "macos")]
-        let builder = builder.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
-        app.handle().plugin(builder.build())?;
-    }
+    app.manage(autostart_native::Registration::new(app.handle())?);
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let autostart = {
         let app_handle = app.handle().clone();
@@ -161,30 +158,10 @@ fn autostart_registration_name(app: &tauri::AppHandle) -> String {
 
 pub(crate) fn autostart_status(_app: Option<&tauri::AppHandle>) -> Value {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    let registration = _app
-        .filter(|app| app.try_state::<DesktopState>().is_some())
-        .and_then(|app| current_registration(app).ok());
+    let registration = _app.and_then(|app| read_autostart(app).ok());
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let registration = None;
     autostart_registration::status(registration)
-}
-
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-fn current_registration(app: &tauri::AppHandle) -> Result<(bool, String), String> {
-    let name = autostart_registration_name(app);
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-    #[cfg(target_os = "linux")]
-    let executable = app.env().appimage.filter(|path| path.to_str().is_some()).unwrap_or(executable);
-    #[cfg(target_os = "macos")]
-    let executable = executable.canonicalize().map_err(|error| error.to_string())?;
-
-    #[cfg(windows)]
-    let records = || autostart_source::registration_values(&name).map_err(|error| error.to_string());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let source = autostart_source::Source::registration(&name)?;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let records = || source.registration_bytes().map_err(|error| error.to_string());
-    autostart_registration::stable_registration(&name, executable.as_os_str().as_encoded_bytes(), records, || read_autostart(app))
 }
 
 #[tauri::command]
@@ -217,19 +194,17 @@ pub async fn desktop_preferences(
         "windowStateError":state.geometry.error(),
         "autostartSupported": cfg!(any(target_os = "windows", target_os = "macos", target_os = "linux")),
         "autostartObserved": autostart_observed,
-        "autostartEnabled": autostart.as_ref().copied().unwrap_or(false),
+        "autostartEnabled": autostart.as_ref().is_ok_and(|(enabled, _)| *enabled),
+        "autostartRegistrationHash": autostart.as_ref().ok().map(|(_, hash)| hash),
         "autostartError": autostart.err(),
     }))
 }
 
-fn read_autostart(_app: &tauri::AppHandle) -> Result<bool, String> {
+fn read_autostart(_app: &tauri::AppHandle) -> Result<(bool, String), String> {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    {
-        use tauri_plugin_autostart::ManagerExt;
-        _app.autolaunch().is_enabled().map_err(|error| error.to_string())
-    }
+    { autostart_native::read(_app) }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    Ok(false)
+    Err(AutostartError::Unsupported.message().into())
 }
 
 #[tauri::command]
@@ -260,33 +235,27 @@ pub async fn set_tray_preferences(
 }
 
 #[tauri::command]
-pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
-    let gateway=app.try_state::<crate::NativeGateway>();
-    let _activity_guard=gateway.as_ref().map(|gateway|gateway.0.activity_mutation());
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    let before={use tauri_plugin_autostart::ManagerExt;app.autolaunch().is_enabled().ok().map(|value|json!({"enabled":value})).unwrap_or(Value::Null)};
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let before=Value::Null;
-    let result=set_autostart_inner(&app,enabled);
-    let after=result.as_ref().ok().map(|value|json!({"enabled":value})).unwrap_or_else(||before.clone());
-    if let Some(gateway)=gateway.as_ref() { gateway.0.record_external_change("set_autostart",None,None,&before,&after,result.as_ref().err().map(String::as_str),"cockpit"); }
-    result
+pub async fn set_autostart(app: tauri::AppHandle, enabled: bool, expected_registration_hash: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        change_autostart(Some(&app), enabled, &expected_registration_hash, "cockpit", || Ok(()))
+            .map_err(|error| error.message().to_string())
+    }).await.map_err(|_| AutostartError::Uncertain.message().to_string())?
 }
-fn set_autostart_inner(app: &tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+
+pub(crate) fn change_autostart<Guard>(
+    _app: Option<&tauri::AppHandle>,
+    _enabled: bool,
+    _expected: &str,
+    _source: &str,
+    _authorize: impl FnOnce() -> Result<Guard, String>,
+) -> Result<Value, AutostartError> {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     {
-        use tauri_plugin_autostart::ManagerExt;
-        let manager = app.autolaunch();
-        if enabled {
-            manager.enable()
-        } else {
-            manager.disable()
-        }
-        .map_err(|e| e.to_string())?;
-        manager.is_enabled().map_err(|e| e.to_string())
+        let app = _app.ok_or(AutostartError::Unavailable)?;
+        autostart_native::change(app, _enabled, _expected, _source, _authorize)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    Err("Auto-start is not supported on this platform.".into())
+    Err(AutostartError::Unsupported)
 }
 
 pub fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {

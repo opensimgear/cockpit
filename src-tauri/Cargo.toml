@@ -64,7 +64,7 @@ osg-persistence = { path = "../crates/persistence", features = ["test-support"] 
 osg-companion-service = { path = "../crates/companion-service", features = ["legacy-test-fixtures"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
-tauri-plugin-autostart = "2"
+auto-launch = "=0.6.0"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

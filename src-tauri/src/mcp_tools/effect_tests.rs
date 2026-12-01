@@ -44,6 +44,8 @@ fn tool_effects_are_independent_of_write_scope_and_caller_confirmation() {
     for (tool, expected) in [
         ("companion_certificate_get", Read),
         ("profile_status", Read),
+        ("desktop_autostart_get", Read),
+        ("desktop_autostart_set", Configuration),
         ("profile_import", Configuration),
         ("workspace_client_renew", Configuration),
         ("profile_stop", LiveDevice),

@@ -59,6 +59,7 @@
   "debug_device_change",
   "debug_devices_get",
   "desktop_autostart_get",
+  "desktop_autostart_set",
   "device_config_prepare",
   "game_add",
   "game_aircraft_resource",

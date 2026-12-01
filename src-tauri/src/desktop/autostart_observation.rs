@@ -15,16 +15,16 @@ struct Projection {
     previous: Value,
 }
 
-fn snapshot(result: Result<bool, String>) -> Value {
+fn snapshot(result: Result<(bool, String), String>) -> Value {
     match result {
-        Ok(enabled) => json!({"enabled":enabled,"error":null}),
-        Err(error) => json!({"enabled":null,"error":error}),
+        Ok((enabled, hash)) => json!({"enabled":enabled,"registrationHash":hash,"error":null}),
+        Err(error) => json!({"enabled":null,"registrationHash":null,"error":error}),
     }
 }
 
 impl Projection {
     fn register(runtime: Runtime) -> Result<Self, String> {
-        let previous = json!({"enabled":null,"error":null});
+        let previous = json!({"enabled":null,"registrationHash":null,"error":null});
         let publisher = runtime.broker().register(TopicSpec {
             topic: TOPIC.into(), source: "desktop-autostart".into(),
             audiences: vec!["ui".into(), "mcp".into()],
@@ -32,7 +32,7 @@ impl Projection {
         Ok(Self { runtime, publisher, previous })
     }
 
-    fn capture(&mut self, status: Result<bool, String>) {
+    fn capture(&mut self, status: Result<(bool, String), String>) {
         let next = snapshot(status);
         if next != self.previous && self.publisher.publish_latest_state(1, next.clone(), self.runtime.captured_us(), TOPIC).is_ok() {
             self.previous = next;
@@ -62,7 +62,7 @@ impl Observer {
         Ok(Self { source, projection: Arc::new(Mutex::new(Projection::register(runtime)?)), worker: Mutex::new(Worker::Idle) })
     }
 
-    pub(super) fn ensure(&self, read: impl Fn() -> Result<bool, String> + Send + 'static) {
+    pub(super) fn ensure(&self, read: impl Fn() -> Result<(bool, String), String> + Send + 'static) {
         let mut worker = self.worker.lock().unwrap_or_else(|error| error.into_inner());
         match &*worker {
             Worker::Closed => return,
@@ -77,7 +77,7 @@ impl Observer {
         }
     }
 
-    fn start(&self, read: impl Fn() -> Result<bool, String> + Send + 'static) -> std::io::Result<Task> {
+    fn start(&self, read: impl Fn() -> Result<(bool, String), String> + Send + 'static) -> std::io::Result<Task> {
         let stop = Arc::new(Stop::new()?);
         let source = self.source.clone();
         let projection = self.projection.clone();
@@ -121,13 +121,13 @@ mod tests {
         *observer.worker.lock().unwrap() = Worker::Running(Task {
             stop: Arc::new(Stop::new().unwrap()), thread: expired,
         });
-        observer.ensure(|| Ok(true));
+        observer.ensure(|| Ok((true, "first-registration".into())));
         observer.ensure(|| panic!("An existing watcher must not be replaced"));
         let mut reader = runtime.broker().subscribe("desktop", "ui", TOPIC).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             if let Some(frame) = reader.try_recv().unwrap() {
-                if frame.payload == Some(json!({"enabled":true,"error":null})) { break; }
+                if frame.payload == Some(json!({"enabled":true,"registrationHash":"first-registration","error":null})) { break; }
             }
             assert!(std::time::Instant::now() < deadline, "The registry watcher did not capture a baseline");
             thread::yield_now();
@@ -148,10 +148,14 @@ mod tests {
         let mut mcp = broker.subscribe("client", "mcp", TOPIC).unwrap();
         assert!(broker.subscribe("dev", "browser", TOPIC).is_err());
         for reader in [&mut ui, &mut mcp] {
-            assert_eq!(reader.try_recv().unwrap().unwrap().payload, Some(json!({"enabled":null,"error":null})));
+            assert_eq!(reader.try_recv().unwrap().unwrap().payload, Some(json!({"enabled":null,"registrationHash":null,"error":null})));
         }
-        for status in [Ok(false), Ok(true), Err("notification lost".into())] {
-            let expected = snapshot(status.clone());
+        for (status, expected) in [
+            (Ok((false, "first".into())), json!({"enabled":false,"registrationHash":"first","error":null})),
+            (Ok((true, "second".into())), json!({"enabled":true,"registrationHash":"second","error":null})),
+            (Ok((true, "edited".into())), json!({"enabled":true,"registrationHash":"edited","error":null})),
+            (Err("notification lost".into()), json!({"enabled":null,"registrationHash":null,"error":"notification lost"})),
+        ] {
             projection.capture(status.clone());
             projection.capture(status);
             for reader in [&mut ui, &mut mcp] {
@@ -160,6 +164,6 @@ mod tests {
             }
         }
         assert_eq!(broker.subscribe("reopened", "ui", TOPIC).unwrap().try_recv().unwrap().unwrap().payload,
-            Some(json!({"enabled":null,"error":"notification lost"})));
+            Some(json!({"enabled":null,"registrationHash":null,"error":"notification lost"})));
     }
 }
