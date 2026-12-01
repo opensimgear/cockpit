@@ -4,7 +4,7 @@ import { until } from '../../scripts/reactive/cdp.mjs';
 const fixtureMessages = ['Cockpit notification during an assistant turn', 'Another Cockpit notification'];
 
 export async function verifyAssistantNotifications(page, toggle) {
-  assert.equal(await page.evaluate("document.querySelector('#local-assistant-stop').disabled"), false);
+  assert.ok(await page.evaluate("document.querySelector('#assistant-submit:not(:disabled)')?.textContent.trim() === 'Stop'"));
   const metrics = (width, height) => page.call('Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: false,
   });
@@ -29,8 +29,7 @@ export async function verifyAssistantNotifications(page, toggle) {
     return {
       overlap: Math.round(Math.max(0, Math.min(drawer.bottom, toasts.bottom) - Math.max(drawer.top, toasts.top))),
       message: hit('#assistant-draft'),
-      ask: hit('#local-assistant-ask'),
-      stop: hit('#local-assistant-stop'),
+      submit: hit('#assistant-submit'),
       toggle: hit('#assistant-drawer-toggle'),
       dismiss: hit('.notifications button'),
     };
@@ -46,7 +45,7 @@ export async function verifyAssistantNotifications(page, toggle) {
       await metrics(width, height);
       await until(() => page.evaluate(`window.innerWidth === ${width} && window.innerHeight === ${height}`));
       const layout = await page.evaluate(measure);
-      assert.deepEqual(layout, { overlap: 0, message: true, ask: true, stop: true, toggle: true, dismiss: true },
+      assert.deepEqual(layout, { overlap: 0, message: true, submit: true, toggle: true, dismiss: true },
         `Both notifications and assistant controls are reachable at ${width}×${height}.`);
     }
     await toggle();

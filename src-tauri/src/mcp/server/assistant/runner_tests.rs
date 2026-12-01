@@ -45,6 +45,7 @@ async fn unavailable_or_changed_adapter_retires_the_assistant_turn() {
             "Check status",
             &[],
             None,
+            TurnOptions::default(),
         )
         .await;
     let error = result.err().unwrap();

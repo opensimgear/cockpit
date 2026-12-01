@@ -1,0 +1,84 @@
+<script lang="ts">
+  import Icon from '../Icon.svelte';
+  import type { AssistantPageContext } from './page-context';
+
+  type PermissionMode = 'ask' | 'auto' | 'yolo';
+
+  let { draft = $bindable(''), input = $bindable(), permissionMode = $bindable('ask'),
+    pageContext, active, canSend, canStop, promptError, status, send, stop }: {
+    draft?: string;
+    input?: HTMLTextAreaElement;
+    permissionMode?: PermissionMode;
+    pageContext?: AssistantPageContext | null;
+    active: boolean;
+    canSend: boolean;
+    canStop: boolean;
+    promptError: string;
+    status: string;
+    send: () => void;
+    stop: () => void;
+  } = $props();
+
+  const permissions = {
+    ask: 'Ask before making changes.',
+    auto: 'Run routine changes and ask about other changes.',
+    yolo: 'Run ordinary changes automatically. Protected actions still require approval.',
+  };
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (active && canStop) stop();
+    else if (!active && canSend) send();
+  }
+
+  function handleEnter(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing
+      || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    if (!event.repeat && canSend) send();
+  }
+</script>
+
+<form class="composer" onsubmit={submit}>
+  <textarea id="assistant-draft" class="text-input" bind:this={input} bind:value={draft}
+    rows="2" placeholder="How can I help?" aria-label="Message" onkeydown={handleEnter}
+    aria-invalid={!!promptError} aria-describedby={promptError ? 'assistant-prompt-error' : undefined}></textarea>
+  {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
+  <div class="composer-actions">
+    <label class="permissions">
+      <Icon name="lock" size={14} />
+      <select aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
+        title={permissions[permissionMode]} disabled={active} bind:value={permissionMode}>
+        <option value="ask">Ask</option>
+        <option value="auto">Auto</option>
+        <option value="yolo">Yolo</option>
+      </select>
+    </label>
+    <span id="assistant-permissions-description" class="sr-only">{permissions[permissionMode]}</span>
+    {#if pageContext}
+      <span class="page-context" title={`Current page: ${pageContext.label}`}>
+        <Icon name="panel" size={14} /><span>{pageContext.label}</span>
+      </span>
+    {/if}
+    <span class="sr-only" role="status">{status}</span>
+    <button id="assistant-submit" class="primary-button" type="submit"
+      disabled={active ? !canStop : !canSend}>
+      <Icon name={active ? 'stop' : 'send'} size={14} />{active ? 'Stop' : 'Send'}
+    </button>
+  </div>
+</form>
+
+<style>
+  .composer { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+  textarea { width: 100%; min-width: 0; max-height: 126px; resize: vertical; padding: 8px 10px; font-family: inherit; line-height: var(--ui-line-height); }
+  .composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .permissions { display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px; padding-left: 7px; color: var(--soft); background: var(--input-bg); border: 1px solid var(--line); border-radius: 5px; }
+  select { border: 0; background: transparent; padding: 4px; font-size: var(--ui-text-size); cursor: pointer; }
+  option { color: var(--text); background: var(--surface); }
+  .page-context { min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--ui-text-size); color: var(--soft); }
+  .page-context :global(svg) { flex-shrink: 0; }
+  .page-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .primary-button { margin-left: auto; min-height: 30px; padding: 4px 10px; gap: 5px; flex-shrink: 0; }
+  .error { margin: 0; color: var(--danger, #e5b19b); font-size: var(--ui-text-size); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>

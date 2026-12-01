@@ -206,6 +206,10 @@
   });
   function report(operation:()=>void) { notice='';const previous=getNavigation();try{operation();workspace=store.state;if(getNavigation()!==previous)onNavigate?.(getNavigation());}catch(error){notice=error instanceof Error?error.message:String(error);} }
   export function getNavigation():string|null { const current=store.state;return current.view==='editor'?current.editor?.document.id??null:null; }
+  export function getAssistantProfile() {
+    const id = workspace.view === 'editor' ? workspace.editor?.document.id : undefined;
+    return id ? { id, name: workspace.profiles.find(profile => profile.id === id)?.name } : null;
+  }
   export async function restoreNavigation(profileId:string|null):Promise<void> {
     if(getNavigation()===profileId)return;
     if(profileId===null){store.back(true);workspace=store.state;return;}

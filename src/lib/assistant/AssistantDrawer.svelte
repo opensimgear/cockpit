@@ -3,11 +3,15 @@
   import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import Icon from '../Icon.svelte';
+  import AssistantComposer from './AssistantComposer.svelte';
+  import type { AssistantPageContext } from './page-context';
   import { observeAssistantConnection, type AssistantConnection } from './connection';
   import { operationLabel, receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
 
-  let { openProfile }: {
+  let { openProfile, pageContext, getPageContext }: {
     openProfile?: (profileId: string) => Promise<'opened' | 'cancelled' | 'unavailable'>;
+    pageContext?: AssistantPageContext | null;
+    getPageContext?: () => AssistantPageContext | null;
   } = $props();
   type Operation = { tool: string; operationId: string | null; state: string };
   type Answer = { text: string; operations: Operation[]; error?: string };
@@ -30,6 +34,7 @@
   const encoder = new TextEncoder();
   let open = $state(false);
   let draft = $state('');
+  let permissionMode = $state<'ask' | 'auto' | 'yolo'>('ask');
   let turns = $state<Turn[]>([]);
   let pendingPrompt = $state('');
   let requestId = $state<string | null>(null);
@@ -42,7 +47,6 @@
   let progressStopped = $state(false);
   let error = $state('');
   let toggleButton: HTMLButtonElement | undefined = $state();
-  let closeButton: HTMLButtonElement | undefined = $state();
   let composer: HTMLTextAreaElement | undefined = $state();
   let drawer: HTMLElement | undefined = $state();
   let transcript: HTMLDivElement | undefined = $state();
@@ -197,7 +201,7 @@
     await tick();
     if (disposed || open !== value) return;
     if (value) {
-      (composer ?? closeButton)?.focus({ preventScroll: true });
+      (composer ?? transcript)?.focus({ preventScroll: true });
     }
     else toggleButton?.focus();
   }
@@ -240,6 +244,7 @@
     const runGeneration = generation;
     const prompt = draft.trim();
     const history = conversationHistory();
+    const currentPage = getPageContext ? getPageContext() : pageContext;
     turns = turns.slice(-11);
     requestId = id;
     lastRunId = id;
@@ -276,6 +281,8 @@
         expectedRevision: selectedConnection.connectionRevision,
         prompt,
         history,
+        permissionMode,
+        pageContext: currentPage ?? undefined,
         progress,
       });
       if (disposed || runGeneration !== generation || requestId !== id) return;
@@ -386,7 +393,6 @@
       <div class="heading"><h2>Assistant</h2><p>ACP · {connection.ready ? connection.model : 'Setup required'}</p></div>
       <div class="header-actions">
         {#if connection.ready}<button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>{/if}
-        <button class="close-button" type="button" aria-label="Close assistant" bind:this={closeButton} onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
       </div>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll conversation history.) -->
@@ -425,35 +431,31 @@
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
-    {#if connection.ready}<form onsubmit={event => { event.preventDefault(); void ask(); }}>
-      <label for="assistant-draft">Message</label>
-      <textarea id="assistant-draft" class="text-input" bind:this={composer} bind:value={draft} rows="3" placeholder="How can I help?" aria-invalid={!!promptError} aria-describedby={promptError ? 'assistant-prompt-error' : undefined}></textarea>
-      {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
-      <div class="composer-actions">
-        <button id="local-assistant-ask" class="primary-button" type="submit" disabled={!canAsk}><Icon name="play" size={14} />Ask</button>
-        <button id="local-assistant-stop" class="secondary-button" type="button" disabled={!requestId || stopping || progressStopped} onclick={() => { void stop(); }}><Icon name="stop" size={14} />Stop</button>
-        <span class="request-status" role="status">{native ? status : 'Open the Cockpit desktop app to ask.'}</span>
-      </div>
-    </form>{/if}
+    {#if connection.ready}
+      <AssistantComposer bind:draft bind:input={composer} bind:permissionMode {pageContext}
+        active={!!requestId} canSend={canAsk} canStop={!!requestId && !stopping && !progressStopped}
+        {promptError} status={native ? status : 'Open the Cockpit desktop app to ask.'}
+        send={() => { void ask(); }} stop={() => { void stop(); }} />
+    {/if}
   </section>
 {/if}
 
 <style>
-  .assistant-dock { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--surface); z-index: 20; }
-  .dock-toggle { display: flex; align-items: center; gap: 10px; width: 100%; min-height: calc(var(--assistant-dock-height, 45px) - 1px); padding: 10px 24px; color: var(--text); text-align: left; }
-  .dock-toggle > :global(svg) { color: var(--accent); }
-  .dock-status { color: var(--muted); font-size: var(--ui-text-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assistant-dock { flex: 0 0 auto; border-top: 1px solid #2e3948; background: #14191f; z-index: 20; }
+  .dock-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: calc(var(--assistant-dock-height) - 1px); padding: 3px 16px; background: transparent; color: #e8eef6; text-align: left; }
+  .dock-toggle:hover { background: #19222d; }
+  .dock-toggle:focus-visible { outline-offset: -2px; }
+  .dock-toggle > :global(svg) { color: #a0d9ab; }
+  .dock-status { color: #aeb8c6; font-size: var(--ui-text-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dock-chevron { margin-left: auto; display: flex; transform: rotate(-90deg); }
   .dock-chevron.expanded { transform: rotate(90deg); }
-  .assistant-drawer { position: absolute; z-index: 19; right: 16px; bottom: var(--assistant-dock-height, 45px); width: min(660px, calc(100% - 32px)); max-height: calc(100% - var(--assistant-dock-height, 45px) - 20px); height: min(620px, calc(100% - var(--assistant-dock-height, 45px) - 20px)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); box-shadow: 0 -8px 36px #0003; transform: translateY(28px); opacity: 0; visibility: hidden; transition: transform 160ms ease, opacity 160ms ease; }
+  .assistant-drawer { position: absolute; z-index: 19; right: 16px; bottom: var(--assistant-dock-height); width: min(660px, calc(100% - 32px)); height: min(620px, calc(100% - var(--assistant-dock-height) - 20px)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); box-shadow: 0 -8px 36px #0003; transform: translateY(18px); opacity: 0; visibility: hidden; transition: transform 160ms ease, opacity 160ms ease; }
   .assistant-drawer.open { transform: translateY(0); opacity: 1; visibility: visible; }
   header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
   h2 { margin: 0; font-size: var(--ui-heading-size); }
   .heading { min-width: 0; flex: 1; }
   .heading p { color: var(--muted); margin: 5px 0 0; font-size: var(--ui-text-size); overflow-wrap: anywhere; }
   .header-actions { display: flex; align-items: center; gap: 8px; }
-  .close-button { display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; color: var(--muted); border-radius: 5px; }
-  .close-button:hover { background: var(--subtle); color: var(--text); }
   .conversation { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere; }
   .conversation:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .empty,.shortened { color: var(--muted); }
@@ -468,12 +470,7 @@
   li { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--ui-text-size); }
   li span,code { color: var(--muted); }
   code { overflow-wrap: anywhere; }
-  form { padding: 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
-  label { font-size: var(--ui-text-size); }
-  textarea { width: 100%; min-width: 0; max-height: 140px; resize: vertical; padding: 10px 11px; font-family: inherit; line-height: var(--ui-line-height); }
-  .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .request-status { color: var(--muted); font-size: var(--ui-text-size); }
   .error { color: var(--danger, #e5b19b); }
-  @media (max-width: 520px) { .assistant-drawer { right: 0; width: 100%; max-height: calc(100% - var(--assistant-dock-height, 45px)); height: calc(100% - var(--assistant-dock-height, 45px)); border-radius: 0; } .dock-toggle { padding-inline: 15px; } header { padding: 12px; } .conversation,form { padding: 12px; } }
+  @media (max-width: 520px) { .assistant-drawer { right: 0; width: 100%; height: calc(100% - var(--assistant-dock-height)); border-radius: 0; } header, .conversation { padding: 12px; } }
   @media (prefers-reduced-motion: reduce) { .assistant-drawer { transition: none; transform: none; } }
 </style>

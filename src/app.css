@@ -38,7 +38,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .divider { height: 13px; width: 1px; background: var(--line); display: inline-block; }
 .app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
-.cockpit:has(#assistant-drawer-toggle) { --assistant-dock-height: 45px; }
+.cockpit:has(#assistant-drawer-toggle) { --assistant-dock-height: 30px; }
 .cockpit:has(#assistant-drawer-toggle[aria-expanded="true"]):has(> .notifications .toast) {
   display: flex;
   flex-direction: column;

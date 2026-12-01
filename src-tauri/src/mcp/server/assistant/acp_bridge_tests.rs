@@ -32,9 +32,10 @@ fn acp_history_keeps_recent_complete_turns_within_the_adapter_budget() {
         },
     ];
     let prompt = "a".repeat(8192);
-    let composed = acp_prompt(&prompt, &history);
+    let composed = acp_prompt(&prompt, &history, "Current Cockpit page at send time.\n{\"view\":\"profiles\",\"label\":\"Saved profile\"}\n\n");
     assert!(composed.len() <= managed_acp::MAX_PROMPT_BYTES);
     assert!(composed.contains("recent response"));
+    assert!(composed.contains("\"view\":\"profiles\""));
     assert!(!composed.contains("old prompt"));
     assert!(composed.ends_with(&prompt));
 }
@@ -50,6 +51,8 @@ async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
         run: run.clone(),
         operations: operations.clone(),
         progress: progress::Reporter::new(server.clone(), run.clone(), request, None),
+        permission_mode: PermissionMode::Yolo,
+        permission_gate: Arc::default(),
     })
     .await
     .unwrap();

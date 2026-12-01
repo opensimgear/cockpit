@@ -11,20 +11,24 @@
         "anchor": "acp_bridge_authenticates_and_retires_scoped_tool_calls"
       },
       {
+        "path": "src-tauri/src/mcp/server/assistant/permissions_tests.rs",
+        "anchor": "modes_apply_to_effects_and_keep_native_reviews_and_urgent_controls"
+      },
+      {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
         "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
       }
     ],
     "actions": [
       {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "path": "src/lib/assistant/AssistantComposer.svelte",
         "kind": "ui",
-        "anchor": "onsubmit={event => { event.preventDefault(); void ask(); }}"
+        "anchor": "onsubmit={submit}"
       },
       {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "path": "src/lib/assistant/AssistantComposer.svelte",
         "kind": "ui",
-        "anchor": "onclick={() => { void stop(); }}"
+        "anchor": "onkeydown={handleEnter}"
       },
       {
         "path": "src/lib/assistant/AssistantDrawer.svelte",
@@ -117,11 +121,6 @@
         "path": "src/lib/assistant/AssistantDrawer.svelte",
         "kind": "ui",
         "anchor": "onclick={() => { void setOpen(!open); }}"
-      },
-      {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
-        "kind": "ui",
-        "anchor": "onclick={() => { void setOpen(false); }}"
       },
       {
         "path": "src/lib/assistant/AssistantDrawer.svelte",

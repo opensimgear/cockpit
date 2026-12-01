@@ -16,6 +16,7 @@
   import { isVisibleSystemComponent, type SystemSnapshot } from './lib/system-inventory';
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import AssistantDrawer from './lib/assistant/AssistantDrawer.svelte';
+  import { assistantPageContext as captureAssistantPageContext, type AssistantSettingsSection } from './lib/assistant/page-context';
   import ProfilesPanel from './lib/ProfilesPanel.svelte';
   import DebugPanel from './lib/DebugPanel.svelte';
   import ActivityPanel from './lib/activity/ActivityPanel.svelte';
@@ -73,6 +74,7 @@
   let gamesModel = $state<GameModelState<GamesSummaryState>>({status:'connecting'});
   let selectedGameId = $state<GameId | ''>('');
   let selectedCompanionId = $state('');
+  let assistantSettingsSection = $state<AssistantSettingsSection>('general');
   let settingsVisit = $state.raw<GameSettingsVisit<SettingsOrigin> | null>(null);
   let devicesPanel = $state.raw<{showInventory:()=>void;getNavigation:()=>string|null;restoreNavigation:(id:string|null)=>void}>();
   let companionsPanel = $state.raw<CompanionDesigner>();
@@ -163,6 +165,17 @@
     if(view==='games'&&selectedGameId){route.gameId=selectedGameId;if(settingsVisit&&activeSettingsKey)route.settingsKey=activeSettingsKey;}
     return route;
   }
+  function currentAssistantPageContext() {
+    const route = captureRoute();
+    const profile = route.view === 'profiles' ? profilesPanel?.getAssistantProfile() : null;
+    if (profile) route.profileId = profile.id;
+    const entityName = route.view === 'games' ? selectedGameName
+      : route.view === 'profiles' ? profile?.name ?? profileSummaries.find(profile => profile.id === route.profileId)?.name
+      : route.view === 'devices' ? systemSnapshot?.components.find(component => component.id === route.componentId)?.name
+      : route.view === 'device' ? selected?.settings.label || selected?.name : undefined;
+    return captureAssistantPageContext(route, { entityName, settingsSection: assistantSettingsSection });
+  }
+  const assistantPage = $derived(currentAssistantPageContext());
   function recordRoute(replace=false) { if(!applyingHistory)navigationHistory?.record(captureRoute(),replace); }
   function routeUrl(route:CockpitRoute) {
     const gameId=isGameId(route.gameId)?route.gameId:undefined;
@@ -543,7 +556,7 @@
         {:else if view === 'activity'}
           <ActivityPanel />
         {:else if view === 'preferences'}
-          <SettingsPanel {light} onToggleTheme={toggleTheme} themeBusy={$theme.busy || !$theme.ready} />
+          <SettingsPanel {light} onToggleTheme={toggleTheme} themeBusy={$theme.busy || !$theme.ready} bind:section={assistantSettingsSection} />
         {:else if view === 'profiles'}
           <!-- The Profiles list/editor above remains mounted for its game-settings round-trip. -->
         {:else if view === 'companions'}
@@ -600,7 +613,7 @@
         {/if}
         </div>
       </main>
-      <AssistantDrawer openProfile={async profileId => {const route=await restoreRoute({view:'profiles',profileId});if(!route)return 'cancelled';navigationHistory?.record(route);return route.profileId===profileId?'opened':'unavailable';}} />
+      <AssistantDrawer pageContext={assistantPage} getPageContext={currentAssistantPageContext} openProfile={async profileId => {const route=await restoreRoute({view:'profiles',profileId});if(!route)return 'cancelled';navigationHistory?.record(route);return route.profileId===profileId?'opened':'unavailable';}} />
     </div>
   </div>
 

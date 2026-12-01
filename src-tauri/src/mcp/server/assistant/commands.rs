@@ -1,8 +1,8 @@
 //! Native IPC for the built-in Assistant.
 use super::super::assistant_selection::{Provider, Snapshot};
 use super::{
-    approval_state, validate_history, validate_prompt, Answer, Arc, HistoryTurn, Progress,
-    ProgressSink, Server,
+    approval_state, validate_history, validate_prompt, Answer, Arc, HistoryTurn, PageContext,
+    PermissionMode, Progress, ProgressSink, Server, TurnOptions,
 };
 use tauri::Manager;
 use uuid::Uuid;
@@ -45,6 +45,8 @@ pub async fn mcp_assistant_ask(
     prompt: String,
     history: Option<Vec<HistoryTurn>>,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
+    permission_mode: Option<PermissionMode>,
+    page_context: Option<PageContext>,
 ) -> Result<Answer, String> {
     require_local(&window)?;
     let channel: Option<tauri::ipc::Channel<Progress>> =
@@ -53,6 +55,9 @@ pub async fn mcp_assistant_ask(
     validate_prompt(prompt)?;
     let history = history.unwrap_or_default();
     validate_history(&history)?;
+    if let Some(context) = &page_context {
+        context.validate()?;
+    }
     let server = state.inner().clone();
     let setup = server.clone();
     let (run, provider) = tauri::async_runtime::spawn_blocking(move || {
@@ -69,6 +74,10 @@ pub async fn mcp_assistant_ask(
             prompt,
             &history,
             channel.map(ProgressSink::Desktop),
+            TurnOptions {
+                permission_mode: permission_mode.unwrap_or_default(),
+                page_context,
+            },
         )
         .await
 }

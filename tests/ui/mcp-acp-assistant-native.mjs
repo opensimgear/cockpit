@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import test from 'node:test';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 import { verifySavedProfileNavigation } from './mcp-assistant-profile-navigation.mjs';
+import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 
 const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR ?? '.tmp/acp-native');
 const records = provider => {
@@ -43,17 +44,23 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
     assert.deepEqual(providers.map(value => [value.provider, value.installed, value.requiredMode]), [
       ['claude', true, 'plan'], ['codex', true, 'read-only'],
     ]);
-    await until(() => page.evaluate(`(() => {
-      const settings = [...document.querySelectorAll('.sidebar-bottom button')]
-        .find(button => (button.title || button.textContent.trim()) === 'Settings');
-      if (!settings) return false; settings.click(); return true;
-    })()`));
-    await until(() => page.evaluate(`!!document.querySelector('[aria-label="Settings sections"]')`));
-    await page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]'))
-      .find(button => button.textContent.trim() === 'AI integration').click()`);
-    await until(() => page.evaluate(`!!document.querySelector('#assistant-provider:not(:disabled)')`));
-    const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
-    assert.deepEqual(options, ['off', 'acpClaude', 'acpCodex'], 'Assistant settings expose only ACP providers.');
+    const openAiSettings = async () => {
+      await until(() => page.evaluate(`(() => {
+        const settings = [...document.querySelectorAll('.sidebar-bottom button')]
+          .find(button => (button.title || button.textContent.trim()) === 'Settings');
+        if (!settings) return false; settings.click(); return true;
+      })()`));
+      await until(() => page.evaluate(`!!document.querySelector('[aria-label="Settings sections"]')`));
+      await page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]'))
+        .find(button => button.textContent.trim() === 'AI integration').click()`);
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-provider:not(:disabled)')`));
+    };
+    const pressEnter = async (shift = false) => {
+      const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: shift ? 8 : 0 };
+      await page.call('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: '\r' });
+      await page.call('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
+    };
+    const toggleDrawer = () => page.evaluate(`document.querySelector('#assistant-drawer-toggle').click()`);
 
     for (const [provider, selection, executable, requiredMode] of [
       ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
@@ -65,6 +72,9 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
         'Launch the dev Cockpit with the controlled fixture directory first on PATH.');
       assert.match(probe.answer.text, /SYNTHETIC/);
       assert.equal(probe.answer.stopReason, 'end_turn');
+      await openAiSettings();
+      const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
+      assert.deepEqual(options, ['off', 'acpClaude', 'acpCodex'], 'Assistant settings expose only ACP providers.');
       await page.evaluate(`(() => {
         const select = document.querySelector('#assistant-provider');
         select.value = ${JSON.stringify(selection)}; select.dispatchEvent(new Event('change', {bubbles:true}));
@@ -84,14 +94,40 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       if (await page.evaluate(`!!document.querySelector('#assistant-new-conversation:not(:disabled)')`)) {
         await page.evaluate(`document.querySelector('#assistant-new-conversation').click()`);
       }
+      const mode = 'select[aria-label="Assistant permissions"]';
+      const modes = await page.evaluate(`Array.from(document.querySelector(${JSON.stringify(mode)}).options).map(option => option.textContent)`);
+      assert.deepEqual(modes, ['Ask', 'Auto', 'Yolo']);
+      if (provider === 'claude') {
+        assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(mode)}).value`), 'ask');
+        assert.ok(await page.evaluate(`!!document.querySelector('[title="Current page: Settings · AI integration"]')`));
+        const compact = await page.evaluate(`(() => {
+          const dock = document.querySelector('.assistant-dock');
+          const shell = document.querySelector('.cockpit');
+          shell.classList.add('light');
+          try { return {height:dock.offsetHeight, color:getComputedStyle(dock).backgroundColor}; }
+          finally { shell.classList.remove('light'); }
+        })()`);
+        assert.deepEqual(compact, { height: 30, color: 'rgb(20, 25, 31)' });
+        assert.equal(await page.evaluate(`!!document.querySelector('[aria-label="Close assistant"], label[for="assistant-draft"]')`), false);
+      }
+      const view = provider === 'claude' ? 'Profiles' : 'Activity';
+      await page.evaluate(`document.querySelector('nav[aria-label="Main navigation"] button[title="${view}"]').click()`);
+      await until(() => page.evaluate(`!!document.querySelector('[title="Current page: ${view}"]')`));
       const before = records(provider).length;
       const fill = message => page.evaluate(`(() => {
         const input = document.querySelector('#assistant-draft'); input.value = ${JSON.stringify(message)};
         input.dispatchEvent(new Event('input', {bubbles:true}));
       })()`);
       await fill('Check the controlled synthetic Cockpit transport.');
-      await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
-      await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
+      await page.evaluate(`(() => {
+        const input = document.querySelector('#assistant-draft'); input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      })()`);
+      await pressEnter(true);
+      assert.ok(await page.evaluate(`document.querySelector('#assistant-draft').value.endsWith(${JSON.stringify('\n')})`),
+        'Shift+Enter inserts a newline without sending.');
+      assert.equal(records(provider).length, before);
+      await pressEnter();
       const result = await until(() => page.evaluate(`(() => {
         const turn = document.querySelector('#assistant-drawer [data-turn-outcome]:last-of-type');
         return turn && {outcome:turn.dataset.turnOutcome,text:turn.textContent};
@@ -103,6 +139,8 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       assert.ok(observed.some(record => record.event === 'effectsDenied'));
       assert.ok(observed.some(record => record.event === 'bridgeVerified' && record.wrongTokenRejected && record.tool === 'profile_status'));
       assert.ok(observed.some(record => record.event === 'largeToolUpdate' && record.bytes > 64 * 1024));
+      assert.ok(observed.some(record => record.event === 'pageContext' && record.view === view.toLowerCase()),
+        'The next ACP prompt receives the current Cockpit route.');
       const started = observed.find(record => record.event === 'started');
       assert.ok(started);
       assert.notEqual(started.cwd.toLowerCase(), process.cwd().toLowerCase());
@@ -110,11 +148,18 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
 
       const beforeWait = records(provider).length;
+      await page.evaluate(`(() => {
+        const select = document.querySelector(${JSON.stringify(mode)});
+        select.value = ${JSON.stringify(provider === 'codex' ? 'yolo' : 'auto')};
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
       await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT' : 'Verify Stop. SYNTHETIC_WAIT');
-      await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
-      await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
+      await until(() => page.evaluate(`document.querySelector('#assistant-submit:not(:disabled)')?.textContent.trim() === 'Send'`));
+      await page.evaluate(`document.querySelector('#assistant-submit').click()`);
       await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
-      await page.evaluate(`document.querySelector('#local-assistant-stop').click()`);
+      assert.equal(await page.evaluate(`document.querySelector('#assistant-submit').textContent.trim()`), 'Stop');
+      if (provider === 'claude') await verifyAssistantNotifications(page, toggleDrawer);
+      await page.evaluate(`document.querySelector('#assistant-submit').click()`);
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer [data-turn-outcome="stopped"]')`));
       await until(() => records(provider).slice(beforeWait).some(record => record.event === 'cancelled'));
       const stopped = records(provider).slice(beforeWait).find(record => record.event === 'started');
@@ -123,6 +168,13 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       if (provider === 'codex') {
         const { profile, operationId } = records(provider).slice(beforeWait).find(record => record.event === 'profileCreated');
         await verifySavedProfileNavigation({ page, profile, operationId });
+        await until(() => page.evaluate(`!!document.querySelector('[title="Current page: Profiles · ACP receipt fixture"]')`));
+        const beforeProfile = records(provider).length;
+        await fill('Check this profile.');
+        await page.evaluate(`document.querySelector('#assistant-submit').click()`);
+        await until(() => records(provider).slice(beforeProfile).some(record =>
+          record.event === 'pageContext' && record.view === 'profiles' && record.entityId === profile.id));
+        await until(() => page.evaluate(`document.querySelector('#assistant-submit').textContent.trim() === 'Send'`));
       }
 
       const marker = join(fixtureRoot, `${executable}.missing-mode`);

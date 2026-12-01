@@ -10,12 +10,15 @@
   import CompanionListenerSettings from './CompanionListenerSettings.svelte';
   import McpSettings from './McpSettings.svelte';
   import AssistantProviderSettings from './assistant/AssistantProviderSettings.svelte';
+  import type { AssistantSettingsSection } from './assistant/page-context';
   import { canvasStyling, setArrowStyle, setCornerRadius, type CanvasArrowStyle } from './canvas-styling';
   import { canvasNavigation, setWheelAction, type CanvasWheelAction } from './canvas-navigation';
   import { diagramPendingPath } from './profile-diagram';
   const gameProcessEvents = uiPreference('game-process-events');
 
-  let { light, onToggleTheme, themeBusy = false }: { light: boolean; onToggleTheme: () => void; themeBusy?: boolean } = $props();
+  let { light, onToggleTheme, themeBusy = false, section: selected = $bindable('general') }: {
+    light: boolean; onToggleTheme: () => void; themeBusy?: boolean; section?: AssistantSettingsSection;
+  } = $props();
   const tabs = [
     { id: 'general', label: 'General', icon: 'settings' },
     { id: 'styling', label: 'Styling', icon: 'sliders' },
@@ -23,7 +26,6 @@
     { id: 'companions', label: 'Companions', icon: 'mobile' },
     { id: 'ai', label: 'AI integration', icon: 'command' },
   ] as const;
-  let selected = $state<(typeof tabs)[number]['id']>('general');
   const preview = $derived(diagramPendingPath({ x: 24, y: 30 }, { x: 260, y: 130 }, 'output', $canvasStyling.arrowStyle, $canvasStyling.cornerRadius));
 
   function tabKeydown(event: KeyboardEvent, index: number) {

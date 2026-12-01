@@ -1,16 +1,16 @@
 [
   {
     "workflow": "Start and stop a local assistant turn",
-    "ui": "src/lib/assistant/AssistantDrawer.svelte Ask and Stop",
+    "ui": "The Assistant composer switches one button between Send and Stop. Enter sends and Shift+Enter adds a line.",
     "native": "assistant_selection starts the exact installed ACP selection. The per-turn loopback MCP bridge invokes shared native tools.",
     "mcp": "External Codex calls Cockpit tools directly. It does not launch a built-in chat turn.",
     "status": "supported",
-    "input": "Desktop request UUID, provider and connection revisions, prompt and bounded conversation history.",
+    "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Exact desktop request and configured adapter revision. Scoped loopback MCP access and the shared native policy.",
+    "guard": "Exact desktop request and configured adapter revision. Ask confirms ordinary writes, Auto runs routine configuration and confirms other ordinary writes, and Yolo runs ordinary writes automatically. Protected operations keep their native review. Page context carries no authority.",
     "lifecycle": "Cancelling a turn retires its MCP connection and pending native authority.",
-    "scenario": "The native ACP desktop fixture streams replies from both selected adapters and exercises their scoped tool connection."
+    "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
   {
     "workflow": "Select the active assistant provider",
@@ -20,14 +20,14 @@
     "status": "supported",
     "input": "Exact selection revision, provider choice, and operation identity for MCP writes.",
     "output": "Selected provider, configuration revision, safe model name and readiness.",
-    "effect": "Select a provider or disable inference. Only an explicit Ask with a ready connection starts a turn.",
+    "effect": "Select a provider or disable inference. Only an explicit Send with a ready connection starts a turn.",
     "guard": "Trusted desktop or write scope, exact revision and shared native run retirement. Turn admission still requires a ready connection.",
     "lifecycle": "Defaults to Off until explicitly selected, including when a provider connection is already saved. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
     "scenario": "The native ACP fixture selects each adapter in Settings and reads back the exact provider."
   },
   {
     "workflow": "Open, close and reset the assistant conversation",
-    "ui": "src/lib/assistant/AssistantDrawer.svelte bottom bar, Close, Escape, and New conversation",
+    "ui": "src/lib/assistant/AssistantDrawer.svelte bottom bar toggle, Escape, and New conversation",
     "native": "The desktop drawer owns the transcript and the native Assistant validates prior plain-text history.",
     "mcp": "External clients retain their own conversation and call Cockpit tools directly.",
     "status": "supported",

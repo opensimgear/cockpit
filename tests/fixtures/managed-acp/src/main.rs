@@ -217,6 +217,7 @@ fn main() {
                 send(json!({"jsonrpc":"2.0","id":id,"result":{}}));
             }
             "session/prompt" => {
+                let prompt = message["params"]["prompt"][0]["text"].as_str().unwrap();
                 assert!(
                     restricted,
                     "Cockpit must select the restricted mode before prompting"
@@ -258,16 +259,17 @@ fn main() {
                         json!({"event":"largeToolUpdate","bytes":update.to_string().len()}),
                     );
                     send(update);
-                    if message["params"]["prompt"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|part| {
-                            part["text"]
-                                .as_str()
-                                .is_some_and(|text| text.ends_with("SYNTHETIC_RECEIPT"))
+                    if let Some(context) = prompt.lines().find_map(|line| {
+                        serde_json::from_str::<Value>(line).ok().filter(|value| {
+                            matches!(value["view"].as_str(), Some("profiles" | "activity"))
                         })
-                    {
+                    }) {
+                        log(
+                            &log_path,
+                            json!({"event":"pageContext","view":context["view"],"entityId":context["entityId"]}),
+                        );
+                    }
+                    if prompt.ends_with("SYNTHETIC_RECEIPT") {
                         log(&log_path, bridge.create_profile());
                     }
                 }
@@ -283,15 +285,8 @@ fn main() {
                     json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
                     "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}}),
                 );
-                let wait = message["params"]["prompt"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|part| {
-                        part["text"].as_str().is_some_and(|text| {
-                            text.ends_with("SYNTHETIC_WAIT") || text.ends_with("SYNTHETIC_RECEIPT")
-                        })
-                    });
+                let wait =
+                    prompt.ends_with("SYNTHETIC_WAIT") || prompt.ends_with("SYNTHETIC_RECEIPT");
                 if wait {
                     let cancel = receive(&mut input);
                     assert_eq!(cancel["method"], "session/cancel");

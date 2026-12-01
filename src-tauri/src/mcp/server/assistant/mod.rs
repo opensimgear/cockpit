@@ -1,5 +1,9 @@
 //! Built-in assistant turns use ACP and the shared native tool dispatcher.
 mod acp_bridge;
+mod page_context;
+mod permissions;
+pub(crate) use page_context::PageContext;
+pub(crate) use permissions::PermissionMode;
 pub(crate) mod commands;
 pub(super) use commands::require_local;
 
@@ -20,6 +24,12 @@ pub(super) const MAX_HISTORY_TURNS: usize = 12;
 pub(super) const MAX_HISTORY_ITEM_BYTES: usize = 8 * 1024;
 pub(super) const MAX_HISTORY_INPUT_BYTES: usize = 64 * 1024;
 pub(super) const STOPPED: &str = "The local assistant turn stopped.";
+
+#[derive(Default)]
+pub(in crate::mcp) struct TurnOptions {
+    permission_mode: PermissionMode,
+    page_context: Option<PageContext>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +178,7 @@ impl Server {
         prompt: &str,
         history: &[HistoryTurn],
         sink: Option<ProgressSink>,
+        options: TurnOptions,
     ) -> Result<Answer, String> {
         let progress = progress::Reporter::new(self.clone(), run.clone(), request, sink);
         let mut answer = Answer::default();
@@ -180,6 +191,7 @@ impl Server {
                 history,
                 &mut answer,
                 progress,
+                options,
             )
             .await;
         if let Err(error) = result {

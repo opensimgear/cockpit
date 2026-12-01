@@ -29,6 +29,8 @@ struct Handler {
     run: AssistantRun,
     operations: Arc<Mutex<Vec<Operation>>>,
     progress: progress::Reporter,
+    permission_mode: PermissionMode,
+    permission_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Handler {
@@ -76,6 +78,35 @@ impl ServerHandler for Handler {
         self.admit()?;
         let name = request.name.into_owned();
         let arguments = request.arguments.unwrap_or_default();
+        let value = Value::Object(arguments.clone());
+        let client = super::super::Caller::Assistant(self.run.clone())
+            .client_key()
+            .into_owned();
+        if let Err(error) = crate::mcp_tools::Tools::validate_turn_call(&name, &value, &client) {
+            return Ok(CallToolResult::structured_error(error).into());
+        }
+        if self.permission_mode.requires_confirmation(&name, &value) {
+            let Ok(_gate) = self.permission_gate.try_lock() else {
+                return Ok(CallToolResult::structured_error(crate::mcp_tools::failure(
+                    "permission_busy",
+                    "Another Assistant action is awaiting permission. Wait for its result.",
+                    false,
+                ))
+                .into());
+            };
+            if let Err(error) = self
+                .server
+                .confirm_assistant_call(&self.run, &name, &value)
+                .await
+            {
+                return Ok(CallToolResult::structured_error(crate::mcp_tools::failure(
+                    "permission_declined",
+                    &error,
+                    false,
+                ))
+                .into());
+            }
+        }
         let operation_id = arguments
             .get("operationId")
             .and_then(Value::as_str)
@@ -219,6 +250,7 @@ impl Server {
         history: &[HistoryTurn],
         answer: &mut Answer,
         mut progress: progress::Reporter,
+        options: TurnOptions,
     ) -> Result<(), String> {
         let permit = self
             .provider_exchanges
@@ -233,9 +265,16 @@ impl Server {
             run: run.clone(),
             operations: operations.clone(),
             progress: progress.clone(),
+            permission_mode: options.permission_mode,
+            permission_gate: Arc::default(),
         })
         .await?;
-        let request = acp_prompt(prompt, history);
+        let context = options
+            .page_context
+            .as_ref()
+            .map(PageContext::prompt)
+            .unwrap_or_default();
+        let request = acp_prompt(prompt, history, &context);
         progress.round_started()?;
         let mut text = String::new();
         let result = managed_acp::ask_native(
@@ -272,9 +311,9 @@ impl Server {
     }
 }
 
-fn acp_prompt(prompt: &str, history: &[HistoryTurn]) -> String {
+fn acp_prompt(prompt: &str, history: &[HistoryTurn], context: &str) -> String {
     let mut remaining = managed_acp::MAX_PROMPT_BYTES
-        .saturating_sub(INSTRUCTIONS.len() + "User: ".len() + prompt.len());
+        .saturating_sub(INSTRUCTIONS.len() + context.len() + "User: ".len() + prompt.len());
     let mut start = history.len();
     for turn in history.iter().rev() {
         let length = "User: \nAssistant: \n\n".len() + turn.prompt.len() + turn.text.len();
@@ -285,6 +324,7 @@ fn acp_prompt(prompt: &str, history: &[HistoryTurn]) -> String {
         start -= 1;
     }
     let mut request = String::from(INSTRUCTIONS);
+    request.push_str(context);
     for turn in &history[start..] {
         request.push_str("User: ");
         request.push_str(&turn.prompt);
