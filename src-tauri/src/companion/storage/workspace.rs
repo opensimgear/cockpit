@@ -37,6 +37,27 @@ pub(super) fn synchronize(mut value: Value, library: &Value) -> Result<Value, St
     Ok(value)
 }
 impl Runtime {
+    /// Keep designer writes excluded until the caller consumes the observed revisions.
+    pub(crate) fn with_workspace_revisions<T>(
+        &self,
+        observe: impl FnOnce(u64, u64) -> T,
+    ) -> Result<T, String> {
+        let _library = self.bundle.lock().unwrap_or_else(|p| p.into_inner());
+        let workspace = self.workspace.lock().unwrap_or_else(|p| p.into_inner());
+        let (workspace_revision, library_revision) = if let Some(database) = self.database()? {
+            (
+                database.revision("companion", "designer-workspace")?,
+                database.revision("widgets", "library")?,
+            )
+        } else {
+            (
+                workspace.0,
+                *self.revision.lock().unwrap_or_else(|p| p.into_inner()),
+            )
+        };
+        Ok(observe(workspace_revision, library_revision))
+    }
+
     pub(super) fn snapshot<'a>(
         &'a self,
         library: Option<&Value>,

@@ -58,6 +58,7 @@ async function appView(view='games',selectedGameId=''){
     if(name.endsWith('/gateway'))return{gatewayRequest:noRequest,GatewayError:Error,releaseOnExit:noRequest,openCockpitLink:noRequest};
     if(name.endsWith('/gateway-workspace'))return{GatewayWorkspace:class{constructor(){noRequest();}}};
     if(name.endsWith('/companion-startup'))return{restoreCompanionPanels:noRequest};
+    if(name==='./lib/designer-compiler/open-bridge')return{connectDesignerOpen:()=>()=>{}};
     if(name.endsWith('/notifications'))return{notify:noRequest};
     throw new Error(`Unexpected App dependency ${name}`);
   },{fixtureGameState:gameUiState({catalogue:[game],cleanup:{phase:'idle'}}),fixtureSelectedGame:selectedGameId});

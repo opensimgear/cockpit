@@ -67,7 +67,7 @@ export function observeBrowserDesignerCommits(onCommit: () => void): () => void 
     }
   };
 }
-export interface CompiledWorkspaceStorage { read(): Promise<unknown>; write(value: CompiledWorkspace): Promise<CompiledWorkspace | void> }
+export interface CompiledWorkspaceStorage { read(): Promise<unknown>; readSnapshot?():Promise<{revision:number;libraryRevision:number;value:unknown}>; write(value: CompiledWorkspace): Promise<CompiledWorkspace | void> }
 const MAX_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 function ensure(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
@@ -165,6 +165,13 @@ export class CompiledWorkspaceStore {
   private latest?: CompiledWorkspace;
   constructor(storage: CompiledWorkspaceStorage = desktopDesignerStorage<CompiledWorkspace>() ?? compiledIndexedDbStorage()) { this.storage = storage; }
   private ordered<T>(work: () => Promise<T>): Promise<T> { const result = this.pending.then(work); this.pending = result.catch(() => undefined); return result; }
+  loadSnapshot() { return this.ordered(async()=>{
+    if(!this.storage.readSnapshot)throw new Error('Opening a mounted draft requires native designer storage.');
+    const snapshot=await this.storage.readSnapshot();
+    const workspace=snapshot.value===undefined?emptyCompiledWorkspace():await validateWorkspace(snapshot.value);
+    this.latest=workspace;
+    return {workspace,revision:snapshot.revision,libraryRevision:snapshot.libraryRevision};
+  }); }
   load(): Promise<CompiledWorkspace> { return this.ordered(async () => {
     const input = await this.storage.read();
     if (input === undefined) { const empty = emptyCompiledWorkspace(); const saved = await this.storage.write(empty); const loaded = saved ? await validateWorkspace(saved) : empty; this.latest = loaded; return loaded; }

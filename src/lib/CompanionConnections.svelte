@@ -220,6 +220,7 @@
     void settingsAutosave.flush();
     continueNavigation();
   }
+  export function canNavigateCleanly():boolean { return !busy&&!updateOpen&&!updating&&!pairingOpen&&!settingsSaving&&!Object.values(settingsStates).some(state=>state.pending||!!state.error); }
   export function showMain(recordNavigation = true): boolean {
     if (busy || updateOpen || updating) return false;
     void settingsAutosave.flush();

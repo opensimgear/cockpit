@@ -174,6 +174,7 @@
   function finishName() { if(!editingName)return;editingName=false;const title=nameDraft.trim();if(canRename&&title!==editor?.document.name)name(title); }
   function historyStep(direction:'undo'|'redo'){report(()=>{history.step(direction);});}
   function setGameContext(gameId:GameId|'') { if(!editor||workspace.busy||workspace.readOnly||libraryBusy)return;report(()=>{const next=profileSetGameContext(editor,gameId,editorInventory);change(next.document,next.assignments,'Change game context');}); }
+  export function canNavigateCleanly():boolean { return !dirty&&!workspace.busy&&!libraryBusy&&!leaveDialog; }
   export function requestNavigation(continueNavigation:()=>void,cancelNavigation?:()=>void,preserveCleanEditor=false):void {
     finishName();
     notice='';

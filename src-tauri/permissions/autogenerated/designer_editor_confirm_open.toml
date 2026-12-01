@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-editor-confirm-open"
+description = "Enables the designer_editor_confirm_open command without any pre-configured scope."
+commands.allow = ["designer_editor_confirm_open"]
+
+[[permission]]
+identifier = "deny-designer-editor-confirm-open"
+description = "Denies the designer_editor_confirm_open command without any pre-configured scope."
+commands.deny = ["designer_editor_confirm_open"]

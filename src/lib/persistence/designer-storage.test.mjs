@@ -15,6 +15,11 @@ function database(initial=null) {
   return {invoke,get value(){return value;},set fail(error){fail=error;}};
 }
 
+test('versioned read returns revisions attached to the value actually read',async()=>{
+  const db=database({drafts:[]}),storage=sqliteDesignerStorage(db.invoke);
+  assert.deepEqual(await storage.readSnapshot(),{revision:1,libraryRevision:1,value:{drafts:[]}});
+});
+
 test('desktop detection is explicit and native storage starts without browser reads',async()=>{
   const previous=globalThis.__TAURI_INTERNALS__;
   try {

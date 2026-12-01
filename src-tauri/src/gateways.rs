@@ -1328,6 +1328,26 @@ impl GatewayManager {
         Ok(self.designer_editor.take_edit(id))
     }
 
+    pub(crate) fn take_designer_open(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::open::OpenTask>, String> {
+        let Some(authorization) = self.designer_editor.open_authorization(id) else { return Ok(None); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.designer_editor.take_open(id))
+    }
+
+    pub(crate) fn confirm_designer_open(&self, id: uuid::Uuid, protected: &[uuid::Uuid]) -> Result<bool, String> {
+        let Some(authorization) = self.designer_editor.open_authorization(id) else { return Ok(false); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        self.widget_library.with_workspace_revisions(|workspace, library| {
+            self.designer_editor.confirm_open(id, protected, workspace, library)
+        })?
+    }
+
+    pub(crate) fn finish_designer_open(&self, id: uuid::Uuid, snapshot: Option<crate::designer_editor::Snapshot>, error: Option<String>) -> Result<bool, String> {
+        let Some(authorization) = self.designer_editor.open_authorization(id) else { return Ok(false); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.designer_editor.finish_open(id, snapshot, error))
+    }
+
     // Short, early mutations can use the registry without waiting for profile
     // admission. Drop this guard before acquiring profile or game admission.
     fn lock_mcp_registry<'a>(
@@ -1456,6 +1476,7 @@ impl GatewayManager {
             };
             let authorize = || self.mcp_authorization_guard(Some(authorization));
             let result = match command {
+                "designer_editor_open" => self.designer_editor.open_request(&authorization.client, &request, authorization.clone(), authorize),
                 "designer_editor_edit" => self.designer_editor.edit_request(&authorization.client, &request, authorization.clone(), authorize),
                 "designer_editor_upload_begin" | "designer_editor_upload_chunk" =>
                     self.designer_editor.edit_upload(command, &authorization.client, &request, authorize),

@@ -136,6 +136,7 @@ async function mountedApp(send) {
     if (modules.has(key)) return modules.get(key);
     if (key === './gateway') return {gatewayRequest:send, GatewayError:Error, releaseOnExit:noRequest, openCockpitLink:noRequest};
     if (key === './gateway-workspace') return {GatewayWorkspace:class {start(){} dispose(){}}};
+    if (key === './designer-compiler/open-bridge') return {connectDesignerOpen:()=>()=>{}};
     if (key === './notifications') return {notify:noRequest};
     throw new Error('Unexpected App dependency '+name);
   }, {document, window, history, captureApp(value){handlers=value;}});

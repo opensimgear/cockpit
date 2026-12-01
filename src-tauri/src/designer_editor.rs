@@ -9,6 +9,7 @@ use tauri::{Emitter, Manager, WebviewWindow};
 use uuid::Uuid;
 
 pub(crate) mod edit;
+pub(crate) mod open;
 
 const EVENT: &str = "designer-editor-snapshot";
 const LEASE_IDLE: Duration = Duration::from_secs(120);
@@ -29,7 +30,7 @@ pub(crate) struct Snapshot {
     draft: Option<Value>,
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
     Widget,
@@ -74,6 +75,7 @@ struct State {
     pending: HashMap<Uuid, mpsc::SyncSender<Option<Snapshot>>>,
     lease: Option<Lease>,
     edit: Option<edit::PendingEdit>,
+    open: Option<open::PendingOpen>,
     page: u64,
     stopped: bool,
 }
@@ -149,6 +151,7 @@ impl EditorBridge {
             let mut state = self.lock();
             state.pending.clear();
             state.edit = None;
+            state.open = None;
             state.lease = None;
             state.page = state.page.wrapping_add(1);
         }
@@ -159,6 +162,7 @@ impl EditorBridge {
         state.stopped = true;
         state.pending.clear();
         state.edit = None;
+        state.open = None;
         state.lease = None;
         drop(state);
         self.uploads.clear();
@@ -167,6 +171,13 @@ impl EditorBridge {
     pub(crate) fn retire_owner(&self, owner: &str) {
         self.uploads.retire_owner(owner);
         let mut state = self.lock();
+        if state
+            .open
+            .as_ref()
+            .is_some_and(|pending| pending.owned_by(owner))
+        {
+            state.open = None;
+        }
         if state
             .edit
             .as_ref()
@@ -229,6 +240,7 @@ impl EditorBridge {
                 | "designer_editor_inspect"
                 | "designer_editor_release"
                 | "designer_editor_edit"
+                | "designer_editor_open"
                 | "designer_editor_upload_begin"
                 | "designer_editor_upload_chunk"
         )
@@ -266,6 +278,12 @@ impl EditorBridge {
             let mut state = self.lock();
             let session = session.expect("release requires a session");
             state.owned(owner, session, Instant::now())?;
+            if state.open.is_some() {
+                return Err(
+                    "The designer is opening an editor. Inspect the result before releasing."
+                        .into(),
+                );
+            }
             if state
                 .edit
                 .as_ref()
@@ -314,6 +332,12 @@ impl EditorBridge {
                 result["attached"] = json!(lease.is_some());
             }
             "designer_editor_attach" => {
+                if state.open.is_some() {
+                    return Err(
+                        "The designer is opening an editor. Inspect the result before attaching."
+                            .into(),
+                    );
+                }
                 if request["expectedEditorRevision"].as_u64() != Some(snapshot.editor_revision) {
                     return Err(
                         "The mounted designer changed. Read its status before attaching.".into(),

@@ -255,6 +255,7 @@ async function appHarness() {
     if(name.endsWith('/gateway'))return{gatewayRequest:noRequest,GatewayError:Error,releaseOnExit:noRequest,openCockpitLink:noRequest};
     if(name.endsWith('/gateway-workspace'))return{GatewayWorkspace:class{constructor(){noRequest();}}};
     if(name.endsWith('/companion-startup'))return{restoreCompanionPanels:noRequest};
+    if(name.endsWith('/designer-compiler/open-bridge'))return{connectDesignerOpen:noRequest};
     if(name==='./game-read-models/shared')return modules.get('./game-read-models/shared');if(name==='./profile-read-models/shared')return modules.get('./profile-read-models/shared');if(name.endsWith('/persistence/ui-preferences'))return modules.get('./persistence/ui-preferences');if(name.endsWith('/notifications'))return{notify:noRequest};throw new Error(`Unexpected App dependency ${name}`);
   }},{filename:filename.pathname});
   const body=render(exports.default).body;

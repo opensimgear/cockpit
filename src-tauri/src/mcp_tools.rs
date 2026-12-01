@@ -421,6 +421,7 @@ impl Tools {
             "designer_try_step" => forward(name, &["tryId","expectedSequence","events","advanceMs"], Some("designerSimulator")),
             "designer_try_end" => forward(name, &["tryId"], Some("designerSimulator")),
             "designer_editor_status" => forward(name, &[], Some("designerEditor")),
+            "designer_editor_open" => forward(name, &["kind","source","expectedWorkspaceRevision","expectedLibraryRevision","expectedEditor"], Some("designerEditor")),
             "designer_editor_attach" => forward(name, &["editorId","expectedEditorRevision"], Some("designerEditor")),
             "designer_editor_inspect" => forward(name, &["sessionId","expectedEditorRevision","offset"], Some("designerEditor")),
             "designer_editor_release" => forward(name, &["sessionId"], Some("designerEditor")),

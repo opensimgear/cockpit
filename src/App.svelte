@@ -19,6 +19,7 @@
   import ActivityPanel from './lib/activity/ActivityPanel.svelte';
   import HeaderStatus from './lib/HeaderStatus.svelte';
   import CompanionDesigner from './lib/CompiledCompanionDesigner.svelte';
+  import { connectDesignerOpen } from './lib/designer-compiler/open-bridge';
   import McpApprovalReview from './lib/companions/UsbProvisionApproval.svelte';
   import Icon from './lib/Icon.svelte';
   import DeviceIllustration from './lib/DeviceIllustration.svelte';
@@ -71,11 +72,13 @@
   let selectedCompanionId = $state('');
   let settingsVisit = $state.raw<GameSettingsVisit<SettingsOrigin> | null>(null);
   let devicesPanel = $state.raw<{showInventory:()=>void;getNavigation:()=>string|null;restoreNavigation:(id:string|null)=>void}>();
-  let companionsPanel = $state.raw<{showMain:()=>boolean;getNavigation:()=>CompanionPage;restoreNavigation:(page:CompanionPage)=>Promise<void>;requestNavigation:(next:()=>void,cancel?:()=>void)=>void}>();
-  let profilesPanel = $state.raw<{getNavigation:()=>string|null;restoreNavigation:(id:string|null)=>Promise<void>;requestNavigation:(continueNavigation:()=>void,cancelNavigation?:()=>void,preserveCleanEditor?:boolean)=>void}>();
+  let companionsPanel = $state.raw<CompanionDesigner>();
+  let profilesPanel = $state.raw<ProfilesPanel>();
   let profilesMounted = $state(false), companionsMounted = $state(false);
   let navigationHistory: ReturnType<typeof createCockpitHistory> | undefined;
   let applyingHistory = false, activeSettingsKey = '';
+  let routeEpoch=0;
+  $effect(()=>{captureRoute();routeEpoch++;});
   const settingsOrigins = new Map<string, {visit:GameSettingsVisit<SettingsOrigin>;route:CockpitRoute}>();
   const selectedGameName = $derived((games?.catalogue ?? []).find(game => game.id === selectedGameId)?.name);
   const section = $derived(view === 'device' ? 'devices' : view);
@@ -357,6 +360,19 @@
   }
   onMount(() => {
     disposed = false;
+    const stopDesignerOpen=connectDesignerOpen(async(ticket,confirm)=>{
+      const initialRoute=JSON.stringify(captureRoute()),initialEpoch=routeEpoch;
+      const route=()=>{
+        if(disposed||JSON.stringify(captureRoute())!==initialRoute||routeEpoch!==initialEpoch||applyingHistory||navigationHistory?.navigating)throw new Error('The cockpit route changed. Request the designer again.');
+        if((view==='profiles'||settingsVisit?.origin.view==='profiles')&&profilesPanel&&!profilesPanel.canNavigateCleanly())throw new Error('The profile has unsaved changes or is busy. Save or close it first.');
+        return {route:initialRoute,epoch:initialEpoch};
+      };
+      route();companionsMounted=true;await tick();route();
+      if(!companionsPanel)throw new Error('The designer is unavailable.');
+      return companionsPanel.openDraft(ticket,confirm,route,()=>{
+        settingsVisit=null;activeSettingsKey='';selectedGameId='';selectedCompanionId='';gamesDiscoveryOpen=false;view='companions';
+      });
+    });
     workspace = new GatewayWorkspace({ onChange: syncWorkspace });
     workspace.start();
     const unsubscribeProfile = profileRuntime.subscribe(next => { if (!disposed) profileState = next; });
@@ -375,7 +391,7 @@
     window.addEventListener('hashchange', readSettingsHash);
     window.addEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent);
     window.addEventListener('pagehide', release);
-    return () => { navigationHistory?.dispose();release(); disposed = true; stopRuntimeModel(); stopLibraryModel(); unsubscribeProfile(); profileRuntime.dispose(); stopGamesModel(); window.removeEventListener('pagehide', release); window.removeEventListener('hashchange', readSettingsHash); window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent); workspace?.dispose(); };
+    return () => { stopDesignerOpen();navigationHistory?.dispose();release(); disposed = true; stopRuntimeModel(); stopLibraryModel(); unsubscribeProfile(); profileRuntime.dispose(); stopGamesModel(); window.removeEventListener('pagehide', release); window.removeEventListener('hashchange', readSettingsHash); window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent); workspace?.dispose(); };
   });
   function openLink(event: MouseEvent) {
     const opening = openCockpitLink(event);

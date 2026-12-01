@@ -3,7 +3,7 @@
 </script>
 <script lang="ts">
   import PageHeader from './PageHeader.svelte';
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import type {CompanionPage as CompanionNavigation} from './cockpit-history';
   import Icon from './Icon.svelte';
   import Notification from './Notification.svelte';
@@ -24,6 +24,7 @@
   import { desktopDesignerStorage } from './persistence/designer-storage';
   import { MountedEditor } from './designer-compiler/mounted-editor';
   import { connectDesignerEditor } from './designer-compiler/editor-bridge';
+  import { openDesignerDraft, type DesignerOpenTicket, type EditorMetadata } from './designer-compiler/open-editor';
 
   let { openSettings, initialCompanionId = '', onNavigate, active = true }: { openSettings: () => void; initialCompanionId?: string; onNavigate?: (navigation: CompanionNavigation) => void; active?: boolean } = $props();
   let workspace = $state.raw(emptyCompiledWorkspace()), ready = $state(false), error = $state(''), message = $state('');
@@ -46,7 +47,7 @@
   let widgetImport = $state<HTMLInputElement>(), panelImport = $state<HTMLInputElement>();
   let disposed = false, epoch = 0, hostRequest = 0, appliedHostRequest = 0;
   let build = $state<AbortController>();
-  const store = new CompiledWorkspaceStore();
+  let store = new CompiledWorkspaceStore();
   function saveWorkspace(next: CompiledWorkspace) {
     if (libraryUnavailable) throw new Error(libraryUnavailable);
     return store.save(next, workspace);
@@ -85,6 +86,33 @@
   }
   let libraryLoad = Promise.resolve();
   let mountedPanel: MountedEditor<CompiledDraft> | undefined;
+  function inspectEditor():EditorMetadata|undefined { return widgetEditor?widgetDesigner?.inspectDraft(false):draft?mountedPanel?.inspect(false):undefined; }
+  export async function openDraft(ticket:DesignerOpenTicket, confirm:(ids:string[])=>Promise<boolean>, route:()=>unknown, activate:()=>void):Promise<EditorMetadata> {
+    const preparedStore=new CompiledWorkspaceStore();
+    return openDesignerDraft(ticket,{
+      capture:()=>{
+        if(disposed)throw new Error('The designer is no longer mounted.');
+        if(connections&&!connections.canNavigateCleanly())throw new Error('Companion setup has pending changes or is busy.');
+        const protectedEditors=[...(draft&&mountedPanel?[mountedPanel.inspect(false)]:[]),...(widgetEditor&&widgetDesigner?[widgetDesigner.inspectDraft(false)]:[])];
+        if(widgetEditor&&!widgetDesigner)throw new Error('The widget designer is still mounting.');
+        return {route:route(),editor:active?inspectEditor():undefined,protectedEditors};
+      },
+      prepare:()=>preparedStore.loadSnapshot(), confirm,
+      activate:current=>{
+        const savedId=ticket.source.kind==='saved'?ticket.source.id:undefined;
+        flushSync(()=>{
+          activate();store=preparedStore;workspace=current;ready=true;libraryError='';
+          widgetEditor=undefined;editingInstance='';draft=undefined;dirty=false;
+          if(ticket.kind==='widget')editWidget(savedId?current.sources.find(item=>item.id===savedId):undefined);
+          else if(savedId)openPanel(savedId,true,false);
+          else createPanel(false);
+        });
+        const snapshot=inspectEditor();if(!snapshot)throw new Error('The designer could not be mounted.');
+        return snapshot.editorId;
+      },
+      rendered:async()=>{await tick();return !disposed&&active?inspectEditor():undefined;},
+    });
+  }
   function trackPanel() {
     mountedPanel = new MountedEditor('panel', () => ({
       draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy: busy || saving || !!drag, history: [past, future],
@@ -150,16 +178,17 @@
       libraryLoad = (async () => {
         do {
           pending = false;
+          const readingStore=store;
           try {
-            const current = await store.load();
-            if (!stopped && !disposed) {
+            const current = desktopDesignerStorage()?(await readingStore.loadSnapshot()).workspace:await readingStore.load();
+            if (!stopped && !disposed && readingStore===store) {
               if (draft?.widgets.some(widget => !same(sourceFor(widget), current.sources.find(source => source.id === widget.sourceId)))) invalidate();
               workspace = current;
               ready = true;
               libraryError = '';
             }
           } catch (e) {
-            if (!stopped && !disposed) libraryError = `Cannot load designer: ${String(e)}`;
+            if (!stopped && !disposed && readingStore===store) libraryError = `Cannot load designer: ${String(e)}`;
           }
         } while (pending && !stopped);
         reading = false;
@@ -175,8 +204,8 @@
     return () => { stopped = true; stop(); };
   });
   $effect(() => { if (!active) untrack(() => { trying = false; player?.reset(); }); });
-  function openPanel(id: string, record = true) {
-    if (!ready || !leave()) return;
+  function openPanel(id: string, record = true, checkLeave=true) {
+    if (!ready || checkLeave&&!leave()) return;
     const saved = workspace.drafts.find(draft => draft.id === id); if (!saved) { error = 'This panel is no longer available.'; return; }
     invalidate(); panelBase = saved; draft = structuredClone(saved); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = false;
     trackPanel();
@@ -184,7 +213,7 @@
     assignmentEdits = new Map();
     details = false; error = ''; message = ''; if (record) onNavigate?.({ kind: 'panel', id });
   }
-  function createPanel() { if (!leave()) return; invalidate(); panelBase = undefined; draft = newCompiledDraft(); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = true; assignmentEdits = new Map(); trackPanel(); onNavigate?.({ kind: 'panel', id: draft.id }); }
+  function createPanel(checkLeave=true) { if (checkLeave&&!leave()) return; invalidate(); panelBase = undefined; draft = newCompiledDraft(); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = true; assignmentEdits = new Map(); trackPanel(); onNavigate?.({ kind: 'panel', id: draft.id }); }
   function add(item: WidgetSource) {
     if (!draft || !page) return;
     const width = Math.min(item.size.width, page.width), height = Math.min(item.size.height, page.height);
@@ -278,9 +307,9 @@
   {#if error || libraryError}<Notification message={error || libraryError} kind="error"/>{/if}
   {#if conflict}<p role="status">{conflict}</p>{/if}
   {#if message}<Notification {message}/>{/if}
-  {#if widgetEditor}{#key widgetEditor.id}<GenericWidgetDesigner bind:this={widgetDesigner} source={widgetEditor} {active} saveConflict={libraryUnavailable || (widgetConflict ? conflict : '')} onsave={saveWidget} oncancel={closeWidget}/>{/key}
+  {#if widgetEditor}{#key widgetEditor}<GenericWidgetDesigner bind:this={widgetDesigner} source={widgetEditor} {active} saveConflict={libraryUnavailable || (widgetConflict ? conflict : '')} onsave={saveWidget} oncancel={closeWidget}/>{/key}
   {:else if !draft && !details}
-    <section aria-label="Panels"><PageHeader title="Panels" subtitle="Arrange widgets into panels for your companion screens." level={2}>{#snippet actions()}<button class="secondary-button" disabled={!ready || busy} onclick={() => panelImport?.click()}><Icon name="upload" size={14}/>Import</button><button class="secondary-button" disabled={!ready || busy || workspace.drafts.length >= 20} onclick={createPanel}><Icon name="plus" size={14}/>New</button>{/snippet}</PageHeader>
+    <section aria-label="Panels"><PageHeader title="Panels" subtitle="Arrange widgets into panels for your companion screens." level={2}>{#snippet actions()}<button class="secondary-button" disabled={!ready || busy} onclick={() => panelImport?.click()}><Icon name="upload" size={14}/>Import</button><button class="secondary-button" disabled={!ready || busy || workspace.drafts.length >= 20} onclick={() => createPanel()}><Icon name="plus" size={14}/>New</button>{/snippet}</PageHeader>
       <div class="cards panel-cards">{#each workspace.drafts as panel (panel.id)}<article><button class="card" aria-label={`Edit ${panel.title}`} onclick={() => openPanel(panel.id)}><Icon name="grid" size={24}/><strong title={panel.title}>{panel.title}</strong><small>{panel.pages.length} {panel.pages.length===1?'page':'pages'} · {panel.widgets.length} {panel.widgets.length===1?'widget':'widgets'}</small></button><button class="icon-button card-delete" aria-label={`Delete ${panel.title}`} onclick={() => removePanel(panel.id)}><Icon name="trash" size={14}/></button></article>{:else}<p class="empty-library">No panels yet.</p>{/each}</div>
     </section>
     <section aria-label="Widgets"><PageHeader title="Widgets" subtitle="Design visuals, signals, states, motion and sound." level={2}>{#snippet actions()}<button class="secondary-button" disabled={!ready} onclick={() => widgetImport?.click()}><Icon name="upload" size={14}/>Import</button><button class="secondary-button" disabled={!ready} onclick={() => download({ definitions: workspace.sources }, 'widgets.json')}><Icon name="download" size={14}/>Export</button><button class="secondary-button" disabled={!ready} onclick={() => editWidget()}><Icon name="plus" size={14}/>New</button>{/snippet}</PageHeader>

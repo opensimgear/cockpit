@@ -29,7 +29,7 @@
   },
   {
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
-    "tools": ["designer_editor_status", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release", "designer_editor_edit", "designer_editor_upload_begin", "designer_editor_upload_chunk"],
+    "tools": ["designer_editor_status", "designer_editor_open", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release", "designer_editor_edit", "designer_editor_upload_begin", "designer_editor_upload_chunk"],
     "actions": [
       {"path":"src-tauri/src/designer_editor.rs","kind":"native","anchor":"designer_editor_snapshot"},
       {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_snapshot"},
@@ -37,6 +37,15 @@
       {"path":"src-tauri/src/designer_editor/edit.rs","kind":"native","anchor":"designer_editor_edit_result"},
       {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_take_edit"},
       {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_edit_result"},
+      {"path":"src-tauri/src/designer_editor/open.rs","kind":"native","anchor":"designer_editor_take_open"},
+      {"path":"src-tauri/src/designer_editor/open.rs","kind":"native","anchor":"designer_editor_confirm_open"},
+      {"path":"src-tauri/src/designer_editor/open.rs","kind":"native","anchor":"designer_editor_open_result"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_open"},
+      {"path":"src/lib/designer-compiler/open-editor.ts","kind":"action","anchor":"openDesignerDraft"},
+      {"path":"src/lib/designer-compiler/open-bridge.ts","kind":"transport","anchor":"designer_editor_take_open"},
+      {"path":"src/lib/designer-compiler/open-bridge.ts","kind":"transport","anchor":"designer_editor_confirm_open"},
+      {"path":"src/lib/designer-compiler/open-bridge.ts","kind":"transport","anchor":"designer_editor_open_result"},
+      {"path":"src/lib/CompiledCompanionDesigner.svelte","kind":"ui","anchor":"onclick={() => createPanel()}"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_edit"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_upload_begin"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_upload_chunk"}

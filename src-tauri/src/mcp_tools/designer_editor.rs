@@ -4,6 +4,12 @@ pub(super) fn catalogue() -> Vec<Value> {
     let uuid = || json!({"type":"string","format":"uuid","minLength":36,"maxLength":36});
     let revision = || json!({"type":"integer","minimum":0,"maximum":9_007_199_254_740_991u64});
     let bytes = |minimum| json!({"type":"integer","minimum":minimum,"maximum":8*1024*1024});
+    let source = json!({"oneOf":[
+        {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"blank"}}},
+        {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"saved"},"id":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9_-]*$"}}}
+    ]});
+    let expected_editor = json!({"type":"object","additionalProperties":false,"required":["editorId","editorRevision"],
+        "properties":{"editorId":uuid(),"editorRevision":revision()}});
     let edit = json!({"oneOf":[
         {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["undo","redo"]}}},
         {"type":"object","additionalProperties":false,"required":["kind","draft"],"properties":{"kind":{"const":"replace"},"draft":{"type":"object"}}},
@@ -11,6 +17,10 @@ pub(super) fn catalogue() -> Vec<Value> {
     ]});
     vec![
         tool("designer_editor_status", "Read the identity and revision of the visible panel or widget editor. Draft contents require an owned attachment.", vec![], &[]),
+        tool("designer_editor_open", "Open a blank or saved panel or widget in the Cockpit designer and return a private session. Use exact saved workspace revisions and supply the observed identity and revision when replacing a visible clean editor. Dirty editors require an explicit discard.",
+            vec![("kind",json!({"enum":["widget","panel"]})),("source",source),
+                ("expectedWorkspaceRevision",revision()),("expectedLibraryRevision",revision()),("expectedEditor",expected_editor)],
+            &["kind","source","expectedWorkspaceRevision","expectedLibraryRevision"]),
         tool("designer_editor_attach", "Attach to the exact visible designer and revision for private inspection. Attachment leaves the editor and saved workspace unchanged.",
             vec![("editorId",uuid()),("expectedEditorRevision",revision())], &["editorId","expectedEditorRevision"]),
         tool("designer_editor_inspect", "Read the attached unsaved designer draft as UTF-8 JSON in base64 chunks. Pass expectedEditorRevision for subsequent offsets. The session belongs to your MCP client.",

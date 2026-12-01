@@ -373,6 +373,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_try_step"
                 | "designer_try_end"
                 | "designer_editor_attach"
+                | "designer_editor_open"
                 | "designer_editor_release"
                 | "designer_editor_edit"
                 | "designer_editor_upload_begin"

@@ -4,6 +4,14 @@ import { CompiledWorkspaceStore, emptyCompiledWorkspace, newCompiledDraft, blank
 import { createToggleSource } from '../../packages/widget-compiler/src/seeds.ts';
 
 function memory(initial) { let value = initial, fail = false; return { read: async () => structuredClone(value), write: async next => { if (fail) throw new Error('Disk full'); value = structuredClone(next); }, get value() { return value; }, set fail(v) { fail = v; } }; }
+test('versioned native preparation validates the same snapshot and never seeds a write',async()=>{
+  const value=emptyCompiledWorkspace(),storage={readSnapshot:async()=>({revision:4,libraryRevision:8,value}),read:async()=>{throw new Error('unversioned read');},write:async()=>{throw new Error('unexpected write');}};
+  const store=new CompiledWorkspaceStore(storage),snapshot=await store.loadSnapshot();
+  assert.equal(snapshot.revision,4);assert.equal(snapshot.libraryRevision,8);assert.deepEqual(snapshot.workspace,value);
+  storage.readSnapshot=async()=>({revision:0,libraryRevision:0,value:undefined});assert.equal((await store.loadSnapshot()).workspace.sources.length,1);
+  storage.readSnapshot=async()=>({revision:5,libraryRevision:9,value:{invalid:true}});await assert.rejects(store.loadSnapshot(),/workspace field/);
+  await assert.rejects(new CompiledWorkspaceStore(memory(value)).loadSnapshot(),/native designer storage/);
+});
 function indexedDbFixture() {
   let value, revision, fail = false;
   return {
