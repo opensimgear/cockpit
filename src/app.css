@@ -107,6 +107,28 @@ h2 { font-size:var(--ui-heading-size); font-weight: 570; letter-spacing: -.25px;
 input::placeholder { color: var(--muted); }
 kbd { display: inline-grid; place-items: center; border: 1px solid var(--line); height: 17px; min-width: 15px; border-radius: 3px; color: var(--muted); font-size:var(--ui-text-size); }
 select { border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--soft); padding: 9px 12px; min-height:var(--ui-control-height); line-height:var(--ui-line-height); font-size:var(--ui-text-size); }
+.cockpit select { color-scheme: dark; }
+.cockpit.light select { color-scheme: light; }
+.cockpit select option { background: var(--surface); color: var(--text); }
+.cockpit select option:disabled { color: var(--muted); }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    .cockpit select:where(:not([multiple], [size])),
+    .cockpit select:where(:not([multiple], [size]))::picker(select) { appearance: base-select; }
+    .cockpit select:where(:not([multiple], [size]))::picker(select) {
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 6px 20px var(--shadow);
+    }
+    .cockpit select:where(:not([multiple], [size])) option { padding: 6px 10px; border-radius: 3px; }
+    .cockpit select:where(:not([multiple], [size])) option:checked { background: var(--accent-bg); }
+    .cockpit select:where(:not([multiple], [size])) option:enabled:not(:checked):is(:hover, :focus) { background: var(--surface-raised); }
+    .cockpit select:where(:not([multiple], [size])) option:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  }
+}
 .device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 13px; }
 .device-card { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 14px 16px 16px; text-align: left; transition: border-color .2s, background .2s; min-width: 0; overflow: hidden; }
 .device-card:hover { border-color: var(--muted); }

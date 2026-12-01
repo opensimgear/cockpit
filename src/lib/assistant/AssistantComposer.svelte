@@ -83,7 +83,6 @@
   .composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .permissions { display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px; padding-left: 7px; color: var(--soft); background: var(--input-bg); border: 1px solid var(--line); border-radius: 5px; }
   select { border: 0; background: transparent; padding: 4px; font-size: var(--ui-text-size); cursor: pointer; }
-  option { color: var(--text); background: var(--surface); }
   .page-context { min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--ui-text-size); color: var(--soft); }
   .page-context :global(svg) { flex-shrink: 0; }
   .page-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
