@@ -9,13 +9,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 import { finishTranscriptCheck, reviewEarlierMessages, verifyReadingPosition } from './mcp-assistant-transcript.mjs';
-import { invalidMediaPrompt, sendInvalidMediaReply, turnOutcome, verifyFailedTurns, verifyInvalidMediaFailure } from './mcp-ollama-failure-scenario.mjs';
+import { invalidMediaPrompt, sendInvalidMediaReply, stopAfterPartialReply, turnOutcome, verifyFailedTurns, verifyInvalidMediaFailure } from './mcp-ollama-failure-scenario.mjs';
 const tool = (name, args) => ({
   message: { role: 'assistant', tool_calls: [{ function: { index: 0, name, arguments: args } }] },
   done: true,
 });
 const send = (response, ...frames) => {
-  response.writeHead(200, { 'Content-Type': 'Application/X-NDJSON; charset=utf-8' });
+  if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'Application/X-NDJSON; charset=utf-8' });
   for (const frame of frames) response.write(JSON.stringify(frame) + '\n');
   response.end();
 };
@@ -367,7 +367,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       return Boolean(pending);
     });
     await finishTranscriptCheck(page);
-    await click('#local-assistant-stop');
+    await stopAfterPartialReply(page, pending, 'Stop this turn', () => click('#local-assistant-stop'));
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
     await input(`${drawer} textarea`, 'Ready after Stop');
     await until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"), Boolean, 5000);
@@ -394,7 +394,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       if (fixtureError) throw fixtureError;
       return Boolean(committedResponse);
     });
-    await click('#local-assistant-stop');
+    await stopAfterPartialReply(page, committedResponse, 'Save before stopping', () => click('#local-assistant-stop'));
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
     await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`), Boolean, 5000);
     assert.equal(committedResponse.writableEnded, false, 'Stop must return the committed receipt before Ollama replies.');

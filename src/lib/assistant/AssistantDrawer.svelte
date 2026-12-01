@@ -21,6 +21,7 @@
   } & ({ kind: 'round-started' } | { kind: 'text'; text: string }
     | { kind: 'tool-started'; tool: string }
     | { kind: 'tool-finished'; tool: string; state: string; operationId?: string });
+  const nativeStop = 'The local assistant turn stopped.';
   let connection = $state<AssistantConnection | null>(null);
   const native = isTauri();
   const encoder = new TextEncoder();
@@ -32,10 +33,9 @@
   let lastRunId: string | null = null;
   let stopping = $state(false);
   let resetting = $state(false);
-  let stopped = $state(false);
   let streamingText = $state('');
   let toolProgress = $state<Operation[]>([]);
-  let progressStopped = false;
+  let progressStopped = $state(false);
   let error = $state('');
   let toggleButton: HTMLButtonElement | undefined = $state();
   let closeButton: HTMLButtonElement | undefined = $state();
@@ -68,7 +68,9 @@
   const promptError = $derived(encoder.encode(draft.trim()).length > 8192 ? 'Keep your prompt within 8,192 bytes.' : '');
   const canAsk = $derived(native && !!connection?.ready && connection.provider !== 'off'
     && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
-  const status = $derived(resetting ? 'Starting new conversation…' : stopping ? 'Stopping…' : stopped ? 'Stopped.' : requestId ? 'Working…' : turns.length ? 'Ready for your next message.' : 'Ready.');
+  const status = $derived(resetting ? 'Starting new conversation…' : stopping || (requestId && progressStopped) ? 'Stopping…'
+    : requestId ? 'Working…' : turns.at(-1)?.outcome === 'stopped' ? 'Stopped.'
+    : turns.length ? 'Ready for your next message.' : 'Ready.');
   const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
   function operationPhase(id: string, operation: Operation) {
@@ -149,7 +151,6 @@
     draft = '';
     stopping = false;
     resetting = false;
-    stopped = false;
     streamingText = '';
     toolProgress = [];
     progressStopped = false;
@@ -225,7 +226,6 @@
     lastRunId = id;
     pendingPrompt = prompt;
     draft = '';
-    stopped = false;
     streamingText = '';
     toolProgress = [];
     progressStopped = false;
@@ -260,15 +260,16 @@
         progress,
       });
       if (disposed || runGeneration !== generation || requestId !== id) return;
-      const outcome = stopped ? 'stopped' : result.error ? 'failed' : 'completed';
-      const text = outcome === 'failed' ? streamingText : boundedText(result.text);
+      const outcome = result.error === nativeStop ? 'stopped' : result.error ? 'failed' : 'completed';
+      const text = outcome === 'completed' ? boundedText(result.text) : streamingText;
       settleTurn({ requestId: id, prompt, text, operations: result.operations.slice(-64),
-        shortened: outcome !== 'failed' && text !== result.text, outcome, failure: result.error });
+        shortened: outcome === 'completed' && text !== result.text, outcome, failure: result.error });
     } catch (cause) {
       if (!disposed && runGeneration === generation && requestId === id) {
+        const failure = errorMessage(cause);
+        const outcome = failure === nativeStop ? 'stopped' : 'failed';
         settleTurn({ requestId: id, prompt, text: streamingText, operations: toolProgress,
-          shortened: false, outcome: stopped ? 'stopped' : 'failed',
-          ...(stopped ? {} : { failure: errorMessage(cause) }) });
+          shortened: false, outcome, failure });
       }
     } finally {
       if (!disposed && runGeneration === generation && requestId === id) {
@@ -283,21 +284,18 @@
   async function stop() {
     const id = requestId;
     const runGeneration = generation;
-    if (!id || stopping) return;
+    if (!id || stopping || progressStopped) return;
     stopping = true;
-    stopped = true;
     progressStopped = true;
     error = '';
     try {
       const cancelled = await invoke<boolean>('mcp_ollama_stop', { requestId: id });
       if (disposed || runGeneration !== generation || lastRunId !== id) return;
       // Let the ask settle: a stopped request can still return committed receipts.
-      stopped = cancelled;
       void refreshApproval();
       if (requestId === id && !cancelled) progressStopped = false;
     } catch (cause) {
       if (!disposed && runGeneration === generation && lastRunId === id) {
-        stopped = false;
         if (requestId === id) progressStopped = false;
         error = errorMessage(cause);
       }
@@ -403,7 +401,7 @@
       {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
       <div class="composer-actions">
         <button id="local-assistant-ask" class="primary-button" type="submit" disabled={!canAsk}><Icon name="play" size={14} />Ask</button>
-        <button id="local-assistant-stop" class="secondary-button" type="button" disabled={!requestId || stopping || stopped} onclick={() => { void stop(); }}><Icon name="stop" size={14} />Stop</button>
+        <button id="local-assistant-stop" class="secondary-button" type="button" disabled={!requestId || stopping || progressStopped} onclick={() => { void stop(); }}><Icon name="stop" size={14} />Stop</button>
         <span class="request-status" role="status">{native ? status : 'Open the Cockpit desktop app to ask.'}</span>
       </div>
     </form>{/if}

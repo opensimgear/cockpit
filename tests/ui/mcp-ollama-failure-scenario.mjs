@@ -32,6 +32,19 @@ export async function verifyInvalidMediaFailure(page, ask, checkFixture) {
   assert.equal(details.hasAnswer, false);
 }
 
+export async function stopAfterPartialReply(page, response, prompt, stop) {
+  const text = 'This part of the answer arrived before Stop.';
+  response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+  response.write(JSON.stringify({message:{role:'assistant', content:text}, done:false}) + '\n');
+  await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent === ${JSON.stringify(text)}`));
+  await stop();
+  await until(() => turnOutcome(page, 'stopped', prompt));
+  const answer = await page.evaluate(`[...document.querySelectorAll('[data-turn-outcome="stopped"]')]
+    .find(turn => turn.querySelector('.user-message')?.textContent.includes(${JSON.stringify(prompt)}))
+    ?.querySelector('.answer')?.textContent`);
+  assert.equal(answer, text, 'A stopped turn keeps the partial answer already shown in the drawer.');
+}
+
 export async function verifyFailedTurns({page, ask, failStream, checkFixture, profiles, operationId, profileName}) {
   const fail = async (prompt, partial, rawError, {receiptSelector = null, trailingText = []} = {}) => {
     await ask(prompt);
