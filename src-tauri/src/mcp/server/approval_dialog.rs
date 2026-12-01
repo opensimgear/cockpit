@@ -48,6 +48,10 @@ pub(super) fn details(
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
         ),
+        ApprovalAction::GameLaunch => (
+            "Approve game launch?", "Launch game", "Keep current state", "Launch details", "Selected profile revision",
+            "Cockpit will activate the selected profile and launch the registered game. This can replace the current active profile.",
+        ),
         ApprovalAction::GameArtworkReset => (
             "Approve resetting game artwork?", "Reset artwork", "Keep artwork", "Game", "Library revision",
             "Cockpit will remove the saved artwork override and use the game's default background.",
@@ -163,8 +167,9 @@ pub(super) fn details(
         )
     ) {
         name.to_owned()
-    } else if matches!(action, ApprovalAction::GameIntegrationRemove) {
-        name.lines().take(2).map(|line| {
+    } else if matches!(action, ApprovalAction::GameIntegrationRemove | ApprovalAction::GameLaunch) {
+        let line_count = if matches!(action, ApprovalAction::GameLaunch) { 5 } else { 2 };
+        name.lines().take(line_count).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
     } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision) {

@@ -195,6 +195,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "game_discovery_apply"
         | "game_tag_definitions_save"
         | "game_remove"
+        | "game_launch"
         | "game_integration_remove"
         | "companion_unassign"
         | "companion_prune"

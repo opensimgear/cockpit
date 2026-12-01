@@ -22,6 +22,8 @@ mod companion_controls;
 mod integration_settings;
 #[path = "mcp_tools/game_library.rs"]
 mod game_library;
+#[path = "mcp_tools/game_launch_approval.rs"]
+mod game_launch_approval;
 #[path = "mcp_tools/catalogue.rs"]
 mod definitions;
 #[path = "mcp_tools/effects.rs"]
@@ -236,6 +238,9 @@ impl Tools {
         }
         if name == "companion_listener_save" {
             host_settings::validate_listener_arguments(args)?;
+        }
+        if name == "game_launch" && !args["expectedCandidatesHash"].as_str().is_some_and(crate::gateways::valid_game_launch_hash) {
+            return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by game_profile_candidates.", false));
         }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
             && ["imageData", "crop", "positionX", "positionY"].iter().any(|key| args.get(key).is_some())

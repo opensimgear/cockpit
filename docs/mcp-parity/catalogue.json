@@ -71,6 +71,7 @@
   "game_integration_recover",
   "game_integration_remove",
   "game_integration_setup",
+  "game_launch",
   "game_metadata_get",
   "game_process_monitor_cancel",
   "game_process_monitor_enable",

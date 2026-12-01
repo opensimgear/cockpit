@@ -20,6 +20,7 @@ pub(super) enum TargetEvidence {
     CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
     CompanionUsbProvision(Arc<crate::companion_host::UsbProvisionApproval>),
     Game,
+    GameLaunch { arguments: Arc<Value> },
     GameArtworkReset,
     DesktopOutputSettings(Arc<crate::gateways::DesktopSettingsApproval>),
     ProcessMonitor(Arc<crate::gateways::ProcessMonitorApproval>),
@@ -103,6 +104,9 @@ impl Tools {
         if matches!(action, ApprovalAction::GameArtworkReset) {
             return self.prepare_game_artwork_reset(manager, authorization, args, client, operation);
         }
+        if matches!(action, ApprovalAction::GameLaunch) {
+            return self.prepare_game_launch(manager, authorization, args, client, operation);
+        }
         if matches!(action, ApprovalAction::DesktopOutputSettings) {
             return self.prepare_desktop_output_settings(manager, authorization, args, client, operation);
         }
@@ -159,7 +163,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset
+            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset | ApprovalAction::GameLaunch
             | ApprovalAction::DesktopOutputSettings | ApprovalAction::ProcessMonitorEnable
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing

@@ -2,6 +2,30 @@ use super::*;
 use std::sync::Mutex;
 
 #[test]
+fn game_launch_is_typed_and_requires_a_trusted_decision() {
+    let (tools, backend) = fixture(json!({"ok":true}));
+    let args = json!({
+        "operationId":"1b4e28ba-2fa1-11d2-883f-0016d3cca427",
+        "gameId":"x-plane-12",
+        "expectedCandidatesHash":format!("sha256:{}","a".repeat(64)),
+        "expectedActiveOwner":null
+    });
+    assert!(is_mutation("game_launch"));
+    assert_eq!(tools.call("game_launch", args.clone(), "writer")["error"]["code"], "approval_required");
+    for (field, value) in [("confirmed", json!(true)), ("executable", json!("arbitrary.exe")),
+        ("profileId", json!("invalid")), ("expectedCandidatesHash", json!("invalid")),
+        ("expectedCandidatesHash", json!(format!("sha256:{}","X".repeat(64))))] {
+        let mut invalid = args.clone();
+        invalid[field] = value;
+        assert_eq!(tools.call("game_launch", invalid, "writer")["error"]["code"], "invalid_arguments", "{field}");
+    }
+    let mut missing_owner = args;
+    missing_owner.as_object_mut().unwrap().remove("expectedActiveOwner");
+    assert_eq!(tools.call("game_launch", missing_owner, "writer")["error"]["code"], "invalid_arguments");
+    assert!(backend.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn game_profile_candidates_pages_one_native_snapshot_for_readers() {
     let hash = format!("sha256:{}", "a".repeat(64));
     let (tools, backend) = fixture(json!({"ok":true,"state":{"profiles":{

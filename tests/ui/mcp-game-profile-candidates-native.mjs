@@ -1,23 +1,30 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 
-test('read-only MCP lists the saved choices used by the native game launch workflow', {
-  skip: process.env.OSG_MCP_GAME_PROFILE_CANDIDATES !== '1', timeout: 60000,
+test('native MCP gates a real fixture game launch on trusted approval and exact profile choices', {
+  skip: process.env.OSG_MCP_GAME_PROFILE_CANDIDATES !== '1', timeout: 120000,
 }, async () => {
+  assert.equal(process.platform, 'win32', 'The running fixture executable and process-path proof are Windows-only.');
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   assert.ok(process.env.OSG_GAME_CANDIDATES_FIXTURE_EXE, 'Supply a private fixture executable.');
   const executable = resolve(process.env.OSG_GAME_CANDIDATES_FIXTURE_EXE);
   const readyFile = executable.replace(/\.exe$/i, '.ready');
   const stopFile = executable.replace(/\.exe$/i, '.stop');
+  const execute = promisify(execFile);
   const page = await nativePage();
-  const client = new Client({ name: 'Game profile candidates acceptance', version: '1' });
+  const reader = new Client({ name: 'Game profile candidates reader', version: '1' });
+  const writer = new Client({ name: 'Game profile launch writer', version: '1' });
   let gameId;
   let isolated = false;
+  let fixtureLaunched = false;
   const invoke = (command, args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`,
   );
@@ -30,34 +37,64 @@ test('read-only MCP lists the saved choices used by the native game launch workf
     return reply.state[section];
   };
   const nativeCandidates = () => native('profile_game_candidates', { gameId });
-  const read = async (args = {}) => {
-    const { structuredContent } = await client.callTool({
-      name: 'game_profile_candidates', arguments: { gameId, ...args },
-    });
-    assert.equal(structuredContent.ok, true, JSON.stringify(structuredContent.error));
-    return structuredContent.data;
+  const tool = async (client, name, args = {}) => {
+    const { structuredContent } = await client.callTool({ name, arguments: args });
+    return structuredContent;
   };
+  const read = async (args = {}) => {
+    const result = await tool(reader, 'game_profile_candidates', { gameId, ...args });
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+    return result.data;
+  };
+  const fixtureProcesses = async () => {
+    const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference='Stop'; $target=[System.IO.Path]::GetFullPath($env:OSG_GAME_FIXTURE_EXE); $items=@(Get-CimInstance Win32_Process | Where-Object {$_.ExecutablePath -and [string]::Equals([System.IO.Path]::GetFullPath($_.ExecutablePath),$target,[System.StringComparison]::OrdinalIgnoreCase)}); ConvertTo-Json -InputObject @($items | ForEach-Object {[pscustomobject]@{pid=$_.ProcessId;executable=$_.ExecutablePath;created=$_.CreationDate.ToUniversalTime().ToString('o')}}) -Compress"], {
+      windowsHide: true,
+      env: { ...process.env, OSG_GAME_FIXTURE_EXE: executable },
+      maxBuffer: 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout.trim() || '[]');
+    return Array.isArray(parsed) ? parsed : [parsed];
+  };
+  const waitUntilStopped = async () => {
+    await writeFile(stopFile, 'stop');
+    await until(fixtureProcesses, processes => processes.length === 0, 20000);
+  };
+  const launchArgs = (hash, profileId, expectedActiveOwner, rememberChoice = false) => ({
+    operationId: randomUUID(), gameId, expectedCandidatesHash: hash,
+    expectedActiveOwner, profileId, rememberChoice,
+  });
   try {
     await until(() => page.evaluate("typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
     const databasePath = (await invoke('persistence_status')).path;
     assert.equal(resolve(databasePath).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
     isolated = true;
+    await unlink(readyFile).catch(() => {});
+    await unlink(stopFile).catch(() => {});
+    assert.deepEqual(await fixtureProcesses(), [], 'Refuse to share a running fixture executable.');
     const added = await native('game_add', {
       name: 'Candidate fixture', installPath: dirname(executable), executable,
     }, 'games');
     gameId = added.addedGameId;
     assert.ok(gameId);
+    await native('profile_stop');
     const before = (await native('profile_status')).profileSession;
     const { port, settingsRevision } = await invoke('mcp_settings_get');
     const enabled = await invoke('mcp_settings_update', { settings: { enabled: true, port, expectedSettingsRevision: settingsRevision } });
-    const credential = await invoke('mcp_credential_create', {
+    const readerCredential = await invoke('mcp_credential_create', {
       name: 'Game profile candidates reader', scope: 'read',
       expectedSettingsRevision: (await invoke('mcp_settings_get')).settingsRevision,
     });
+    const writerCredential = await invoke('mcp_credential_create', {
+      name: 'Game profile launch writer', scope: 'write',
+      expectedSettingsRevision: (await invoke('mcp_settings_get')).settingsRevision,
+    });
     await until(async () => (await invoke('mcp_settings_get')).running);
-    await client.connect(new StreamableHTTPClientTransport(new URL(enabled.endpoint), {
-      requestInit: { headers: { Authorization: `Bearer ${credential.token}` } },
-    }));
+    const transport = token => new StreamableHTTPClientTransport(new URL(enabled.endpoint), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    await reader.connect(transport(readerCredential.token));
+    await writer.connect(transport(writerCredential.token));
 
     const initial = await read();
     assert.match(initial.candidatesHash, /^sha256:[a-f0-9]{64}$/);
@@ -93,30 +130,79 @@ test('read-only MCP lists the saved choices used by the native game launch workf
     assert.deepEqual(after.owner, before.owner);
     assert.equal(after.state, before.state);
 
-    const launch = { gameId, profileId: matches[0], rememberChoice: true, expectedActiveOwner: before.owner };
-    const stale = await request('profile_game_launch', { ...launch, expectedCandidatesHash: first.candidatesHash });
-    assert.equal(stale.ok, false);
-    assert.match(stale.error, /profile choices changed/i);
+    const currentSnapshot = await read();
+    const staleArgs = launchArgs(first.candidatesHash, matches[0], before.owner);
+    const stale = await tool(writer, 'game_launch', staleArgs);
+    assert.equal(stale.ok, false, JSON.stringify(stale));
+    assert.equal(stale.error.code, 'revision_conflict', 'A stale snapshot must be rejected before creating a proposal.');
+    assert.equal(await invoke('mcp_approval_review'), null);
     assert.equal((await read()).preferredProfileId, matches[1]);
     assert.deepEqual((await native('profile_status')).profileSession.owner, before.owner);
     await assert.rejects(() => readFile(readyFile), { code: 'ENOENT' });
 
-    const launched = await native('profile_game_launch', { ...launch, expectedCandidatesHash: remembered.candidatesHash });
-    assert.deepEqual(launched.launch, { gameId, profileId: matches[0], selectedGameId: gameId, state: 'started' });
-    assert.match(await readFile(readyFile, 'utf8'), /^[1-9]\d*\s*$/);
+    const freshArgs = launchArgs(currentSnapshot.candidatesHash, matches[0], before.owner, true);
+    await assert.rejects(() => tool(reader, 'game_launch', freshArgs), /does not permit changes/i);
+    assert.equal(await invoke('mcp_approval_review'), null);
+    assert.deepEqual(await fixtureProcesses(), []);
+
+    const declinedArgs = { ...freshArgs, operationId: randomUUID() };
+    const declined = await tool(writer, 'game_launch', declinedArgs);
+    assert.equal(declined.data.state, 'awaiting-approval');
+    await until(() => page.evaluate("document.querySelector('.approval-review[open] button[value=decline]') !== null"));
+    await page.evaluate("document.querySelector('.approval-review[open] button[value=decline]').click()");
+    await until(() => tool(writer, 'operation_status', { operationId: declinedArgs.operationId }),
+      value => value.ok && value.data.state === 'rejected');
+    assert.deepEqual(await fixtureProcesses(), []);
+    assert.equal((await read()).preferredProfileId, matches[1]);
+
+    const pending = await tool(writer, 'game_launch', freshArgs);
+    assert.equal(pending.ok, true, JSON.stringify(pending.error));
+    assert.equal(pending.data.state, 'awaiting-approval');
+    assert.deepEqual(await tool(writer, 'game_launch', freshArgs), pending, 'Identical replay must return the same approval proposal.');
+    const changed = await tool(writer, 'game_launch', { ...freshArgs, profileId: matches[1] });
+    assert.equal(changed.error.code, 'operation_conflict');
+    const review = await invoke('mcp_approval_review');
+    assert.equal(review.proposalId, pending.data.proposalId);
+    assert.match(review.summary, /Candidate fixture/);
+    assert.match(review.summary, /CustomGame\.exe/i);
+    assert.match(review.summary, /Profile Candidate A/);
+    assert.deepEqual(await fixtureProcesses(), [], 'A pending proposal must not launch the executable.');
+    assert.deepEqual((await native('profile_status')).profileSession.owner, before.owner);
+    await until(() => page.evaluate("document.querySelector('.approval-review[open] button[value=approve]') !== null"));
+    fixtureLaunched = true;
+    await page.evaluate("document.querySelector('.approval-review[open] button[value=approve]').click()");
+    const completed = await until(async () => tool(writer, 'operation_status', { operationId: freshArgs.operationId }),
+      value => value.ok && !['awaiting-approval', 'executing'].includes(value.data.state));
+    assert.equal(completed.data.state, 'completed', JSON.stringify(completed));
+    assert.equal(completed.data.result.ok, true, JSON.stringify(completed.data.result));
+    assert.deepEqual(completed.data.result.data.launch, {
+      gameId, profileId: matches[0], selectedGameId: gameId, state: 'started',
+    });
+    assert.match(completed.data.result.data.activationId, /^[0-9a-f-]{36}$/);
+    const replay = await tool(writer, 'game_launch', freshArgs);
+    assert.deepEqual(replay, completed.data.result, 'Replaying a completed launch must return its original result.');
+    const markerPid = Number((await readFile(readyFile, 'utf8')).trim());
+    assert.ok(Number.isSafeInteger(markerPid) && markerPid > 0);
+    const processes = await until(fixtureProcesses, rows => rows.some(row => row.pid === markerPid), 20000);
+    assert.deepEqual(processes.filter(row => row.pid === markerPid).map(row => resolve(row.executable).toLowerCase()), [executable.toLowerCase()]);
+    assert.equal(processes.length, 1, 'The launch replay must not start a second fixture process.');
     const running = (await native('profile_status')).profileSession;
     assert.equal(running.owner.profileId, matches[0]);
     await until(async () => (await native('game_get_state', {}, 'games')).detectedGames.some(game => game.gameId === gameId));
     assert.equal((await read()).preferredProfileId, matches[0]);
-    await writeFile(stopFile, 'stop');
+    await waitUntilStopped();
     await until(async () => !(await native('game_get_state', {}, 'games')).detectedGames.some(game => game.gameId === gameId));
     await native('profile_stop');
   } finally {
+    if (fixtureLaunched) {
+      await writeFile(stopFile, 'stop').catch(() => {});
+      await until(fixtureProcesses, processes => processes.length === 0, 20000).catch(() => {});
+    }
     if (isolated) {
-      await writeFile(stopFile, 'stop');
       await request('profile_stop').catch(() => {});
     }
-    await client.close();
+    await reader.close().catch(() => {});
+    await writer.close().catch(() => {});
     page.close();
   }
 });

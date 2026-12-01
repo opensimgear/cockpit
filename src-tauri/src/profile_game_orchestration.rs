@@ -137,6 +137,55 @@ fn launch_choices_hash(
 }
 
 impl GatewayManager {
+    pub(crate) fn mcp_game_launch_preview(
+        &self,
+        request: &Value,
+        authorization: &McpAuthorization,
+    ) -> Result<(u64, String), String> {
+        let game_id = request["gameId"].as_str().ok_or("Choose a registered game.")?;
+        let observed_owner = request.get("expectedActiveOwner").ok_or("Provide the observed active owner.")?;
+        let owner = serde_json::from_value::<Option<crate::profile_session::RunOwner>>(observed_owner.clone())
+            .map_err(|_| "Provide the observed active owner.")?;
+        let expected = request["expectedCandidatesHash"].as_str().ok_or("Provide the native game profile choices hash.")?;
+        let explicit = request["profileId"].as_str();
+        let remember = request["rememberChoice"] == true;
+        if remember && explicit.is_none() {
+            return Err("Choose a matching profile before remembering a launch choice.".into());
+        }
+        let requested = self.games.profile_activation_identity(game_id)?;
+        let _profile = self.profile_admission.read().unwrap_or_else(|p| p.into_inner());
+        let _game = self.game_admission.read().unwrap_or_else(|p| p.into_inner());
+        self.check_mcp_authorization(Some(authorization))?;
+        let game = self.games.registered_profile_game(game_id)?;
+        let (settings, _, _) = self.profile_automatic.config();
+        let documents = self.context_documents()?;
+        if game["executable"] != requested.executable
+            || launch_choices_hash(&game, game_id, &settings, &documents) != expected
+        {
+            return Err("The game profile choices changed. Read them again before launching.".into());
+        }
+        {
+            let coordinator = self.profile_session.lock().unwrap_or_else(|p| p.into_inner());
+            coordinator.check_expected_owner(&owner)?;
+            coordinator.check_apply()?;
+        }
+        let intent = launch_intent(&settings, &requested, &documents, explicit)?;
+        let profile = documents.iter().find(|profile| profile.id == intent.profile_id)
+            .ok_or("The selected saved profile is unavailable.")?;
+        let label = |value: &str| value.chars().filter(|ch| !ch.is_control()).take(120).collect::<String>();
+        let game_name = label(game["name"].as_str().unwrap_or(game_id));
+        let profile_name = label(&profile.name);
+        let current = owner.as_ref().map(|owner| {
+            documents.iter().find(|profile| profile.id == owner.profile_id)
+                .map_or_else(|| owner.profile_id.clone(), |profile| label(&profile.name))
+        }).unwrap_or_else(|| "None".into());
+        let remember_label = if remember { "Yes" } else { "No" };
+        Ok((profile.revision, format!(
+            "Game {game_name}\nExecutable {}\nProfile {profile_name}\nActive profile {current}\nRemember choice {remember_label}",
+            requested.executable,
+        )))
+    }
+
     pub(super) fn context_documents(&self) -> Result<Vec<osg_profiles::ProfileDocument>, String> {
         Ok(self
             .profiles

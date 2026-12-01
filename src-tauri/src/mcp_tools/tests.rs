@@ -191,7 +191,6 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
         "file_read",
         "firmware_flash",
         "action_invoke",
-        "game_launch",
     ] {
         assert!(!names.contains(forbidden));
     }

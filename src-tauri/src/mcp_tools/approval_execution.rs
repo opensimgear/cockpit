@@ -38,6 +38,9 @@ impl Tools {
                     "games",
                 )
             }
+            TargetEvidence::GameLaunch { arguments } => {
+                return Self::execute_approved_game_launch(manager, authorization, client, (*arguments).clone());
+            }
             TargetEvidence::GameArtworkReset => {
                 request["command"] = json!(ApprovalAction::GameArtworkReset.tool());
                 request["gameId"] = json!(proposal.target);

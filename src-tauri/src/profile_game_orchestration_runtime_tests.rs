@@ -838,11 +838,12 @@ fn client_revocation_during_launch_preparation_preserves_the_active_owner() {
     });
     let client = "game-launch-revocation";
     manager.mcp_authorize_client(client, true);
+    let authorization = manager.mcp_approval_authorization(client).unwrap();
     let manager = fixture.manager.clone();
-    let worker = std::thread::spawn(move || manager.mcp_request(json!({
+    let worker = std::thread::spawn(move || manager.mcp_approved_game_launch(json!({
         "command":"profile_game_launch","clientId":client,"gameId":"dcs",
         "expectedActiveOwner":owner,"expectedCandidatesHash":hash
-    })));
+    }), authorization));
     gate.wait();
     fixture.manager.mcp_authorize_client(client, false);
     gate.wait();
@@ -852,6 +853,58 @@ fn client_revocation_during_launch_preparation_preserves_the_active_owner() {
     assert_eq!(fixture.games.spawns.load(Ordering::Acquire), 0);
     assert_eq!(ok(&fixture.manager, "profile_status", json!({}))["profileSession"]["owner"],
         active["profileSession"]["owner"]);
+}
+
+#[test]
+fn game_launch_approval_rechecks_the_proposal_and_replays_the_receipt() {
+    use crate::mcp_tools::{native_client, ApprovalAction, Tools};
+
+    let fixture = Fixture::new();
+    let manager = &fixture.manager;
+    let profile = ok(manager, "profile_create", json!({"name":"Approval candidate"}))["document"]["id"]
+        .as_str().unwrap().to_owned();
+    save_context(manager, &profile, "dcs");
+    let candidates = || ok(manager, "profile_game_candidates", json!({"gameId":"dcs"}));
+    let client = "game-launch-approval";
+    let native = native_client(client);
+    manager.mcp_authorize_client(&native, true);
+    let authorization = || manager.mcp_approval_authorization(&native).unwrap();
+    let tools = Tools::new(manager.clone());
+    let args = || json!({
+        "operationId": uuid::Uuid::new_v4(),
+        "gameId":"dcs","profileId":profile,"rememberChoice":true,
+        "expectedActiveOwner":null,"expectedCandidatesHash":candidates()["candidatesHash"],
+    });
+    let propose = |args: &Value| tools.prepare_approval(manager, &authorization(), ApprovalAction::GameLaunch, args, client);
+    let resolve = |operation: &str, proposal: &str| tools.decide_approval(
+        manager, authorization(), client, operation, proposal, true, None, || {},
+        |_, _, _, _, _| unreachable!("Game launch does not change MCP integration settings"),
+    );
+    let status = |operation: &str| tools.call("operation_status", json!({"operationId":operation}), client);
+    let stale = args();
+    let stale_operation = stale["operationId"].as_str().unwrap();
+    let (pending, prompt) = propose(&stale).unwrap();
+    assert_eq!(pending["data"]["state"], "awaiting-approval");
+    assert_eq!(fixture.games.spawns.load(Ordering::Acquire), 0);
+    ok(manager, "profile_game_preference_save", json!({"gameId":"dcs","profileId":profile}));
+    resolve(stale_operation, &prompt.unwrap().proposal);
+    let rejected = status(stale_operation);
+    assert_eq!(rejected["data"]["result"]["error"]["code"], "revision_conflict", "{rejected}");
+    assert_eq!(fixture.games.spawns.load(Ordering::Acquire), 0);
+
+    let fresh = args();
+    let operation = fresh["operationId"].as_str().unwrap();
+    let (pending, prompt) = propose(&fresh).unwrap();
+    assert_eq!(pending["data"]["state"], "awaiting-approval");
+    let prompt = prompt.unwrap();
+    assert!(prompt.name.contains("Approval candidate"));
+    resolve(operation, &prompt.proposal);
+    let completed = status(operation);
+    assert_eq!(completed["data"]["state"], "completed", "{completed}");
+    assert_eq!(completed["data"]["result"]["data"]["launch"]["profileId"], profile);
+    assert!(completed["data"]["result"]["data"]["activationId"].is_string());
+    assert!(propose(&fresh).unwrap().1.is_none());
+    assert_eq!(fixture.games.spawns.load(Ordering::Acquire), 1);
 }
 
 #[test]

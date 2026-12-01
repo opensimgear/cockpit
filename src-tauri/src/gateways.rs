@@ -276,10 +276,17 @@ pub(crate) struct McpAuthorization {
     deadline: Option<std::time::Instant>,
     storage_epoch: Option<String>,
     approved_game_remove: bool,
+    approved_game_launch: bool,
     approved_discovery_apply: bool,
     approved_tag_removal: bool,
     approved_game_artwork_reset: bool,
 }
+pub(crate) fn valid_game_launch_hash(hash: &str) -> bool {
+    hash.strip_prefix("sha256:").is_some_and(|digest| {
+        digest.len() == 64 && digest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
 impl McpAuthorization {
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
         self.deadline = Some(deadline);
@@ -1059,6 +1066,9 @@ impl GatewayManager {
         if request["command"] == "game_remove" {
             return self.error("MCP game removal requires an explicit approved request.", None);
         }
+        if request["command"] == "profile_game_launch" {
+            return self.error("MCP game launch requires an explicit approved request.", None);
+        }
         self.request_checked(request, None, true, None)
     }
     /// Revocation is linearized against final native takeover. It fences only
@@ -1180,7 +1190,7 @@ impl GatewayManager {
         {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_discovery_apply: false, approved_tag_removal: false, approved_game_artwork_reset: false }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_game_launch: false, approved_discovery_apply: false, approved_tag_removal: false, approved_game_artwork_reset: false }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         Self::check_mcp_registry(&self.mcp_clients, captured)
@@ -1250,6 +1260,27 @@ impl GatewayManager {
         authorization.approved_game_remove = true;
         self.request_checked(request, None, true, Some(authorization))
     }
+    /// Consume explicit approval for a game launch bound to the exact choices
+    /// snapshot and active profile owner shown when the proposal was prepared.
+    pub(crate) fn mcp_approved_game_launch(&self, request: Value, mut authorization: McpAuthorization) -> Value {
+        if request["command"] != "profile_game_launch"
+            || request["clientId"].as_str() != Some(authorization.client.as_str())
+        {
+            return self.error("MCP approval does not authorize this command or client.", None);
+        }
+        if !request["expectedCandidatesHash"].as_str().is_some_and(valid_game_launch_hash) {
+            return self.error("Provide the exact observed game profile choices hash.", None);
+        }
+        let expected = match request.get("expectedActiveOwner") {
+            Some(value) => match serde_json::from_value::<Option<crate::profile_session::RunOwner>>(value.clone()) {
+                Ok(expected) => expected,
+                Err(_) => return self.error("Provide the exact observed active owner or null.", None),
+            },
+            None => return self.error("Provide the exact observed active owner or null.", None),
+        };
+        authorization.approved_game_launch = true;
+        self.request_checked(request, Some(expected), true, Some(authorization))
+    }
     /// Protected storage calls retain the original native approval ticket and
     /// exact database incarnation observed when the request was proposed.
     pub(crate) fn mcp_approved_storage(&self, request: Value, expected_epoch: Value, mut authorization: McpAuthorization) -> Value {
@@ -1298,6 +1329,12 @@ impl GatewayManager {
             && !matches!(command, "storage_status" | "storage_restart")
         {
             return self.error("Cockpit is stopped for restore.", None);
+        }
+        if command == "profile_game_launch"
+            && (passive_profile_reads || native_authorization.is_some())
+            && !native_authorization.as_ref().is_some_and(|authorization| authorization.approved_game_launch)
+        {
+            return self.error("MCP game launch requires an explicit approved request.", None);
         }
         // Desktop capability changes cross a human approval boundary. Keep
         // the generic MCP route read-only for these commands; trusted native

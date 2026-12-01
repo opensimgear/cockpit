@@ -215,9 +215,8 @@ impl GatewayManager {
         let profile_id = request.get("profileId").map(|value| value.as_str().ok_or("Choose a saved matching profile identity.")).transpose()?;
         let remember_choice = request.get("rememberChoice").map(|value| value.as_bool().ok_or("Remember choice must be a boolean.")).transpose()?.unwrap_or(false);
         let expected_hash = request.get("expectedCandidatesHash").map(|value| {
-            value.as_str().filter(|hash| hash.strip_prefix("sha256:").is_some_and(|digest| {
-                digest.len() == 64 && digest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-            })).ok_or("Provide the native game profile choices hash.")
+            value.as_str().filter(|hash| valid_game_launch_hash(hash))
+                .ok_or("Provide the native game profile choices hash.")
         }).transpose()?;
         if (authorization.is_some() && expected_hash.is_none())
             || (expected_hash.is_some() && expected_owner.is_none()) {
@@ -558,6 +557,7 @@ impl GatewayManager {
                     self.launch_current(&capture, held_epoch)?;
                     let mut response = self.automatic_response()?;
                     response["launch"] = json!({"gameId":game_id,"profileId":capture.intent.profile_id,"selectedGameId":capture.intent.game_id,"state":"started"});
+                    response["activationId"] = json!(activation_id);
                     self.launch_current(&capture, held_epoch)?;
                     completed_response = Some(response);
                 }

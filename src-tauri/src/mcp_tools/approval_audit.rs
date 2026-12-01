@@ -55,7 +55,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "mcp-credentials".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::ApiProviderRemove | IntegrationChange::ApiProviderEnroll { .. } | IntegrationChange::ApiProviderProbeDraft { .. })) {
         "assistant-api-provider".into()
-    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameArtworkReset | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
+    } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameLaunch { .. } | TargetEvidence::GameArtworkReset | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
     } else {
         Uuid::parse_str(&proposal.target).ok()?.to_string()
@@ -87,6 +87,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
             ApprovalAction::CompanionUsbProvision, "companions", "Companion USB provisioning",
         ),
         TargetEvidence::Game => (ApprovalAction::GameRemove, "games", "Game removal"),
+        TargetEvidence::GameLaunch { .. } => (ApprovalAction::GameLaunch, "games", "Game launch"),
         TargetEvidence::GameArtworkReset => (ApprovalAction::GameArtworkReset, "games", "Game artwork reset"),
         TargetEvidence::DesktopOutputSettings(_) => (ApprovalAction::DesktopOutputSettings, "configuration", "Desktop output settings change"),
         TargetEvidence::ProcessMonitor(_) => (ApprovalAction::ProcessMonitorEnable, "configuration", "Game process monitoring"),
