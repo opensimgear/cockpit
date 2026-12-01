@@ -11,6 +11,7 @@ import * as compiler from '../../packages/widget-compiler/src/index.ts';
 import * as artifact from '../../packages/widget-runtime/src/artifact.ts';
 import * as behavior from '../../packages/widget-runtime/src/behavior.ts';
 import * as editor from './generic-widget-editor.ts';
+import * as mountedEditor from './designer-compiler/mounted-editor.ts';
 
 const filename=new URL('./GenericWidgetDesigner.svelte',import.meta.url);
 const source=await readFile(filename,'utf8');
@@ -28,6 +29,7 @@ function harness(initial=''){
       if(name==='../../packages/widget-runtime/src/artifact.ts')return artifact;
       if(name==='../../packages/widget-runtime/src/behavior.ts')return behavior;
       if(name==='./generic-widget-editor.ts')return editor;
+      if(name==='./designer-compiler/mounted-editor')return mountedEditor;
       throw Error(name);
     },
   });

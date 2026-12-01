@@ -353,14 +353,14 @@
   {
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
     "ui": "src/lib/CompiledCompanionDesigner.svelte openPanel/createPanel/change; src/lib/GenericWidgetDesigner.svelte source history",
-    "native": "src-tauri/src/companion/storage/workspace.rs owns saved data; no native owner of active unsaved UI clones",
-    "mcp": "designer_workspace_read/commit address saved authoring data; no active unsaved editor snapshot/create/discard task",
+    "native": "src-tauri/src/companion/storage/workspace.rs owns saved data; src-tauri/src/designer_editor.rs binds private inspection to the current mounted UI draft",
+    "mcp": "designer_editor_status/attach/inspect/release inspect a mounted draft; designer_workspace_read/commit address persisted authoring data",
     "status": "partial",
-    "input": "Saved workspace revisions; local editor clone edits and undo history are UI-owned.",
-    "output": "Read returns committed workspace, not pending local clone.",
-    "effect": "MCP can persist a saved uncompiled draft; cannot inspect or discard an open UI unsaved buffer.",
-    "guard": "External saved updates must not overwrite local unsaved edits silently; existing editor detects conflicts.",
+    "input": "Exact visible editor ID and revision to attach; owner session UUID and read offset for inspection.",
+    "output": "Mounted draft JSON chunks with editor revision, dirty state and undo/redo availability; workspace reads return the committed snapshot.",
+    "effect": "Attach, inspect, and release a visible draft. MCP editor creation, editing, discard, and Save remain open.",
+    "guard": "Owner-only draft access, exact revision on attach and paged reads, local-main-window snapshot response, and native credential retirement.",
     "lifecycle": "New panel is local until saved; import persists source then opens dirty; panel Save commits workspace then separately synchronizes host publication/selection.",
-    "scenario": "tests/ui/mcp-designer-observation.mjs; inspect CompiledCompanionDesigner.svelte:37-41,157-165,192-247; preserve local unsaved edit during external committed change."
+    "scenario": "tests/ui/mcp-designer-compiler-native.mjs exercises mounted widget and panel edits, undo/redo, owner isolation, and unchanged workspace; tests/ui/mcp-designer-observation.mjs covers committed changes."
   }
 ]

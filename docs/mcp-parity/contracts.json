@@ -28,6 +28,17 @@
     ]
   },
   {
+    "workflow": "Unsaved panel/widget editor state versus saved workspace",
+    "tools": ["designer_editor_status", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release"],
+    "actions": [
+      {"path":"src-tauri/src/designer_editor.rs","kind":"native","anchor":"designer_editor_snapshot"},
+      {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_snapshot"}
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-designer-compiler-native.mjs","anchor":"native MCP compiles browser widgets and panels into private immutable artifacts"}
+    ]
+  },
+  {
     "workflow": "Inspect and install optional drivers or open their configuration utility",
     "tools": ["optional_dependencies_list", "optional_dependency_install", "optional_dependency_job", "optional_driver_utility_preview", "optional_driver_utility_open"],
     "tests": [

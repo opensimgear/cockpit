@@ -146,6 +146,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::Manager;
 mod designer_compiler;
+mod designer_editor;
 
 fn local_document(url: &tauri::Url, development_url: Option<&tauri::Url>) -> bool {
     (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
@@ -389,6 +390,7 @@ pub fn run() {
                     if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) {
                         if let Some(gateway)=window.app_handle().try_state::<NativeGateway>() {
                             gateway.0.designer_compiler.page_started(window.label());
+                            gateway.0.designer_editor.page_started(window.label());
                             gateway.0.observations.close_client(&format!("window:{}",window.label()));
                         }
                     }
@@ -401,6 +403,7 @@ pub fn run() {
             persistence::backup::bind_restart(Box::new(move||restart_handle.restart()));
             let gateway = Arc::new(gateways::GatewayManager::new());
             gateway.designer_compiler.bind(app.handle().clone());
+            gateway.designer_editor.bind(app.handle().clone());
             if let Err(error) = app.path().resource_dir().map_err(|error| error.to_string())
                 .and_then(|resources| gateway.bind_driver_installer(resources, &config_paths::config_path()))
             {
@@ -440,6 +443,7 @@ pub fn run() {
             designer_compiler::try_worker::designer_try_take,
             designer_compiler::try_worker::designer_try_finish,
             designer_compiler::try_worker::designer_try_fail,
+            designer_editor::designer_editor_snapshot,
             mcp::mcp_settings_get,
             mcp::mcp_settings_update,
             mcp::mcp_credential_create,

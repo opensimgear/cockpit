@@ -22,6 +22,8 @@
   import { validateWidgetSource, type WidgetSource } from '../../packages/widget-compiler/src/index.ts';
   import { CompiledWorkspaceStore, emptyCompiledWorkspace, newCompiledDraft, blankWidgetSource, mergeWidgetSources, replaceWorkspaceSources, validateCompiledDraft, compilePanelDraft, designerId, observeBrowserDesignerCommits, type CompiledDraft, type CompiledWorkspace } from './compiled-companion-library';
   import { desktopDesignerStorage } from './persistence/designer-storage';
+  import { MountedEditor } from './designer-compiler/mounted-editor';
+  import { connectDesignerEditor } from './designer-compiler/editor-bridge';
 
   let { openSettings, initialCompanionId = '', onNavigate, active = true }: { openSettings: () => void; initialCompanionId?: string; onNavigate?: (navigation: CompanionNavigation) => void; active?: boolean } = $props();
   let workspace = $state.raw(emptyCompiledWorkspace()), ready = $state(false), error = $state(''), message = $state('');
@@ -82,6 +84,12 @@
     else { draft = undefined; dirty = false; invalidate(); if (target.kind === 'companion') { details = true; connections?.showCompanion(target.id); } else { details = false; connections?.showMain(false); } }
   }
   let libraryLoad = Promise.resolve();
+  let mountedPanel: MountedEditor<CompiledDraft> | undefined;
+  function trackPanel() {
+    mountedPanel = new MountedEditor('panel', () => ({
+      draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy, history: [past, future],
+    }));
+  }
   async function send(command: CompanionCommand, companion: Record<string, unknown> = {}, current?: () => boolean) {
     const version = ++hostRequest;
     const result = (await gatewayRequest({ command, companion }, current)).companions;
@@ -114,10 +122,15 @@
     return () => { stopped = true; stops.forEach(stop => stop()); };
   });
   onMount(() => {
+    const stopEditor = connectDesignerEditor(includeDraft => {
+      if (!active) return undefined;
+      if (widgetEditor) return widgetDesigner?.inspectDraft(includeDraft);
+      return draft ? mountedPanel?.inspect(includeDraft) : undefined;
+    });
     const visibility = () => { shown = !document.hidden; };
     visibility();
     document.addEventListener('visibilitychange', visibility);
-    return () => { document.removeEventListener('visibilitychange', visibility); disposed = true; invalidate(); };
+    return () => { stopEditor(); document.removeEventListener('visibilitychange', visibility); disposed = true; invalidate(); };
   });
   $effect(() => {
     if (!active || !shown) return;
@@ -158,11 +171,12 @@
     if (!ready || !leave()) return;
     const saved = workspace.drafts.find(draft => draft.id === id); if (!saved) { error = 'This panel is no longer available.'; return; }
     invalidate(); panelBase = saved; draft = structuredClone(saved); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = false;
+    trackPanel();
     compiled = workspace.publications[id]?.at(-1);
     assignmentEdits = new Map();
     details = false; error = ''; message = ''; if (record) onNavigate?.({ kind: 'panel', id });
   }
-  function createPanel() { if (!leave()) return; invalidate(); panelBase = undefined; draft = newCompiledDraft(); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = true; assignmentEdits = new Map(); onNavigate?.({ kind: 'panel', id: draft.id }); }
+  function createPanel() { if (!leave()) return; invalidate(); panelBase = undefined; draft = newCompiledDraft(); past = []; future = []; pageId = draft.pages[0].id; selected = ''; dirty = true; assignmentEdits = new Map(); trackPanel(); onNavigate?.({ kind: 'panel', id: draft.id }); }
   function add(item: WidgetSource) {
     if (!draft || !page) return;
     const width = Math.min(item.size.width, page.width), height = Math.min(item.size.height, page.height);

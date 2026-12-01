@@ -52,6 +52,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const tools = (await writer.listTools()).tools;
     assert.ok(tools.some(tool => tool.name === 'designer_compile_start'),'MCP exposes the shared designer compiler');
     assert.ok(tools.some(tool => tool.name === 'designer_try_begin'),'MCP exposes local designer Try');
+    assert.ok(tools.some(tool => tool.name === 'designer_editor_attach'),'MCP exposes mounted designer inspection');
     await assert.rejects(() => invoke('designer_compiler_take'),/not allowed|cannot operate/i);
     await assert.rejects(() => invoke('designer_try_take'),/not allowed|cannot operate/i);
     const target = {kind:'browser',motion:false,audio:false};
@@ -91,6 +92,76 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.ok(widget.artifact?.frames?.length > 0);
     assert.deepEqual(widget,await compileWidget(source,{width:24,height:24,motion:false,audio:false}));
     const outsider = await connect(endpoint,'write');
+    const mountedStatus = () => call(writer,'designer_editor_status',{});
+    const attachEditor = (client,state,operationId=randomUUID()) => call(client,'designer_editor_attach',{
+      operationId,editorId:state.editorId,expectedEditorRevision:state.editorRevision,
+    });
+    const readEditor = (client,sessionId,expectedEditorRevision) => call(client,'designer_editor_inspect',{
+      sessionId,...(expectedEditorRevision === undefined ? {} : {expectedEditorRevision}),
+    });
+    const draftOf = ({data}) => JSON.parse(Buffer.from(data.base64,'base64').toString('utf8'));
+    const click = async selector => {
+      await until(() => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`));
+      await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    };
+    const changeTitle = async (label,title) => {
+      await page.evaluate(`(() => {
+        const input = document.querySelector('[aria-label="' + ${JSON.stringify(label)} + '"]');
+        input.value = ${JSON.stringify(title)};
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+    };
+    const back = async selector => {
+      await page.evaluate(`window.confirm = () => true`);
+      await click(selector);
+      await until(async () => !(await mountedStatus()).ok);
+    };
+    await page.evaluate(`[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Companions').click()`);
+    await until(() => page.evaluate(`[...document.querySelectorAll('[aria-label="Widgets"] button')].some(button=>button.textContent.trim()==='New'&&!button.disabled)`));
+    await click('[aria-label="Widgets"] [aria-label="Edit design Toggle"]:not(:disabled)');
+    await until(() => page.evaluate(`!!document.querySelector('section.generic-designer')`));
+    const widgetMounted = await mountedStatus();
+    assert.equal(widgetMounted.ok,true,JSON.stringify(widgetMounted));
+    const widgetStatus = widgetMounted.data;
+    assert.equal(widgetStatus.kind,'widget');
+    assert.equal(widgetStatus.dirty,false);
+    assert.equal(widgetStatus.draft,undefined);
+    await assert.rejects(() => attachEditor(reader,widgetStatus),/does not permit changes/i);
+    const operationId = randomUUID();
+    const widgetEditor = (await attachEditor(writer,widgetStatus,operationId)).data;
+    assert.equal((await attachEditor(writer,widgetStatus,operationId)).data.sessionId,widgetEditor.sessionId);
+    assert.equal((await attachEditor(outsider,widgetStatus)).ok,false);
+    assert.equal((await readEditor(outsider,widgetEditor.sessionId)).ok,false);
+    await changeTitle('Widget name','Unsaved MCP inspection fixture');
+    assert.equal((await readEditor(writer,widgetEditor.sessionId,widgetStatus.editorRevision)).ok,false);
+    const editedWidget = await readEditor(writer,widgetEditor.sessionId);
+    assert.equal(draftOf(editedWidget).title,'Unsaved MCP inspection fixture');
+    assert.equal(editedWidget.data.canUndo,true);
+    await click('section.generic-designer [aria-label="Undo"]');
+    const undoneWidget = await readEditor(writer,widgetEditor.sessionId);
+    assert.equal(draftOf(undoneWidget).title,'Toggle');
+    assert.equal(undoneWidget.data.canRedo,true);
+    await click('section.generic-designer [aria-label="Redo"]');
+    assert.equal(draftOf(await readEditor(writer,widgetEditor.sessionId)).title,'Unsaved MCP inspection fixture');
+    assert.equal((await call(writer,'designer_editor_release',{
+      operationId:randomUUID(),sessionId:widgetEditor.sessionId,
+    })).data.released,true);
+    assert.equal((await readEditor(writer,widgetEditor.sessionId)).ok,false);
+    await back('section.generic-designer button.header-back');
+
+    await page.evaluate(`[...document.querySelectorAll('[aria-label="Panels"] button')].find(button=>button.textContent.trim()==='New').click()`);
+    await until(() => page.evaluate(`!!document.querySelector('[aria-label="Panel configuration"]')`));
+    const panelMounted = await mountedStatus();
+    assert.equal(panelMounted.ok,true,JSON.stringify(panelMounted));
+    const panelStatus = panelMounted.data;
+    assert.equal(panelStatus.kind,'panel');
+    assert.equal(panelStatus.dirty,true);
+    const panelEditor = (await attachEditor(writer,panelStatus)).data;
+    await changeTitle('Panel name','Unsaved panel inspection fixture');
+    assert.equal(draftOf(await readEditor(writer,panelEditor.sessionId)).title,'Unsaved panel inspection fixture');
+    await back('.compiled-designer button.header-back');
+    assert.equal((await readEditor(writer,panelEditor.sessionId)).ok,false);
+    assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
     const begin = async (result, pageId) => {
       const args = {operationId:randomUUID(),artifactId:result.artifactId,expectedHash:result.artifactHash,
         ...(pageId ? {pageId} : {})};
@@ -173,7 +244,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(cancelled.data.state,'cancelled');
     assert.equal(cancelled.data.result,undefined);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
-    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,
+    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,
       ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true,
       widgetTryVerified:true,panelPageSelectionVerified:true,rejectedStepRetainedState:true}));
   } finally {

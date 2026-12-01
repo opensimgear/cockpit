@@ -148,6 +148,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "designer_try_begin"
         | "designer_try_step"
         | "designer_try_end"
+        | "designer_editor_attach"
+        | "designer_editor_release"
         | "controller_hid_replay_upload_start"
         | "controller_hid_replay_upload_chunk"
         | "controller_hid_replay_upload_finish"

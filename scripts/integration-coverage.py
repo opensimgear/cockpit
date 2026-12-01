@@ -165,7 +165,8 @@ def main():
                          'designer_compiler/jobs/artifact_source.rs',
                          'designer_compiler/try_sessions.rs',
                          'designer_compiler/try_sessions/queue.rs',
-                         'mcp_tools/designer_compiler.rs', 'mcp_tools/designer_try.rs'])
+                         'mcp_tools/designer_compiler.rs', 'mcp_tools/designer_try.rs',
+                         'designer_editor.rs'])
     parser.add_argument('--module', action='append', choices=module_names, help='Focused local coverage; CI measures every module.')
     parser.add_argument('--test-filter', action='append', default=[])
     parser.add_argument('--output-dir', type=Path,

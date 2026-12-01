@@ -8,6 +8,7 @@
   "permissions": [
     "allow-persistence-status",
     "allow-persistence-workspace",
+    "allow-designer-editor-snapshot",
     "allow-gateway-request",
     "allow-mcp-settings-get",
     "allow-mcp-settings-update",

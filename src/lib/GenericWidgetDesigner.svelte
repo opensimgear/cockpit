@@ -13,6 +13,7 @@
   import { BROWSER_WIDGET_CAPABILITIES, type CompiledWidgetBundle } from '../../packages/widget-runtime/src/artifact.ts';
   import { createBehaviorState, evaluateExpression, type Expression, type Scalar, type BehaviorSignal, type BehaviorState, type BehaviorFeedback } from '../../packages/widget-runtime/src/behavior.ts';
   import { createSourceHistory, editSource, undoSource, redoSource, sourceIdentity, CompilationFence, moveLayer, resizeSelection, type ResizeHandle, type SelectionBounds, type LayerPlacement, type SourceHistory } from './generic-widget-editor.ts';
+  import { MountedEditor } from './designer-compiler/mounted-editor';
   let { source, onsave, oncancel, active=true, saveConflict='' }: { active?:boolean; source: WidgetSource; onsave: (source: WidgetSource, bundle: CompiledWidgetBundle) => Promise<void>; oncancel: () => void; saveConflict?:string } = $props();
   let history = $state.raw(untrack(() => createSourceHistory(source)));
   const draft = $derived(history.present);
@@ -190,6 +191,11 @@
   }
   async function save(){if(!compiled||fence.get(compileIdentity())!==compiled)return; saving=true;error='';try{await onsave(structuredClone(draft),compiled);}catch(e){error=e instanceof Error?e.message:String(e);}finally{saving=false;}}
   export function canLeave(){return !saving&&(sourceIdentity(draft)===sourceIdentity(source)||window.confirm('Discard unsaved design changes?'));}
+  const mountedEditor = new MountedEditor('widget', () => ({
+    draft, dirty: sourceIdentity(draft) !== sourceIdentity(source),
+    canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving, history: [history],
+  }));
+  export function inspectDraft(includeDraft: boolean) { return mountedEditor.inspect(includeDraft); }
   function cancel(){if(!canLeave())return;invalidate();oncancel();}
   function download(){if(!compiled||fence.get(compileIdentity())!==compiled)return;const url=URL.createObjectURL(new Blob([JSON.stringify(compiled)],{type:'application/json'})),anchor=document.createElement('a');anchor.href=url;anchor.download=`${draft.id}.compiled-widget.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function scalar(signal:BehaviorSignal,value:string):Scalar{return signal.type==='boolean'?value==='true':signal.type==='number'?Number(value):value;}

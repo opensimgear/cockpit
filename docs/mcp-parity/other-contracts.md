@@ -14,6 +14,13 @@ The existing chunked upload has workspace and library revision fences, a content
 bounded bytes and an atomic database commit. Reuse it for persisted authoring. The editor-session
 operations below cover the unsaved panel or widget in the mounted editor.
 
+The desktop exposes `designer_editor_status`, `designer_editor_attach`,
+`designer_editor_inspect` and `designer_editor_release`. Status reads the visible editor's ID,
+revision and edit flags. Attachment requires an exact ID and revision and a write credential.
+The owner's inspection reads JSON in 32 KiB base64-encoded chunks, with an exact revision for
+later offsets. The attachment expires after two minutes idle and is retired when its credential
+is revoked or the main window reloads. Release leaves the mounted draft as it was.
+
 | Proposed operation | Typed request | Readback and admission |
 | --- | --- | --- |
 | Open or inspect | Open takes an operation UUID, kind (panel or widget), source (blank or saved ID), expected workspace/library revisions and optional exact visible editor ID. Inspect takes the returned session UUID. | Return kind, session and editor revisions, saved base, dirty flag and bounded draft. Check caller ownership and existing dirty editor before attachment. Refuse replacement unless its exact draft is explicitly discarded. |
