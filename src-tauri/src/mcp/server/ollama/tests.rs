@@ -56,6 +56,125 @@ fn tool_results(body: &Value) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn ollama_places_bounded_plain_text_history_before_the_current_prompt() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let fixture = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let request = receive(&mut socket);
+        let messages = request["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 6);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(
+            messages[1],
+            json!({"role":"user","content":"first question"})
+        );
+        assert_eq!(
+            messages[2],
+            json!({"role":"assistant","content":"first answer"})
+        );
+        assert_eq!(
+            messages[3],
+            json!({"role":"user","content":"second question"})
+        );
+        assert_eq!(
+            messages[4],
+            json!({"role":"assistant","content":"second answer"})
+        );
+        assert_eq!(
+            messages[5],
+            json!({"role":"user","content":"current question"})
+        );
+        respond(
+            &mut socket,
+            &[json!({"message":{"role":"assistant","content":"done"},"done":true})],
+        );
+    });
+
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let history = vec![
+        HistoryTurn {
+            prompt: "first question".into(),
+            text: "first answer".into(),
+        },
+        HistoryTurn {
+            prompt: "second question".into(),
+            text: "second answer".into(),
+        },
+    ];
+    let answer = server
+        .ask_ollama_with_history(
+            Uuid::new_v4(),
+            port,
+            "fixture",
+            "current question",
+            &history,
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer.text, "done");
+    fixture.join().unwrap();
+    server.shutdown();
+}
+
+#[test]
+fn ollama_history_rejects_excess_pairs_and_oversized_individual_or_aggregate_text() {
+    let make = |_count: usize| HistoryTurn {
+        prompt: "p".into(),
+        text: "a".into(),
+    };
+    let too_many = (0..=MAX_HISTORY_TURNS).map(make).collect::<Vec<_>>();
+    assert!(validate_history(&too_many).is_err());
+
+    let oversized_prompt = vec![HistoryTurn {
+        prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES + 1),
+        text: "a".into(),
+    }];
+    assert!(validate_history(&oversized_prompt).is_err());
+
+    let aggregate = vec![
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+        HistoryTurn {
+            prompt: "p".repeat(MAX_HISTORY_ITEM_BYTES),
+            text: "a".into(),
+        },
+    ];
+    assert!(validate_history(&aggregate).is_err());
+
+    assert!(serde_json::from_value::<HistoryTurn>(json!({
+        "prompt":"question", "text":"answer", "toolCalls":[]
+    }))
+    .is_err());
+}
+
+#[tokio::test]
 async fn ollama_discovers_then_executes_the_exact_advertised_native_tool() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -181,6 +300,24 @@ async fn stop_only_retires_the_matching_turn_and_bad_input_does_not_replace_it()
     assert!(server.stop_ollama(next, None));
     assert!(!server.stop_ollama(next, None));
     assert!(server.check_provider_run(&replacement).is_err());
+    server.shutdown();
+}
+
+#[test]
+fn ollama_stop_records_the_exact_request_before_the_ask_worker_starts() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let active = server.begin_ollama(Uuid::new_v4()).unwrap();
+    let waiting = Uuid::new_v4();
+    assert!(server.cancel_ollama(waiting));
+    assert!(server.cancel_ollama(waiting));
+    assert!(matches!(server.begin_ollama(waiting), Err(message) if message == STOPPED));
+    assert!(server.check_provider_run(&active).is_ok());
+
+    let next = Uuid::new_v4();
+    let replacement = server.begin_ollama(next).unwrap();
+    assert!(server.cancel_ollama(next));
+    assert!(server.check_provider_run(&replacement).is_err());
+    assert!(matches!(server.begin_ollama(next), Err(message) if message == STOPPED));
     server.shutdown();
 }
 

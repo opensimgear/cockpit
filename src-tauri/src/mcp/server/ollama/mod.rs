@@ -3,7 +3,7 @@ use super::{
     provider::{ProviderToolCall, ProviderToolError, ProviderToolResult},
     Arc, AssistantRun, RunProvider, Server, Value,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map};
 use std::collections::BTreeMap;
 use tauri::Manager;
@@ -19,6 +19,9 @@ const DISCOVER: &str = "cockpit_tools";
 const MAX_ROUNDS: usize = 8;
 const MAX_ADVERTISED_TOOLS: usize = 12;
 const MAX_HISTORY_BYTES: usize = 512 * 1024;
+const MAX_HISTORY_TURNS: usize = 12;
+const MAX_HISTORY_ITEM_BYTES: usize = 8 * 1024;
+const MAX_HISTORY_INPUT_BYTES: usize = 64 * 1024;
 const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
 const STOPPED: &str = "The local assistant turn stopped.";
 
@@ -34,6 +37,13 @@ pub(crate) struct Operation {
 pub(crate) struct Answer {
     text: String,
     operations: Vec<Operation>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HistoryTurn {
+    pub(crate) prompt: String,
+    pub(crate) text: String,
 }
 
 pub(super) struct Turn {
@@ -53,6 +63,14 @@ impl Server {
         revision: u64,
     ) -> Result<AssistantRun, String> {
         let mut current = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
+        if self
+            .cancelled_ollama_requests
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(&request)
+        {
+            return Err(STOPPED.into());
+        }
         if current.as_ref().is_some_and(|turn| turn.request == request) {
             return Err("This local assistant request was already started.".into());
         }
@@ -65,12 +83,39 @@ impl Server {
     }
 
     fn stop_ollama(&self, request: Uuid, expected_run: Option<&AssistantRun>) -> bool {
+        self.retire_ollama(request, expected_run, false)
+    }
+
+    fn cancel_ollama(&self, request: Uuid) -> bool {
+        self.retire_ollama(request, None, true)
+    }
+
+    fn retire_ollama(
+        &self,
+        request: Uuid,
+        expected_run: Option<&AssistantRun>,
+        may_precede_ask: bool,
+    ) -> bool {
         let run = {
             let mut current = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
+            if may_precede_ask {
+                // Ask and Stop can reach their workers in either order. Record
+                // the exact ID while holding the same lock used at admission.
+                let mut cancelled = self
+                    .cancelled_ollama_requests
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                if !cancelled.contains(&request) {
+                    if cancelled.len() == 64 {
+                        cancelled.pop_front();
+                    }
+                    cancelled.push_back(request);
+                }
+            }
             if !current.as_ref().is_some_and(|turn| {
                 turn.request == request && expected_run.is_none_or(|run| run == &turn.run)
             }) {
-                return false;
+                return may_precede_ask;
             }
             current.take().expect("checked local assistant turn").run
         };
@@ -86,14 +131,29 @@ impl Server {
         model: &str,
         prompt: &str,
     ) -> Result<Answer, String> {
+        self.ask_ollama_with_history(request, port, model, prompt, &[])
+            .await
+    }
+
+    #[cfg(test)]
+    async fn ask_ollama_with_history(
+        self: &Arc<Self>,
+        request: Uuid,
+        port: u16,
+        model: &str,
+        prompt: &str,
+        history: &[HistoryTurn],
+    ) -> Result<Answer, String> {
         let model = model.trim();
         let prompt = prompt.trim();
         if port < 1024 || !valid_model(model) {
             return Err("Choose a local Ollama port and model name.".into());
         }
         validate_prompt(prompt)?;
+        validate_history(history)?;
         let run = self.begin_ollama(request)?;
-        self.finish_ollama(run, request, port, model, prompt).await
+        self.finish_ollama(run, request, port, model, prompt, history)
+            .await
     }
 
     async fn finish_ollama(
@@ -103,10 +163,11 @@ impl Server {
         port: u16,
         model: &str,
         prompt: &str,
+        history: &[HistoryTurn],
     ) -> Result<Answer, String> {
         let mut answer = Answer::default();
         let result = self
-            .run_ollama(&run, port, model, prompt, &mut answer)
+            .run_ollama(&run, port, model, prompt, history, &mut answer)
             .await;
         if let Err(error) = result {
             self.stop_ollama(request, Some(&run));
@@ -134,6 +195,7 @@ impl Server {
         port: u16,
         model: &str,
         prompt: &str,
+        history: &[HistoryTurn],
         answer: &mut Answer,
     ) -> Result<(), String> {
         let mut tools = BTreeMap::new();
@@ -152,8 +214,12 @@ impl Server {
         }));
         let mut messages = vec![
             json!({"role":"system","content":"You help configure OpenSimGear Cockpit. Discover tools with cockpit_tools. Generate a fresh lowercase UUID for new operations when required. Report pending approvals and uncertain receipts as such. Read native state to verify a change."}),
-            json!({"role":"user","content":prompt}),
         ];
+        for turn in history {
+            messages.push(json!({"role":"user","content":turn.prompt}));
+            messages.push(json!({"role":"assistant","content":turn.text}));
+        }
+        messages.push(json!({"role":"user","content":prompt}));
         for round in 0..MAX_ROUNDS {
             self.check_provider_run(run).map_err(|_| STOPPED)?;
             let body = json!({
@@ -335,6 +401,30 @@ fn validate_prompt(prompt: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_history(history: &[HistoryTurn]) -> Result<(), String> {
+    if history.len() > MAX_HISTORY_TURNS {
+        return Err("The local assistant accepts up to 12 prior turns.".into());
+    }
+    let mut total = 0usize;
+    for turn in history {
+        for text in [&turn.prompt, &turn.text] {
+            if text.trim().is_empty() || text.len() > MAX_HISTORY_ITEM_BYTES {
+                return Err(
+                    "Each prior local assistant message must contain 1 to 8,192 bytes of text."
+                        .into(),
+                );
+            }
+            total = total
+                .checked_add(text.len())
+                .ok_or_else(|| "The local assistant history is too large.".to_owned())?;
+        }
+    }
+    if total > MAX_HISTORY_INPUT_BYTES {
+        return Err("The local assistant history exceeds 65,536 bytes.".into());
+    }
+    Ok(())
+}
+
 fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == "main"
         && window.url().ok().is_some_and(|url| {
@@ -354,11 +444,14 @@ pub async fn mcp_ollama_ask(
     request_id: Uuid,
     expected_revision: u64,
     prompt: String,
+    history: Option<Vec<HistoryTurn>>,
 ) -> Result<Answer, String> {
     require_local(&window)?;
     let server = state.inner().clone();
     let prompt = prompt.trim();
     validate_prompt(prompt)?;
+    let history = history.unwrap_or_default();
+    validate_history(&history)?;
     let setup = server.clone();
     let (run, settings) = tauri::async_runtime::spawn_blocking(move || {
         setup.begin_saved_ollama(request_id, expected_revision)
@@ -366,7 +459,14 @@ pub async fn mcp_ollama_ask(
     .await
     .map_err(|_| "The Ollama settings worker stopped.")??;
     server
-        .finish_ollama(run, request_id, settings.port, &settings.model, prompt)
+        .finish_ollama(
+            run,
+            request_id,
+            settings.port,
+            &settings.model,
+            prompt,
+            &history,
+        )
         .await
 }
 
@@ -378,7 +478,7 @@ pub async fn mcp_ollama_stop(
 ) -> Result<bool, String> {
     require_local(&window)?;
     let server = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || server.stop_ollama(request_id, None))
+    tauri::async_runtime::spawn_blocking(move || server.cancel_ollama(request_id))
         .await
         .map_err(|_| "Cockpit could not stop the local assistant.".into())
 }

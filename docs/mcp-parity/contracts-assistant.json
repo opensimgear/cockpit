@@ -24,8 +24,8 @@
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"}
     ],
     "actions": [
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_ask"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"}
     ]
@@ -58,8 +58,40 @@
     "actions": [
       {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void saveSettings(); }}"},
       {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void reloadSettings(); }}"},
+      {"path":"src/lib/assistant/connection.ts","kind":"transport","anchor":"mcp_ollama_settings_get"},
       {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_get"},
       {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_save"}
+    ]
+  },
+  {
+    "workflow": "Open, close and reset the assistant conversation",
+    "proposedTools": [
+      {
+        "name": "assistant_conversation_get",
+        "input": "Exact conversation identity and provider generation.",
+        "output": "Owned conversation metadata and bounded turn snapshot.",
+        "effect": "Read the current conversation and its native turn state.",
+        "guard": "Require the conversation owner and the matching provider generation.",
+        "lifecycle": "Allow reattachment while a turn is active and surface its terminal outcome."
+      },
+      {
+        "name": "assistant_conversation_clear",
+        "input": "Exact conversation identity, provider generation and operation identity.",
+        "output": "Reset status and identifiers for retained native effect receipts.",
+        "effect": "Retire the exact turn and clear the associated conversational context.",
+        "guard": "Require the conversation owner and fence late callbacks without rolling back native effects.",
+        "lifecycle": "Further messages start in a fresh conversation."
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"A new conversation should have no previous messages."},
+      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_places_bounded_plain_text_history_before_the_current_prompt"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void setOpen(!open); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void setOpen(false); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void newConversation(); }}"},
+      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onkeydown={keydown}"}
     ]
   }
 ]

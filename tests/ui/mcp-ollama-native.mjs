@@ -23,9 +23,11 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
 }, async () => {
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   const operationId = randomUUID(), lateId = randomUUID();
+  const committedId = randomUUID();
   const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
   const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
-  let requests = 0, modelLists = 0, modelProbes = 0, pending, fixtureError;
+  const committedName = `Committed before Stop ${committedId.slice(0, 8)}`;
+  let requests = 0, modelLists = 0, modelProbes = 0, finishingResponse, pending, committedResponse, fixtureError;
   const fixture = createServer(async (request, response) => {
     try {
       if (request.method === 'GET' && request.url === '/api/tags') {
@@ -57,6 +59,13 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
           assert.equal(offered.includes('profile_create'), false);
           assert.ok(offered.includes('cockpit_tools'));
           assert.equal(last.content, requests === 1 ? 'Create a profile' : 'Stop this turn');
+          if (requests === 4) {
+            assert.deepEqual(body.messages.slice(1).map(({ role, content }) => ({ role, content })), [
+              { role: 'user', content: 'Create a profile' },
+              { role: 'assistant', content: 'Profile created.' },
+              { role: 'user', content: 'Stop this turn' },
+            ]);
+          }
           send(response, tool('cockpit_tools', { name: 'profile_create' }));
           break;
         case 2:
@@ -70,9 +79,24 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
         case 3:
           assert.equal(last.tool_name, 'profile_create');
           assert.equal(JSON.parse(last.content).ok, true);
-          send(response,
-            { message: { role: 'assistant', content: 'Profile ' }, done: false },
-            { message: { role: 'assistant', content: 'created.' }, done: true });
+          finishingResponse = response;
+          break;
+        case 6:
+          assert.equal(body.messages.length, 2, 'A new conversation should have no previous messages.');
+          assert.equal(last.content, 'Fresh conversation');
+          send(response, { message: { role: 'assistant', content: 'Ready.' }, done: true });
+          break;
+        case 7:
+          assert.equal(last.content, 'Save before stopping');
+          send(response, tool('cockpit_tools', { name: 'profile_create' }));
+          break;
+        case 8:
+          assert.ok(offered.includes('profile_create'));
+          send(response, tool('profile_create', { operationId: committedId, name: committedName }));
+          break;
+        case 9:
+          assert.equal(JSON.parse(last.content).ok, true);
+          committedResponse = response;
           break;
         default:
           assert.fail('Unexpected Ollama request after stopping.');
@@ -116,7 +140,9 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await until(() => page.evaluate("!!document.querySelector('#settings-tab-ai')"));
     await click('#settings-tab-ai');
     const panel = '[aria-label="Local assistant"]';
+    const drawer = '#assistant-drawer';
     await until(() => page.evaluate("document.querySelector('#local-assistant-enabled')?.disabled === false"));
+    assert.equal(await page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"), false);
     const defaults = await invoke('mcp_ollama_settings_get');
     assert.deepEqual(defaults, { revision: 0, settings: { enabled: false, port: 11434, model: '' } });
     await click('#local-assistant-enabled');
@@ -173,9 +199,27 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const untested = await writeSettings(writer, { model: 'untested' });
     assert.match(untested.structuredContent.error.message, /Test this Ollama model and port/);
     assert.deepEqual(await invoke('mcp_ollama_settings_get'), savedSettings);
-    await input(`${panel} textarea`, 'Create a profile');
+    await until(() => page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"));
+    await click('#assistant-drawer-toggle');
+    await until(() => page.evaluate("document.activeElement.id === 'assistant-draft'"));
+    assert.equal(await page.evaluate("document.querySelector('#assistant-drawer textarea').disabled"), false);
+    await input(`${drawer} textarea`, 'Create a profile');
+    await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await until(() => page.evaluate("document.activeElement.id === 'assistant-drawer-toggle' && document.activeElement.getAttribute('aria-expanded') === 'false'"));
+    await click('.cockpit-home');
+    await click('#assistant-drawer-toggle');
+    assert.equal(await page.evaluate("document.querySelector('#assistant-drawer textarea').value"), 'Create a profile');
     await askReady();
     await click('#local-assistant-ask');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(finishingResponse);
+    });
+    await click('#assistant-drawer-toggle');
+    send(finishingResponse,
+      { message: { role: 'assistant', content: 'Profile ' }, done: false },
+      { message: { role: 'assistant', content: 'created.' }, done: true });
+    await click('#assistant-drawer-toggle');
     await until(async () => {
       if (fixtureError) throw fixtureError;
       return page.evaluate("document.querySelector('[aria-label=\"Assistant response\"] .answer')?.textContent === 'Profile created.'");
@@ -184,26 +228,45 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     assert.match(receipt, /profile_create\s*completed/);
     assert.ok(receipt.includes(operationId));
     assert.equal((await profiles()).filter(profile => profile.name === savedName).length, 1);
-    await askReady();
 
-    await input(`${panel} textarea`, 'Stop this turn');
+    await input(`${drawer} textarea`, 'Stop this turn');
+    await askReady();
     await click('#local-assistant-ask');
     await until(() => {
       if (fixtureError) throw fixtureError;
       return Boolean(pending);
     });
     await click('#local-assistant-stop');
-    await until(() => page.evaluate(`document.querySelector('${panel} .request-status').textContent === 'Stopped.'`));
+    await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
     send(pending, tool('profile_create', { operationId: lateId, name: lateName }));
-    await askReady();
+    await until(() => page.evaluate("document.querySelector('#assistant-new-conversation')?.disabled === false"));
     assert.equal((await profiles()).some(profile => profile.name === lateName), false);
     assert.equal(requests, 5);
     assert.ifError(fixtureError);
+    await click('#assistant-new-conversation');
+    await until(() => page.evaluate("!document.querySelector('#assistant-drawer .answer')"));
+    await input(`${drawer} textarea`, 'Fresh conversation');
+    await askReady();
+    await click('#local-assistant-ask');
+    await until(() => page.evaluate("document.querySelector('#assistant-drawer .answer')?.textContent === 'Ready.'"));
+    await input(`${drawer} textarea`, 'Save before stopping');
+    await askReady();
+    await click('#local-assistant-ask');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(committedResponse);
+    });
+    await click('#local-assistant-stop');
+    await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
+    send(committedResponse, { message: { role: 'assistant', content: 'Completed.' }, done: true });
+    await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`));
+    assert.ok((await profiles()).some(profile => profile.name === committedName));
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
     await assert.rejects(() => invoke('mcp_ollama_ask', { requestId: randomUUID(), expectedRevision: 1, prompt: 'This must not run' }), /Enable the local assistant/);
-    assert.equal(requests, 5);
+    await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
+    assert.equal(requests, 9);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

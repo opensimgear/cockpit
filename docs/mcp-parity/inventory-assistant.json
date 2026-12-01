@@ -1,11 +1,11 @@
 [
   {
     "workflow": "Start and stop a local assistant turn",
-    "ui": "src/lib/assistant/LocalAssistant.svelte Ask and Stop",
+    "ui": "src/lib/assistant/AssistantDrawer.svelte Ask and Stop",
     "native": "src-tauri/src/mcp/server/ollama/mod.rs starts or retires the exact native assistant run",
     "mcp": "Profile tools use the existing shared catalogue. Starting and stopping inference from MCP requires a provider-turn contract.",
     "status": "partial",
-    "input": "Enabled saved connection revision, prompt, and exact request UUID",
+    "input": "Enabled saved connection revision, prompt, optional bounded plain-text history, and exact request UUID",
     "output": "Assistant response and native operation summaries",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Trusted desktop command, loopback transport, per-round tool advertisement, native receipts and approval policy",
@@ -37,5 +37,18 @@
     "guard": "Native compare-and-swap and recent verification of the exact model and port when enabling. Read scope for inspection and write scope for saving.",
     "lifecycle": "Defaults to disabled. A stale revision or failed verification preserves the old connection. Disabling works offline and fences delayed calls from the retired run.",
     "scenario": "tests/ui/mcp-ollama-native.mjs saves the tested settings, reopens the settings panel, verifies the MCP read and write scopes, and disables the connection."
+  },
+  {
+    "workflow": "Open, close and reset the assistant conversation",
+    "ui": "src/lib/assistant/AssistantDrawer.svelte bottom bar, Close, Escape, and New conversation",
+    "native": "src-tauri/src/mcp/server/ollama/mod.rs validates bounded plain-text history and retires the exact previous run",
+    "mcp": "A conversation read and reset contract is proposed.",
+    "status": "partial",
+    "input": "Current connection revision, up to 12 complete text pairs, and the previous native run identity.",
+    "output": "Draft, bounded transcript and native operation summaries in the current desktop window.",
+    "effect": "Closing preserves the draft and active work. New conversation clears the transcript and requests retirement of its last run.",
+    "guard": "The enabled saved settings revision owns the conversation. Prior messages are plain text and carry no native tool authority.",
+    "lifecycle": "Conversation state lives in memory until reset, settings change, disablement, or application exit.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs closes and reopens the drawer across pages and during a turn, checks continuation, and starts a fresh conversation."
   }
 ]

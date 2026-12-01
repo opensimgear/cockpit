@@ -2,6 +2,7 @@ use super::{require_local, valid_model, Arc, AssistantRun, Server};
 use osg_persistence::{Database, Repository};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use tauri::Emitter;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -158,6 +159,15 @@ impl Server {
         let previous = self.ollama.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(previous) = previous {
             self.retire_assistant_run(&previous.run);
+        }
+        drop(store);
+        let app = self
+            .approval_window
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if let Some(app) = app {
+            let _ = app.emit_to("main", "assistant-ollama-settings-changed", saved.revision);
         }
         Ok(saved)
     }

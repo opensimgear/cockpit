@@ -13,6 +13,7 @@
   import SystemDevices from './lib/SystemDevices.svelte';
   import { isVisibleSystemComponent, type SystemSnapshot } from './lib/system-inventory';
   import SettingsPanel from './lib/SettingsPanel.svelte';
+  import AssistantDrawer from './lib/assistant/AssistantDrawer.svelte';
   import ProfilesPanel from './lib/ProfilesPanel.svelte';
   import DebugPanel from './lib/DebugPanel.svelte';
   import ActivityPanel from './lib/activity/ActivityPanel.svelte';
@@ -539,6 +540,7 @@
         {/if}
         </div>
       </main>
+      <AssistantDrawer />
     </div>
   </div>
 

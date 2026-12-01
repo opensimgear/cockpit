@@ -56,7 +56,7 @@ nav button.current, .sidebar-link.current { color: var(--accent); background: va
 .sidebar-link svg:last-child:not(:first-child) { margin-left: auto; }
 .sidebar-version { display: flex; justify-content: space-between; margin: 22px 4px; font-size: 8px; color: var(--muted); }
 .sidebar-version small { font-size: 8px; }
-.main-shell { width: calc(100% - 224px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.main-shell { position: relative; width: calc(100% - 224px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .topbar { height: 70px; flex-shrink: 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; padding: 0 34px; }
 .breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; font-size: 11px; color: var(--muted); }
 .breadcrumb button { background: transparent; color: inherit; padding: 0; }

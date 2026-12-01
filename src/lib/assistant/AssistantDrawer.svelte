@@ -1,0 +1,266 @@
+<script lang="ts">
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { invoke, isTauri } from '@tauri-apps/api/core';
+  import Icon from '../Icon.svelte';
+  import { observeAssistantConnection, type AssistantConnection } from './connection';
+
+  type Operation = { tool: string; operationId: string | null; state: string };
+  type Answer = { text: string; operations: Operation[] };
+  type Turn = Answer & { prompt: string; shortened: boolean; stopped: boolean };
+  let connection = $state<AssistantConnection | null>(null);
+  const native = isTauri();
+  const encoder = new TextEncoder();
+  let open = $state(false);
+  let draft = $state('');
+  let turns = $state<Turn[]>([]);
+  let pendingPrompt = $state('');
+  let requestId = $state<string | null>(null);
+  let lastRunId: string | null = null;
+  let stopping = $state(false);
+  let resetting = $state(false);
+  let stopped = $state(false);
+  let error = $state('');
+  let toggleButton: HTMLButtonElement | undefined = $state();
+  let composer: HTMLTextAreaElement | undefined = $state();
+  let drawer: HTMLElement | undefined = $state();
+  let transcript: HTMLDivElement | undefined = $state();
+  let generation = 0;
+  let disposed = false;
+  let previousRevision: number | undefined;
+  let previousEnabled = false;
+  const promptError = $derived(encoder.encode(draft.trim()).length > 8192 ? 'Keep your prompt within 8,192 bytes.' : '');
+  const canAsk = $derived(native && !!connection?.settings.enabled && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
+  const status = $derived(resetting ? 'Starting new conversation…' : stopping ? 'Stopping…' : stopped ? 'Stopped.' : requestId ? 'Working…' : turns.length ? 'Ready for your next message.' : 'Ready.');
+  const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
+
+  function boundedText(text: string): string {
+    let bytes = 0;
+    let result = '';
+    for (const character of text) {
+      bytes += encoder.encode(character).length;
+      if (bytes > 8192) break;
+      result += character;
+    }
+    return result;
+  }
+
+  function conversationHistory() {
+    const history: { prompt: string; text: string }[] = [];
+    let bytes = 0;
+    for (const turn of [...turns].reverse()) {
+      if (turn.stopped || !turn.text.trim()) continue;
+      const size = encoder.encode(turn.prompt).length + encoder.encode(turn.text).length;
+      if (bytes + size > 65536) break;
+      history.unshift({ prompt: turn.prompt, text: turn.text });
+      bytes += size;
+    }
+    return history;
+  }
+
+  function clearConversation() {
+    generation += 1;
+    requestId = null;
+    lastRunId = null;
+    turns = [];
+    pendingPrompt = '';
+    draft = '';
+    stopping = false;
+    resetting = false;
+    stopped = false;
+    error = '';
+  }
+
+  $effect(() => {
+    const revision = connection?.revision;
+    const enabled = !!connection?.settings.enabled;
+    if (revision !== previousRevision || enabled !== previousEnabled) {
+      previousRevision = revision;
+      previousEnabled = enabled;
+      // Saving a connection retires native requests. Forget every local result too.
+      untrack(clearConversation);
+      if (!enabled) open = false;
+    }
+  });
+
+  async function setOpen(value: boolean) {
+    open = value;
+    await tick();
+    if (disposed || open !== value) return;
+    if (value) {
+      composer?.focus();
+      scrollToLatest();
+    }
+    else toggleButton?.focus();
+  }
+
+  function keydown(event: KeyboardEvent) {
+    const target = event.target;
+    if (event.key === 'Escape' && open && target instanceof Node
+        && (target === toggleButton || drawer?.contains(target))) {
+      event.preventDefault();
+      void setOpen(false);
+    }
+  }
+
+  function scrollToLatest() {
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  async function ask() {
+    if (!canAsk || !connection) return;
+    const id = crypto.randomUUID();
+    const runGeneration = generation;
+    const prompt = draft.trim();
+    const history = conversationHistory();
+    requestId = id;
+    lastRunId = id;
+    pendingPrompt = prompt;
+    draft = '';
+    stopped = false;
+    error = '';
+    void tick().then(scrollToLatest);
+    try {
+      const result = await invoke<Answer>('mcp_ollama_ask', { requestId: id, expectedRevision: connection.revision, prompt, history });
+      if (disposed || runGeneration !== generation || requestId !== id) return;
+      const text = boundedText(result.text);
+      turns = [...turns, { prompt, text, operations: result.operations, shortened: text !== result.text, stopped }].slice(-12);
+      pendingPrompt = '';
+      void tick().then(scrollToLatest);
+    } catch (cause) {
+      if (!disposed && runGeneration === generation && requestId === id && !stopped) error = errorMessage(cause);
+    } finally {
+      if (!disposed && runGeneration === generation && requestId === id) {
+        requestId = null;
+      }
+    }
+  }
+
+  async function stop() {
+    const id = requestId;
+    const runGeneration = generation;
+    if (!id || stopping) return;
+    stopping = true;
+    stopped = true;
+    error = '';
+    try {
+      const cancelled = await invoke<boolean>('mcp_ollama_stop', { requestId: id });
+      if (disposed || runGeneration !== generation || lastRunId !== id) return;
+      // Let the ask settle: a stopped request can still return committed receipts.
+      stopped = cancelled;
+    } catch (cause) {
+      if (!disposed && runGeneration === generation && lastRunId === id) {
+        stopped = false;
+        error = errorMessage(cause);
+      }
+    } finally {
+      if (!disposed && lastRunId === id) stopping = false;
+    }
+  }
+
+  async function newConversation() {
+    const id = lastRunId;
+    clearConversation();
+    const resetGeneration = generation;
+    resetting = !!id;
+    try {
+      // A completed run can still own pending native approvals.
+      if (id) await invoke('mcp_ollama_stop', { requestId: id });
+    } catch (cause) {
+      if (!disposed && generation === resetGeneration) error = errorMessage(cause);
+    } finally {
+      if (!disposed && generation === resetGeneration) {
+        resetting = false;
+        await tick();
+        if (open) composer?.focus();
+      }
+    }
+  }
+
+  onMount(() => observeAssistantConnection(current => { connection = current; }));
+
+  onDestroy(() => {
+    disposed = true;
+    if (lastRunId) void invoke('mcp_ollama_stop', { requestId: lastRunId }).catch(() => {});
+  });
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+{#if connection?.settings.enabled}
+  <div class="assistant-dock">
+    <button id="assistant-drawer-toggle" class="dock-toggle" bind:this={toggleButton} type="button" aria-expanded={open} aria-controls="assistant-drawer" onclick={() => { void setOpen(!open); }}>
+      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{requestId ? 'Working…' : connection.settings.model}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
+    </button>
+  </div>
+  <section id="assistant-drawer" bind:this={drawer} class:open class="assistant-drawer" aria-label="Local assistant" inert={!open} aria-hidden={!open}>
+    <header>
+      <div class="heading"><h2>Assistant</h2><p>Ollama · {connection.settings.model}</p></div>
+      <div class="header-actions">
+        <button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>
+        <button class="close-button" type="button" aria-label="Close assistant" onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
+      </div>
+    </header>
+    <div class="conversation" bind:this={transcript} aria-label="Conversation">
+      {#if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
+      {#each turns as turn}
+        <article class="turn">
+          <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
+          <div aria-label="Assistant response"><h3>Assistant</h3><p class="answer">{turn.text}</p>{#if turn.stopped}<p class="shortened">Stopped. Any completed native actions are listed below.</p>{/if}{#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}</div>
+          {#if turn.operations.length}
+            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each turn.operations as operation}<li><strong>{operation.tool}</strong><span>{operation.state.replaceAll('_', ' ')}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul></div>
+          {/if}
+        </article>
+      {/each}
+      {#if pendingPrompt}<div class="user-message pending"><h3>You</h3><p>{pendingPrompt}</p></div>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </div>
+    <form onsubmit={event => { event.preventDefault(); void ask(); }}>
+      <label for="assistant-draft">Message</label>
+      <textarea id="assistant-draft" class="text-input" bind:this={composer} bind:value={draft} rows="3" placeholder="How can I help?" aria-invalid={!!promptError} aria-describedby={promptError ? 'assistant-prompt-error' : undefined}></textarea>
+      {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
+      <div class="composer-actions">
+        <button id="local-assistant-ask" class="primary-button" type="submit" disabled={!canAsk}><Icon name="play" size={14} />Ask</button>
+        <button id="local-assistant-stop" class="secondary-button" type="button" disabled={!requestId || stopping || stopped} onclick={() => { void stop(); }}><Icon name="stop" size={14} />Stop</button>
+        <span class="request-status" role="status">{native ? status : 'Open the Cockpit desktop app to ask.'}</span>
+      </div>
+    </form>
+  </section>
+{/if}
+
+<style>
+  .assistant-dock { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--surface); z-index: 20; }
+  .dock-toggle { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 24px; color: var(--text); text-align: left; }
+  .dock-toggle > :global(svg) { color: var(--accent); }
+  .dock-status { color: var(--muted); font-size: var(--ui-text-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock-chevron { margin-left: auto; display: flex; transform: rotate(-90deg); }
+  .dock-chevron.expanded { transform: rotate(90deg); }
+  .assistant-drawer { position: absolute; z-index: 19; right: 16px; bottom: 45px; width: min(660px, calc(100% - 32px)); max-height: calc(100% - 65px); height: min(620px, calc(100% - 65px)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); box-shadow: 0 -8px 36px #0003; transform: translateY(28px); opacity: 0; visibility: hidden; transition: transform 160ms ease, opacity 160ms ease; }
+  .assistant-drawer.open { transform: translateY(0); opacity: 1; visibility: visible; }
+  header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
+  h2 { margin: 0; font-size: var(--ui-heading-size); }
+  .heading { min-width: 0; flex: 1; }
+  .heading p { color: var(--muted); margin: 5px 0 0; font-size: var(--ui-text-size); overflow-wrap: anywhere; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .close-button { display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; color: var(--muted); border-radius: 5px; }
+  .close-button:hover { background: var(--subtle); color: var(--text); }
+  .conversation { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere; }
+  .empty,.shortened { color: var(--muted); }
+  .turn { display: grid; gap: 14px; }
+  h3 { margin: 0 0 6px; font-size: var(--ui-text-size); }
+  p { margin: 0; font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
+  .answer,.user-message p { white-space: pre-wrap; }
+  .user-message { padding: 12px; background: var(--subtle); border-radius: 6px; }
+  .receipts { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+  ul { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
+  li { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--ui-text-size); }
+  li span,code { color: var(--muted); }
+  code { overflow-wrap: anywhere; }
+  form { padding: 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+  label { font-size: var(--ui-text-size); }
+  textarea { width: 100%; min-width: 0; max-height: 140px; resize: vertical; padding: 10px 11px; font-family: inherit; line-height: var(--ui-line-height); }
+  .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .request-status { color: var(--muted); font-size: var(--ui-text-size); }
+  .error { color: var(--danger, #e5b19b); }
+  @media (max-width: 520px) { .assistant-drawer { right: 0; width: 100%; max-height: calc(100% - 45px); height: calc(100% - 45px); border-radius: 0; } .dock-toggle { padding-inline: 15px; } header { padding: 12px; } .conversation,form { padding: 12px; } }
+  @media (prefers-reduced-motion: reduce) { .assistant-drawer { transition: none; transform: none; } }
+</style>
