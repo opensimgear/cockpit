@@ -26,7 +26,8 @@
       {"path":"src-tauri/src/mcp/server/chatgpt_auth/oidc_tests.rs","anchor":"rejects_signed_tokens_for_a_different_attempt_or_account_context"},
       {"path":"src-tauri/src/mcp/server/chatgpt_auth/exchange_tests.rs","anchor":"valid_credentials_require_a_verified_identity_and_token_response_scopes"},
       {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"native_vault_reopens_accounts_and_rejects_copied_or_tampered_records"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"rotating_refresh_serializes_requests_and_persists_replacement"}
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"rotating_refresh_serializes_requests_and_persists_replacement"},
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"sign_out_retries_after_local_retirement_and_preserves_other_accounts"}
     ],
     "actions": [
       {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture"},

@@ -10,7 +10,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAX_RECORD: usize = 128 * 1024;
 const MAX_SEALED: usize = MAX_RECORD + 4096;
@@ -29,6 +29,8 @@ pub(super) struct Vault {
 struct Record {
     host: Uuid,
     revision: Uuid,
+    #[serde(default)]
+    authorization: Uuid,
     client_id: String,
     subject: String,
     email: Option<String>,
@@ -42,6 +44,26 @@ struct Record {
     scope: String,
     #[serde(default)]
     renewal_pending: bool,
+    #[serde(default)]
+    revocation_unconfirmed: bool,
+}
+
+pub(super) struct AccountStatus {
+    pub(super) revision: Uuid,
+    pub(super) authorization: Uuid,
+    pub(super) has_session: bool,
+    pub(super) revocation_unconfirmed: bool,
+}
+
+impl Record {
+    fn clear_credentials(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+        self.id_token.zeroize();
+        self.expires_at = 0;
+        self.scope.clear();
+        self.renewal_pending = false;
+    }
 }
 
 impl Vault {
@@ -61,6 +83,21 @@ impl Vault {
             .map(|record| record.map(|record| record.revision))
     }
 
+    pub(super) fn status(
+        &self,
+        client: &str,
+        subject: &str,
+    ) -> Result<Option<AccountStatus>, &'static str> {
+        Ok(self
+            .read(&self.path(client, subject), client, subject)?
+            .map(|record| AccountStatus {
+                revision: record.revision,
+                authorization: record.authorization,
+                has_session: !record.refresh_token.is_empty() && !record.renewal_pending,
+                revocation_unconfirmed: record.revocation_unconfirmed,
+            }))
+    }
+
     pub(super) fn save(
         &self,
         session: Session,
@@ -70,9 +107,11 @@ impl Vault {
         if cancellation.is_cancelled() {
             return Err(CANCELLED);
         }
+        let revision = Uuid::new_v4();
         let record = Record {
             host: self.host,
-            revision: Uuid::new_v4(),
+            revision,
+            authorization: revision,
             client_id: session.client_id,
             subject: session.identity.subject,
             email: session.identity.email,
@@ -82,6 +121,7 @@ impl Vault {
             expires_at: session.expires_at,
             scope: session.scope,
             renewal_pending: false,
+            revocation_unconfirmed: false,
         };
         let path = self.path(&record.client_id, &record.subject);
         let _lock = self.lock(&path)?;
@@ -197,3 +237,7 @@ mod tests;
 
 #[path = "vault_renewal.rs"]
 mod renewal;
+
+#[path = "vault_sign_out.rs"]
+mod sign_out;
+pub(super) use sign_out::SignOut;

@@ -425,8 +425,12 @@ account is stored. Native refresh holds the account lock through the request
 and credential replacement. It preserves the saved grant when the issuer
 omits scopes, fences an unconfirmed rotation, and clears definitively invalid
 credentials while keeping the account mapping. The dev fixture completes two
-successive rotations. Client approval, live qualification, account switching,
-refresh scheduling, sign-out, and signed-in inference remain open under #174.
+successive rotations. Native sign-out clears credentials for the exact login
+and keeps its account mapping. It sends the latest refresh token only to the
+revocation endpoint and preserves the distinction between confirmed and
+unconfirmed revocation. A stale sign-out cannot clear a newer login. Client
+approval, live qualification, account switching, refresh scheduling, and
+signed-in inference remain open under #174.
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come

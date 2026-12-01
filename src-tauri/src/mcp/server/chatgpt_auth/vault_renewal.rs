@@ -3,7 +3,6 @@ use crate::mcp::chatgpt_auth::exchange::{
     refresh::{self, Failed, Stored},
     KEYS_URL, TOKEN_URL,
 };
-use zeroize::Zeroize;
 
 const RECONNECT: &str = "ChatGPT needs you to reconnect this account.";
 const UNCERTAIN: &str = "Cockpit could not confirm ChatGPT token rotation. Reconnect this account.";
@@ -106,10 +105,7 @@ impl Vault {
                     }
                     Some(Err(Failed::Unusable)) => {
                         record.revision = Uuid::new_v4();
-                        record.access_token.zeroize();
-                        record.refresh_token.zeroize();
-                        record.id_token.zeroize();
-                        record.expires_at = 0;
+                        record.clear_credentials();
                         Err(RECONNECT)
                     }
                     Some(Err(Failed::InvalidClient)) => Err(CLIENT),

@@ -50,6 +50,8 @@ pub(crate) struct FixtureReady {
     authorization_uri: String,
     callback_uri: String,
     stored_session: bool,
+    stored_account: bool,
+    revocation_unconfirmed: bool,
 }
 
 #[derive(Serialize)]
@@ -90,17 +92,23 @@ pub async fn mcp_chatgpt_callback_fixture(
     };
     let host = host_id::load().await?;
     #[cfg(debug_assertions)]
-    let (vault, revision) = tokio::task::spawn_blocking(move || {
+    let (vault, status) = tokio::task::spawn_blocking(move || {
         let vault = vault::Vault::for_host(host)?;
-        let revision = vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)?;
-        Ok::<_, String>((vault, revision))
+        let status = vault.status(FIXTURE_CLIENT, oidc::fixture::SUBJECT)?;
+        Ok::<_, String>((vault, status))
     })
     .await
     .map_err(|_| "The ChatGPT account storage worker stopped.")??;
     #[cfg(debug_assertions)]
-    let stored_session = revision.is_some();
+    let flags = (
+        status.as_ref().is_some_and(|status| status.has_session),
+        status.is_some(),
+        status
+            .as_ref()
+            .is_some_and(|status| status.revocation_unconfirmed),
+    );
     #[cfg(not(debug_assertions))]
-    let stored_session = false;
+    let flags = (false, false, false);
     let attempt =
         Attempt::bind(FIXTURE_CLIENT, host, FIXTURE_TIMEOUT, cancellation.clone()).await?;
     let authorization_uri = attempt.authorize_uri.clone();
@@ -109,7 +117,9 @@ pub async fn mcp_chatgpt_callback_fixture(
         .send(FixtureReady {
             authorization_uri: authorization_uri.to_string(),
             callback_uri: attempt.callback_uri.to_string(),
-            stored_session,
+            stored_session: flags.0,
+            stored_account: flags.1,
+            revocation_unconfirmed: flags.2,
         })
         .map_err(|_| "The ChatGPT callback fixture window closed.")?;
     let completed = attempt.wait().await?;
@@ -117,10 +127,11 @@ pub async fn mcp_chatgpt_callback_fixture(
         #[cfg(debug_assertions)]
         Outcome::Granted(_) => {
             match exchange::fixture::verify(completed, &authorization_uri, &cancellation).await {
-                Ok((session, issuer)) => {
+                Ok((session, issuer, sign_out)) => {
                     let result = async {
                         let writer = vault.clone();
                         let token = cancellation.clone();
+                        let revision = status.map(|status| status.revision);
                         let saved = tokio::task::spawn_blocking(move || {
                             writer.save(session, revision, &token)
                         })
@@ -146,6 +157,39 @@ pub async fn mcp_chatgpt_callback_fixture(
                                 &cancellation,
                             )
                             .await?;
+                        if sign_out {
+                            let outcome = vault
+                                .sign_out(
+                                    &issuer.endpoint("/revoke"),
+                                    FIXTURE_CLIENT,
+                                    oidc::fixture::SUBJECT,
+                                    saved,
+                                )
+                                .await?;
+                            let stored = tokio::task::spawn_blocking(move || {
+                                vault.status(FIXTURE_CLIENT, oidc::fixture::SUBJECT)
+                            })
+                            .await
+                            .map_err(|_| "The ChatGPT account storage worker stopped.")??;
+                            let unconfirmed = outcome == vault::SignOut::Unconfirmed;
+                            if outcome == vault::SignOut::AlreadySignedOut
+                                || !stored.is_some_and(|status| {
+                                    status.revision != second
+                                        && status.authorization == saved
+                                        && !status.has_session
+                                        && status.revocation_unconfirmed == unconfirmed
+                                })
+                            {
+                                return Err(
+                                    "Cockpit could not read back the signed-out ChatGPT account.",
+                                );
+                            }
+                            return Ok(if unconfirmed {
+                                "signed-out-unconfirmed"
+                            } else {
+                                "signed-out"
+                            });
+                        }
                         let stored = tokio::task::spawn_blocking(move || {
                             vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)
                         })
@@ -156,11 +200,11 @@ pub async fn mcp_chatgpt_callback_fixture(
                                 "Cockpit could not read back the refreshed ChatGPT session.",
                             );
                         }
-                        Ok(())
+                        Ok("session-refreshed")
                     }
                     .await;
                     match result {
-                        Ok(()) => "session-refreshed",
+                        Ok(state) => state,
                         Err(exchange::CANCELLED) => "cancelled",
                         Err(error) => return Err(error.into()),
                     }

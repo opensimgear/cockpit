@@ -2,6 +2,121 @@ use super::*;
 use crate::mcp::chatgpt_auth::oidc::Identity;
 use std::fs;
 
+#[tokio::test]
+async fn sign_out_retries_after_local_retirement_and_preserves_other_accounts() {
+    use crate::mcp::chatgpt_auth::exchange::fixture::Server;
+    use axum::{http::StatusCode, routing::post, Form, Router};
+    use std::{
+        collections::BTreeMap,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        },
+    };
+
+    let directory = directory();
+    let vault = Vault {
+        directory: directory.path().join("accounts"),
+        host: Uuid::new_v4(),
+    };
+    let token = CancellationToken::new();
+    let authorization = vault
+        .save(session("client", "user", "secret-access"), None, &token)
+        .unwrap();
+    let other = vault
+        .save(session("client", "other-user", "untouched"), None, &token)
+        .unwrap();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let calls = attempts.clone();
+    let readback = vault.clone();
+    let server = Server::start(Router::new().route(
+        "/revoke",
+        post(
+            move |Form(form): Form<BTreeMap<String, String>>| async move {
+                assert_eq!(form.len(), 3);
+                assert_eq!(form["client_id"], "client");
+                assert_eq!(form["token_type_hint"], "refresh_token");
+                assert_eq!(form["token"], "protected-refresh-credential");
+                let current = readback.status("client", "user").unwrap().unwrap();
+                assert!(!current.has_session && current.revocation_unconfirmed);
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::OK
+                }
+            },
+        ),
+    ))
+    .await
+    .unwrap();
+    let endpoint = server.endpoint("/revoke");
+    assert_eq!(
+        vault
+            .sign_out(&endpoint, "client", "user", authorization)
+            .await,
+        Ok(SignOut::Confirmed)
+    );
+    assert_eq!(
+        vault
+            .sign_out(&endpoint, "client", "user", authorization)
+            .await,
+        Ok(SignOut::AlreadySignedOut)
+    );
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(vault.revision("client", "other-user").unwrap(), Some(other));
+    let record = vault
+        .read(&vault.path("client", "user"), "client", "user")
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.authorization, authorization);
+    assert!(
+        record.access_token.is_empty()
+            && record.refresh_token.is_empty()
+            && record.id_token.is_empty()
+    );
+    assert!(!record.revocation_unconfirmed);
+}
+
+#[tokio::test]
+async fn sign_out_rejects_an_older_login_and_reports_unconfirmed_revocation() {
+    use crate::mcp::chatgpt_auth::exchange::fixture::Server;
+    use axum::{http::StatusCode, routing::post, Router};
+    let directory = directory();
+    let vault = Vault {
+        directory: directory.path().join("accounts"),
+        host: Uuid::new_v4(),
+    };
+    let token = CancellationToken::new();
+    let older = vault
+        .save(session("client", "user", "previous-login"), None, &token)
+        .unwrap();
+    let current = vault
+        .save(session("client", "user", "new-login"), Some(older), &token)
+        .unwrap();
+    let server =
+        Server::start(Router::new().route("/revoke", post(|| async { StatusCode::BAD_REQUEST })))
+            .await
+            .unwrap();
+    let endpoint = server.endpoint("/revoke");
+    assert_eq!(
+        vault.sign_out(&endpoint, "client", "user", older).await,
+        Err(CHANGED)
+    );
+    assert!(vault.status("client", "user").unwrap().unwrap().has_session);
+    assert_eq!(
+        vault.sign_out(&endpoint, "client", "user", current).await,
+        Ok(SignOut::Unconfirmed)
+    );
+    assert_eq!(
+        vault.sign_out(&endpoint, "client", "user", current).await,
+        Ok(SignOut::Unconfirmed)
+    );
+    let status = vault.status("client", "user").unwrap().unwrap();
+    assert!(!status.has_session && status.revocation_unconfirmed);
+    assert_ne!(status.revision, current);
+    assert_eq!(status.authorization, current);
+}
+
 fn session(client: &str, subject: &str, access: &str) -> Session {
     Session {
         client_id: client.into(),

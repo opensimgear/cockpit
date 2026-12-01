@@ -18,6 +18,8 @@ use tokio::{net::TcpListener, task::JoinHandle};
 const FIXTURE_CODE: &str = "cockpit-synthetic-authorization-code";
 const WRONG_NONCE_CODE: &str = "cockpit-synthetic-wrong-nonce";
 const MISSING_SCOPE_CODE: &str = "cockpit-synthetic-missing-plan-scope";
+const CONFIRMED_SIGN_OUT_CODE: &str = "cockpit-synthetic-confirmed-sign-out";
+const UNCONFIRMED_SIGN_OUT_CODE: &str = "cockpit-synthetic-unconfirmed-sign-out";
 const ACCESS: &str = "synthetic-access-token";
 const REFRESH: &str = "synthetic-refresh-token";
 const SCOPES: &str = "openid offline_access resource.invoke chatgpt.tokens.use.direct";
@@ -29,6 +31,7 @@ struct Issuer {
     redirect: String,
     nonce: String,
     refreshes: Arc<AtomicUsize>,
+    revoke_unconfirmed: bool,
 }
 
 pub(in crate::mcp::chatgpt_auth) struct Server {
@@ -63,7 +66,12 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     completed: Completed,
     authorization: &Url,
     cancellation: &CancellationToken,
-) -> Result<(Session, Server), String> {
+) -> Result<(Session, Server, bool), String> {
+    let (sign_out, revoke_unconfirmed) = match &completed.outcome {
+        Outcome::Granted(code) if code.as_str() == UNCONFIRMED_SIGN_OUT_CODE => (true, true),
+        Outcome::Granted(code) if code.as_str() == CONFIRMED_SIGN_OUT_CODE => (true, false),
+        _ => (false, false),
+    };
     let request: BTreeMap<_, _> = authorization.query_pairs().collect();
     let value = |key| {
         request
@@ -77,9 +85,11 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
         redirect: value("redirect_uri")?,
         nonce: value("nonce")?,
         refreshes: Arc::new(AtomicUsize::new(0)),
+        revoke_unconfirmed,
     };
     let router = Router::new()
         .route("/token", post(issue))
+        .route("/revoke", post(revoke))
         .route("/keys", get(|| async { oidc::fixture::keys() }))
         .with_state(issuer);
     let server = Server::start(router).await?;
@@ -101,7 +111,26 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     {
         return Err("The ChatGPT exchange fixture returned an unexpected session.".into());
     }
-    Ok((session, server))
+    Ok((session, server, sign_out))
+}
+
+async fn revoke(
+    State(issuer): State<Issuer>,
+    Form(form): Form<BTreeMap<String, String>>,
+) -> StatusCode {
+    let field = |key| form.get(key).map(String::as_str);
+    if form.len() != 3
+        || field("client_id") != Some(&issuer.client)
+        || field("token_type_hint") != Some("refresh_token")
+        || field("token") != Some("synthetic-refresh-token-second-rotation")
+    {
+        return StatusCode::UNPROCESSABLE_ENTITY;
+    }
+    if issuer.revoke_unconfirmed {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::OK
+    }
 }
 
 async fn issue(
@@ -145,7 +174,9 @@ async fn issue(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let (nonce, scope) = match field("code") {
-        Some(FIXTURE_CODE) => (&*issuer.nonce, SCOPES),
+        Some(FIXTURE_CODE | CONFIRMED_SIGN_OUT_CODE | UNCONFIRMED_SIGN_OUT_CODE) => {
+            (&*issuer.nonce, SCOPES)
+        }
         Some(WRONG_NONCE_CODE) => ("unrelated-fixture-nonce", SCOPES),
         Some(MISSING_SCOPE_CODE) => (&*issuer.nonce, "openid offline_access resource.invoke"),
         _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),

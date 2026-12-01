@@ -50,7 +50,10 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     };
     const result = () => page.evaluate('window.__chatgptFixtureResult');
     assert.equal(typeof ready.storedSession, 'boolean');
-    return {requestId, callback, state, host, storedSession:ready.storedSession, reply, result};
+    assert.equal(typeof ready.storedAccount, 'boolean');
+    assert.equal(typeof ready.revocationUnconfirmed, 'boolean');
+    return {requestId, callback, state, host, storedSession:ready.storedSession,
+      storedAccount:ready.storedAccount, revocationUnconfirmed:ready.revocationUnconfirmed, reply, result};
   };
   try {
     await until(() => page.evaluate("!!document.querySelector('.cockpit') && typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
@@ -88,6 +91,23 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     assert.equal(denied.host, active.host);
     assert.equal((await denied.reply({error:'access_denied'})).status, 200);
     assert.deepEqual(await denied.result(), {state:'denied'});
+
+    for (const [scenario, state, unconfirmed] of [
+      ['cockpit-synthetic-confirmed-sign-out', 'signed-out', false],
+      ['cockpit-synthetic-unconfirmed-sign-out', 'signed-out-unconfirmed', true],
+    ]) {
+      const ending = await start();
+      assert.equal((await ending.reply({code:scenario})).status, 200);
+      assert.deepEqual(await ending.result(), {state});
+
+      const reconnect = await start();
+      assert.equal(reconnect.host, active.host);
+      assert.equal(reconnect.storedAccount, true);
+      assert.equal(reconnect.storedSession, false);
+      assert.equal(reconnect.revocationUnconfirmed, unconfirmed);
+      assert.equal((await reconnect.reply()).status, 200);
+      assert.deepEqual(await reconnect.result(), {state:'session-refreshed'});
+    }
   } finally {
     page.close();
   }
