@@ -13,7 +13,7 @@ import * as svelte from 'svelte';
 import {loadModules} from './test-module-loader.mjs';
 import packageInfo from '../../package.json' with {type:'json'};
 
-const modules=await loadModules(['./game-discovery','./persistence/ui-preferences','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-telemetry','./game-provider-settings','./game-settings-navigation','./cockpit-history','./gateway-capabilities','./controller-lifecycle','./devices','./system-inventory',]);
+const modules=await loadModules(['./game-discovery','./persistence/ui-preferences','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-telemetry','./game-provider-settings','./game-settings-navigation','./cockpit-history','./assistant/page-context','./gateway-capabilities','./controller-lifecycle','./devices','./system-inventory',]);
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {gameUiState}=await installGameReadModelFixture(modules);
 modules.set('./profile-read-models/shared',readModelFixture());
