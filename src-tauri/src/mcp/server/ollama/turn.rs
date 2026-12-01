@@ -27,6 +27,7 @@ impl Transport {
                 let (url, body) = stream::chat_request(*port, body)?;
                 let response = provider_http::client(Duration::from_secs(30))?
                     .post(url)
+                    .header("Accept", stream::NDJSON_MEDIA_TYPE)
                     .json(&body)
                     .send()
                     .await
@@ -34,6 +35,11 @@ impl Transport {
                 if response.status() != 200 {
                     return Err("The local Ollama chat request failed.".into());
                 }
+                let media_type = response
+                    .headers()
+                    .get("Content-Type")
+                    .and_then(|value| value.to_str().ok());
+                stream::require_stream_type(media_type)?;
                 Ok(response)
             }
             Self::ChatCompletions(connection) => connection.open(body).await,

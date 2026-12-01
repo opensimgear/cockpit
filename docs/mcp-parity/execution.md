@@ -429,8 +429,9 @@ the same settings from MCP with `assistant_ollama_settings_get` and
 `assistant_ollama_settings_save`.
 
 Ask uses the explicitly selected, enabled saved connection and sends one bounded turn to
-`127.0.0.1` using Ollama's native chat endpoint. The turn starts with two profile reads and a discovery
-tool. Exact discovery advertises the canonical schema on the next request.
+`127.0.0.1` using Ollama's native chat endpoint. Both the connection test and the live turn
+request and require Ollama's `application/x-ndjson` response type. The turn starts with
+two profile reads and a discovery tool. Exact discovery advertises the canonical schema on the next request.
 The bottom bar opens the assistant across Cockpit pages. Closing it preserves
 drafts, conversation and any active turn for the current desktop session. The
 adapter accepts up to 12 prior text pairs, with an 8 KiB limit per message and

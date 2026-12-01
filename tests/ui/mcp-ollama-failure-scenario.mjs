@@ -6,6 +6,32 @@ export function turnOutcome(page, outcome, prompt) {
     .some(turn => turn.querySelector('.user-message')?.textContent.includes(${JSON.stringify(prompt)}))`);
 }
 
+export const invalidMediaPrompt = 'Reply in the declared stream format';
+const unexpectedAnswer = 'This reply was sent as plain text.';
+
+export function sendInvalidMediaReply(response) {
+  response.writeHead(200, { 'Content-Type': 'text/plain' });
+  response.end(JSON.stringify({message:{role:'assistant', content:unexpectedAnswer}, done:true}) + '\n');
+}
+
+export async function verifyInvalidMediaFailure(page, ask, checkFixture) {
+  await ask(invalidMediaPrompt);
+  const outcome = await until(async () => {
+    checkFixture();
+    if (await turnOutcome(page, 'completed', invalidMediaPrompt)) return 'completed';
+    if (await turnOutcome(page, 'failed', invalidMediaPrompt)) return 'failed';
+    return null;
+  });
+  assert.equal(outcome, 'failed', 'A reply with the wrong media type must fail before body decoding.');
+  const details = await page.evaluate(`(() => {
+    const turn = [...document.querySelectorAll('[data-turn-outcome="failed"]')]
+      .find(row => row.querySelector('.user-message')?.textContent.includes(${JSON.stringify(invalidMediaPrompt)}));
+    return { alert: turn?.querySelector('[role="alert"]')?.textContent, hasAnswer: !!turn?.querySelector('.answer') };
+  })()`);
+  assert.match(details.alert, /did not return a streaming chat response/i);
+  assert.equal(details.hasAnswer, false);
+}
+
 export async function verifyFailedTurns({page, ask, failStream, checkFixture, profiles, operationId, profileName}) {
   const fail = async (prompt, partial, rawError, {receiptSelector = null, trailingText = []} = {}) => {
     await ask(prompt);

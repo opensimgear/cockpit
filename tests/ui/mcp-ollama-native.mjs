@@ -9,14 +9,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 import { finishTranscriptCheck, reviewEarlierMessages, verifyReadingPosition } from './mcp-assistant-transcript.mjs';
-import { turnOutcome, verifyFailedTurns } from './mcp-ollama-failure-scenario.mjs';
-
+import { invalidMediaPrompt, sendInvalidMediaReply, turnOutcome, verifyFailedTurns, verifyInvalidMediaFailure } from './mcp-ollama-failure-scenario.mjs';
 const tool = (name, args) => ({
   message: { role: 'assistant', tool_calls: [{ function: { index: 0, name, arguments: args } }] },
   done: true,
 });
 const send = (response, ...frames) => {
-  response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+  response.writeHead(200, { 'Content-Type': 'Application/X-NDJSON; charset=utf-8' });
   for (const frame of frames) response.write(JSON.stringify(frame) + '\n');
   response.end();
 };
@@ -45,6 +44,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       }
       assert.equal(request.method, 'POST');
       assert.equal(request.url, '/api/chat');
+      assert.equal(request.headers.accept, 'application/x-ndjson');
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -60,7 +60,8 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
         send(response, tool('cockpit_connection_check', {}));
         return;
       }
-      switch (++requests) {
+      if (++requests === 26 && last.content === invalidMediaPrompt) return sendInvalidMediaReply(response);
+      switch (requests) {
         case 1:
         case 4:
           assert.equal(offered.includes('profile_create'), false);
@@ -469,6 +470,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       if (fixtureError) throw fixtureError;
       return turnOutcome(page, 'completed', 'Check the assistant tool catalogue');
     });
+    await verifyInvalidMediaFailure(page, ask, () => { if (fixtureError) throw fixtureError; });
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
@@ -487,7 +489,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const off = await until(selection, value => value.provider === 'off');
     assert.equal(off.selectionRevision, stillSelected.selectionRevision + 1);
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
-    assert.equal(requests, 25);
+    assert.equal(requests, 26);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

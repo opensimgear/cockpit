@@ -9,6 +9,7 @@ use std::{
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOOL_CALLS: usize = 128;
+pub(super) const NDJSON_MEDIA_TYPE: &str = "application/x-ndjson";
 const INVALID: &str = "Ollama returned an invalid chat stream.";
 
 #[derive(Debug, Serialize)]
@@ -55,17 +56,22 @@ pub(super) fn exchange(port: u16, body: Value) -> Result<Message, String> {
 
 pub(super) fn probe_exchange(port: u16, body: Value) -> Result<Message, String> {
     let response = chat(port, body, Duration::from_secs(45))?;
-    let content_type = response.header("Content-Type").unwrap_or_default();
+    require_stream_type(response.header("Content-Type"))?;
+    read_stream(response.into_reader())
+}
+
+pub(super) fn require_stream_type(content_type: Option<&str>) -> Result<(), String> {
     if !content_type
+        .unwrap_or_default()
         .split(';')
         .next()
         .unwrap_or_default()
         .trim()
-        .eq_ignore_ascii_case("application/x-ndjson")
+        .eq_ignore_ascii_case(NDJSON_MEDIA_TYPE)
     {
         return Err("The Ollama endpoint did not return a streaming chat response.".into());
     }
-    read_stream(response.into_reader())
+    Ok(())
 }
 
 pub(super) fn http_agent(timeout: Duration) -> ureq::Agent {
@@ -93,6 +99,7 @@ fn chat(port: u16, body: Value, timeout: Duration) -> Result<ureq::Response, Str
     let (url, body) = chat_request(port, body)?;
     let response = http_agent(timeout)
         .post(&url)
+        .set("Accept", NDJSON_MEDIA_TYPE)
         .send_json(body)
         .map_err(|_| "The local Ollama chat request failed.".to_string())?;
     if response.status() != 200 {
