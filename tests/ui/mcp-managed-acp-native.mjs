@@ -103,6 +103,22 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
     assert.equal(existsSync(prompted.started.cwd), false);
     rmSync(releaseMarker);
 
+    if (process.platform === 'win32') {
+      const boundaryPrompt = 'check child process boundary';
+      const boundaryResult = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_probe', {prompt:${JSON.stringify(boundaryPrompt)}})`);
+      assert.deepEqual(boundaryResult.answer, { text: '', stopReason: 'end_turn' });
+      const boundary = await until(() => {
+        const observed = records(log);
+        const outcome = observed.find(record => record.event === 'child-process-boundary');
+        const started = outcome && observed.find(record => record.pid === outcome.pid && record.event === 'started');
+        return started && { outcome, started };
+      }, Boolean);
+      assert.equal(boundary.outcome.childDenied, true,
+        'The Windows job process limit must deny a managed agent from launching a child process.');
+      await until(() => exited(boundary.started.pid));
+      assert.equal(existsSync(boundary.started.cwd), false);
+    }
+
     const requestId = '7db394f9-b08e-41c9-92ec-d4564ca35563';
     await page.evaluate(`(async()=>{
       const {Channel}=await import('/node_modules/@tauri-apps/api/core.js');
@@ -113,7 +129,8 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
     const canceling = await until(() => {
       const observed = records(log);
       const started = observed.filter(record => record.event === 'started').at(-1);
-      const promptRequest = observed.find(record => record.pid === started?.pid && record.event === 'request' && record.message.method === 'session/prompt');
+      const promptRequest = observed.find(record => record.pid === started?.pid && record.event === 'request'
+        && record.message.method === 'session/prompt' && record.message.params.prompt[0]?.text === 'cancel this');
       return started && promptRequest && started.pid !== prompted.started.pid ? started : undefined;
     }, Boolean);
     await until(() => page.evaluate('window.__cancelChunks.length === 1'));

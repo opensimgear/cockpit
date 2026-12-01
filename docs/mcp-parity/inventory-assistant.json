@@ -112,7 +112,7 @@
     "input": "The development launcher supplies the absolute fixture executable and script. The trusted fixture window may submit a bounded text prompt.",
     "output": "Negotiated protocol version, optional bounded agent name, and incremental answer text and stop reason for a prompt.",
     "effect": "Launch a subprocess in a temporary working directory, create an ACP session, and optionally exercise one text turn.",
-    "guard": "Restrict the fixture to the trusted development window. Advertise no client capabilities or MCP servers. Bound frames and startup time.",
+    "guard": "Restrict the fixture to the trusted development window. On Windows, launch inside a Job Object limited to one process and associate the job before the agent starts. Advertise no client capabilities or MCP servers. Bound frames and startup time.",
     "lifecycle": "Each check owns one child. Stop sends a session cancellation for the active prompt, fences later text, and reaps a child that ignores cancellation.",
     "scenario": "tests/ui/mcp-managed-acp-native.mjs verifies negotiation, text delivery during a turn, exact-request cancellation, and cleanup when an agent stops responding."
   }

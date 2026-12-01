@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
@@ -46,6 +47,23 @@ async function handle(message) {
   } else if (message.method === 'session/new') {
     result = { sessionId: 'fixture-session-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] } };
   } else if (message.method === 'session/prompt') {
+    if (message.params.prompt?.some(block => block.text === 'check child process boundary')) {
+      let childError, childStatus;
+      try {
+        const child = spawnSync(process.execPath, ['-e', 'process.exit(0)'], {
+          stdio: 'ignore', windowsHide: true, timeout: 1500,
+        });
+        childError = child.error?.code;
+        childStatus = child.status;
+      } catch (error) {
+        childError = error.code;
+      }
+      const childDenied = Boolean(childError && childError !== 'ETIMEDOUT');
+      record({ event: 'child-process-boundary', childDenied, childError, childStatus });
+      result = { stopReason: 'end_turn' };
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) + '\n');
+      return;
+    }
     const chunk = (sessionId, update) => process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', method: 'session/update', params: { sessionId, update },
     }) + '\n');

@@ -3,15 +3,118 @@ use serde::Serialize;
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::Mutex,
     time::Duration,
 };
-use tokio::{io::BufReader, process::Command, time};
+use tokio::{io::BufReader, time};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(windows)]
+mod windows_child;
 mod wire;
+
+#[cfg(windows)]
+struct AgentChild {
+    stdin: Option<tokio::fs::File>,
+    stdout: Option<tokio::fs::File>,
+    process: std::sync::Arc<std::os::windows::io::OwnedHandle>,
+    job: std::os::windows::io::OwnedHandle,
+}
+
+#[cfg(windows)]
+impl AgentChild {
+    async fn wait_for(&mut self, duration: Duration) -> Result<bool, String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::Threading::WaitForSingleObject,
+        };
+        let process = self.process.clone();
+        let timeout = duration.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+        tokio::task::spawn_blocking(move || {
+            // The owned handle remains live through the bounded wait.
+            match unsafe { WaitForSingleObject(process.as_raw_handle(), timeout) } {
+                WAIT_OBJECT_0 => Ok(true),
+                WAIT_TIMEOUT => Ok(false),
+                _ => Err("Cockpit could not wait for the ACP agent to exit.".into()),
+            }
+        })
+        .await
+        .map_err(|_| "The ACP process wait worker stopped.")?
+    }
+
+    fn terminate(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        // The job is exclusively owned by this exact probe.
+        unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
+    }
+}
+
+#[cfg(not(windows))]
+struct AgentChild {
+    stdin: Option<tokio::process::ChildStdin>,
+    stdout: Option<tokio::process::ChildStdout>,
+    process: tokio::process::Child,
+}
+
+#[cfg(not(windows))]
+impl AgentChild {
+    async fn wait_for(&mut self, duration: Duration) -> Result<bool, String> {
+        match time::timeout(duration, self.process.wait()).await {
+            Ok(Ok(_)) => Ok(true),
+            Err(_) => Ok(false),
+            Ok(Err(_)) => Err("Cockpit could not wait for the ACP agent to exit.".into()),
+        }
+    }
+
+    fn terminate(&mut self) {
+        let _ = self.process.start_kill();
+    }
+}
+
+#[cfg(not(windows))]
+fn spawn(executable: &Path, arguments: &[&OsStr], cwd: &Path) -> Result<AgentChild, String> {
+    use std::process::Stdio;
+    let mut process = tokio::process::Command::new(executable)
+        .args(arguments)
+        .current_dir(cwd)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| "Cockpit could not start the ACP agent.")?;
+    Ok(AgentChild {
+        stdin: process.stdin.take(),
+        stdout: process.stdout.take(),
+        process,
+    })
+}
+
+#[cfg(windows)]
+use windows_child::spawn;
+
+#[cfg(all(test, windows))]
+#[tokio::test]
+async fn windows_agent_launcher_pipes_output_and_waits_for_exit() {
+    use tokio::io::AsyncReadExt;
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let workspace = tempfile::tempdir().unwrap();
+    let mut child = spawn(&system.join("hostname.exe"), &[], workspace.path()).unwrap();
+    let mut output = String::new();
+    time::timeout(
+        REAP_TIMEOUT,
+        child.stdout.take().unwrap().read_to_string(&mut output),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!output.trim().is_empty());
+    assert!(child.wait_for(REAP_TIMEOUT).await.unwrap());
+}
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -88,28 +191,7 @@ async fn probe(
         .tempdir()
         .map_err(|_| "Cockpit could not create the ACP working directory.")?;
     let cwd = workspace.path();
-    let mut command = Command::new(executable);
-    command
-        .args(arguments)
-        .current_dir(cwd)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        for name in ["SystemRoot", "WINDIR"] {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
-    }
-
-    let mut child = command
-        .spawn()
-        .map_err(|_| "Cockpit could not start the ACP agent.")?;
+    let mut child = spawn(executable, arguments, cwd)?;
     let (timeout, timeout_error) = if prompt.is_some() {
         (
             PROMPT_TIMEOUT,
@@ -143,12 +225,11 @@ async fn probe(
     };
     lease.settle();
 
-    if !matches!(time::timeout(EXIT_GRACE, child.wait()).await, Ok(Ok(_))) {
-        let _ = child.start_kill();
-        time::timeout(REAP_TIMEOUT, child.wait())
-            .await
-            .map_err(|_| "Cockpit timed out waiting for the ACP agent to exit.")?
-            .map_err(|_| "Cockpit could not wait for the ACP agent to exit.")?;
+    if child.wait_for(EXIT_GRACE).await != Ok(true) {
+        child.terminate();
+        if !child.wait_for(REAP_TIMEOUT).await? {
+            return Err("Cockpit timed out waiting for the ACP agent to exit.".into());
+        }
     }
     result
 }
