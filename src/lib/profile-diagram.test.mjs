@@ -31,7 +31,11 @@ function roundedSamples(path){
   return samples;
 }
 function assertClearSamples(nodes,path){
-  for(const point of roundedSamples(path))for(const {id,position:p,width:nodeWidth=100,height:nodeHeight=100}of nodes)assert.ok(!(point.x>p.x+1e-7&&point.x<p.x+nodeWidth-1e-7&&point.y>p.y+1e-7&&point.y<p.y+nodeHeight-1e-7),`Rounded arc crosses block ${id} at ${JSON.stringify(point)}`);
+  for(const point of roundedSamples(path))for(const {id,position:p,width:nodeWidth=100,height:nodeHeight=100}of nodes){
+    if(point.x>p.x+1e-7&&point.x<p.x+nodeWidth-1e-7&&point.y>p.y+1e-7&&point.y<p.y+nodeHeight-1e-7){
+      assert.fail(`Rounded arc crosses block ${id} at ${JSON.stringify(point)}`);
+    }
+  }
 }
 function assertNoSelfCrossings(points,label){
   const distinct=points.filter((point,index)=>!index||Math.hypot(point.x-points[index-1].x,point.y-points[index-1].y)>1e-7);
@@ -46,8 +50,7 @@ function assertNoSelfCrossings(points,label){
     assert.ok(!(t>=-1e-7&&t<=1+1e-7&&u>=-1e-7&&u<=1+1e-7),`${label} crosses or touches its own rendered path`);
   }
 }
-function verifyRoutes(nodes,bindings){
-  const routes=diagramRoutes(nodes,bindings,width,height);
+function verifyRoutes(nodes,bindings,routes=diagramRoutes(nodes,bindings,width,height)){
   assert.equal(routes.length,bindings.length,'Every saved route stays visible');
   for(const {binding,points,path}of routes){
     const from=nodes.find(node=>node.id===binding.from.nodeId),to=nodes.find(node=>node.id===binding.to.nodeId);
@@ -57,7 +60,11 @@ function verifyRoutes(nodes,bindings){
     const curves=cubics(path);
     for(const curve of curves)for(let step=1;step<80;step++){
       const point=sample(curve,step/80);
-      for(const {id,position:p,width:nodeWidth=width,height:nodeHeight=height}of nodes)assert.ok(!(point.x>p.x+1e-8&&point.x<p.x+nodeWidth-1e-8&&point.y>p.y+1e-8&&point.y<p.y+nodeHeight-1e-8),`${binding.id} Bezier crosses block ${id}`);
+      for(const {id,position:p,width:nodeWidth=width,height:nodeHeight=height}of nodes){
+        if(point.x>p.x+1e-8&&point.x<p.x+nodeWidth-1e-8&&point.y>p.y+1e-8&&point.y<p.y+nodeHeight-1e-8){
+          assert.fail(`${binding.id} Bezier crosses block ${id}`);
+        }
+      }
     }
     for(let i=1;i<curves.length;i++){
       const previous=curves[i-1],next=curves[i];
@@ -215,11 +222,16 @@ test('Feature Lab geometry preserves every route and block clearance in both sty
   const {nodes,bindings}=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/feature-lab-geometry.json',import.meta.url),'utf8'));
   assert.equal(nodes.length,42);assert.equal(bindings.length,73);
   const before=JSON.stringify({nodes,bindings});
-  const started=performance.now();verifyRoutes(nodes,bindings);
-  const routes=diagramRoutes(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:64});
+  const diagnostics={gridSearches:0};
+  const started=performance.now();
+  const smooth=diagramRoutes(nodes,bindings,width,height,{},diagnostics);
+  const routes=diagramRoutes(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:64},diagnostics);
+  const routeTime=performance.now()-started;
+  assert.ok(routeTime<2000,`The complete dense graph must route without a multi-second search (took ${Math.round(routeTime)} ms)`);
+  assert.equal(diagnostics.gridSearches,0,'The dense fixture should use clear lanes without a whole-grid search');
+  verifyRoutes(nodes,bindings,smooth);
   assert.equal(routes.length,bindings.length);
   for(const route of routes)assertClearSamples(nodes,route.path);
-  assert.ok(performance.now()-started<2000,'The complete dense graph must route without a multi-second search');
   assert.equal(JSON.stringify({nodes,bindings}),before);
 });
 
