@@ -48,9 +48,27 @@ test('desktop restore retires MCP reviews and allows a new restart review', {
       expectedSettingsRevision:settings.settingsRevision,
       operationId:randomUUID(),name:'Unavailable after restore',scope:'read',
     };
-    const pending = await call('mcp_credential_create',request);
-    assert.equal(pending.data.state,'awaiting-approval',JSON.stringify(pending));
-    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') !== null"));
+    const operationStatus = operationId => call('operation_status',{operationId});
+    const propose = async args => {
+      const pending = await call('mcp_credential_create',args);
+      assert.equal(pending.data.state,'awaiting-approval',JSON.stringify(pending));
+      const review = await until(() => invoke('mcp_approval_review'),
+        current => current?.proposalId === pending.data.proposalId);
+      await until(() => page.evaluate(`document.querySelector('.approval-review[open] h2')?.textContent === ${JSON.stringify(review.title)}`));
+      return review;
+    };
+    const declinedRequest = {...request,operationId:randomUUID(),name:'Declined before restore'};
+    await propose(declinedRequest);
+    await page.evaluate("document.querySelector('.approval-review[open] button[value=decline]').click()");
+    const declined = await until(() => operationStatus(declinedRequest.operationId),
+      reply => reply.data?.state === 'rejected');
+    assert.equal(declined.data.result.error.code,'approval_rejected');
+    await until(() => page.evaluate("document.querySelector('.approval-review[open]') === null"));
+
+    const pending = await propose(request);
+    const waiting = await operationStatus(request.operationId);
+    assert.equal(waiting.data.proposalId,pending.proposalId,JSON.stringify(waiting));
+    assert.equal(waiting.data.state,'awaiting-approval',JSON.stringify(waiting));
 
     const restored = await invoke('gateway_request',{request:{
       command:'storage_restore',clientId:'desktop-restore-fence-acceptance',
@@ -58,7 +76,12 @@ test('desktop restore retires MCP reviews and allows a new restart review', {
     }},90000).catch(cause=>{throw new Error('The desktop restore request did not return.',{cause});});
     assert.equal(restored.ok,true,JSON.stringify(restored));
     await until(()=>page.evaluate("document.querySelector('.approval-review[open]') === null"));
-    assert.equal((await call('operation_status',{operationId:request.operationId})).data.state,'stale');
+    const retired = await operationStatus(request.operationId);
+    assert.equal(retired.data.proposalId,pending.proposalId,JSON.stringify(retired));
+    assert.equal(retired.data.state,'stale',JSON.stringify(retired));
+    assert.equal(retired.data.result.error.code,'approval_stale');
+    assert.deepEqual(await operationStatus(declinedRequest.operationId),declined,
+      'Restore preserves the rejected receipt from the original desktop decision.');
     assert.equal((await call('mcp_credential_create',{...request,operationId:randomUUID()})).error.code,'runtime_stopped');
     assert.equal((await invoke('mcp_settings_get')).settingsRevision,settings.settingsRevision);
 
@@ -66,7 +89,7 @@ test('desktop restore retires MCP reviews and allows a new restart review', {
     const restart = await call('storage_restart',{operationId});
     assert.equal(restart.data.state,'awaiting-approval',JSON.stringify(restart));
     const late = await invoke('mcp_approval_respond',{
-      proposalId:pending.data.proposalId,approved:true,password:null,
+      proposalId:pending.proposalId,approved:true,password:null,
     }).then(()=>null,error=>String(error));
     assert.match(late,/no longer pending/);
     assert.equal((await invoke('mcp_approval_review')).proposalId,restart.data.proposalId);

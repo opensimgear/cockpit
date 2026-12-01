@@ -32,6 +32,56 @@ const exited = pid => {
   }
 };
 
+async function verifyDestructiveDecisions({ page, invoke, fill, provider }) {
+  const native = request => invoke('gateway_request', {
+    request: { ...request, clientId: 'native-acp-destructive-acceptance' },
+  });
+  const dialog = '.approval-review[open]';
+  const present = async id => (await native({ command: 'profile_list' })).state.profiles.profiles
+    .find(profile => profile.id === id);
+  for (const decision of ['decline', 'approve']) {
+    const name = `ACP ${decision} disposable fixture`;
+    const created = await native({ command: 'profile_create', name });
+    assert.equal(created.ok, true, created.error);
+    const profile = created.state.profiles.document;
+    const operationId = crypto.randomUUID();
+    const logStart = records(provider).length;
+    const recorded = event => records(provider).slice(logStart)
+      .find(record => record.event === event && record.operationId === operationId);
+    const prompt = `SYNTHETIC_DELETE:${profile.id}:${profile.revision}:${operationId}`;
+    await fill(prompt);
+    await until(() => page.evaluate(`!!document.querySelector('#assistant-submit:not(:disabled)')`));
+    await page.evaluate(`document.querySelector('#assistant-submit').click()`);
+
+    const pending = await until(() => recorded('destructiveApprovalPending'));
+    assert.equal(pending.profileId, profile.id);
+    const review = await until(() => invoke('mcp_approval_review'), current => current?.proposalId === pending.proposalId);
+    assert.equal(review.title, 'Approve profile deletion?');
+    await until(() => page.evaluate(`document.querySelector('${dialog} h2')?.textContent === ${JSON.stringify(review.title)}`));
+    await until(() => page.evaluate(`document.querySelector('#assistant-pending-approval h3')?.textContent === ${JSON.stringify(review.title)}`));
+    assert.equal((await present(profile.id))?.revision, profile.revision, 'The profile stays saved before the desktop decision.');
+    await page.evaluate(`document.querySelector('${dialog} button[value="${decision}"]').click()`);
+
+    const outcome = await until(() => recorded('destructiveApprovalResolved'));
+    assert.equal(outcome.profileId, profile.id);
+    if (decision === 'approve') {
+      assert.equal(outcome.state, 'completed');
+      assert.equal(outcome.replay.ok, true, JSON.stringify(outcome.replay));
+      assert.equal(outcome.replay.data?.deletedId, profile.id);
+      assert.equal(await present(profile.id), undefined, 'Approval deletes the exact profile.');
+    } else {
+      assert.equal(outcome.state, 'rejected');
+      assert.equal(outcome.replay.error?.code, 'approval_rejected', JSON.stringify(outcome.replay));
+      assert.equal((await present(profile.id))?.revision, profile.revision, 'Denial leaves the profile unchanged.');
+    }
+    await assert.rejects(invoke('mcp_approval_respond', {
+      proposalId: pending.proposalId, approved: true, password: null,
+    }), /no longer pending/);
+    await until(() => page.evaluate(`Array.from(document.querySelectorAll('#assistant-drawer [data-turn-outcome="completed"]'))
+      .some(turn => turn.textContent.includes(${JSON.stringify(prompt)}))`));
+  }
+}
+
 test('all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools', {
   skip: process.env.OSG_MCP_ACP_ASSISTANT_NATIVE !== '1', timeout: 120000,
 }, async () => {
@@ -226,6 +276,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await until(() => exited(started.pid));
       assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
       if (provider !== 'claude' && provider !== 'codex') continue;
+      if (provider === 'claude') await verifyDestructiveDecisions({ page, invoke, fill, provider });
 
       const beforeWait = records(provider).length;
       await page.evaluate(`(() => {

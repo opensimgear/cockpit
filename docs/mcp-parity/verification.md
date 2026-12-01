@@ -1,5 +1,28 @@
 # Windows dev Cockpit parity verification
 
+## Approval decisions and restore receipts, 2 December 2026
+
+Reran the original shared sequence and inspected the original isolated SQLite
+activity audit. The original `rejected` receipt had an `mcp_approval_declined`
+event for its exact operation and proposal, recorded 188 ms before the restore
+completion event. The source of that desktop input was not captured. The shared
+rerun returned `stale` for the pending proposal.
+
+The expanded `tests/ui/mcp-restore-fence-native.mjs` now matches the exact review
+and checks both receipts in one native restore. It deliberately declines one
+credential proposal through the desktop UI, leaves a second proposal pending,
+then verifies that restore preserves the first `approval_rejected` receipt,
+retires the second as `approval_stale`, and rejects a late approval. The test
+passed in the running dev Cockpit.
+
+The running `tests/ui/mcp-acp-assistant-native.mjs` fixture exercised both
+destructive decisions in Ask mode. The controlled Claude ACP fixture requested
+a profile deletion in each turn. The desktop's **Keep profile** decision
+preserved the saved revision and the replay returned `approval_rejected`.
+**Delete profile** removed the exact target and the replay returned the retained
+success. Both proposals rejected a second approval. This used disposable data
+and a controlled ACP adapter.
+
 ## Approval and MCP software parity, 2 December 2026
 
 Tested the Windows dev Cockpit at `87d87c17` with Vite, WebView2, disposable SQLite

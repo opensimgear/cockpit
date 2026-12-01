@@ -229,6 +229,10 @@
       {
         "path": "src-tauri/src/mcp/server/assistant/approval_state_tests.rs",
         "anchor": "trusted_pending_is_scoped_and_decision_receipt_survives_retirement"
+      },
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "verifyDestructiveDecisions"
       }
     ],
     "actions": [

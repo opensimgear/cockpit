@@ -1,6 +1,7 @@
 //! Controlled ACP transport fixture. Never represents a real Claude/Codex turn.
 //! It uses only the supplied loopback bridge in the isolated test Cockpit.
 use serde_json::{json, Value};
+mod destructive_approval;
 use std::{
     fs::OpenOptions,
     io::{self, BufRead, Write},
@@ -432,6 +433,11 @@ fn main() {
                             "operationId":operation,"id":profile["id"],"expectedRevision":profile["revision"]
                         }));
                         log(&log_path, json!({"event":"autoDeleteReturned","result":result}));
+                    }
+                    if let Some(marker) = prompt.lines().last().and_then(|line| {
+                        line.trim_start_matches("User: ").strip_prefix("SYNTHETIC_DELETE:")
+                    }) {
+                        destructive_approval::run(bridge, &log_path, marker);
                     }
                 }
                 let text = format!(
