@@ -147,11 +147,6 @@
     ],
     "actions": [
       {
-        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
-        "kind": "ui",
-        "anchor": "onclick={() => { void selectProvider(); }}"
-      },
-      {
         "path": "src/lib/assistant/connection.ts",
         "kind": "transport",
         "anchor": "mcp_assistant_settings_get"
@@ -169,7 +164,7 @@
       {
         "path": "src/lib/assistant/AssistantProviderSettings.svelte",
         "kind": "ui",
-        "anchor": "onchange={edit}"
+        "anchor": "onchange={selectProvider}"
       }
     ]
   },
@@ -274,7 +269,7 @@
       {
         "path": "src/lib/assistant/AssistantProviderSettings.svelte",
         "kind": "ui",
-        "anchor": "onclick={loadAgents}"
+        "anchor": "onfocus={loadAgents}"
       },
       {
         "path": "src/lib/assistant/AssistantProviderSettings.svelte",

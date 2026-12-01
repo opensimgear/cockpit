@@ -3,6 +3,7 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import Icon from '../Icon.svelte';
   import { observeAssistantConnection, type AssistantConnection, type AssistantProvider } from './connection';
+  import { notify } from '../notifications';
   import { uiPreference, uiPreferences } from '../persistence/ui-preferences';
 
   type Agent = 'claude' | 'codex' | 'gemini' | 'openCode' | 'pi';
@@ -18,86 +19,80 @@
   const native = isTauri();
   const toolCalls = uiPreference('assistant-tool-calls');
   let connection = $state<AssistantConnection | null>(null);
-  let provider = $state<AssistantProvider>('off');
+  let pendingProvider = $state<AssistantProvider | null>(null);
   let agents = $state<AgentStatus[]>([]);
   let agentsLoaded = $state(false);
-  let saving = $state(false);
   let testing = $state(false);
-  let error = $state('');
-  let message = $state('');
-  let editing = false;
+  let discoveryError = $state('');
+  let scanning = false;
   let disposed = false;
 
   const availableProviders = $derived(providers.filter(item => agents.some(status => status.provider === item.agent && status.installed)));
-  const agent = $derived(providers.find(item => item.value === provider)?.agent ?? null);
-  const adapter = $derived(agents.find(item => item.provider === agent));
+  const saving = $derived(pendingProvider !== null);
+  const provider = $derived(pendingProvider ?? connection?.provider ?? 'off');
+  const adapter = $derived(availableProviders.find(item => item.value === provider));
   const unavailableSelection = $derived(agentsLoaded && connection?.provider !== 'off'
     && !!connection && !availableProviders.some(item => item.value === connection?.provider));
 
-  function availableSelection(value: AssistantProvider): AssistantProvider {
-    return !agentsLoaded || availableProviders.some(item => item.value === value) ? value : 'off';
-  }
-
   function applyConnection(value: AssistantConnection | null) {
+    if (value && connection && value.selectionRevision < connection.selectionRevision) return;
     connection = value;
-    if (value && !editing) provider = availableSelection(value.provider);
   }
 
   function failure(cause: unknown, fallback: string) {
-    return typeof cause === 'string' ? cause : fallback;
+    return typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : fallback;
   }
 
   async function loadAgents() {
+    if (!native || scanning) return;
+    scanning = true;
     try {
       const current = await invoke<AgentStatus[]>('mcp_managed_acp_providers');
       if (!disposed) {
         agents = current;
         agentsLoaded = true;
-        provider = availableSelection(provider);
+        discoveryError = '';
       }
     } catch (cause) {
-      if (!disposed) error = failure(cause, 'Cockpit could not inspect the installed ACP adapters.');
+      if (!disposed && !agentsLoaded) discoveryError = failure(cause, 'Cockpit could not inspect the installed ACP adapters.');
+    } finally {
+      scanning = false;
     }
   }
 
-  function edit(event: Event & { currentTarget: HTMLSelectElement }) {
-    editing = true;
-    provider = event.currentTarget.value as AssistantProvider;
-    error = '';
-    message = '';
-    if (provider !== 'off') void loadAgents();
-  }
-
-  async function selectProvider() {
+  async function selectProvider(event: Event & { currentTarget: HTMLSelectElement }) {
     if (!connection || saving || testing) return;
-    saving = true;
-    error = '';
-    message = '';
+    const selected = event.currentTarget.value as AssistantProvider;
+    if (selected === connection.provider) return;
+    pendingProvider = selected;
     try {
       const updated = await invoke<AssistantConnection>('mcp_assistant_settings_select', {
-        expectedRevision: connection.selectionRevision, provider,
+        expectedRevision: connection.selectionRevision, provider: selected,
       });
-      if (disposed) return;
-      editing = false;
-      applyConnection(updated);
-      message = updated.provider === 'off' ? 'Assistant turned off.' : 'Assistant provider saved.';
+      if (!disposed) applyConnection(updated);
+      notify(updated.provider === 'off' ? 'Assistant turned off.' : 'Assistant provider saved.');
     } catch (cause) {
-      if (!disposed) error = failure(cause, 'Assistant settings could not be saved.');
+      notify(failure(cause, 'Assistant settings could not be saved.'), 'error');
+      if (!disposed) {
+        void loadAgents();
+        const latest = await invoke<AssistantConnection>('mcp_assistant_settings_get').catch(() => null);
+        if (latest && !disposed) applyConnection(latest);
+      }
     } finally {
-      if (!disposed) saving = false;
+      if (!disposed) pendingProvider = null;
     }
   }
 
   async function testAdapter() {
-    if (!agent || !adapter?.installed || saving || testing) return;
+    if (!adapter || saving || testing) return;
+    const { agent, label } = adapter;
     testing = true;
-    error = '';
-    message = '';
     try {
       await invoke('mcp_managed_acp_probe', { provider: agent });
-      if (!disposed) message = 'Adapter connected.';
+      notify(`${label} passed the connection test.`);
     } catch (cause) {
-      if (!disposed) error = failure(cause, 'The ACP test failed.');
+      notify(`${label} failed the connection test. ${failure(cause, 'The adapter could not connect.')}`, 'error');
+      if (!disposed) void loadAgents();
     } finally {
       if (!disposed) testing = false;
     }
@@ -115,36 +110,35 @@
   });
 </script>
 
+<svelte:window onfocus={loadAgents} />
+
 <section class="panel preferences-panel assistant-provider" aria-label="Assistant provider">
   <div class="panel-heading"><h2>Assistant provider</h2></div>
   {#if native}
     <div class="settings-form" aria-busy={saving || testing || !connection || !agentsLoaded}>
-      <label for="assistant-provider">
-        <span class="field-label">Provider</span>
-        <select id="assistant-provider" class="text-input" value={provider} onchange={edit} disabled={saving || testing || !connection || !agentsLoaded}>
+      <label for="assistant-provider" class="field-label">Provider</label>
+      <div class="provider-row">
+        <select id="assistant-provider" class="text-input" value={provider} onchange={selectProvider} disabled={saving || testing || !connection || !agentsLoaded}>
           <option value="off">Off</option>
           {#each providers as item (item.value)}
             {@const installed = availableProviders.includes(item)}
             <option value={item.value} disabled={!installed}>{item.label}{agentsLoaded && !installed ? ' (Not detected)' : ''}</option>
           {/each}
         </select>
-      </label>
+        {#if adapter}
+          <button id="assistant-provider-test" type="button" class="secondary-button" disabled={saving || testing} aria-busy={testing} onclick={testAdapter}>
+            {#if testing}<span class="test-spinner" aria-hidden="true"></span>{:else}<Icon name="check" size={14} />{/if}
+            {testing ? 'Testing…' : 'Test'}
+          </button>
+        {/if}
+      </div>
       {#if unavailableSelection}
         <p class="diagnostic-message" role="status">The saved agent is unavailable. Choose an installed agent or turn the Assistant off.</p>
       {:else if agentsLoaded && !availableProviders.length}
-        <p class="diagnostic-message" role="status">No supported ACP agents are available on this system. Install an agent, then check again.</p>
+        <p class="diagnostic-message" role="status">No ACP adapters detected. Install a supported adapter, then return to Cockpit.</p>
       {:else if adapter}
         <p class="diagnostic-message">Sign in through the installed adapter before sending a message.</p>
       {/if}
-      <div class="actions">
-        <button id="assistant-provider-save" class="primary-button" type="button" disabled={saving || testing || !connection || !agentsLoaded || provider === connection?.provider} onclick={() => { void selectProvider(); }}>
-          <Icon name="save" size={14} />{saving ? 'Saving…' : provider === 'off' ? 'Turn off' : 'Save'}
-        </button>
-        {#if adapter?.installed}
-          <button type="button" class="secondary-button" disabled={saving || testing} onclick={testAdapter}><Icon name="check" size={14} />{testing ? 'Testing…' : 'Test'}</button>
-        {/if}
-        <button type="button" class="secondary-button" disabled={saving || testing} onclick={loadAgents}><Icon name="refresh" size={14} />Check again</button>
-      </div>
       <div class="preference-row tool-call-setting">
         <div><strong>Tool calls</strong><p id="assistant-tool-calls-help">Choose how activity opens in the conversation. Expand any group to inspect its calls.</p></div>
         <select id="assistant-tool-calls" class="text-input" aria-label="Tool calls" aria-describedby="assistant-tool-calls-help"
@@ -158,8 +152,7 @@
         <p class="field-error" role="alert">{$toolCalls.error || 'Assistant display settings are unavailable.'}</p>
         <button class="secondary-button" type="button" onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}><Icon name="refresh" size={14} />Retry</button>
       {/if}
-      {#if message}<p class="diagnostic-message" role="status">{message}</p>{/if}
-      {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+      {#if discoveryError}<p class="field-error" role="alert">{discoveryError}</p>{/if}
     </div>
   {:else}
     <div class="preference-row"><p>Open the Cockpit desktop app to choose an assistant provider.</p></div>
@@ -168,11 +161,15 @@
 
 <style>
   .settings-form { display: grid; gap: 12px; padding: 0 var(--ui-panel-padding) var(--ui-panel-padding); }
-  label { display: grid; align-content: start; gap: 8px; min-width: 0; }
-  select { width: 100%; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .panel-heading { border-bottom: 0; }
+  .provider-row { display: flex; align-items: center; gap: 8px; }
+  .provider-row select { flex: 1; min-width: 0; }
+  .provider-row button { min-width: 94px; justify-content: center; white-space: nowrap; }
+  .test-spinner { width: 14px; height: 14px; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: test-spin .8s linear infinite; }
+  @keyframes test-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .test-spinner { animation: none; } }
   .diagnostic-message { margin: 0; color: var(--muted); font-size: var(--ui-text-size); }
   .field-error { margin: 0; color: var(--danger, #e5b19b); }
-  .tool-call-setting { padding: 10px 0 0; border-top: 1px solid var(--line); }
+  .tool-call-setting { padding: 10px 0 0; border: 0; }
   .tool-call-setting select { width: auto; min-width: 130px; }
 </style>

@@ -46,6 +46,9 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       assert.ok(existsSync(join(fixtureRoot, `${executable}.exe`)), 'Build the controlled Rust fixtures first.');
     }
     original = await invoke('mcp_assistant_settings_get');
+    if (original.provider === 'acpClaude') {
+      await invoke('mcp_assistant_settings_select', { expectedRevision: original.selectionRevision, provider: 'off' });
+    }
     const providers = await invoke('mcp_managed_acp_providers');
     assert.deepEqual(providers.map(value => [value.provider, value.installed, value.requiredMode]),
       agents.map(([provider,,, requiredMode]) => [provider, true, requiredMode]));
@@ -81,6 +84,8 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await openAiSettings();
       if (provider === 'claude') {
         await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.value === 'collapsed'`));
+        assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('.assistant-provider button'),
+          button => button.textContent.trim()).filter(label => ['Save', 'Turn off', 'Check again'].includes(label))`), []);
       }
       const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options,
         option => [option.value, option.disabled])`);
@@ -89,12 +94,16 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         const select = document.querySelector('#assistant-provider');
         select.value = ${JSON.stringify(selection)}; select.dispatchEvent(new Event('change', {bubbles:true}));
       })()`);
-      if ((await invoke('mcp_assistant_settings_get')).provider !== selection) {
-        await until(() => page.evaluate(`!!document.querySelector('#assistant-provider-save:not(:disabled)')`));
-        await page.evaluate(`document.querySelector('#assistant-provider-save').click()`);
-      }
       const selected = await until(() => invoke('mcp_assistant_settings_get'), value => value.provider === selection && value.ready);
       assert.ok(selected.connectionRevision > 0);
+      if (provider === 'claude') {
+        await until(() => page.evaluate(`!!document.querySelector('#assistant-provider-test:not(:disabled)')`));
+        assert.ok(await page.evaluate(`Array.from(document.querySelectorAll('.toast[role="status"]'))
+          .some(toast => toast.textContent.includes('Assistant provider saved.'))`));
+        await page.evaluate(`document.querySelector('#assistant-provider-test').click()`);
+        await until(() => page.evaluate(`Array.from(document.querySelectorAll('.toast[role="status"]'))
+          .some(toast => toast.textContent.includes('Claude via ACP passed the connection test.'))`));
+      }
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer-toggle')`));
       await page.evaluate(`(() => {
         const toggle = document.querySelector('#assistant-drawer-toggle');

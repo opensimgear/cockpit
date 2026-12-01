@@ -40,7 +40,7 @@
   },
   {
     "workflow": "Select the active assistant provider",
-    "ui": "Assistant provider lists Off, Claude, Codex, Gemini, OpenCode, and Pi. ACP adapters that Cockpit cannot detect remain visible as disabled options.",
+    "ui": "Assistant provider lists Off, Claude, Codex, Gemini, OpenCode, and Pi. Selecting a provider saves immediately and shows a notification. Undetected ACP adapters remain visible as disabled options.",
     "native": "src-tauri/src/mcp/server/assistant_selection.rs persists the selection and retires its previous desktop run.",
     "mcp": "assistant_provider_get and assistant_provider_select inspect and change the exact selection.",
     "status": "supported",
@@ -79,7 +79,7 @@
   },
   {
     "workflow": "Test a managed ACP agent connection",
-    "ui": "Assistant settings lists locally installed Claude, Codex, Gemini, OpenCode, and Pi ACP agents. Off and Check again are always available.",
+    "ui": "Test sits alongside the selected, detected ACP provider. It shows a spinner while running and reports the result through a notification. Adapter detection runs when opening settings or returning to Cockpit.",
     "native": "Native launcher resolves a fixed adapter and requires its supported restricted mode or verified workspace boundary before prompting.",
     "mcp": "External clients use their own connection and can inspect or select the desktop provider through assistant_provider_get and assistant_provider_select.",
     "status": "partial",
