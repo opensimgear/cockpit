@@ -22,10 +22,11 @@
   } = $props();
 
   const permissions = {
-    ask: 'Ask before making changes.',
-    auto: 'Check the request with a lightweight model before allowing routine changes.',
-    yolo: 'Run Cockpit actions without confirmation, including protected changes.',
+    ask: { icon: 'lock', description: 'Ask before making changes.' },
+    auto: { icon: 'wand', description: 'Check the request with a lightweight model before allowing routine changes.' },
+    yolo: { icon: 'rocket', description: 'Run Cockpit actions without confirmation, including protected changes.' },
   };
+  const permission = $derived(permissions[permissionMode]);
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -54,16 +55,16 @@
   {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
   <div class="composer-actions">
     <label class="permissions">
-      <Icon name="lock" size={14} />
+      <Icon name={permission.icon} size={13} class="permission-icon" />
       <select aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
-        title={permissions[permissionMode]} disabled={active || !permissionReady}
+        title={permission.description} disabled={active || !permissionReady}
         value={permissionMode} onchange={choosePermission}>
         <option value="ask">Ask</option>
         <option value="auto">Auto</option>
         <option value="yolo">Yolo</option>
       </select>
     </label>
-    <span id="assistant-permissions-description" class="sr-only">{permissions[permissionMode]}</span>
+    <span id="assistant-permissions-description" class="sr-only">{permission.description}</span>
     {#if pageContext}
       <span class="page-context" title={`Current page: ${pageContext.label}`}>
         <Icon name="panel" size={14} /><span>{pageContext.label}</span>
@@ -81,8 +82,10 @@
   .composer { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
   textarea { width: 100%; min-width: 0; max-height: 126px; resize: vertical; padding: 8px 10px; font-family: inherit; line-height: var(--ui-line-height); }
   .composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .permissions { display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px; padding-left: 7px; color: var(--soft); background: var(--input-bg); border: 1px solid var(--line); border-radius: 5px; }
-  select { border: 0; background: transparent; padding: 4px; font-size: var(--ui-text-size); cursor: pointer; }
+  .permissions { position: relative; display: inline-grid; flex-shrink: 0; color: var(--soft); }
+  .permissions :global(.permission-icon) { position: absolute; inset-inline-start: 7px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
+  select { width: 80px; min-height: 26px; align-items: center; gap: 4px; padding: 3px 6px 3px 25px; background: var(--input-bg); font-size: var(--ui-action-size); line-height: 1.2; }
+  select:enabled { cursor: pointer; }
   .page-context { min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--ui-text-size); color: var(--soft); }
   .page-context :global(svg) { flex-shrink: 0; }
   .page-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
