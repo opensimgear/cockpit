@@ -172,6 +172,7 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
                 "workspace_client_renew"=>&["gatewayId"],
                 "operation_cancel"=>&["operationId"],
                 "assistant_turn_stop"=>&["requestId"],
+                "assistant_conversation_clear"=>&["conversationId","selectionRevision","expectedRevision"],
                 "controller_hid_replay_upload_chunk"=>&["uploadId","offset","chunk"],
                 name=>panic!("Undocumented non-ledger mutation: {name}"),
             };

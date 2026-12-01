@@ -71,26 +71,11 @@
   },
   {
     "workflow": "Open, close and reset the assistant conversation",
-    "proposedTools": [
-      {
-        "name": "assistant_conversation_get",
-        "input": "Exact conversation identity and provider generation.",
-        "output": "Owned conversation metadata and bounded turn snapshot.",
-        "effect": "Read the current conversation and its native turn state.",
-        "guard": "Require the conversation owner and the matching provider generation.",
-        "lifecycle": "Allow reattachment while a turn is active and surface its terminal outcome."
-      },
-      {
-        "name": "assistant_conversation_clear",
-        "input": "Exact conversation identity, provider generation and operation identity.",
-        "output": "Reset status and identifiers for retained native effect receipts.",
-        "effect": "Retire the exact turn and clear the associated conversational context.",
-        "guard": "Require the conversation owner and fence late callbacks without rolling back native effects.",
-        "lifecycle": "Further messages start in a fresh conversation."
-      }
-    ],
+    "tools": ["assistant_conversation_get", "assistant_turn_start", "assistant_turn_status", "assistant_conversation_clear"],
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"A new conversation should have no previous messages."},
+      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Clear must settle the active turn before the provider replies."},
+      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Only completed plain-text pairs from this conversation may reach the provider."},
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_places_bounded_plain_text_history_before_the_current_prompt"}
     ],
     "actions": [

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { checkConversationProviderInput, handleOwnedAnswer, verifyOwnedConversation } from './mcp-assistant-conversation.mjs';
 
 const tool = 'cockpit_connection_check';
 const panel = '.api-connection';
@@ -59,8 +60,9 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   const operationId = randomUUID(), lateId = randomUUID(), approvalId = randomUUID();
   const profileName = 'API assistant acceptance ' + operationId.slice(0, 8);
   const lateName = 'Fenced API assistant ' + lateId.slice(0, 8);
+  const mutation = randomUUID(), ownedName = 'MCP conversation ' + mutation.slice(0, 8);
   let page, received, enrollmentResponse, fixtureError, attempts = 0;
-  let chatRequests = 0, finishingResponse, lateResponse, savedProfile, ownedResponse, ownedStoppedResponse, ownedRequests = 0;
+  let chatRequests = 0, finishingResponse, lateResponse, savedProfile, ownedResponse, ownedStoppedResponse, ownedClearResponse, ownedRequests = 0;
   const clients = [];
   const fixture = createServer(async (request, response) => {
     try {
@@ -78,17 +80,17 @@ test('running Cockpit tests an API connection using a transient key and a fragme
         const offered = body.tools.map(item => item.function.name);
         assert.ok(offered.includes('cockpit_tools'));
         const prompt = body.messages.findLast(message => message.role === 'user')?.content;
-        if (prompt === 'MCP owned answer' || prompt === 'MCP owned stop') {
+        if (prompt?.startsWith('MCP owned ')) {
           ownedRequests++;
           if (prompt === 'MCP owned answer') {
-            if (!body.messages.some(message => message.role === 'tool')) {
-              completeTool(response, 'owned_profiles', 'profiles_list', {});
-              return;
-            }
-            assert.equal(toolResult(body, 'owned_profiles').ok, true);
-            ownedResponse = response;
+            if (handleOwnedAnswer({ body, response, completeTool, toolResult, mutation, name: ownedName })) ownedResponse = response;
+          } else {
+            checkConversationProviderInput(body, prompt);
+            if (prompt === 'MCP owned stop') ownedStoppedResponse = response;
+            else if (prompt === 'MCP owned clear') ownedClearResponse = response;
+            else if (prompt === 'MCP owned fresh') completeText(response, 'Fresh conversation.');
+            else assert.fail('Unexpected owned assistant prompt.');
           }
-          else ownedStoppedResponse = response;
           return;
         }
         switch (++chatRequests) {
@@ -338,21 +340,24 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await assert.rejects(() => startTurn(reader, ownedArgs), /does not permit changes/i);
     const started = await startTurn(writer, ownedArgs);
     assert.equal(started.structuredContent.data.requestId, ownedArgs.operationId);
+    assert.equal(started.structuredContent.data.conversationId, ownedArgs.operationId, 'The first accepted turn establishes an owned conversation.');
     await until(() => { if (fixtureError) throw fixtureError; return !!ownedResponse; });
     const running = (await turnStatus(writer, ownedArgs.operationId)).structuredContent.data;
     assert.equal(running.state, 'running');
     assert.deepEqual(running.progress.events.map(event => event.kind), ['round-started', 'tool-started', 'tool-finished', 'round-started']);
-    assert.equal(running.progress.events[2].tool, 'profiles_list');
+    assert.equal(running.progress.events[2].tool, 'cockpit_tools');
     assert.equal(running.progress.events[2].state, 'completed');
     assert.equal((await turnStatus(otherWriter, ownedArgs.operationId, 0)).structuredContent.ok, false, 'Another MCP client must not inspect an owned turn.');
     assert.equal((await stopTurn(otherWriter, ownedArgs.operationId)).structuredContent.ok, false, 'Another MCP client must not stop an owned turn.');
     assert.equal((await startTurn(writer, ownedArgs)).structuredContent.data.requestId, ownedArgs.operationId);
-    assert.equal(ownedRequests, 2, 'Replaying a running turn must not repeat inference.');
+    assert.equal(ownedRequests, 3, 'Replaying a running turn must not repeat inference.');
+    let progress = running.progress;
+    while (progress.hasMore) progress = (await turnStatus(writer, ownedArgs.operationId, progress.nextSequence)).structuredContent.data.progress;
     ownedResponse.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
     const ownedChunk = (content, finish = null) =>
       'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] }) + '\r\n\r\n';
     ownedResponse.write(ownedChunk('MCP owned '));
-    const live = await until(() => turnStatus(writer, ownedArgs.operationId, running.progress.nextSequence),
+    const live = await until(() => turnStatus(writer, ownedArgs.operationId, progress.nextSequence),
       result => result.structuredContent.data?.progress?.events.some(event => event.text === 'MCP owned '));
     assert.equal(live.structuredContent.data.state, 'running');
     assert.deepEqual(live.structuredContent.data.progress.events.map(event => event.text), ['MCP owned ']);
@@ -362,8 +367,8 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal(completed.structuredContent.data.answer.text, 'MCP owned answer complete.');
     assert.ok(!JSON.stringify(completed).includes(fixtureKey));
     await startTurn(writer, ownedArgs);
-    assert.equal(ownedRequests, 2, 'Replaying a completed turn must not repeat inference.');
-    const stoppedArgs = { ...ownedArgs, operationId: randomUUID(), prompt: 'MCP owned stop' };
+    assert.equal(ownedRequests, 3, 'Replaying a completed turn must not repeat inference.');
+    const stoppedArgs = { ...ownedArgs, conversationId: ownedArgs.operationId, operationId: randomUUID(), prompt: 'MCP owned stop' };
     await startTurn(writer, stoppedArgs);
     await until(() => { if (fixtureError) throw fixtureError; return !!ownedStoppedResponse; });
     await stopTurn(writer, stoppedArgs.operationId);
@@ -371,7 +376,12 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal(ownedStoppedResponse.writableEnded, false, 'MCP Stop must settle its owned turn before the provider replies.');
     completeText(ownedStoppedResponse, 'Late MCP reply.');
     assert.equal((await turnStatus(writer, stoppedArgs.operationId)).structuredContent.data.state, 'cancelled');
-    assert.equal(ownedRequests, 3);
+    assert.equal(ownedRequests, 4);
+    const assertFixtureHealthy = () => { if (fixtureError) throw fixtureError; };
+    await verifyOwnedConversation({ writer, otherWriter, reader, ownedArgs, stoppedRequestId: stoppedArgs.operationId, mutation, startTurn, turnStatus, assertFixtureHealthy,
+      getClearResponse: () => until(() => { assertFixtureHealthy(); return ownedClearResponse; }),
+      finishClearResponse: response => completeText(response, 'Late cleared reply.') });
+    assert.ok((await profiles()).some(profile => profile.name === ownedName), 'Clearing conversation context must preserve the committed native profile.');
 
     const remove = (client, args) => client.callTool({ name: 'assistant_api_connection_remove', arguments: args });
     const removeArgs = { expectedRevision: saved.revision, operationId: randomUUID() };
@@ -477,6 +487,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     lateResponse?.end();
     ownedResponse?.end();
     ownedStoppedResponse?.end();
+    ownedClearResponse?.end();
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));
     page?.close();

@@ -25,9 +25,9 @@ const DISCOVER: &str = "cockpit_tools";
 const MAX_ROUNDS: usize = 8;
 const MAX_ADVERTISED_TOOLS: usize = 12;
 const MAX_HISTORY_BYTES: usize = 512 * 1024;
-const MAX_HISTORY_TURNS: usize = 12;
-const MAX_HISTORY_ITEM_BYTES: usize = 8 * 1024;
-const MAX_HISTORY_INPUT_BYTES: usize = 64 * 1024;
+pub(super) const MAX_HISTORY_TURNS: usize = 12;
+pub(super) const MAX_HISTORY_ITEM_BYTES: usize = 8 * 1024;
+pub(super) const MAX_HISTORY_INPUT_BYTES: usize = 64 * 1024;
 const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
 pub(super) const STOPPED: &str = "The local assistant turn stopped.";
 
@@ -354,6 +354,14 @@ pub(super) fn validate_prompt(prompt: &str) -> Result<(), String> {
         return Err("Enter a prompt of up to 8,192 bytes.".into());
     }
     Ok(())
+}
+
+pub(super) fn bounded_text(text: &str, limit: usize) -> &str {
+    let mut end = text.len().min(limit);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 pub(super) fn validate_history(history: &[HistoryTurn]) -> Result<(), String> {

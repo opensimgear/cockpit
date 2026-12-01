@@ -102,9 +102,10 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         "assistant_ollama_probe"
         | "assistant_api_connection_probe"
         | "assistant_turn_start"
-        | "assistant_turn_stop" => LiveDevice,
+        | "assistant_turn_stop"
+        | "assistant_conversation_clear" => LiveDevice,
 
-        "assistant_turn_status" => Read,
+        "assistant_turn_status" | "assistant_conversation_get" => Read,
 
         "assistant_ollama_settings_save" | "assistant_provider_select"
         | "controller_update"

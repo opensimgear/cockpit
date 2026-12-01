@@ -53,6 +53,8 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
         .unwrap();
     let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
     let (release, wait_for_finish) = std::sync::mpsc::channel();
+    let (continued, wait_for_continuation) = tokio::sync::oneshot::channel();
+    let (release_continuation, finish_continuation) = std::sync::mpsc::channel();
     let fixture = thread::spawn(move || {
         let (mut socket, _) = provider.accept().unwrap();
         receive(&mut socket);
@@ -64,6 +66,22 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
             &mut socket,
             &[json!({"message":{"role":"assistant","content":"late"},"done":true})],
         );
+        let (mut socket, _) = provider.accept().unwrap();
+        let accepted = receive(&mut socket);
+        assert_eq!(accepted["messages"].as_array().unwrap().len(), 2);
+        respond(
+            &mut socket,
+            &[json!({"message":{"role":"assistant","content":"remembered"},"done":true})],
+        );
+        let (mut socket, _) = provider.accept().unwrap();
+        let next = receive(&mut socket);
+        assert_eq!(next["messages"].as_array().unwrap()[1..], [
+            json!({"role":"user","content":"remember this"}),
+            json!({"role":"assistant","content":"remembered"}),
+            json!({"role":"user","content":"continue"}),
+        ]);
+        continued.send(()).unwrap();
+        finish_continuation.recv_timeout(Duration::from_secs(8)).unwrap();
     });
 
     let id = Uuid::new_v4();
@@ -72,12 +90,13 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     let start =
         server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args.clone());
     assert_eq!(start["data"]["state"], "running", "{start}");
+    assert_eq!(start["data"]["conversationId"], id.to_string());
     tokio::time::timeout(Duration::from_secs(5), wait_for_request)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args)["data"]
+        server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args.clone())["data"]
             ["state"],
         "running"
     );
@@ -91,7 +110,7 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
         false
     );
     assert_eq!(
-        server.external_turn_tool(other.into(), "assistant_turn_stop", request.clone())["ok"],
+        server.external_turn_tool(other.clone().into(), "assistant_turn_stop", request.clone())["ok"],
         false
     );
     assert_eq!(
@@ -115,6 +134,54 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     .await
     .unwrap();
     release.send(()).unwrap();
+
+    let call = |name, args| server.external_turn_tool(owner.clone().into(), name, args);
+    let conversation = json!({"conversationId":id,"selectionRevision":0,"expectedRevision":1});
+    let get = "assistant_conversation_get";
+    let clear = "assistant_conversation_clear";
+    assert_eq!(call(get, conversation.clone())["data"]["turns"][0]["state"], "cancelled");
+    assert_eq!(server.external_turn_tool(other.clone().into(), get, conversation.clone())["ok"], false);
+    assert_eq!(server.external_turn_tool(other.into(), clear, conversation.clone())["ok"], false);
+    let mut stale = conversation.clone();
+    stale["expectedRevision"] = json!(2);
+    assert_eq!(call(get, stale)["ok"], false);
+
+    let completed = Uuid::new_v4();
+    let start = |request, prompt| {
+        let mut next = conversation.clone();
+        next["operationId"] = json!(request);
+        next["prompt"] = json!(prompt);
+        call("assistant_turn_start", next)
+    };
+    assert_eq!(start(completed, "remember this")["ok"], true);
+    let wait_for = |request: Uuid, expected: &'static str| {
+        let call = &call;
+        tokio::time::timeout(Duration::from_secs(5), async move {
+            loop {
+                let status = call("assistant_turn_status", json!({"requestId":request}));
+                if status["data"]["state"] == expected {
+                    return status;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+    };
+    assert_eq!(wait_for(completed, "completed").await.unwrap()["data"]["answer"]["text"], "remembered");
+    assert_eq!(call(get, conversation.clone())["data"]["turns"][1]["text"], "remembered");
+    let active = Uuid::new_v4();
+    assert_eq!(start(active, "continue")["ok"], true);
+    tokio::time::timeout(Duration::from_secs(5), wait_for_continuation).await.unwrap().unwrap();
+    let cleared = call(clear, conversation.clone());
+    assert_eq!(cleared["data"]["receiptRequestIds"], json!([id, completed, active]));
+    assert_eq!(call(clear, conversation.clone()), cleared);
+    assert_eq!(wait_for(active, "cancelled").await.unwrap()["data"]["conversationCleared"], true);
+    release_continuation.send(()).unwrap();
+    assert_eq!(call(get, conversation.clone())["ok"], false);
+    assert_eq!(call("assistant_turn_start", args)["ok"], false);
+    assert_eq!(start(Uuid::new_v4(), "new request on cleared history")["ok"], false);
+    let redacted = call("assistant_turn_status", json!({"requestId":completed}));
+    assert_eq!(redacted["data"]["conversationCleared"], true);
+    assert!(redacted["data"]["answer"].get("text").is_none());
     fixture.join().unwrap();
     server.shutdown();
 }

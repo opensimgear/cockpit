@@ -1,4 +1,4 @@
-use super::{Arc, AssistantRun, Server, STOPPED};
+use super::{bounded_text as prefix, Arc, AssistantRun, Server, STOPPED};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -206,14 +206,6 @@ impl Reporter {
             )
         })
     }
-}
-
-fn prefix(text: &str, limit: usize) -> &str {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }
 
 impl Delivery {

@@ -199,12 +199,12 @@ impl Tools {
                 false,
             ));
         }
-        if matches!(name, "assistant_turn_start" | "assistant_turn_status" | "assistant_turn_stop")
+        if matches!(name, "assistant_turn_start" | "assistant_turn_status" | "assistant_turn_stop" | "assistant_conversation_get" | "assistant_conversation_clear")
             && client.starts_with(ASSISTANT_RUN_PREFIX)
         {
             return Err(failure(
                 "access_denied",
-                "Embedded assistant identities cannot start, inspect, or stop assistant turns.",
+                "Embedded assistant identities cannot manage assistant turns or conversations.",
                 false,
             ));
         }
@@ -1018,6 +1018,7 @@ pub(crate) fn is_urgent(name: &str) -> bool {
             | "profile_recover"
             | "operation_cancel"
             | "assistant_turn_stop"
+            | "assistant_conversation_clear"
             | "companion_usb_flash_cancel"
             | "companion_pair_cancel"
             | "game_process_monitor_cancel"

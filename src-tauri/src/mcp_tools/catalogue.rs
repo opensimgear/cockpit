@@ -17,6 +17,12 @@ fn game_id() -> Value {
 fn integer(min: u64, max: u64) -> Value {
     json!({"type":"integer","minimum":min,"maximum":max})
 }
+fn uuid() -> Value {
+    json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})
+}
+fn assistant_conversation_fields() -> Vec<(&'static str, Value)> {
+    vec![("conversationId",uuid()),("selectionRevision",integer(0,9007199254740991)),("expectedRevision",integer(0,9007199254740991))]
+}
 fn choice(values: &[&str]) -> Value {
     json!({"type":"string","enum":values})
 }
@@ -162,9 +168,11 @@ pub fn catalogue() -> Vec<Value> {
         tool("assistant_api_connection_enroll","Request desktop enrollment of an API connection at the exact saved revision. The trusted review collects a fresh API key and tests the displayed endpoint and model before saving. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("expectedRevision",integer(0,9007199254740991)),("endpoint",string(2048)),("model",string(128))],&["expectedRevision","endpoint","model"]),
         tool("assistant_provider_get","Read the selected assistant provider, its readiness and safe connection metadata.",vec![],&[]),
         tool("assistant_provider_select","Select a configured desktop assistant provider or turn the assistant off at the exact selection revision. This retires the prior desktop run. Inference starts only on an explicit Ask.",vec![("expectedRevision",integer(0,9007199254740991)),("provider",choice(&["off","ollama","chatCompletions"]))],&["expectedRevision","provider"]),
-        tool("assistant_turn_start","Start one assistant turn for the exact selected device revision. The prompt is UTF-8 text up to 8192 bytes. Poll assistant_turn_status or stop it with assistant_turn_stop using the returned requestId.",vec![("selectionRevision",integer(0,9007199254740991)),("expectedRevision",integer(0,9007199254740991)),("prompt",json!({"type":"string","maxLength":8192}))],&["selectionRevision","expectedRevision","prompt"]),
-        tool("assistant_turn_status","Read lifecycle, retained output and up to four live progress events for one owned assistant turn. Start with afterSequence omitted or zero and pass progress.nextSequence for the next page. hasMore signals more retained events; gap signals older events aged out, and truncated signals that the turn reached its progress budget. Text is cumulative within its round.",vec![("requestId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("afterSequence",integer(0,9007199254740991))],&["requestId"]),
-        tool("assistant_turn_stop","Urgently stop one assistant turn owned by this authenticated client.",vec![("requestId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["requestId"]),
+        tool("assistant_turn_start","Start one assistant turn for the exact selected provider revision. Omit conversationId for a fresh conversation or pass the returned ID to continue with retained plain-text context. The prompt is UTF-8 text up to 8192 bytes. Poll assistant_turn_status or stop using the returned requestId.",fields(assistant_conversation_fields(),vec![("prompt",json!({"type":"string","maxLength":8192}))]),&["selectionRevision","expectedRevision","prompt"]),
+        tool("assistant_turn_status","Read lifecycle, retained output and up to four live progress events for one owned assistant turn. Start with afterSequence omitted or zero and pass progress.nextSequence for the next page. hasMore signals more retained events; gap signals older events aged out, and truncated signals that the turn reached its progress budget. Text is cumulative within its round.",vec![("requestId",uuid()),("afterSequence",integer(0,9007199254740991))],&["requestId"]),
+        tool("assistant_turn_stop","Urgently stop one assistant turn owned by this authenticated client.",vec![("requestId",uuid())],&["requestId"]),
+        tool("assistant_conversation_get","Read up to twelve retained turns of an owned conversation for the exact currently enabled provider revisions. Use each requestId with assistant_turn_status for live progress and native receipts.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
+        tool("assistant_conversation_clear","Stop an owned conversation's exact turn and forget its context and progress. Native effect receipts remain available by requestId. The exact conversationId and revisions make retries idempotent while those requests are retained.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
         tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
@@ -247,7 +255,7 @@ fn activity_catalogue() -> Vec<Value> {
     ]
 }
 
-pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"operation_cancel"|"assistant_turn_stop")}
+pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
 
 pub fn is_mutation(name: &str) -> bool {
     if matches!(name,"controller_vjoy_debug_open"|"controller_vjoy_debug_close"|"controller_vjoy_debug_record_start"|"controller_vjoy_debug_record_stop") { return true; }

@@ -32,6 +32,12 @@ pub(crate) struct Snapshot {
     api_available: bool,
 }
 
+impl Snapshot {
+    pub(super) fn ready_for(&self, selection: u64, connection: u64) -> bool {
+        self.ready && self.selection_revision == selection && self.connection_revision == connection
+    }
+}
+
 pub(super) struct Store {
     repository: Option<Result<Repository<Provider>, String>>,
     selection: (u64, Option<Provider>),
