@@ -236,6 +236,7 @@
   .port-options button { display: flex; flex-direction:column;justify-content:center;gap:3px; box-sizing: border-box; width: 100%;height:76px; min-width: 0; padding: 9px 10px; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); color: var(--text); background: var(--surface); text-align: left; font: inherit; cursor: pointer; overflow:hidden; }
   .port-options button:last-child { border-bottom: 0; }
   .port-options button.active, .port-options button:hover { background: var(--surface-raised); box-shadow: inset 2px 0 var(--accent); }
+  .port-options button[aria-selected='true'] { background: var(--accent-bg); }
   .port-options button[aria-selected='true'] .port-name { color: var(--accent); }
   .port-name { display:flex;align-items:center;gap:6px;font-size: 11px; line-height: 1.4; }.port-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .port-description { color: var(--muted); font-size: 10px; line-height: 1.4; white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis; }
