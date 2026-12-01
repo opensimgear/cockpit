@@ -28,20 +28,19 @@ Opaque native keys/routes may retain their existing bounded types (USB key <=256
 
 Use one shared native authoring-session abstraction bound to a visible UI editor when requested, rather than pretending an independent MCP prepared draft has modified the UI. UI and MCP must consume the same revisioned working-copy model if shared-editor parity is claimed. A simpler independent-draft implementation must explicitly report `binding: independent` and be classified partial for visible-editor parity.
 
-Proposed `profile_editor_begin` input:
+`profile_editor_begin` opens the actual mounted Profiles editor:
 
 ```ts
 type EditorBegin = Operation & {
-  binding: 'independent' | 'visible-editor';
+  binding: 'visible-editor';
   source: { kind: 'blank'; name: string /*1..80*/ } |
     { kind: 'copy'; profileId: Uuid; expectedRevision: Revision } |
     { kind: 'saved'; profileId: Uuid; expectedRevision: Revision };
-  expectedEditor: { sessionId: Uuid; revision: Revision } | null;
-  replace?: { sessionId: Uuid; revision: Revision };
+  expectedEditor: { editorId: Uuid; editorRevision: number } | null;
 };
 ```
 
-`blank` and `copy` return new document identity, `baseRevision:null`, empty local assignments, `saved:false`, `applied:false`. `saved` loads an exact existing revision/assignments. No library slot is consumed until durable save. Reject an existing dirty visible editor unless exact replacement confirmation is supplied. Enforce library capacity at save, and native document limits throughout. Sessions are authenticated-client-owned unless an explicit visible-editor ownership transfer is established; maximum 16 sessions/server, 30-minute idle expiry, aggregate bytes no greater than existing prepared-draft budget. UI work in progress must never disappear merely because an unrelated MCP draft expires.
+`blank` and `copy` return a fresh document identity and `baseRevision:null`, with empty local assignments. A `saved` source opens its exact saved revision with its local assignments. Each open returns a new caller-owned editor session and reports `saved:false` and `applied:false`. No library slot is consumed until Save. The request respects the UI's profile limit and blocks a dirty, busy or foreign editor. Close a dirty draft before opening another. Independent preparation uses `profile_prepare_changes` and has its own lifecycle.
 
 `profile_editor_status` observes the visible editor identity, editor and saved base revisions, and dirty, busy, conflict and history flags. `profile_editor_attach` takes the exact editor ID and revision and grants a private inspection session to a writer. `profile_editor_read` reads that session's current document and local assignments as UTF-8 JSON in 32 KiB base64 chunks. Pass `nextOffset`, `expectedEditorRevision` and `expectedDraftHash` for later chunks. A read returns total bytes and SHA-256 digests for the draft, document and assignments. Release, credential revocation, page reload and two minutes idle invalidate the attachment. These operations preserve the working copy and saved profile.
 

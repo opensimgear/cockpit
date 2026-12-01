@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import {until} from '../../scripts/reactive/cdp.mjs';
+import {verifyMountedProfileOpen} from './mcp-mounted-profile-open.mjs';
 
 export async function verifyMountedProfileSession({page, writer, reader, outsider, call, title}) {
   const tool = 'profile_editor_status';
@@ -8,6 +9,7 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.ok(readCatalogue.some(item => item.name === tool), 'MCP can observe the open Profiles editor');
   assert.ok(!readCatalogue.some(item => item.name === 'profile_editor_attach'));
   const writeCatalogue = (await writer.listTools()).tools;
+  assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_begin'), 'MCP can open drafts in the Profiles editor');
   assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_change'), 'MCP can edit the open Profiles draft');
   assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_history'));
   assert.ok(!readCatalogue.some(item => item.name === 'profile_editor_change'));
@@ -145,4 +147,5 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(copy.data.dirty, true);
   assert.notEqual(copy.data.profileId, reopened.data.profileId);
   assert.notEqual(copy.data.editorId, reopened.data.editorId);
+  await verifyMountedProfileOpen({page, writer, reader, outsider, call});
 }

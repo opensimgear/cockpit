@@ -119,6 +119,16 @@ test('Add/Cancel is entirely local; Save creates exactly one atomic graph+assign
   assert.equal(h.docs.size,2);assert.equal(h.store.state.editor.baseRevision,1);assert.equal(profileEditorDirty(h.store.state.editor),false);assert.equal(h.store.state.profiles.length,2);
   const save=h.calls.find(call=>Array.isArray(call)&&call[0]==='save');assert.equal(save[2],null);assert.equal(save[3].length,8);assert.equal(save[1].bindings.length,0);assert.equal(h.store.state.session.selectedProfileId,DEFAULT_PROFILE_ID);assert.equal(h.store.back(),true);
 });
+
+test('confirmed native opens synchronously create fresh blank and copy identities while saved opens preserve assignments',async()=>{
+  const source=plain(fixture),assigned=[{resourceId:source.resources[0].id,sourceId:'native:controller:kept',ports:[]}];
+  const blank=harness();await blank.store.refresh();blank.store.openConfirmed({kind:'blank',name:'Portal blank'},{profiles:[summary(source)],readOnly:false});
+  assert.equal(blank.store.state.editor.document.name,'Portal blank');assert.equal(blank.store.state.editor.baseRevision,null);assert.notEqual(blank.store.state.editor.document.id,DEFAULT_PROFILE_ID);
+  const copy=harness();await copy.store.refresh();copy.store.openConfirmed({kind:'copy',profileId:source.id,expectedRevision:source.revision},{profiles:[summary(source)],readOnly:false,document:source});
+  assert.notEqual(copy.store.state.editor.document.id,source.id);assert.deepEqual(plain(copy.store.state.editor.assignments),[]);assert.equal(copy.store.state.editor.baseRevision,null);
+  const saved=harness();await saved.store.refresh();saved.store.openConfirmed({kind:'saved',profileId:source.id,expectedRevision:source.revision},{profiles:[summary(source)],readOnly:false,document:source,assignments:assigned});
+  assert.equal(saved.store.state.editor.document.id,source.id);assert.deepEqual(plain(saved.store.state.editor.assignments),assigned);assert.equal(saved.store.state.editor.baseRevision,source.revision);
+});
 test('copy creation, layout edits, unsaved Back and saved reopening preserve graph references without reseeding',async()=>{
   const h=harness();h.docs.set(fixture.id,plain(fixture));await h.store.refresh();await h.store.beginCopy(fixture.id);
   assert.deepEqual(plain(h.store.state.editor.assignments),[]);assert.deepEqual(plain(h.store.state.editor.document.bindings),fixture.bindings);assert.equal(h.docs.size,2);

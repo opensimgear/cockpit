@@ -4,6 +4,7 @@ import { DEFAULT_PROFILE_ID, MAX_PROFILES, captureProfileSession, parseProfileDo
 import type { ProfileInventoryClient, ResourcePage, ResourceSummary } from './profile-inventory';
 import { profileTabNodeIds, profileStampVehicleNodes } from './profile-vehicle-tabs';
 import {profileBrokenResourceError} from './profile-resource-state';
+import type { ProfileEditorOpenConfirmation, ProfileEditorOpenSource } from './profile-editor-open';
 export const PROFILE_RESOURCE_CAPACITY = 64;
 export const PROFILE_BLOCK_WIDTH = 288;
 export const PROFILE_BLOCK_HEIGHT = 128;
@@ -321,6 +322,36 @@ export class ProfileEditorStore {
         if (epoch === this.epoch)
             this.set({ busy: false });
     } }
+    /** Commits a native-confirmed open in one synchronous store transition. */
+    openConfirmed(source: ProfileEditorOpenSource, confirmation: ProfileEditorOpenConfirmation): void {
+        const current = this.value.editor;
+        if (this.value.busy || current && profileEditorDirty(current)) throw new Error('The mounted profile editor has unsaved changes or is busy. Save or close it first.');
+        if (!Array.isArray(confirmation.profiles)) throw new Error('The native profile list response is missing its profiles.');
+        if (source.kind !== 'saved' && confirmation.readOnly) throw new Error('The profile library is read-only. Resolve its diagnostics before creating a profile.');
+        if (confirmation.profiles.length >= MAX_PROFILES && source.kind !== 'saved') throw new Error('The profile library is full (32 including Default). Remove an unused named profile first.');
+        let document: ProfileDocument, assignments: ProfileLocalAssignment[], baseRevision: number | null;
+        if (source.kind === 'blank') {
+            document = blankProfile(this.newId(), source.name);
+            assignments = [];
+            baseRevision = null;
+        } else {
+            const saved = confirmation.document as ProfileDocument | undefined;
+            if (!saved || saved.id !== source.profileId || saved.revision !== source.expectedRevision) throw new Error('The requested saved profile revision changed. Inspect the profile again.');
+            if (source.kind === 'copy') {
+                document = copyProfile(saved, this.newId(), confirmation.profiles.map(profile => (profile as ProfileSummary).name));
+                assignments = [];
+                baseRevision = null;
+            } else {
+                if (!Array.isArray(confirmation.assignments)) throw new Error('The saved profile and its local assignments were not returned together.');
+                document = saved;
+                assignments = confirmation.assignments as ProfileLocalAssignment[];
+                baseRevision = saved.revision;
+            }
+        }
+        const next = draft(document, assignments, baseRevision);
+        this.epoch++;
+        this.set({ view: 'editor', editor: next, profiles: clone(confirmation.profiles) as ProfileSummary[], readOnly: confirmation.readOnly === true, busy: false, error: '' });
+    }
     beginBlank(resources: readonly DeepReadonly<ResourceSummary>[] = this.value.inventory): void { this.authoringAllowed(); if (resources.length && !this.value.inventoryLoaded)
         throw new Error('Refresh resource inventory before creating a seeded profile.'); if (this.value.profiles.length >= MAX_PROFILES)
         throw new Error('The profile library is full (32 including Default). Remove an unused named profile first.'); const seeded = seedProfile(this.newId(), resources); this.epoch++; this.set({ view: 'editor', editor: draft(seeded.document, seeded.assignments, null), busy: false, error: '' }); }

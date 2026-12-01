@@ -9,6 +9,7 @@ use tauri::{Manager, WebviewWindow};
 use uuid::Uuid;
 
 pub(crate) mod mutation;
+pub(crate) mod open;
 
 const EVENT: &str = "profile-editor-snapshot";
 const CHUNK_BYTES: usize = 32 * 1024;
@@ -93,6 +94,7 @@ struct State {
     pending: PendingSnapshots<Snapshot>,
     lease: Option<Lease>,
     mutation: Option<mutation::PendingMutation>,
+    opening: Option<open::PendingOpen>,
     page: u64,
     stopped: bool,
 }
@@ -118,6 +120,7 @@ impl EditorBridge {
             state.pending.clear();
             state.lease = None;
             state.mutation = None;
+            state.opening = None;
             state.page = state.page.wrapping_add(1);
         }
     }
@@ -128,10 +131,18 @@ impl EditorBridge {
         state.pending.clear();
         state.lease = None;
         state.mutation = None;
+        state.opening = None;
     }
 
     pub(crate) fn retire_owner(&self, owner: &str) {
         let mut state = self.lock();
+        if state
+            .opening
+            .as_ref()
+            .is_some_and(|pending| pending.owned_by(owner))
+        {
+            state.opening = None;
+        }
         if state
             .mutation
             .as_ref()
@@ -157,6 +168,7 @@ impl EditorBridge {
                 | "profile_editor_release"
                 | "profile_editor_change"
                 | "profile_editor_history"
+                | "profile_editor_begin"
         )
     }
 
@@ -209,6 +221,9 @@ impl EditorBridge {
             let _authorized = authorize()?;
             let mut state = self.lock();
             let session = session.expect("release requires a session");
+            if state.opening.is_some() {
+                return Err("The Profiles editor is opening a draft.".into());
+            }
             Lease::owned(&mut state.lease, owner, session, Instant::now())?;
             if let Some(pending) = state.mutation.as_ref() {
                 if pending.claimed_for(session) {
@@ -247,8 +262,8 @@ impl EditorBridge {
                     .is_some_and(|lease| lease.editor_id == snapshot.editor_id));
             }
             "profile_editor_attach" => {
-                if state.mutation.is_some() {
-                    return Err("The Profiles editor is handling an edit.".into());
+                if state.mutation.is_some() || state.opening.is_some() {
+                    return Err("The Profiles editor is handling another operation.".into());
                 }
                 if request["expectedEditorRevision"].as_u64() != Some(snapshot.editor_revision) {
                     return Err(

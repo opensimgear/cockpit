@@ -1019,19 +1019,11 @@
   {
     "workflow": "Create, rename and duplicate profile",
     "tools": [
-      "profile_duplicate"
-    ],
-    "proposedTools": [
-      {
-        "name": "profile_editor_begin",
-        "input": "Operation & {binding:'independent'|'visible-editor',source:{kind:'copy',profileId:Uuid,expectedRevision:Revision},expectedEditor:{sessionId:Uuid,revision:Revision}|null,replace?:{sessionId:Uuid,revision:Revision}}; see core-contracts.md",
-        "output": "New editor session/document identity, baseRevision:null, empty local assignments, saved:false, applied:false",
-        "effect": "Begin an unsaved copy without consuming a durable library slot or applying outputs",
-        "guard": "Authenticated client ownership, exact source revision, dirty-editor replacement identity and bounded editor capacity",
-        "lifecycle": "Proposed only; begin/abandon/save visible-editor parity remains partial. Session idle expiry is 30 minutes; durable profile_duplicate is a separate existing behavior."
-      }
+      "profile_duplicate",
+      "profile_editor_begin"
     ],
     "tests": [
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can open drafts in the Profiles editor"},
       {
         "path": "src/lib/profile-editor.test.mjs",
         "anchor": "duplicate drafts choose the first available copy name and retain the 80 character limit"
@@ -1042,6 +1034,11 @@
       }
     ],
     "actions": [
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"profile_editor_begin"},
+      {"path":"src-tauri/src/profile_editor/open.rs","kind":"native","anchor":"profile_editor_take_open"},
+      {"path":"src-tauri/src/profile_editor/open.rs","kind":"native","anchor":"profile_editor_confirm_open"},
+      {"path":"src-tauri/src/profile_editor/open.rs","kind":"native","anchor":"profile_editor_open_result"},
+      {"path":"src/lib/profile-editor-open.ts","kind":"action","anchor":"openProfileEditor"},
       {
         "path": "src/lib/ProfilesPanel.svelte",
         "kind": "ui",

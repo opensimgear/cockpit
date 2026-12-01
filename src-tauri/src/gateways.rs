@@ -1342,6 +1342,46 @@ impl GatewayManager {
         Ok(self.profile_editor.take_mutation(id))
     }
 
+    pub(crate) fn take_profile_editor_open(&self, id: uuid::Uuid) -> Result<Option<crate::profile_editor::open::OpenTask>, String> {
+        let Some(authorization) = self.profile_editor.open_authorization(id) else { return Ok(None); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.profile_editor.take_open(id))
+    }
+
+    pub(crate) fn confirm_profile_editor_open(&self, id: uuid::Uuid, visible: Option<crate::profile_editor::open::ExpectedEditor>, protected: &[uuid::Uuid]) -> Result<Value, String> {
+        let authorization = self.profile_editor.open_authorization(id).ok_or("The Profiles open request is unavailable.")?;
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        self.profile_editor.confirm_open(id, visible, protected, |source, new_draft| {
+            let mut profiles = self.profiles.lock().unwrap_or_else(|p| p.into_inner());
+            let listing = profiles.request(&json!({"command":"profile_list"}))?;
+            let rows = listing["profiles"].as_array().ok_or("The saved profile library is unavailable.")?;
+            let read_only = listing["readOnly"].as_bool().unwrap_or(true);
+            if new_draft && (read_only || rows.len() >= osg_profiles::MAX_PROFILES) {
+                return Err("The profile library is read-only or full.".into());
+            }
+            let mut prepared = json!({"profiles":rows,"readOnly":read_only});
+            if let Some((profile, expected)) = source {
+                let record = profiles.request(&json!({"command":"profile_assignments_get","id":profile}))?;
+                if record["document"]["id"] != json!(profile) || record["document"]["revision"].as_u64() != Some(expected) {
+                    return Err("The saved source profile revision changed. Read the profile again.".into());
+                }
+                prepared["document"] = record["document"].clone();
+                prepared["assignments"] = record["assignments"].clone();
+                prepared["readOnly"] = json!(read_only || record["readOnly"] == true);
+                if new_draft && prepared["readOnly"] == true {
+                    return Err("The source profile is read-only.".into());
+                }
+            }
+            Ok(prepared)
+        })
+    }
+
+    pub(crate) fn finish_profile_editor_open(&self, id: uuid::Uuid, snapshot: Option<crate::profile_editor::Snapshot>, error: Option<String>) -> Result<bool, String> {
+        let Some(authorization) = self.profile_editor.open_authorization(id) else { return Ok(false); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.profile_editor.finish_open(id, snapshot, error))
+    }
+
     pub(crate) fn take_designer_save(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::save::SaveTask>, String> {
         let Some(authorization) = self.designer_editor.save_authorization(id) else { return Ok(None); };
         let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
@@ -1554,6 +1594,7 @@ impl GatewayManager {
             };
             let authorize = || self.mcp_authorization_guard(Some(authorization));
             let result = match command {
+                "profile_editor_begin" => self.profile_editor.open(&request, authorization.clone(), authorize),
                 "profile_editor_change" | "profile_editor_history" =>
                     self.profile_editor.mutate(command, &request, authorization.clone(), authorize),
                 _ => self.profile_editor.request(command, &authorization.client, &request, authorize),

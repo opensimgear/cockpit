@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-editor-open-result"
+description = "Enables the profile_editor_open_result command without any pre-configured scope."
+commands.allow = ["profile_editor_open_result"]
+
+[[permission]]
+identifier = "deny-profile-editor-open-result"
+description = "Denies the profile_editor_open_result command without any pre-configured scope."
+commands.deny = ["profile_editor_open_result"]

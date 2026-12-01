@@ -434,6 +434,7 @@ impl Tools {
             "designer_editor_upload_begin" => forward(name, &["byteLength","expectedHash"], Some("designerEditor")),
             "designer_editor_upload_chunk" => forward(name, &["uploadId","offset","base64"], Some("designerEditor")),
             "profile_editor_status" => forward(name, &[], Some("profileEditor")),
+            "profile_editor_begin" => forward(name, &["binding","source","expectedEditor"], Some("profileEditor")),
             "profile_editor_attach" => forward(name, &["editorId","expectedEditorRevision"], Some("profileEditor")),
             "profile_editor_read" => forward(name, &["sessionId","offset","expectedEditorRevision","expectedDraftHash"], Some("profileEditor")),
             "profile_editor_release" => forward(name, &["sessionId"], Some("profileEditor")),

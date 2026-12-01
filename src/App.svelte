@@ -9,6 +9,8 @@
   import { notify as showNotification } from './lib/notifications';
   import Notification from './lib/Notification.svelte';
   import { onMount, tick } from 'svelte';
+  import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { createCockpitHistory, type CockpitRoute, type CompanionPage } from './lib/cockpit-history';
   import SystemDevices from './lib/SystemDevices.svelte';
   import { isVisibleSystemComponent, type SystemSnapshot } from './lib/system-inventory';
@@ -20,6 +22,7 @@
   import HeaderStatus from './lib/HeaderStatus.svelte';
   import CompanionDesigner from './lib/CompiledCompanionDesigner.svelte';
   import { connectDesignerOpen } from './lib/designer-compiler/open-bridge';
+  import { openProfileEditor, type ProfileEditorOpenConfirmation, type ProfileEditorOpenSource, type ProfileEditorOpenTicket } from './lib/profile-editor-open';
   import McpApprovalReview from './lib/companions/UsbProvisionApproval.svelte';
   import Icon from './lib/Icon.svelte';
   import DeviceIllustration from './lib/DeviceIllustration.svelte';
@@ -360,6 +363,47 @@
   }
   onMount(() => {
     disposed = false;
+    const openProfileFromNative=async(requestId:string)=>{
+      let claimed=false;
+      try{
+        const initialRoute=JSON.stringify(captureRoute()),initialEpoch=routeEpoch;
+        const unchanged=()=>!disposed&&JSON.stringify(captureRoute())===initialRoute&&routeEpoch===initialEpoch&&!applyingHistory&&!navigationHistory?.navigating;
+        const nativeTicket=await invoke<Omit<ProfileEditorOpenTicket,'requestId'>|null>('profile_editor_take_open',{requestId});
+        if(!nativeTicket)return;
+        claimed=true;
+        profilesMounted=true;await tick();
+        if(!unchanged())throw new Error('The cockpit route changed. Request the profile open again.');
+        const ticket:ProfileEditorOpenTicket={...nativeTicket,requestId};
+        const snapshot=await openProfileEditor(ticket,{
+          capture:()=>{
+            if(!unchanged())throw new Error('The cockpit route changed. Request the profile open again.');
+            const route=JSON.stringify([captureRoute(),routeEpoch]);
+            if(view==='profiles'&&!profilesPanel)throw new Error('The profile editor is unavailable.');
+            const local=profilesPanel?.captureOpenState(view==='profiles',route);
+            if(view==='companions'&&(!companionsPanel||!companionsPanel.canNavigateCleanly()))throw new Error('Companion setup has unsaved changes or is busy. Save or close it first.');
+            return {route,visibleEditor:local?.visibleEditor??null,protectedEditors:local?.protectedEditors??[],dirty:!!local?.dirty,busy:!!local?.busy};
+          },
+          confirm:async request=>{
+            const result=await invoke<ProfileEditorOpenConfirmation|string|null>('profile_editor_confirm_open',request);
+            if(typeof result==='string')throw new Error(result);
+            return result;
+          },
+          commit:(source:ProfileEditorOpenSource,confirmation:ProfileEditorOpenConfirmation)=>{
+            if(view==='companions'&&(!companionsPanel||!companionsPanel.canNavigateCleanly()))throw new Error('Companion setup has unsaved changes or is busy. Save or close it first.');
+            if(!profilesPanel)throw new Error('The profile editor is unavailable.');
+            const snapshot=profilesPanel.commitNativeOpen(source,confirmation);
+            commitNavigation('profiles');
+            return snapshot;
+          },
+        });
+        await invoke('profile_editor_open_result',{requestId,snapshot});
+      }catch(error){
+        if(claimed)await invoke('profile_editor_open_result',{requestId,snapshot:null,error:(error instanceof Error?error.message:String(error)||'The profile editor rejected the open request.').slice(0,512)}).catch(()=>{});
+      }
+    };
+    const profileOpens=isTauri()?getCurrentWebviewWindow().listen<{requestId:string}>('profile-editor-open',({payload})=>{
+      if(!disposed&&typeof payload?.requestId==='string')void openProfileFromNative(payload.requestId);
+    }):Promise.resolve(()=>{});
     const stopDesignerOpen=connectDesignerOpen(async(ticket,confirm)=>{
       const initialRoute=JSON.stringify(captureRoute()),initialEpoch=routeEpoch;
       const route=()=>{
@@ -391,7 +435,7 @@
     window.addEventListener('hashchange', readSettingsHash);
     window.addEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent);
     window.addEventListener('pagehide', release);
-    return () => { stopDesignerOpen();navigationHistory?.dispose();release(); disposed = true; stopRuntimeModel(); stopLibraryModel(); unsubscribeProfile(); profileRuntime.dispose(); stopGamesModel(); window.removeEventListener('pagehide', release); window.removeEventListener('hashchange', readSettingsHash); window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent); workspace?.dispose(); };
+    return () => { void profileOpens.then(stop=>stop()).catch(()=>{});stopDesignerOpen();navigationHistory?.dispose();release(); disposed = true; stopRuntimeModel(); stopLibraryModel(); unsubscribeProfile(); profileRuntime.dispose(); stopGamesModel(); window.removeEventListener('pagehide', release); window.removeEventListener('hashchange', readSettingsHash); window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent); workspace?.dispose(); };
   });
   function openLink(event: MouseEvent) {
     const opening = openCockpitLink(event);

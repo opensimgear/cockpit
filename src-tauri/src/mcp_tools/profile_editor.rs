@@ -3,8 +3,22 @@ use super::{definitions::tool, json, schema, Value};
 pub(super) fn catalogue() -> Vec<Value> {
     let uuid = || json!({"type":"string","format":"uuid","minLength":36,"maxLength":36});
     let revision = || json!({"type":"integer","minimum":0,"maximum":9_007_199_254_740_991u64});
+    let source = json!({"oneOf":[
+        {"type":"object","additionalProperties":false,"required":["kind","name"],
+            "properties":{"kind":{"const":"blank"},"name":{"type":"string","minLength":1,"maxLength":80}}},
+        {"type":"object","additionalProperties":false,"required":["kind","profileId","expectedRevision"],
+            "properties":{"kind":{"enum":["copy","saved"]},"profileId":uuid(),
+                "expectedRevision":{"type":"integer","minimum":1,"maximum":osg_profiles::MAX_REVISION}}}
+    ]});
+    let editor = json!({"oneOf":[{"type":"null"},
+        {"type":"object","additionalProperties":false,"required":["editorId","editorRevision"],
+            "properties":{"editorId":uuid(),"editorRevision":revision()}}
+    ]});
     vec![
         tool("profile_editor_status", "Observe the mounted Profiles editor identity, base revision, dirty and busy state. A private attachment is required to read the unsaved draft.", vec![], &[]),
+        tool("profile_editor_begin", "Open a blank, copied or saved draft in the visible Profiles editor and return a private session. Supply the observed clean editor or explicit null. Copy and saved sources require the exact saved revision. A dirty editor must be closed before opening another draft.",
+            vec![("binding",json!({"const":"visible-editor"})),("source",source),("expectedEditor",editor)],
+            &["binding","source","expectedEditor"]),
         tool("profile_editor_attach", "Attach to the exact visible Profiles editor and revision. This grants your MCP client private inspection of the current draft. It does not change the draft.",
             vec![("editorId",uuid()),("expectedEditorRevision",revision())], &["editorId","expectedEditorRevision"]),
         tool("profile_editor_read", "Read the attached unsaved profile document and its local assignments as UTF-8 JSON in base64 chunks. For every later offset pass the first chunk's editor revision and draft hash.",

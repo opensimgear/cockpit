@@ -80,6 +80,12 @@
   function redo() { if (!draft || saving || !future.length) return; past = [...past, draft]; draft = future[0]; future = future.slice(1); dirty = true; invalidate(); }
   function leave(): boolean { return (widgetDesigner?.canLeave()??true) && !busy && (!dirty || window.confirm('Discard unsaved panel changes?')); }
   export function getNavigation(): CompanionNavigation { return widgetEditor ? {kind:'widget',id:widgetEditor.id} : draft ? { kind: 'panel', id: draft.id } : connections?.getCompanionId() ? { kind: 'companion', id: connections.getCompanionId() } : { kind: 'main' }; }
+  export function canNavigateCleanly():boolean {
+    if(disposed||busy||saving||!!drag||pendingInputs.busy||connections&&!connections.canNavigateCleanly())return false;
+    const mounted=inspectEditor();
+    if((draft||widgetEditor)&&!mounted)return false;
+    return !mounted?.dirty&&!mounted?.busy;
+  }
   function closePanel() { draft = undefined; mountedPanel = undefined; dirty = false; details = false; invalidate(); onNavigate?.({ kind: 'main' }); }
   export function showMain(): boolean { if (!leave() || connections && !connections.showMain(false)) return false; widgetEditor=undefined;editingInstance='';closePanel();return true; }
   export function requestNavigation(proceed: () => void, cancel?: () => void) { if (!leave()) { cancel?.(); return; } const done = () => { trying = false; player?.reset(); proceed(); }; connections ? connections.requestNavigation(done, cancel) : done(); }

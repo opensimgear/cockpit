@@ -126,6 +126,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_save_prepared"
         | "profile_prepared_discard"
         | "profile_editor_attach"
+        | "profile_editor_begin"
         | "profile_editor_release"
         | "profile_editor_change"
         | "profile_editor_history"

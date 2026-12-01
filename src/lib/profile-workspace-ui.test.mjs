@@ -242,7 +242,7 @@ async function appHarness() {
   const filename=new URL('../App.svelte',import.meta.url);
   const source=(await readFile(filename,'utf8')).replace('</script>',`captureAppNavigation({navigate,openGameSettings,returnToSettingsOrigin,readSettingsHash,setPanel(panel){profilesPanel=panel;},get state(){return{view,selectedGameId,settingsVisit};}});</script>`);
   const {js}=compile(prepareProfileGameSource(source),{filename:filename.pathname,generate:'server'});
-  const helpers=await loadModules(['./profile-automatic','./profile-retired-recovery','./profile-desktop-preview','./system-inventory','./profiles','./profile-runtime','./profile-runtime-controller','./runtime-config','./panel-input-metadata','./games','./game-settings-navigation','./cockpit-history','./gateway-capabilities','./controller-lifecycle','./devices',]);
+  const helpers=await loadModules(['./profile-automatic','./profile-retired-recovery','./profile-desktop-preview','./system-inventory','./profiles','./profile-runtime','./profile-runtime-controller','./runtime-config','./panel-input-metadata','./games','./game-settings-navigation','./cockpit-history','./gateway-capabilities','./controller-lifecycle','./devices','./profile-editor-open']);
   const exports={},events=[];let navigation,location=new URL('http://localhost/#workspace');
   const window={get location(){return location;},dispatchEvent(event){events.push(event);}};
   const history={pushState(_state,_unused,url){location=new URL(url,location);},replaceState(_state,_unused,url){location=new URL(url,location);}};
@@ -259,6 +259,8 @@ async function appHarness() {
     if(name.endsWith('/gateway-workspace'))return{GatewayWorkspace:class{constructor(){noRequest();}}};
     if(name.endsWith('/companion-startup'))return{restoreCompanionPanels:noRequest};
     if(name.endsWith('/designer-compiler/open-bridge'))return{connectDesignerOpen:noRequest};
+    if(name==='@tauri-apps/api/core')return{invoke:noRequest,isTauri:()=>false};
+    if(name==='@tauri-apps/api/webviewWindow')return{getCurrentWebviewWindow:noRequest};
     if(name==='./game-read-models/shared')return modules.get('./game-read-models/shared');if(name==='./profile-read-models/shared')return modules.get('./profile-read-models/shared');if(name.endsWith('/persistence/ui-preferences'))return modules.get('./persistence/ui-preferences');if(name.endsWith('/notifications'))return{notify:noRequest};throw new Error(`Unexpected App dependency ${name}`);
   }},{filename:filename.pathname});
   const body=render(exports.default).body;

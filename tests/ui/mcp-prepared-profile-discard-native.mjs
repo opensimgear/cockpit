@@ -6,6 +6,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 import {verifyMountedProfileSession} from './mcp-mounted-profile-session.mjs';
+import {verifyFirstProfileOpen} from './mcp-mounted-profile-open.mjs';
 
 async function unusedPort() {
   const server = createServer();
@@ -50,6 +51,7 @@ test(mountedSession ? 'native MCP reads a private session for the mounted Profil
     const {endpoint} = await configure(true, await unusedPort());
     const writer = await connect(endpoint, 'write'), outsider = await connect(endpoint, 'write');
     const reader = await connect(endpoint, 'read');
+    if (mountedSession) await verifyFirstProfileOpen({page, writer, call});
     const tool = 'profile_prepared_discard';
     assert.ok((await writer.listTools()).tools.some(entry => entry.name === tool));
     assert.ok(!(await reader.listTools()).tools.some(entry => entry.name === tool));

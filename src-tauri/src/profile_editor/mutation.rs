@@ -145,7 +145,11 @@ impl EditorBridge {
         {
             let _authorized = authorize()?;
             let mut state = self.lock();
-            if state.stopped || state.page != page || state.mutation.is_some() {
+            if state.stopped
+                || state.page != page
+                || state.mutation.is_some()
+                || state.opening.is_some()
+            {
                 return Err("The Profiles editor changed or is handling another edit.".into());
             }
             let now = Instant::now();

@@ -19,6 +19,7 @@
   import { DEFAULT_PROFILE_ID, ProfilesClient, profileDocumentError, type ProfileDocument, type ProfileLocalAssignment } from './profiles';
   import { ProfileInventoryClient, type ResourceSummary } from './profile-inventory';
   import { ProfileEditorStore, ProfileNavigationGuard, addProfileResources, profileEditorDirty } from './profile-editor';
+  import type { ProfileEditorOpenConfirmation, ProfileEditorOpenSource, ProfileEditorOpenCapture, ProfileEditorOpenSnapshot } from './profile-editor-open';
   import { createProfileEditorSnapshot, ProfileEditorSnapshotTracker, type ProfileEditorSnapshot } from './profile-editor-snapshot';
   import {profileBrokenResourceError} from './profile-resource-state';
   import {ProfileEditorUndo}from'./profile-graph-history';
@@ -61,6 +62,7 @@
   let paletteDrag=$state.raw<ProfilePaletteDrag|null>(null);
   let companionCatalogue=$state.raw<DeepReadonly<ProfileCompanionCatalogue>|null>(null),companionPanelsBusy=$state(false),companionPanelsError=$state(''),companionDropBusy=$state(false),companionCatalogueEpoch=0,companionDropEpoch=0;
   let editingName = $state(false), nameDraft = $state('');
+  let nativeOpenNameEditing = false;
   let gameState=$state.raw<GameModelState<GamesSummaryState>>({status:'connecting'}),gameDetailState=$state.raw<GameModelState<{gameId:string;scope:string;value:Game}>>({status:'connecting'}),integrationDropBusy=$state(false);
   let dcsCatalogues=$state.raw<Record<string,DeepReadonly<ResourceSummary>>>({}),dcsCatalogueBusy=$state(false),dcsCatalogueError=$state(''),dcsCatalogueRevision=$state(0);
   let requestedDcsCatalogue='',dcsCatalogueScope='',dcsCatalogueEpoch=0;
@@ -169,7 +171,7 @@
   });
   $effect(()=>{void editorIdentity;routingSelection='';});
   $effect(()=>{const gameId=selectedGame;gameDetailState={status:'connecting'};if(!active||!gameId)return;return observeGameDetails(gameId,state=>gameDetailState=state);});
-  $effect(()=>{void editorContext;const current=untrack(()=>editor);editingName=!!current&&current.baseRevision===null;nameDraft=current?.document.name??'';});
+  $effect(()=>{void editorContext;const current=untrack(()=>editor),nativeOpen=nativeOpenNameEditing;nativeOpenNameEditing=false;editingName=!!current&&current.baseRevision===null&&!nativeOpen;nameDraft=current?.document.name??'';});
   $effect(()=>{void editorContext;paletteDrag=null;});
   $effect(()=>{void editorContext;companionDropEpoch++;companionDropBusy=false;});
   $effect(()=>{if(active&&editor&&!workspace.busy&&!workspace.readOnly&&!libraryBusy&&profileGameContextNeedsSync(editor,editorInventory))untrack(()=>{const next=profileSyncGameContext(editor,editorInventory);change(next.document,next.assignments,'Select integration catalogue');});});
@@ -246,6 +248,35 @@
   function historyStep(direction:'undo'|'redo'){report(()=>{history.step(direction);});}
   function setGameContext(gameId:GameId|'') { if(!editor||workspace.busy||workspace.readOnly||libraryBusy)return;report(()=>{const next=profileSetGameContext(editor,gameId,editorInventory);change(next.document,next.assignments,'Change game context');}); }
   export function canNavigateCleanly():boolean { return !dirty&&!workspace.busy&&!libraryBusy&&!leaveDialog; }
+  export function captureOpenState(visible:boolean,route:unknown):ProfileEditorOpenCapture {
+    const current=store.state,currentEditor=current.view==='editor'?current.editor:null;
+    const busy=current.busy||libraryBusy||leaveDialog||companionDropBusy||integrationDropBusy||editingName||paletteDrag!==null;
+    snapshotTracker.observe(currentEditor,store.editorMount);
+    const snapshot=snapshotTracker.snapshot({
+      dirty:currentEditor?profileEditorDirty(currentEditor)||editingName&&nameDraft.trim()!==currentEditor.document.name:false,
+      busy,
+      readOnly:current.readOnly,
+      conflict:!!currentEditor&&currentEditor.baseRevision!==null&&current.profiles.length>0&&current.profiles.find(row=>row.id===currentEditor.document.id)?.revision!==currentEditor.baseRevision,
+      canUndo:history.status.canUndo,
+      canRedo:history.status.canRedo,
+    },null,false);
+    return {
+      route,
+      visibleEditor:visible&&snapshot?{editorId:snapshot.editorId,editorRevision:snapshot.editorRevision}:null,
+      protectedEditors:snapshot?[snapshot.editorId]:[],
+      dirty:!!snapshot?.dirty,
+      busy:busy||!!snapshot?.busy,
+    };
+  }
+  export function commitNativeOpen(source:ProfileEditorOpenSource,confirmation:ProfileEditorOpenConfirmation):ProfileEditorOpenSnapshot {
+    store.openConfirmed(source,confirmation);workspace=store.state;
+    nativeOpenNameEditing=true;
+    const current=store.state.editor;if(!current)throw new Error('The confirmed profile editor did not open.');
+    snapshotTracker.observe(current,store.editorMount);
+    const snapshot=snapshotTracker.snapshot({dirty:profileEditorDirty(current),busy:store.state.busy,readOnly:store.state.readOnly,conflict:false,canUndo:history.status.canUndo,canRedo:history.status.canRedo},null,false);
+    if(!snapshot)throw new Error('The confirmed profile editor metadata is unavailable.');
+    return snapshot;
+  }
   export function requestNavigation(continueNavigation:()=>void,cancelNavigation?:()=>void,preserveCleanEditor=false):void {
     finishName();
     notice='';

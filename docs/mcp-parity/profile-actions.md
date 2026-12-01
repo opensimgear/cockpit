@@ -46,17 +46,13 @@ route-update recomputation without saving or actuating controls.
 `src/lib/profile-control-connections.test.mjs` independently checks endpoint
 labels, fan-out, converging paths and offline controls without graph mutation.
 
-## Duplicate remains partial
+## Open and duplicate a mounted draft
 
-`ProfilesPanel.svelte#duplicate` calls `ProfileEditorStore.beginCopy`, creating
-a local unsaved copy with cleared assignments. Existing `profile_duplicate`
-persists immediately, so it does not implement that lifecycle. The registered
-`profile_editor_begin` proposal repeats the bounded typed copy contract from
-`core-contracts.md`; it remains absent and unimplemented.
+`profile_editor_begin` opens a blank draft, an unsaved copy, or an exact saved
+revision in Profiles. The mounted copy uses the same name selection as the
+Profiles Duplicate button and starts with empty local assignments. The existing
+`profile_duplicate` operation persists a copy immediately.
 
-`src/lib/profile-editor.test.mjs` checks available copy names, new draft base
-revision, cleared assignments and unchanged saved-library size.
-`src/lib/profile-workspace-ui.test.mjs` checks the mixed copied graph and
-unassigned machine resources. These are evidence of the current UI behavior
-and the remaining difference, not tests of an implemented editor-session MCP
-tool. No assistant implementation or additional scope is introduced here.
+`tests/ui/mcp-mounted-profile-open.mjs` checks blank and copied identities,
+saved base revisions, editor ownership and an unchanged library in the live
+Cockpit. Mounted discard and Save remain separate operations.

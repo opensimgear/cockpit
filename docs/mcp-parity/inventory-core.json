@@ -13,11 +13,11 @@
     "workflow": "Create, rename and duplicate profile", "status": "partial",
     "ui": "src/lib/ProfilesPanel.svelte; ProfilesClient.create/rename/duplicate in src/lib/profiles.ts",
     "native": "profile_create; profile_rename; profile_duplicate",
-    "mcp": "profile_create; profile_rename; profile_duplicate",
+    "mcp": "profile_create; profile_rename; profile_duplicate; profile_editor_begin opens blank, copied and saved drafts in the mounted editor",
     "input": "name; existing id and expectedRevision for MCP rename/duplicate; operationId", "output": "Saved profile identity and revision",
     "effect": "Persist library change without applying outputs", "guard": "Configure access; native profile limits, name validation and revision admission",
-    "lifecycle": "The UI begins New and Copy in an unsaved editor. MCP create and duplicate persist immediately. The editor-session proposals in core-contracts.md cover begin, abandon and save.",
-    "scenario": "Begin New or Copy, edit a name and discard. The saved library and applied owner must stay unchanged. Separately verify durable create, rename and duplicate acknowledgements. src/lib/profile-editor.test.mjs and src/lib/profile-workspace-ui.test.mjs cover the current local-copy behavior, not implementation of proposed profile_editor_begin; see profile-actions.md."
+    "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. Mounted discard and Save still have separate contract work.",
+    "scenario": "tests/ui/mcp-mounted-profile-open.mjs verifies blank, saved and copied drafts against the live Profiles editor, including exact saved revision, fresh copy identity, caller ownership and unchanged library."
   },
   {
     "workflow": "Delete saved profile", "status": "supported",
