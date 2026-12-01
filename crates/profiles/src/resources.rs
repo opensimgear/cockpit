@@ -500,6 +500,18 @@ impl Registry {
             .collect();
         Ok(registry)
     }
+    pub fn source_ids_for_sighting(&self, resource_type: ResourceType, scope: &str, key: &str) -> Vec<String> {
+        let sources: BTreeSet<_> = self.entries.iter()
+            .filter(|(_, entry)| entry.saved.resource_type == resource_type
+                && entry.saved.sightings.iter().any(|sighting| sighting.scope == scope && sighting.key == key))
+            .map(|(id, _)| id)
+            .collect();
+        sources.iter().copied()
+            .chain(self.redirects.iter().filter(|(_, id)| sources.contains(id)).map(|(alias, _)| alias))
+            .cloned()
+            .collect()
+    }
+
     pub fn saved(&self) -> SavedRegistry {
         SavedRegistry {
             schema_version: 1,

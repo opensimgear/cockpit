@@ -28,6 +28,8 @@ mod companion_assignment_approval;
 mod hid_recording_approval;
 mod controller_reassignment;
 mod device_history;
+mod gateway_module_forget;
+pub(crate) use gateway_module_forget::GatewayModuleForget;
 pub(crate) use controller_reassignment::{ControllerIdentityEdit, ControllerIdentityPlan};
 mod usb_configuration_approval;
 mod can_configuration_approval;
@@ -103,6 +105,12 @@ trait Adapter: Send + Sync {
     fn apply_can_configuration(&self, _plan: &crate::stm32::CanConfigurationApproval, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
         Err("This gateway does not support native CAN configuration approval.".into())
     }
+    fn prepare_module_forget(&self, _module: &str) -> Result<Value, String> {
+        Err("This gateway does not support protected module removal.".into())
+    }
+    fn apply_module_forget(&self, _module: &str, _hash: &str, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
+        Err("This gateway does not support protected module removal.".into())
+    }
     fn shutdown(&self);
 }
 impl Adapter for PicoService {
@@ -125,6 +133,12 @@ impl Adapter for PicoService {
     }
 }
 impl Adapter for Stm32Service {
+    fn prepare_module_forget(&self, module: &str) -> Result<Value, String> {
+        Stm32Service::prepare_module_forget(self, module)
+    }
+    fn apply_module_forget(&self, module: &str, hash: &str, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
+        Stm32Service::apply_module_forget(self, module, hash, admit)
+    }
     fn prepare_can_configuration(&self, module: &str, requester: &str, reset: bool) -> Result<crate::stm32::CanConfigurationApproval, String> {
         self.prepare_configuration_approval(module, requester, reset)
     }
@@ -1386,6 +1400,9 @@ impl GatewayManager {
         if command == "controller_reassign" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP controller reassignment requires desktop approval.", None);
         }
+        if command == "forget" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP forgetting a gateway module requires desktop approval.", None);
+        }
         if command == "controller_forget" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP forgetting a controller requires desktop approval.", None);
         }
@@ -1487,6 +1504,17 @@ impl GatewayManager {
             return self.error("MCP backup removal and restore require an explicit approved request.", None);
         }
         if matches!(command,"storage_status"|"storage_create"|"storage_cancel_create"|"storage_remove"|"storage_restore"|"storage_restart"){return self.storage_request(&request,native_authorization.as_ref());}
+        if command == "gateway_module_forget_preview" {
+            if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) {
+                return self.error(&error, None);
+            }
+            let gateway = request["gatewayId"].as_str().unwrap_or_default();
+            let module = request["moduleId"].as_str().unwrap_or_default();
+            return match self.gateway_module_forget_evidence(gateway, module) {
+                Ok(evidence) => json!({"ok":true,"state":{"gatewayModuleForget":evidence}}),
+                Err(error) => self.error(&error, None),
+            };
+        }
         if command == "device_history_preview" {
             let id = request["id"].as_str().unwrap_or("");
             let client = request["clientId"].as_str().unwrap_or("");

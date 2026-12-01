@@ -737,6 +737,17 @@ impl Runtime {
             }
         }
     }
+    pub(crate) fn gateway_module_source_ids(&self, gateway: &str, module: &str) -> Result<Vec<String>, String> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let source_ids = state.registry.source_ids_for_sighting(
+            osg_profiles::resources::ResourceType::OsgModule, &format!("gateway:{gateway}"), module,
+        );
+        if self.stop.load(Ordering::Acquire) || state.read_only || source_ids.is_empty() {
+            return Err("The CAN module’s profile inventory is unavailable or changed. Refresh the gateway and preview again.".into());
+        }
+        Ok(source_ids)
+    }
+
     pub(crate) fn request(&self, request: &Value) -> Result<Value, String> {
         if self.stop.load(Ordering::Acquire) {
             return Err("Resource inventory has stopped.".into());

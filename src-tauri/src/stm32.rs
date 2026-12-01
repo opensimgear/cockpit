@@ -42,6 +42,8 @@ pub(crate) use publication_feed::{PublicationFence, PUBLICATION_EVIDENCE_CHANGED
 pub(crate) mod workspace;
 mod inventory_service;
 mod configuration_approval;
+mod module_forget;
+pub(crate) use module_forget::MODULE_FORGET_OUTCOME_UNCERTAIN;
 pub(crate) use configuration_approval::{CanConfigurationApproval, CAN_CONFIGURATION_OUTCOME_UNCERTAIN};
 pub(crate) const DEBUG_OUTCOME_UNCERTAIN: &str = "Pico debug change outcome is uncertain";
 #[cfg(test)]
@@ -590,6 +592,7 @@ struct Gateway {
     role: Role,
     factory: Box<dyn Factory>,
     connection: Option<GatewayConnection>,
+    connection_incarnation: String,
     panels: Arc<PanelHub>,
     board: Option<Board>,
     state: Value,
@@ -643,6 +646,7 @@ impl Gateway {
             role,
             factory,
             connection: None,
+            connection_incarnation: uuid::Uuid::new_v4().to_string(),
             panels: Arc::default(),
             board: None,
             state: empty_state(),
@@ -1098,6 +1102,7 @@ impl Gateway {
                 GatewayConnection::RequestReply(connection)
             }
         });
+        self.connection_incarnation = uuid::Uuid::new_v4().to_string();
         self.state["port"] = json!(info.path);
         self.exchange(
             "snapshot",
@@ -1304,6 +1309,16 @@ impl Gateway {
         id: &str,
         expected_boot: Option<&Value>,
     ) -> Result<(), String> {
+        self.change_controller_checked(action, id, expected_boot, None)
+    }
+
+    fn change_controller_checked(
+        &mut self,
+        action: &str,
+        id: &str,
+        expected_boot: Option<&Value>,
+        approved_forget: Option<(&str, Arc<dyn Fn() -> Result<(), String> + Send + Sync>)>,
+    ) -> Result<(), String> {
         if !self.automatic() {
             return Err("This older gateway does not support remembered Enable, Disable or Remove. Update its firmware to use automatic controllers.".into());
         }
@@ -1316,7 +1331,11 @@ impl Gateway {
             .unwrap()
             .iter()
             .find(|module| module["id"] == id)
-            .ok_or("This device is no longer remembered by the gateway.")?;
+            .ok_or(if approved_forget.is_some() {
+                module_forget::CHANGED
+            } else {
+                "This device is no longer remembered by the gateway."
+            })?;
         if let Some(expected) = expected_boot {
             if expected.as_u64().is_none_or(|boot| boot == 0)
                 || expected.as_u64() != module["boot"].as_u64()
@@ -1325,6 +1344,9 @@ impl Gateway {
             }
         }
         if action == "forget" && module["online"] == true {
+            if approved_forget.is_some() {
+                return Err(module_forget::CHANGED.into());
+            }
             return Err(
                 "Disconnect the CAN device before removing its remembered identity.".into(),
             );
@@ -1340,6 +1362,14 @@ impl Gateway {
         }
         // A lost reply is ambiguous. Reconnect and inspect, never repeat the write.
         let previous = self.current_publication();
+        if let Some((expected, admit)) = approved_forget {
+            let evidence = self.module_forget_evidence(id)
+                .map_err(|error| format!("{} {error}", module_forget::CHANGED))?;
+            if evidence["expectedRosterHash"] != expected {
+                return Err(module_forget::CHANGED.into());
+            }
+            admit()?;
+        }
         if let Err(error) = self.exchange(&format!("{action} {id}"), self.timing.command) {
             if self.connection.is_some() {
                 return Err(error);
@@ -2369,6 +2399,8 @@ enum Message {
     Publication(PublicationRequest,mpsc::Sender<Result<PublicationReply,String>>),
     PrepareConfiguration(String,String,bool,mpsc::Sender<Result<CanConfigurationApproval,String>>),
     ApplyConfiguration(CanConfigurationApproval,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
+    PrepareModuleForget(String, mpsc::Sender<Result<Value,String>>),
+    ApplyModuleForget(String,String,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
     RetireDebugInputs(String, u64),
     Shutdown,
@@ -2518,6 +2550,16 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
+                        Ok(Message::PrepareModuleForget(module,response)) => {
+                            let result=gateway.prepare_module_forget(&module);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
+                        Ok(Message::ApplyModuleForget(module,expected,admit,response)) => {
+                            let result=gateway.apply_module_forget(&module,&expected,admit);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
                         Ok(Message::RenewWorkspace(client, response)) => {
                             let result = gateway.renew_workspace(&client);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
@@ -2540,6 +2582,8 @@ impl Stm32Service {
                         Message::Publication(_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::PrepareConfiguration(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::ApplyConfiguration(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::PrepareModuleForget(_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::ApplyModuleForget(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
@@ -4025,6 +4069,73 @@ mod tests {
         assert!(writes.iter().all(|wire| !wire.contains(" apply")
             && !wire.contains(" register")
             && !wire.contains(" save")));
+    }
+
+    #[test]
+    fn approved_module_forget_rechecks_roster_and_admission_before_one_write() {
+        let (mut gateway, context) = automatic_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        assert!(gateway.prepare_module_forget(MODULE).is_err());
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["online"] = json!(false);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        let first = gateway.prepare_module_forget(MODULE).unwrap();
+        let hash = first["expectedRosterHash"].as_str().unwrap();
+        assert_eq!(hash.len(), 71);
+        context.lock().unwrap().state["modules"][0]["configurationGeneration"] = json!(123);
+        assert!(gateway.apply_module_forget(MODULE, hash, Arc::new(|| panic!("stale evidence cannot admit"))).unwrap_err().contains("changed"));
+        let fresh = gateway.prepare_module_forget(MODULE).unwrap();
+        let hash = fresh["expectedRosterHash"].as_str().unwrap();
+        gateway.claims.insert(MODULE.into(), Claim { incarnation:Arc::new(()),client:CLIENT.into(),seen:Instant::now(),
+            node:1,lease:65537,direct_usb:false,boot:Some(100) });
+        assert!(gateway.module_forget_evidence(MODULE).unwrap_err().contains("ownership"));
+        gateway.claims.clear();
+        context.lock().unwrap().state["modules"][0]["directUsb"] = json!(true);
+        assert!(gateway.prepare_module_forget(MODULE).unwrap_err().contains("direct USB"));
+        context.lock().unwrap().state["modules"][0]["directUsb"] = json!(false);
+        assert_eq!(gateway.apply_module_forget(MODULE, hash, Arc::new(|| Err("Authorization revoked".into()))).unwrap_err(), "Authorization revoked");
+        assert!(!context.lock().unwrap().writes.iter().any(|line| line.contains(" forget ")));
+        let result = gateway.apply_module_forget(MODULE, hash, Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(result["modules"], json!([]));
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" forget ")).count(), 1);
+    }
+
+    #[test]
+    fn approved_module_forget_lost_ack_reconciles_without_replaying() {
+        let (mut gateway, context) = automatic_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["online"] = json!(false);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        let evidence = gateway.prepare_module_forget(MODULE).unwrap();
+        context.lock().unwrap().drop_lifecycle_ack = true;
+        let result = gateway.apply_module_forget(MODULE, evidence["expectedRosterHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(result["modules"], json!([]));
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" forget ")).count(), 1);
+    }
+
+    #[test]
+    fn approved_module_forget_service_retains_worker_admission_and_closed_fence() {
+        let (_, context) = automatic_harness();
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["online"] = json!(false);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        let service = Stm32Service::with_factory(Box::new(MockFactory(context.clone())), timing());
+        assert_eq!(service.request(json!({"command":"connect","clientId":CLIENT,"port":PATH}))["ok"], true);
+        let evidence = service.prepare_module_forget(MODULE).unwrap();
+        let hash = evidence["expectedRosterHash"].as_str().unwrap();
+        assert_eq!(service.apply_module_forget(MODULE, hash, Arc::new(|| Err("Authorization revoked".into()))).unwrap_err(), "Authorization revoked");
+        let removed = service.apply_module_forget(MODULE, hash, Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(removed["modules"], json!([]));
+        service.shutdown();
+        assert_eq!(service.prepare_module_forget(MODULE).unwrap_err(), CLOSED);
+        assert_eq!(service.apply_module_forget(MODULE, hash, Arc::new(|| panic!("closed cannot admit"))).unwrap_err(), CLOSED);
     }
 
     #[test]

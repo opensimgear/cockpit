@@ -63,6 +63,8 @@ mod companion_approvals;
 mod hid_recording_approval;
 #[path = "mcp_tools/controller_reassignment.rs"]
 mod controller_reassignment;
+#[path = "mcp_tools/gateway_module_forget.rs"]
+mod gateway_module_forget;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -255,6 +257,9 @@ impl Tools {
         if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
+        if matches!(name, "gateway_module_forget" | "gateway_module_forget_preview") {
+            gateway_module_forget::validate_arguments(name, args)?;
+        }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
             && ["imageData", "crop", "positionX", "positionY"].iter().any(|key| args.get(key).is_some())
         {
@@ -403,6 +408,7 @@ impl Tools {
             }
             "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
             "controller_forget_preview" => forward(name, &["sourceId"], Some("controllers")),
+            "gateway_module_forget_preview" => forward(name, &["gatewayId", "moduleId"], Some("gatewayModuleForget")),
             "device_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "activity_list" => {
                 let mut fields = selected(&["committedOnly"]);
@@ -1057,11 +1063,12 @@ fn native_error(message: &str) -> Value {
         || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::DEBUG_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_controller_input::CONTROLLER_FORGET_OUTCOME_UNCERTAIN)
+        || message.starts_with(crate::stm32::MODULE_FORGET_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {
         "access_denied"
-    } else if lower.contains("companion panel references") {
+    } else if lower.contains("companion panel references") || lower.contains("saved profiles still reference this can module") {
         "resource_changed"
     } else if lower.contains("revision") || lower.contains("changed") {
         "revision_conflict"

@@ -177,6 +177,10 @@ impl Tools {
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::GatewayModuleForget(plan) => (
+                manager.mcp_approved_gateway_module_forget(&plan, authorization),
+                "gatewayModuleForget",
+            ),
             TargetEvidence::DeviceHistoryRemove { client } => (
                 manager.mcp_approved_device_history_remove(&proposal.target, proposal.revision, &client, authorization),
                 "deviceHistory",

@@ -79,6 +79,18 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     const absentCleanup = await call(reader, 'controller_forget_preview', {sourceId:forget.sourceId});
     assert.equal(absentCleanup.ok, false);
     assert.equal((await call(writer, 'controller_forget', forget)).error.code, 'revision_conflict');
+    const gatewayTarget = {gatewayId:'stm32:1234567890abcdefabcdef12', moduleId:'a'.repeat(32)};
+    assert.ok(readers.some(tool => tool.name === 'gateway_module_forget_preview' && tool.annotations.readOnlyHint),
+      'A read credential must discover gateway module cleanup evidence');
+    assert.ok(!readers.some(tool => tool.name === 'gateway_module_forget'));
+    const gatewayForget = (await writer.listTools()).tools.find(tool => tool.name === 'gateway_module_forget');
+    assert.ok(gatewayForget?.annotations.destructiveHint);
+    const forgetModule = {...gatewayTarget, expectedRosterHash:`sha256:${'a'.repeat(64)}`,
+      expectedActiveOwner:null, operationId:randomUUID()};
+    await assert.rejects(() => call(reader, 'gateway_module_forget', forgetModule), /does not permit changes/i);
+    assert.equal((await call(reader, 'gateway_module_forget_preview', gatewayTarget)).error.code, 'revision_conflict');
+    assert.equal((await call(writer, 'gateway_module_forget', forgetModule)).error.code, 'revision_conflict');
+    assert.equal((await call(writer, 'gateway_module_forget', {...forgetModule, expectedRosterHash:'invalid'})).error.code, 'invalid_arguments');
     assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
       'Read credentials discover local device history preview');
     assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
@@ -109,7 +121,8 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.deepEqual(historySummary, {id:removeHistory.id,name:'Remembered USB fixture',type:'controller',provider:'controllers',lastSeen:2});
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
-    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
+    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
+      gatewayCleanupScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

@@ -305,11 +305,11 @@
     "workflow": "Forget offline controllers/modules and cleanup device inventory", "status": "partial",
     "ui": "src/lib/SystemDevices.svelte forget; HostControllers.svelte Forget offline controller; system-inventory-providers.ts forget",
     "native": "controller_forget; gateway forget; frontend remembered metadata removal; companion_revoke for companions",
-    "mcp": "controller_forget_preview and controller_forget cover native offline host identities. device_history_preview and device_history_remove cover single local history rows. companion_revoke covers companion trust. Gateway-module cleanup, aggregate gateway history and batch review are pending.",
+    "mcp": "controller_forget_preview and controller_forget cover offline host identities. gateway_module_forget_preview and gateway_module_forget cover one offline CAN module on a connected STM32 gateway. device_history_preview and device_history_remove cover single local history rows. companion_revoke covers companion trust. Aggregate gateway history and batch review are pending.",
     "input": "Reviewed offline device identities and stored references", "output": "Per-device cleanup/revocation result and remaining inventory",
     "effect": "Remove eligible remembered identities; companion revoke also changes trust", "guard": "Offline, unowned, visible/eligible; profile reference checks; fresh cleanup review",
     "lifecycle": "Native identity forget differs from editing remembered cache; cancel stops remaining batch, not committed deletions",
-    "scenario": "Cleanup mixed offline inventory; prove MCP companion revoke works while controller/module forget remains unavailable."
+    "scenario": "Verify approval and stale evidence guards for individual cleanup. Exercise mixed offline inventory when batch review is available."
   },
   {
     "workflow": "Inspect/save/restore physical controller visibility", "status": "supported",

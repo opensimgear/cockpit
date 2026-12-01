@@ -1,7 +1,7 @@
 [
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
-    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove"],
+    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget"],
     "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"}],
     "tests": [
       {
@@ -15,6 +15,18 @@
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
         "anchor": "A read credential must discover offline controller cleanup evidence"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover gateway module cleanup evidence"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/gateway_module_forget.rs",
+        "anchor": "gateway_module_forget_cannot_bypass_desktop_approval"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/gateway_module_forget_tests.rs",
+        "anchor": "gateway_module_forget_desktop_approval_denial_stale_success_and_replay"
       }
     ]
   },

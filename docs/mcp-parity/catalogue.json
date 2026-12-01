@@ -99,6 +99,8 @@
   "gateway_config_change",
   "gateway_config_read",
   "gateway_inspect",
+  "gateway_module_forget",
+  "gateway_module_forget_preview",
   "gateway_session",
   "gateways_list",
   "local_settings_get",

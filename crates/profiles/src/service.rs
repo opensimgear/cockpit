@@ -26,6 +26,8 @@ impl Service {
     /// Portable saved graphs for native selection, without hashing a UI projection.
     pub fn saved_documents(&self) -> &[ProfileDocument] { &self.library.profiles }
 
+    pub fn saved_assignments_available(&self) -> bool { !self.read_only }
+
     pub fn saved_profiles_using_source(&self, source_id: &str) -> Vec<String> {
         self.library.local_assignments.iter()
             .filter(|(_, assignments)| assignments.iter().any(|assignment| assignment.source_id == source_id))
