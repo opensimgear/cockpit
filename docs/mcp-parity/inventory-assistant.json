@@ -61,7 +61,7 @@
     "output": "Bounded transcript, turn lifecycle and IDs for inspecting live progress or native receipts.",
     "effect": "Closing the desktop drawer or reconnecting an MCP client with the same credential preserves retained context. Clear removes the conversation's prompt, response text and progress, and fences future effects.",
     "guard": "Require the exact owner and enabled provider revisions for reads and continuation. Only the exact owner can clear a retained conversation. Prior text carries no native authority.",
-    "lifecycle": "MCP context uses the in-memory retained turn window. Settings changes and disablement prevent reattachment or continuation with the old provider revisions. Clear is idempotent while those requests are retained.",
+    "lifecycle": "Desktop failures settle in the transcript with the original prompt, partial text, and known native receipts. Only completed replies enter the next request's context. MCP context uses the in-memory retained turn window. Settings changes and disablement prevent reattachment or continuation with the old provider revisions. Clear is idempotent while those requests are retained.",
     "scenario": "The live Ollama fixture verifies the desktop drawer lifecycle. The live API fixture verifies owned MCP continuation, rejection of other callers and stale revisions, clear while the provider holds its response, and a fresh conversation."
   },
   {

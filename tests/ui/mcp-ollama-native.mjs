@@ -23,12 +23,14 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
 }, async () => {
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   const operationId = randomUUID(), lateId = randomUUID();
-  const committedId = randomUUID();
+  const committedId = randomUUID(), failedOperationId = randomUUID();
   const approvalIds = [randomUUID(), randomUUID()];
   const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
   const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
   const committedName = `Committed before Stop ${committedId.slice(0, 8)}`;
+  const failedOperationName = `Completed before failure ${failedOperationId.slice(0, 8)}`;
   let requests = 0, modelLists = 0, modelProbes = 0, finishingResponse, pending, committedResponse, offResponse, fixtureError;
+  let failingResponse;
   let reviewTarget;
   const fixture = createServer(async (request, response) => {
     try {
@@ -122,6 +124,46 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
         case 16:
           assert.equal(last.content, 'Fence this Ollama turn');
           offResponse = response;
+          break;
+        case 17:
+          assert.equal(last.content, 'Fail after partial output');
+          response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+          response.write(JSON.stringify({ message: { role: 'assistant', content: 'Partial fixture answer' }, done: false }) + '\n');
+          failingResponse = response;
+          break;
+        case 18:
+          assert.equal(last.content, 'Ask after failed turn');
+          assert.equal(body.messages.some(message => message.content?.includes('Fail after partial output')
+            || message.content?.includes('Partial fixture answer')), false,
+          'A failed turn must not be replayed to Ollama.');
+          send(response, { message: { role: 'assistant', content: 'Recovered.' }, done: true });
+          break;
+        case 19:
+          assert.equal(last.content, 'Fail after completed tool');
+          assert.equal(offered.includes('profile_create'), false);
+          assert.ok(offered.includes('cockpit_tools'));
+          send(response, tool('cockpit_tools', { name: 'profile_create' }));
+          break;
+        case 20:
+          assert.equal(last.tool_name, 'cockpit_tools');
+          assert.equal(JSON.parse(last.content).availableNextRound, 'profile_create');
+          assert.ok(offered.includes('profile_create'));
+          send(response, tool('profile_create', { operationId: failedOperationId, name: failedOperationName }));
+          break;
+        case 21:
+          assert.equal(last.tool_name, 'profile_create');
+          assert.equal(JSON.parse(last.content).ok, true);
+          response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+          response.write(JSON.stringify({ message: { role: 'assistant', content: 'Partial after commit' }, done: false }) + '\n');
+          failingResponse = response;
+          break;
+        case 22:
+          assert.equal(last.content, 'Ask after committed failure');
+          assert.equal(body.messages.some(message => message.content?.includes('Fail after completed tool')
+            || message.content?.includes('Partial after commit')
+            || message.content?.includes(failedOperationId)), false,
+          'A failed turn and its completed operation must not be replayed to Ollama.');
+          send(response, { message: { role: 'assistant', content: 'Recovered after commit.' }, done: true });
           break;
         default:
           assert.fail('Unexpected Ollama request after stopping.');
@@ -368,6 +410,65 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await click('#assistant-provider-save');
     const reselected = await until(selection, value => value.provider === 'ollama');
     assert.equal(reselected.selectionRevision, switchedOff.selectionRevision + 1);
+    await until(() => page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"));
+    await click('#assistant-drawer-toggle');
+    await input(`${drawer} textarea`, 'Fail after partial output');
+    await askReady();
+    await click('#local-assistant-ask');
+    const streamed = text => until(() => {
+      if (fixtureError) throw fixtureError;
+      return page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent === ${JSON.stringify(text)}`);
+    });
+    const outcomeVisible = (outcome, text) => page.evaluate(`[...document.querySelectorAll('[data-turn-outcome="${outcome}"]')]
+      .some(turn => turn.querySelector('.user-message')?.textContent.includes(${JSON.stringify(text)}))`);
+    await streamed('Partial fixture answer');
+    failingResponse.end('fixture secret upstream detail\n');
+    await until(() => outcomeVisible('failed', 'Fail after partial output'));
+    const failedTurn = await page.evaluate(`(() => {
+      const turn = document.querySelector('[data-turn-outcome="failed"]');
+      return {
+        alert: turn?.querySelector('[role="alert"]')?.textContent ?? '',
+        prompt: turn?.querySelector('.user-message')?.textContent ?? '',
+        answer: turn?.querySelector('.answer')?.textContent ?? '',
+        pending: !!document.querySelector('.user-message.pending'),
+      };
+    })()`);
+    assert.match(failedTurn.alert, /^Turn failed\./);
+    assert.match(failedTurn.prompt, /Fail after partial output/);
+    assert.match(failedTurn.answer, /Partial fixture answer/);
+    assert.doesNotMatch(failedTurn.alert, /fixture secret upstream detail/);
+    assert.equal(failedTurn.pending, false, 'The failed turn must be settled.');
+    await input(`${drawer} textarea`, 'Ask after failed turn');
+    await askReady();
+    await click('#local-assistant-ask');
+    await until(() => outcomeVisible('completed', 'Ask after failed turn'));
+    await input(`${drawer} textarea`, 'Fail after completed tool');
+    await askReady();
+    await click('#local-assistant-ask');
+    await streamed('Partial after commit');
+    failingResponse.end('fixture secret after completed operation\n');
+    await until(() => outcomeVisible('failed', 'Fail after completed tool'));
+    await until(() => phaseVisible(failedOperationId, 'completed'));
+    const committedFailure = await page.evaluate(`(() => {
+      const turns = [...document.querySelectorAll('[data-turn-outcome="failed"]')];
+      const turn = turns.find(item => item.querySelector('.user-message')?.textContent.includes('Fail after completed tool'));
+      return {
+        alert: turn?.querySelector('[role="alert"]')?.textContent ?? '',
+        prompt: turn?.querySelector('.user-message')?.textContent ?? '',
+        answer: turn?.querySelector('.answer')?.textContent ?? '',
+        receipt: !!turn?.querySelector(${JSON.stringify(`[data-operation-id="${failedOperationId}"][data-phase="completed"]`)}),
+      };
+    })()`);
+    assert.match(committedFailure.alert, /^Turn failed\./);
+    assert.match(committedFailure.prompt, /Fail after completed tool/);
+    assert.match(committedFailure.answer, /Partial after commit/);
+    assert.doesNotMatch(committedFailure.alert, /fixture secret after completed operation/);
+    assert.equal(committedFailure.receipt, true, 'The completed operation receipt must stay on the failed turn.');
+    assert.ok((await profiles()).some(profile => profile.name === failedOperationName));
+    await input(`${drawer} textarea`, 'Ask after committed failure');
+    await askReady();
+    await click('#local-assistant-ask');
+    await until(() => outcomeVisible('completed', 'Ask after committed failure'));
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
@@ -386,7 +487,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const off = await until(selection, value => value.provider === 'off');
     assert.equal(off.selectionRevision, stillSelected.selectionRevision + 1);
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
-    assert.equal(requests, 16);
+    assert.equal(requests, 22);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

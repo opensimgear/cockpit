@@ -7,8 +7,14 @@
   import { operationLabel, receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
 
   type Operation = { tool: string; operationId: string | null; state: string };
-  type Answer = { text: string; operations: Operation[] };
-  type Turn = Answer & { requestId: string; prompt: string; shortened: boolean; stopped: boolean };
+  type Answer = { text: string; operations: Operation[]; error?: string };
+  type Turn = Answer & {
+    requestId: string;
+    prompt: string;
+    shortened: boolean;
+    outcome: 'completed' | 'stopped' | 'failed';
+    failure?: string;
+  };
   type Progress = {
     requestId: string;
     sequence: number;
@@ -121,7 +127,7 @@
     const history: { prompt: string; text: string }[] = [];
     let bytes = 0;
     for (const turn of [...turns].reverse()) {
-      if (turn.stopped || !turn.text.trim()) continue;
+      if (turn.outcome !== 'completed' || !turn.text.trim()) continue;
       const size = encoder.encode(turn.prompt).length + encoder.encode(turn.text).length;
       if (bytes + size > 65536) break;
       history.unshift({ prompt: turn.prompt, text: turn.text });
@@ -190,6 +196,12 @@
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }
 
+  function settleTurn(turn: Turn) {
+    turns = [...turns, turn].slice(-12);
+    pendingPrompt = '';
+    void tick().then(scrollToLatest);
+  }
+
   async function ask() {
     if (!canAsk || !connection) return;
     const selectedConnection = connection;
@@ -239,19 +251,15 @@
         progress,
       });
       if (disposed || runGeneration !== generation || requestId !== id) return;
-      const text = boundedText(result.text);
-      turns = [...turns, { requestId: id, prompt, text, operations: result.operations.slice(-64), shortened: text !== result.text, stopped }].slice(-12);
-      pendingPrompt = '';
-      void tick().then(scrollToLatest);
+      const outcome = stopped ? 'stopped' : result.error ? 'failed' : 'completed';
+      const text = outcome === 'failed' ? streamingText : boundedText(result.text);
+      settleTurn({ requestId: id, prompt, text, operations: result.operations.slice(-64),
+        shortened: outcome !== 'failed' && text !== result.text, outcome, failure: result.error });
     } catch (cause) {
       if (!disposed && runGeneration === generation && requestId === id) {
-        // A transport failure can follow a native approval or committed action.
-        if (toolProgress.length || observedOperations.some(operation => operation.requestId === id)) {
-          turns = [...turns, { requestId: id, prompt, text: streamingText, operations: toolProgress,
-            shortened: false, stopped }].slice(-12);
-          pendingPrompt = '';
-        }
-        if (!stopped) error = errorMessage(cause);
+        settleTurn({ requestId: id, prompt, text: streamingText, operations: toolProgress,
+          shortened: false, outcome: stopped ? 'stopped' : 'failed',
+          ...(stopped ? {} : { failure: errorMessage(cause) }) });
       }
     } finally {
       if (!disposed && runGeneration === generation && requestId === id) {
@@ -348,9 +356,15 @@
         : 'Save and test your API connection in Settings → AI integration.'}</p>
       {:else if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
       {#each turns as turn}
-        <article class="turn">
+        <article class="turn" data-turn-outcome={turn.outcome}>
           <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
-          <div aria-label="Assistant response"><h3>Assistant</h3><p class="answer">{turn.text}</p>{#if turn.stopped}<p class="shortened">Stopped. Any completed native actions are listed below.</p>{/if}{#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}</div>
+          <div aria-label="Assistant response">
+            <h3>Assistant</h3>
+            {#if turn.text}<p class="answer">{turn.text}</p>{/if}
+            {#if turn.outcome === 'stopped'}<p class="shortened">Stopped. Any completed native actions are listed below.</p>{/if}
+            {#if turn.outcome === 'failed'}<p class="error" role="alert">Turn failed. {turn.failure}</p>{/if}
+            {#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}
+          </div>
           {#if visibleOperations(turn.requestId, turn.operations).length}
             <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each visibleOperations(turn.requestId, turn.operations) as operation}<li data-operation-id={operation.operationId} data-phase={operationPhase(turn.requestId, operation)}><strong>{operation.tool}</strong><span>{operationLabel(operationPhase(turn.requestId, operation), operation.state)}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul></div>
           {/if}
