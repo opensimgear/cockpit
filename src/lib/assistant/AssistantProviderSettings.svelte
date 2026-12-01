@@ -17,9 +17,9 @@
   const providerAvailable = $derived(provider === 'off'
     || (provider === 'ollama' ? !!connection?.ollamaAvailable : !!connection?.apiAvailable));
   const unavailable = $derived(provider === 'ollama'
-    ? 'Set up and test Ollama below before selecting it.'
+    ? 'Set up and test Ollama below before sending a message.'
     : provider === 'chatCompletions'
-      ? 'Save and test an API connection below before selecting it.'
+      ? 'Save and test an API connection below before sending a message.'
       : '');
 
   function applyConnection(value: AssistantConnection | null) {
@@ -28,7 +28,7 @@
   }
 
   async function selectProvider() {
-    if (!native || busy || !connection || !providerAvailable) return;
+    if (!native || busy || !connection) return;
     busy = true;
     error = '';
     status = '';
@@ -69,7 +69,7 @@
         </select>
       </label>
       {#if connection && provider !== 'off' && !providerAvailable}<p class="diagnostic-message" role="status">{unavailable}</p>{/if}
-      <button id="assistant-provider-save" class="primary-button" type="button" disabled={busy || !connection || !providerAvailable || provider === connection?.provider} onclick={() => { void selectProvider(); }}>
+      <button id="assistant-provider-save" class="primary-button" type="button" disabled={busy || !connection || provider === connection?.provider} onclick={() => { void selectProvider(); }}>
         <Icon name="save" size={14} />{busy ? 'Saving…' : provider === 'off' ? 'Turn off' : 'Select'}
       </button>
       {#if status}<p role="status">{status}</p>{/if}

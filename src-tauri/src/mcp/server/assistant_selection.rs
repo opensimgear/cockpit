@@ -178,9 +178,6 @@ impl Server {
             return Err(STALE.into());
         }
         let available = self.available_assistant_connections();
-        if provider != Provider::Off && available.connection(provider).is_none() {
-            return Err("Configure and test that provider before selecting it.".into());
-        }
         let saved_revision = {
             let _authority = authorize()?;
             let _restore = self.manager.mcp_settings_admission()?;

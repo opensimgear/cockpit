@@ -196,6 +196,22 @@ test('running Cockpit tests an API connection using a transient key and a fragme
       input.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
     })()`);
     const endpoint = `http://127.0.0.1:${fixture.address().port}/v1`;
+    const selectionSettings = () => invoke('mcp_assistant_settings_get');
+    assert.equal((await selectionSettings()).provider, 'off');
+    const dock = '#assistant-drawer-toggle';
+    assert.equal(await page.evaluate(`Boolean(document.querySelector('${dock}'))`), false);
+    await fill('#assistant-provider', 'chatCompletions', 'change');
+    await click('#assistant-provider-save');
+    const setup = await until(selectionSettings, value => value.provider === 'chatCompletions');
+    assert.equal(setup.ready, false);
+    await until(() => page.evaluate(`document.querySelector('${dock}')?.textContent.includes('Setup required')`));
+    await click(dock);
+    await until(() => page.evaluate("document.querySelector('#assistant-drawer')?.textContent.includes('Save and test your API connection') && !document.querySelector('#local-assistant-ask') && document.activeElement?.getAttribute('aria-label') === 'Close assistant'"));
+    await click(dock);
+    await fill('#assistant-provider', 'off', 'change');
+    await click('#assistant-provider-save');
+    await until(selectionSettings, value => value.provider === 'off');
+    assert.equal(attempts, 0, 'Selecting an unconfigured provider must not contact it.');
     const submit = async () => {
       await fill('#api-connection-key', fixtureKey);
       await until(() => page.evaluate(`(() => {
@@ -414,7 +430,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.deepEqual(await until(settings, value => value.revision === 2), { revision: 2, provider: null });
     await until(() => page.evaluate("!document.querySelector('[aria-label=\"Saved API provider\"]') && document.querySelector('#assistant-drawer-toggle')?.textContent.includes('Setup required')"));
     await click('#assistant-drawer-toggle');
-    assert.ok(await page.evaluate("document.querySelector('#assistant-drawer')?.textContent.includes('Configure the selected provider') && !document.querySelector('#local-assistant-ask')"));
+    assert.ok(await page.evaluate("document.querySelector('#assistant-drawer')?.textContent.includes('Save and test your API connection') && !document.querySelector('#local-assistant-ask')"));
     await click('#assistant-drawer-toggle');
     const stale = await probe(writer, { ...probeArgs, operationId: randomUUID() });
     assert.equal(stale.structuredContent.ok, false);

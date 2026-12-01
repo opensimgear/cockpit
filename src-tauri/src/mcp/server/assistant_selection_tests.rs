@@ -16,12 +16,6 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
     assert!(!initial.ready);
     assert!(!initial.ollama_available);
     assert!(!initial.api_available);
-    assert!(server
-        .select_desktop_assistant(0, Provider::ChatCompletions, || Ok(()))
-        .is_err());
-    assert!(server
-        .select_desktop_assistant(0, Provider::Ollama, || Ok(()))
-        .is_err());
     let request = Uuid::new_v4();
     let run = server
         .begin_ollama_generation(request, 0, RunProvider::Embedded)
@@ -62,6 +56,29 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
         (1, Provider::Off)
     );
     reopened.shutdown();
+}
+
+#[test]
+fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    for (revision, provider) in [Provider::ChatCompletions, Provider::Ollama]
+        .into_iter()
+        .enumerate()
+    {
+        let revision = revision as u64;
+        let selected = server
+            .select_desktop_assistant(revision, provider, || Ok(()))
+            .unwrap();
+        assert_eq!(selected.provider, provider);
+        assert_eq!(selected.selection_revision, revision + 1);
+        assert!(!selected.ready);
+        assert_eq!(selected.connection_revision, 0);
+        assert!(server
+            .begin_desktop_assistant(Uuid::new_v4(), selected.selection_revision, 0)
+            .is_err());
+        assert!(server.ollama.lock().unwrap().is_none());
+    }
+    server.shutdown();
 }
 
 #[test]

@@ -20,10 +20,10 @@
     "status": "supported",
     "input": "Exact selection revision, provider choice, and operation identity for MCP writes.",
     "output": "Selected provider, configuration revision, safe model name and readiness.",
-    "effect": "Activate a configured provider or disable inference. Only an explicit Ask contacts a selected provider.",
-    "guard": "Eligible saved connection, trusted desktop or write scope, exact revision and shared native run retirement.",
-    "lifecycle": "Defaults to Off on new installations. Switching retires the old request and its pending approvals. An unavailable selected connection requires setup.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs selects the API provider, then verifies switching Off fences its late tool call."
+    "effect": "Select a provider or disable inference. Only an explicit Ask with a ready connection starts a turn.",
+    "guard": "Trusted desktop or write scope, exact revision and shared native run retirement. Turn admission still requires a ready connection.",
+    "lifecycle": "Defaults to Off on new installations. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs selects the API provider before setup, verifies no contact and a setup-only drawer, then verifies switching Off fences a late tool call."
   },
   {
     "workflow": "Discover Ollama models and test tool support",

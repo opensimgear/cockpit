@@ -32,6 +32,7 @@
   let progressStopped = false;
   let error = $state('');
   let toggleButton: HTMLButtonElement | undefined = $state();
+  let closeButton: HTMLButtonElement | undefined = $state();
   let composer: HTMLTextAreaElement | undefined = $state();
   let drawer: HTMLElement | undefined = $state();
   let transcript: HTMLDivElement | undefined = $state();
@@ -170,7 +171,7 @@
     await tick();
     if (disposed || open !== value) return;
     if (value) {
-      composer?.focus();
+      (composer ?? closeButton)?.focus();
       scrollToLatest();
     }
     else toggleButton?.focus();
@@ -338,11 +339,13 @@
       <div class="heading"><h2>Assistant</h2><p>{connection.provider === 'ollama' ? 'Ollama' : 'API'} · {connection.ready ? connection.model : 'Setup required'}</p></div>
       <div class="header-actions">
         {#if connection.ready}<button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>{/if}
-        <button class="close-button" type="button" aria-label="Close assistant" onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
+        <button class="close-button" type="button" aria-label="Close assistant" bind:this={closeButton} onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
       </div>
     </header>
     <div class="conversation" bind:this={transcript} aria-label="Conversation">
-      {#if !connection.ready}<p class="empty">Configure the selected provider in Settings → AI integration.</p>
+      {#if !connection.ready}<p class="empty">{connection.provider === 'ollama'
+        ? 'Set up and test Ollama in Settings → AI integration under Local assistant.'
+        : 'Save and test your API connection in Settings → AI integration.'}</p>
       {:else if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
       {#each turns as turn}
         <article class="turn">
