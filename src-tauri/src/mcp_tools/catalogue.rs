@@ -158,6 +158,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("assistant_ollama_settings_save","Save Ollama enablement, port and model at the exact revision. Test a new enabled connection with assistant_ollama_probe before saving. Changing settings stops the old assistant turn.",vec![("expectedRevision",integer(0,9007199254740991)),("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("model",json!({"type":"string","maxLength":128}))],&["expectedRevision","enabled","port","model"]),
         tool("assistant_ollama_probe","Verify one Ollama model using a synthetic streaming tool call. This may load the model. The probe sends no Cockpit context and cannot execute Cockpit tools.",vec![("port",integer(1024,65535)),("model",string(128))],&["port","model"]),
         tool("assistant_api_connection_get","Read the machine-local API connection endpoint, model, and revision from Cockpit settings.",vec![],&[]),
+        tool("assistant_api_connection_remove","Request desktop approval to remove the saved API connection and its protected key at the exact revision. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
         tool("assistant_provider_get","Read the selected assistant provider, its readiness and safe connection metadata.",vec![],&[]),
         tool("assistant_provider_select","Select a configured desktop assistant provider or turn the assistant off at the exact selection revision. This retires the prior desktop run. Inference starts only on an explicit Ask.",vec![("expectedRevision",integer(0,9007199254740991)),("provider",choice(&["off","ollama","chatCompletions"]))],&["expectedRevision","provider"]),
         tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
@@ -264,6 +265,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "mcp_settings_update"
                 | "assistant_ollama_probe"
                 | "assistant_api_connection_probe"
+                | "assistant_api_connection_remove"
                 | "assistant_provider_select"
                 | "assistant_ollama_settings_save"
                 | "mcp_credential_create"

@@ -179,7 +179,16 @@ impl Store {
         })
     }
 
+    #[cfg(test)]
     fn remove(&self, expected_revision: u64) -> Result<Snapshot, String> {
+        self.remove_admitted(expected_revision, || Ok(()))
+    }
+
+    fn remove_admitted(
+        &self,
+        expected_revision: u64,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Snapshot, String> {
         // Explicit removal can discard a damaged opaque record without decrypting it.
         let (revision, record) = self.database()?.read_with_revision(DOMAIN, KEY)?;
         if revision != expected_revision {
@@ -192,12 +201,17 @@ impl Store {
                 unavailable: false,
             });
         }
-        let revision = self.database()?.commit(&[Change {
-            domain: DOMAIN,
-            key: KEY,
-            expected_revision,
-            payload: None,
-        }])?[0];
+        let revision = self.database()?.commit_admitted(
+            &[Change {
+                domain: DOMAIN,
+                key: KEY,
+                expected_revision,
+                payload: None,
+            }],
+            &[],
+            &[],
+            admit,
+        )?[0];
         Ok(Snapshot {
             revision,
             provider: None,
@@ -274,6 +288,15 @@ impl Server {
         expected_revision: u64,
         authorize: impl FnOnce() -> Result<Guard, String>,
     ) -> Result<Snapshot, String> {
+        self.remove_chat_completions_settings_before(expected_revision, None, authorize)
+    }
+
+    pub(in crate::mcp) fn remove_chat_completions_settings_before<Guard>(
+        &self,
+        expected_revision: u64,
+        expires: Option<std::time::Instant>,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Snapshot, String> {
         let _permit = super::PROBE_SLOT
             .try_acquire()
             .map_err(|_| "An API connection test is already running.")?;
@@ -285,7 +308,7 @@ impl Server {
         let saved = {
             let _authority = authorize()?;
             let _admission = self.manager.mcp_settings_admission()?;
-            store.remove(expected_revision)?
+            store.remove_admitted(expected_revision, || Self::check_admin_deadline(expires))?
         };
         self.retire_desktop_provider(Some(super::super::RunProvider::ApiKey));
         self.api_connection_changed(saved.revision);

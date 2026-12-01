@@ -121,10 +121,29 @@ impl Server {
                 IntegrationChange::Rotate => self.rotate_credential_approved(
                     target, revision, &caller, expires,
                 ),
+                IntegrationChange::ApiProviderRemove =>
+                    self.remove_api_provider_approved(revision, &caller, expires),
             },
         );
         // The dismissal event precedes the native commit. Reconcile again only
         // after its receipt has reached the ledger's actual result.
         self.notify_ollama_approval_state();
+    }
+
+    fn remove_api_provider_approved(
+        &self,
+        revision: u64,
+        caller: &Caller,
+        expires: std::time::Instant,
+    ) -> Result<Value, String> {
+        if !matches!(caller, Caller::Http(_)) {
+            return Err("Manage the API connection from Cockpit settings or an authenticated MCP client.".into());
+        }
+        self.remove_chat_completions_settings_before(revision, Some(expires), || {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            self.refresh_credentials(&mut state)?;
+            self.check_admin_approval(&state, Some((caller, expires)))?;
+            Ok(state)
+        }).map(|snapshot| json!(snapshot))
     }
 }

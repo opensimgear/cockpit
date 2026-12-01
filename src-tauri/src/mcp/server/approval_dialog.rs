@@ -96,6 +96,11 @@ pub(super) fn details(
             "Approve replacing an MCP token?", "Replace token", "Keep token", "MCP credential", "Settings revision",
             "This ends access for the current token. Open Settings → AI integration to show the replacement.",
         ),
+        ApprovalAction::Integration(IntegrationAction::ApiProviderRemove) => (
+            "Approve removing the API connection?", "Remove connection", "Keep connection",
+            "API connection", "Saved revision",
+            "Cockpit will remove the saved connection and its protected key. If this provider is active, its current assistant turn stops and the drawer requires setup.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",

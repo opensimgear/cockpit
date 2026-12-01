@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import Icon from '../Icon.svelte';
 
   type ProbeResult = { model: string; streaming: boolean; tools: boolean };
@@ -16,7 +17,10 @@
   let message = $state('');
   let error = $state('');
   let revision = 0;
+  let draftRevision = 0;
+  let settingsReadGeneration = 0;
   let disposed = false;
+  let unlistenSettings: (() => void) | undefined;
 
   const byteLength = (value: string) => new TextEncoder().encode(value).length;
   const endpointError = $derived(validateEndpoint(endpoint));
@@ -52,18 +56,30 @@
     error = '';
   }
 
+  function editedDraft() {
+    draftRevision += 1;
+    edited();
+  }
+
+  function applySettings(snapshot: Snapshot, replaceDraft = false) {
+    if (snapshot.revision < saved.revision) return;
+    saved = snapshot;
+    if (replaceDraft || draftRevision === 0) {
+      endpoint = snapshot.provider?.endpoint ?? 'https://api.openai.com/v1';
+      model = snapshot.provider?.model ?? '';
+    }
+  }
+
   async function loadSettings() {
     loading = true;
+    const generation = ++settingsReadGeneration;
     try {
-      saved = await invoke<Snapshot>('mcp_chat_completions_settings_get', {});
-      if (revision === 0 && saved.provider) {
-        endpoint = saved.provider.endpoint;
-        model = saved.provider.model;
-      }
+      const snapshot = await invoke<Snapshot>('mcp_chat_completions_settings_get', {});
+      if (!disposed && generation === settingsReadGeneration) applySettings(snapshot);
     } catch (cause) {
-      error = safeFailure(cause, '');
+      if (!disposed && generation === settingsReadGeneration) error = safeFailure(cause, '');
     } finally {
-      if (!disposed) loading = false;
+      if (!disposed && generation === settingsReadGeneration) loading = false;
     }
   }
 
@@ -109,20 +125,20 @@
     const key = apiKey;
     if (!native || busy || loading || saved.unavailable || endpointError || modelError || keyError) return;
     const requestRevision = revision;
+    settingsReadGeneration += 1;
     apiKey = '';
     message = '';
     error = '';
     busy = true;
     try {
-      saved = await invoke<Snapshot>('mcp_chat_completions_settings_save', {
+      const snapshot = await invoke<Snapshot>('mcp_chat_completions_settings_save', {
         expectedRevision: saved.revision,
         endpoint: requestedEndpoint,
         model: requestedModel,
         apiKey: key,
       });
       if (disposed || requestRevision !== revision) return;
-      endpoint = saved.provider?.endpoint ?? endpoint;
-      model = saved.provider?.model ?? model;
+      applySettings(snapshot, true);
       message = requestedModel + ' was tested and saved.';
     } catch (cause) {
       if (!disposed && requestRevision === revision) error = safeFailure(cause, key);
@@ -155,16 +171,16 @@
   async function removeProvider() {
     if (!native || busy || loading || (!saved.provider && !saved.unavailable)) return;
     const requestRevision = revision;
+    settingsReadGeneration += 1;
     message = '';
     error = '';
     busy = true;
     try {
-      saved = await invoke<Snapshot>('mcp_chat_completions_settings_remove', {
+      const snapshot = await invoke<Snapshot>('mcp_chat_completions_settings_remove', {
         expectedRevision: saved.revision,
       });
       if (disposed || requestRevision !== revision) return;
-      endpoint = 'https://api.openai.com/v1';
-      model = '';
+      applySettings(snapshot, true);
       message = 'Saved API connection removed.';
     } catch (cause) {
       if (!disposed && requestRevision === revision) error = safeFailure(cause, '');
@@ -174,11 +190,25 @@
     }
   }
 
-  onMount(() => { void loadSettings(); });
+  onMount(() => {
+    let active = true;
+    void listen<number>('assistant-chat-completions-settings-changed', () => {
+      if (!disposed) void loadSettings();
+    }).then(unlisten => {
+      if (!active || disposed) unlisten();
+      else {
+        unlistenSettings = unlisten;
+        void loadSettings();
+      }
+    }).catch(() => { if (!disposed) void loadSettings(); });
+    return () => { active = false; };
+  });
 
   onDestroy(() => {
     disposed = true;
     revision += 1;
+    settingsReadGeneration += 1;
+    unlistenSettings?.();
     apiKey = '';
   });
 </script>
@@ -190,8 +220,8 @@
     {#if loading}<div class="preference-row"><p role="status">Loading saved provider settings…</p></div>{/if}
     {#if saved.provider || saved.unavailable}<div class="preference-row saved-provider" aria-label="Saved API provider"><div>{#if saved.unavailable}<strong>Saved API connection unavailable</strong><p class="field-hint">The protected connection cannot be read. Remove it to configure another provider.</p>{:else}<strong>Saved provider</strong><p>{saved.provider?.model} · {saved.provider?.endpoint}</p><p class="field-hint">API key is protected on this device.</p>{/if}</div><div class="probe-actions">{#if saved.provider}<button id="api-connection-test-saved" class="secondary-button" type="button" disabled={busy || loading} onclick={testSavedProvider}><Icon name="refresh" size={14} />Test</button>{/if}<button id="api-connection-remove" class="secondary-button" type="button" disabled={busy || loading} onclick={removeProvider}><Icon name="trash" size={14} />Remove</button></div></div>{/if}
     <form class="probe-form" aria-busy={busy} onsubmit={event => { event.preventDefault(); void testConnection(); }}>
-      <label for="api-connection-endpoint"><span class="field-label">Endpoint</span><input id="api-connection-endpoint" class="text-input" type="url" maxlength="2048" bind:value={endpoint} oninput={edited} autocomplete="url" spellcheck="false" disabled={busy || loading} aria-describedby={endpointError ? 'api-connection-endpoint-error api-connection-transport-help' : 'api-connection-transport-help'} aria-invalid={!!endpointError} /><span id="api-connection-transport-help" class="field-hint">Use HTTPS, or HTTP on a literal IPv4 or IPv6 loopback address.</span>{#if endpointError}<span class="field-error" id="api-connection-endpoint-error">{endpointError}</span>{/if}</label>
-      <label for="api-connection-model"><span class="field-label">Model</span><input id="api-connection-model" class="text-input" maxlength="128" bind:value={model} oninput={edited} autocomplete="off" spellcheck="false" disabled={busy || loading} aria-invalid={!!modelError} aria-describedby={modelError ? 'api-connection-model-error' : undefined} />{#if modelError}<span class="field-error" id="api-connection-model-error">{modelError}</span>{/if}</label>
+      <label for="api-connection-endpoint"><span class="field-label">Endpoint</span><input id="api-connection-endpoint" class="text-input" type="url" maxlength="2048" bind:value={endpoint} oninput={editedDraft} autocomplete="url" spellcheck="false" disabled={busy || loading} aria-describedby={endpointError ? 'api-connection-endpoint-error api-connection-transport-help' : 'api-connection-transport-help'} aria-invalid={!!endpointError} /><span id="api-connection-transport-help" class="field-hint">Use HTTPS, or HTTP on a literal IPv4 or IPv6 loopback address.</span>{#if endpointError}<span class="field-error" id="api-connection-endpoint-error">{endpointError}</span>{/if}</label>
+      <label for="api-connection-model"><span class="field-label">Model</span><input id="api-connection-model" class="text-input" maxlength="128" bind:value={model} oninput={editedDraft} autocomplete="off" spellcheck="false" disabled={busy || loading} aria-invalid={!!modelError} aria-describedby={modelError ? 'api-connection-model-error' : undefined} />{#if modelError}<span class="field-error" id="api-connection-model-error">{modelError}</span>{/if}</label>
       <label for="api-connection-key"><span class="field-label">API key</span><input id="api-connection-key" class="text-input" type="password" maxlength="4096" bind:value={apiKey} oninput={edited} autocomplete="off" spellcheck="false" disabled={busy} aria-invalid={!busy && !!keyError} aria-describedby={!busy && keyError ? 'api-connection-key-error' : undefined} />{#if !busy && keyError}<span class="field-error" id="api-connection-key-error">{keyError}</span>{/if}</label>
       <div class="probe-actions"><button class="secondary-button" type="submit" disabled={busy || loading || !!endpointError || !!modelError || !!keyError}><Icon name="check" size={14} />{busy ? 'Testing…' : 'Test connection'}</button><button id="api-connection-save" class="secondary-button" type="button" disabled={busy || loading || !!saved.unavailable || !!endpointError || !!modelError || !!keyError} onclick={saveProvider}><Icon name="save" size={14} />Save</button></div>
       {#if message}<p class="diagnostic-message" role="status">{message}</p>{/if}

@@ -6,6 +6,7 @@ pub(crate) enum IntegrationAction {
     Revoke,
     Create,
     Rotate,
+    ApiProviderRemove,
 }
 
 impl IntegrationAction {
@@ -15,6 +16,7 @@ impl IntegrationAction {
             Self::Revoke => "mcp_credential_revoke",
             Self::Create => "mcp_credential_create",
             Self::Rotate => "mcp_credential_rotate",
+            Self::ApiProviderRemove => "assistant_api_connection_remove",
         }
     }
 }
@@ -25,6 +27,7 @@ pub(crate) enum IntegrationChange {
     Revoke,
     Create { name: String, scope: String },
     Rotate,
+    ApiProviderRemove,
 }
 
 impl IntegrationChange {
@@ -34,6 +37,7 @@ impl IntegrationChange {
             Self::Revoke => IntegrationAction::Revoke,
             Self::Create { .. } => IntegrationAction::Create,
             Self::Rotate => IntegrationAction::Rotate,
+            Self::ApiProviderRemove => IntegrationAction::ApiProviderRemove,
         }
     }
 }
@@ -50,13 +54,32 @@ impl Tools {
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok((reply, None));
         }
-        let revision = args["expectedSettingsRevision"].as_u64()
-            .ok_or_else(|| failure("invalid_arguments", "Provide the exact MCP settings revision.", false))?;
-        let status = self.integration_status()?;
-        if status["settingsRevision"] != revision {
-            return Err(failure("revision_conflict", "The MCP settings changed. Read the current revision.", false));
-        }
+        let (revision, status) = if matches!(action, IntegrationAction::ApiProviderRemove) {
+            let revision = args["expectedRevision"].as_u64().filter(|revision| *revision > 0)
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact saved API connection revision.", false))?;
+            let status = self.api_connection("assistant_api_connection_get", &json!({}), || Ok(()))?;
+            if status["revision"] != revision {
+                return Err(failure("revision_conflict", "The API connection changed. Read the current revision.", false));
+            }
+            if status["provider"].is_null() && status["unavailable"] != true {
+                return Err(failure("not_found", "There is no saved API connection to remove.", false));
+            }
+            (revision, status)
+        } else {
+            let revision = args["expectedSettingsRevision"].as_u64()
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact MCP settings revision.", false))?;
+            let status = self.integration_status()?;
+            if status["settingsRevision"] != revision {
+                return Err(failure("revision_conflict", "The MCP settings changed. Read the current revision.", false));
+            }
+            (revision, status)
+        };
         let (target, name, change) = match action {
+            IntegrationAction::ApiProviderRemove => {
+                let name = status["provider"]["model"].as_str()
+                    .unwrap_or("Unreadable saved API connection").to_owned();
+                ("assistant-api-provider".into(), name, IntegrationChange::ApiProviderRemove)
+            }
             IntegrationAction::Listener => {
                 let enabled = args["enabled"] == true;
                 let port = args["port"].as_u64().and_then(|number| u16::try_from(number).ok())

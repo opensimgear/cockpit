@@ -327,22 +327,23 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if connection?.ready && connection.provider !== 'off'}
+{#if connection && connection.provider !== 'off'}
   <div class="assistant-dock">
     <button id="assistant-drawer-toggle" class="dock-toggle" bind:this={toggleButton} type="button" aria-expanded={open} aria-controls="assistant-drawer" onclick={() => { void setOpen(!open); }}>
-      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{requestId ? 'Working…' : connection.model}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
+      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{connection.ready ? (requestId ? 'Working…' : connection.model) : 'Setup required'}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
     </button>
   </div>
   <section id="assistant-drawer" bind:this={drawer} class:open class="assistant-drawer" aria-label="Local assistant" inert={!open} aria-hidden={!open}>
     <header>
-      <div class="heading"><h2>Assistant</h2><p>{connection.provider === 'ollama' ? 'Ollama' : 'API'} · {connection.model}</p></div>
+      <div class="heading"><h2>Assistant</h2><p>{connection.provider === 'ollama' ? 'Ollama' : 'API'} · {connection.ready ? connection.model : 'Setup required'}</p></div>
       <div class="header-actions">
-        <button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>
+        {#if connection.ready}<button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>{/if}
         <button class="close-button" type="button" aria-label="Close assistant" onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
       </div>
     </header>
     <div class="conversation" bind:this={transcript} aria-label="Conversation">
-      {#if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
+      {#if !connection.ready}<p class="empty">Configure the selected provider in Settings → AI integration.</p>
+      {:else if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
       {#each turns as turn}
         <article class="turn">
           <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
@@ -369,7 +370,7 @@
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
-    <form onsubmit={event => { event.preventDefault(); void ask(); }}>
+    {#if connection.ready}<form onsubmit={event => { event.preventDefault(); void ask(); }}>
       <label for="assistant-draft">Message</label>
       <textarea id="assistant-draft" class="text-input" bind:this={composer} bind:value={draft} rows="3" placeholder="How can I help?" aria-invalid={!!promptError} aria-describedby={promptError ? 'assistant-prompt-error' : undefined}></textarea>
       {#if promptError}<p id="assistant-prompt-error" class="error">{promptError}</p>{/if}
@@ -378,7 +379,7 @@
         <button id="local-assistant-stop" class="secondary-button" type="button" disabled={!requestId || stopping || stopped} onclick={() => { void stop(); }}><Icon name="stop" size={14} />Stop</button>
         <span class="request-status" role="status">{native ? status : 'Open the Cockpit desktop app to ask.'}</span>
       </div>
-    </form>
+    </form>{/if}
   </section>
 {/if}
 

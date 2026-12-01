@@ -194,6 +194,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_usb_flash"
         | "companion_usb_forget"
         | "controller_hid_record_discard" => Destructive,
+        "assistant_api_connection_remove" => Destructive,
 
         "mcp_settings_update"
         | "mcp_credential_create"

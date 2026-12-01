@@ -131,6 +131,7 @@
     ],
     "actions": [
       {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={edited}"},
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={editedDraft}"},
       {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void testConnection(); }}"},
       {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={testSavedProvider}"},
       {"path":"src-tauri/src/mcp/server/chat_completions/mod.rs","kind":"native","anchor":"mcp_chat_completions_probe"},
@@ -139,7 +140,7 @@
   },
   {
     "workflow": "Manage the saved API-key provider",
-    "tools": ["assistant_api_connection_get"],
+    "tools": ["assistant_api_connection_get", "assistant_api_connection_remove"],
     "proposedTools": [
       {
         "name": "assistant_api_connection_enroll",
@@ -148,18 +149,12 @@
         "effect": "Open a trusted desktop prompt for a fresh key, test the exact binding, and seal the provider.",
         "guard": "Require write scope, a trusted local key entry, and the same expected revision at commit.",
         "lifecycle": "A denied, expired, failed, or stale enrollment preserves the previous binding."
-      },
-      {
-        "name": "assistant_api_connection_remove",
-        "input": "Expected provider revision and operation identity.",
-        "output": "Native removal review status and safe settings revision after commit.",
-        "effect": "Remove the exact saved key and its associated provider settings.",
-        "guard": "Require write scope and a trusted desktop decision bound to the exact provider revision.",
-        "lifecycle": "A removed key cannot be reused by an old probe or restored from an exported backup."
       }
     ],
     "tests": [
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Removed credentials must not reach the provider."},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying approved removal must preserve a replacement provider."},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"approved_removal_cannot_delete_a_replacement_or_pass_its_deadline"},
       {"path":"src-tauri/src/persistence/backup/tests.rs","anchor":"backup_omits_assistant_provider_keys_and_erases_their_payload_bytes"}
     ],
     "actions": [

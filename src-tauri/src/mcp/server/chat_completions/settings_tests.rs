@@ -1,6 +1,9 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[path = "settings_removal_tests.rs"]
+mod removal;
+
 const FIXTURE_KEY: &str = "fixture-provider-key-never-plaintext-in-sqlite";
 static TEST_CONTROL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

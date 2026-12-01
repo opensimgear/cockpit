@@ -310,8 +310,35 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal(chatRequests, 9);
     await click('#assistant-drawer-toggle');
 
-    await click('#api-connection-remove');
+    const remove = (client, args) => client.callTool({ name: 'assistant_api_connection_remove', arguments: args });
+    const removeArgs = { expectedRevision: saved.revision, operationId: randomUUID() };
+    const operationState = operationId => writer.callTool({ name: 'operation_status', arguments: { operationId } });
+    await assert.rejects(() => remove(reader, removeArgs), /does not permit changes/i);
+    const staleRemoval = await remove(writer, { expectedRevision: saved.revision + 1, operationId: randomUUID() });
+    assert.equal(staleRemoval.structuredContent.ok, false);
+    assert.deepEqual(await settings(), saved);
+    const declined = await remove(writer, removeArgs);
+    assert.equal(declined.structuredContent.data.state, 'awaiting-approval');
+    const removalSummary = await until(() => page.evaluate("document.querySelector('dialog.approval-review[open]')?.textContent"));
+    assert.ok(removalSummary.includes(model), 'Provider removal must describe the saved model.');
+    assert.ok(!removalSummary.includes(fixtureKey));
+    assert.ok(!removalSummary.includes(endpoint));
+    assert.deepEqual(await settings(), saved, 'A pending removal must preserve the saved API connection.');
+    await click('dialog.approval-review button[value="decline"]');
+    await until(() => operationState(removeArgs.operationId), result => result.structuredContent.data.state === 'rejected');
+    assert.deepEqual(await settings(), saved, 'Declining provider removal must preserve its key and revision.');
+
+    const approvedRemovalArgs = { ...removeArgs, operationId: randomUUID() };
+    const approvedRemoval = await remove(writer, approvedRemovalArgs);
+    assert.equal(approvedRemoval.structuredContent.data.state, 'awaiting-approval');
+    await until(() => page.evaluate("Boolean(document.querySelector('dialog.approval-review[open]'))"));
+    await click('dialog.approval-review button[value="approve"]');
+    await until(() => operationState(approvedRemovalArgs.operationId), result => result.structuredContent.data.state === 'completed');
     assert.deepEqual(await until(settings, value => value.revision === 2), { revision: 2, provider: null });
+    await until(() => page.evaluate("!document.querySelector('[aria-label=\"Saved API provider\"]') && document.querySelector('#assistant-drawer-toggle')?.textContent.includes('Setup required')"));
+    await click('#assistant-drawer-toggle');
+    assert.ok(await page.evaluate("document.querySelector('#assistant-drawer')?.textContent.includes('Configure the selected provider') && !document.querySelector('#local-assistant-ask')"));
+    await click('#assistant-drawer-toggle');
     const stale = await probe(writer, { ...probeArgs, operationId: randomUUID() });
     assert.equal(stale.structuredContent.ok, false);
     assert.equal(attempts, 5, 'Removed credentials must not reach the provider.');
@@ -320,7 +347,12 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await fill('#api-connection-model', model);
     await fill('#api-connection-key', fixtureKey);
     await click('#api-connection-save');
-    await until(settings, value => value.revision === 3);
+    const replacement = await until(settings, value => value.revision === 3);
+    const replayedRemoval = await remove(writer, approvedRemovalArgs);
+    assert.equal(replayedRemoval.structuredContent.ok, true);
+    assert.equal((await operationState(approvedRemovalArgs.operationId)).structuredContent.data.state, 'completed');
+    assert.deepEqual(await settings(), replacement, 'Replaying approved removal must preserve a replacement provider.');
+    assert.equal(await page.evaluate("Boolean(document.querySelector('dialog.approval-review[open]'))"), false);
     const { DatabaseSync } = await import('node:sqlite');
     const database = new DatabaseSync(databasePath, { timeout: 5000 });
     try {
