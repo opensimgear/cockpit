@@ -142,6 +142,7 @@
   "profile_read_model_page",
   "profile_recover",
   "profile_rename",
+  "profile_select",
   "profile_retired_recovery_acknowledge",
   "profile_retired_recovery_provision_cancel",
   "profile_retired_recovery_provision_recover",

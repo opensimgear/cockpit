@@ -121,6 +121,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_create"
         | "profile_duplicate"
         | "profile_rename"
+        | "profile_select"
         | "profile_import"
         | "profile_save_prepared"
         | "profile_virtual_slot_set"

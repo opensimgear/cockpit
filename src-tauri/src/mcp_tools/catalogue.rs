@@ -164,6 +164,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("profile_virtual_slot_set","Pin or unpin one logical virtual controller to a vJoy slot in this computer's local profile settings. Requires the exact saved profile revision; this does not activate or acquire the slot.",vec![("id",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("expectedRevision",revision()),("nodeId",json!({"type":"string","minLength":1,"maxLength":80,"pattern":"^[A-Za-z][A-Za-z0-9._-]{0,79}$"})),("slot",json!({"type":["integer","null"],"minimum":1,"maximum":16}))],&["id","expectedRevision","nodeId","slot"]),
         tool("profile_export","Export one portable JSON profile. Machine-local assignments are deliberately separate.",vec![("id",string(36))],&["id"]),
         tool("profile_status","Inspect selected, saved and applied snapshots, exact native owner, recovery and automatic policy. This never starts outputs.",vec![],&[]),
+        tool("profile_select","Manually select a saved profile at its exact revision. Supply the active owner observed in profile_status or explicit null. Selection pins Manual mode and leaves the applied profile and outputs unchanged.",vec![("id",uuid()),("expectedRevision",revision()),("expectedActiveOwner",owner())],&["id","expectedRevision","expectedActiveOwner"]),
         tool("profile_read_model_page","Read one immutable UTF-8 chunk of automatic rules by a digest issued in profiles.runtime. Concatenate chunks, verify SHA-256 and parse the exact rules array. Expired identities require a fresh observation baseline. This reads only the process-local cache.",vec![("id",json!({"type":"string","pattern":"^sha256:[0-9a-f]{64}$","minLength":71,"maxLength":71})),("offset",integer(0,3*1024*1024))],&["id","offset"]),
         tool("game_read_model_page","Read an issued immutable UTF-8 game projection or artwork chunk. Verify the digest and byte count before using its paged JSON tree or image. Expired identities require a new observation baseline. This reads only process-local prepared memory.",vec![("id",json!({"type":"string","pattern":"^sha256:[0-9a-f]{64}$","minLength":71,"maxLength":71})),("offset",integer(0,16*1024*1024))],&["id","offset"]),
         tool("can_input_inspect","Read the fresh passive CAN input preview for one observed gateway and module. Use can.inputs.<gateway serial>.<module identity>. This sends no device command.",vec![("topic",string(68))],&["topic"]),
@@ -357,6 +358,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_workspace_abort"
                 | "profile_duplicate"
                 | "profile_rename"
+                | "profile_select"
                 | "profile_delete"
                 | "profile_import"
                 | "profile_virtual_slot_set"

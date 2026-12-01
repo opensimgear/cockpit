@@ -60,14 +60,14 @@
     "scenario": "Search exact resource ports and processing schema, then compile a matching and mismatching route."
   },
   {
-    "workflow": "Select a saved profile without applying it", "status": "missing",
-    "ui": "src/lib/profiles.ts ProfilesClient.select exists; no visible UI invocation found by committed-HEAD search",
+    "workflow": "Select a saved profile without applying it", "status": "supported",
+    "ui": "src/lib/profiles.ts ProfilesClient.select exposes the native operation to desktop callers",
     "native": "profile_select with id and selectionSource",
-    "mcp": "No profile_select tool in src-tauri/src/mcp_tools/catalogue.rs",
-    "input": "Saved profile id and selectionSource", "output": "Selected profile/session state",
-    "effect": "Native/UI changes selection without applying outputs", "guard": "Native selection and ownership admission",
+    "mcp": "profile_select performs manual selection through native profile admission",
+    "input": "Saved profile ID, expected revision, exact active owner or null, and operation ID", "output": "Selected revision and current profile session",
+    "effect": "Pins manual selection and preserves applied outputs", "guard": "Exact saved revision and owner checked before selection changes",
     "lifecycle": "Selection is distinct from saved and applied snapshots",
-    "scenario": "Native-only selection coverage: verify caller/UI exposure before treating absent MCP selection as manual portal parity gap."
+    "scenario": "Reject a stale revision and owner, select a second profile while the first is running, and verify exact replay preserves the applied owner."
   },
   {
     "workflow": "Activate saved profile and inspect/cancel activation", "status": "supported",

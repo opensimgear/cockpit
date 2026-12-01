@@ -32,6 +32,7 @@ mod gateway_history;
 mod device_cleanup_preview;
 pub(crate) use device_cleanup_preview::strip_gateway_cleanup_proof;
 mod device_cleanup_execution;
+mod profile_selection;
 pub(crate) use device_cleanup_execution::CleanupExecution;
 #[cfg(test)]
 mod device_cleanup_execution_tests;
@@ -1419,6 +1420,11 @@ impl GatewayManager {
         {
             return self.error("Cockpit is stopped for restore.", None);
         }
+        let reviewed_profile_selection =
+            command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if reviewed_profile_selection && expected_owner.is_none() {
+            return self.error("Provide the exact observed active profile owner or null.", None);
+        }
         if command == "profile_game_launch"
             && (passive_profile_reads || native_authorization.is_some())
             && !native_authorization.as_ref().is_some_and(|authorization| authorization.approved_game_launch)
@@ -1776,7 +1782,7 @@ impl GatewayManager {
         let staging = editor_save || panel_save || matches!(request["command"].as_str(), Some("profile_apply" | "profile_game_launch"));
         let learning_start=request["command"]=="profile_input_learn_start";
         let learning_passive=matches!(request["command"].as_str(),Some("profile_input_learn_status"|"profile_input_learn_cancel"));
-        let interrupt=save_running || learning_interrupt(&request);
+        let interrupt=save_running || (!reviewed_profile_selection && learning_interrupt(&request));
         let tracked_activation=command=="profile_apply"&&request.get("activationId").is_some();
         let cleanup = matches!(command, "profile_stop" | "profile_recover");
         let (_policy, _pending, arrival_epoch, cleanup) = {
@@ -1851,6 +1857,9 @@ impl GatewayManager {
         }
         if let Some(expected) = expected_owner.as_ref() {
             if let Err(error) = self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).check_expected_owner(expected) {
+                if reviewed_profile_selection {
+                    return self.error("The active profile owner does not match the reviewed owner. Refresh profile_status.", None);
+                }
                 return self.error(&error, None);
             }
         }
@@ -2085,6 +2094,12 @@ impl GatewayManager {
         }
         if profile_request {
             request.as_object_mut().unwrap().remove("clientId");
+            if command == "profile_select" && (passive_profile_reads || native_authorization.is_some()) {
+                return match self.select_reviewed_profile(&request, native_authorization) {
+                    Ok(profiles) => json!({"ok":true,"state":{"profiles":profiles}}),
+                    Err(error) => self.error(&error, None),
+                };
+            }
             if matches!(command.as_str(), "profile_local_settings_get" | "profile_local_settings_save") {
                 return match self.local_settings_request(&request) {
                     Ok(settings) => json!({"ok":true,"state":{"localSettings":settings}}),

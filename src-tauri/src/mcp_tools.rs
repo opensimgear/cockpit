@@ -511,6 +511,9 @@ impl Tools {
             }
             "profile_export" => forward("profile_export", &["id"], Some("profiles")),
             "profile_status" => forward("profile_status", &[], Some("profiles")),
+            "profile_select" => self.guarded("profile_select",
+                json!({"id":args["id"],"expectedRevision":args["expectedRevision"],"selectionSource":"manual"}),
+                client, &args["expectedActiveOwner"], Some("profiles")),
             "profile_read_model_page" => forward("profile_read_model_page", &["id", "offset"], Some("profileReadModelPage")),
             "game_read_model_page" => forward("game_read_model_page", &["id", "offset"], Some("gameReadModelPage")),
             "can_input_inspect" => forward("can_input_inspect", &["topic"], Some("canInput")),

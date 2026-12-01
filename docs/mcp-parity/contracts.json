@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Select a saved profile without applying it",
+    "tools": ["profile_select"],
+    "tests": [
+      {
+        "path": "src-tauri/src/gateways/profile_selection.rs",
+        "anchor": "mcp_profile_selection_fences_revision_and_owner_without_changing_the_applied_run"
+      },
+      {
+        "path": "tests/ui/mcp-profile-select-native.mjs",
+        "anchor": "running Cockpit selects an exact saved profile without changing the applied owner"
+      }
+    ]
+  },
+  {
     "workflow": "Discover and invoke standalone module actions",
     "tools": ["device_actions_list", "device_actions_state", "device_action_invoke"],
     "tests": [
