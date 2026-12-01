@@ -222,7 +222,7 @@ export class ProfileEditorStore {
     subscribe(listener: (state: DeepReadonly<ProfileWorkspaceState>) => void): () => void { this.listeners.add(listener); listener(this.state); return () => { this.listeners.delete(listener); }; }
     /** Save completions are events: inventory polling and remounting must never replay one. */
     subscribeSaveNotifications(listener: (notification: ProfileSaveNotification) => void): () => void { this.saveListeners.add(listener); return () => { this.saveListeners.delete(listener); }; }
-    private set(patch: Partial<ProfileWorkspaceState>) { if (patch.view === 'editor' && patch.editor) this.mount++; this.value = { ...this.value, ...patch }; for (const listener of this.listeners)
+    private set(patch: Partial<ProfileWorkspaceState>) { if (patch.view === 'editor' && patch.editor && patch.editor !== this.value.editor) this.mount++; this.value = { ...this.value, ...patch }; for (const listener of this.listeners)
         listener(this.state); if (!this.value.busy) void this.refreshObserved(); }
     private session(result: ProfileResult) { return result.session ? captureProfileSession(result.session) : this.value.session; }
     async refresh(): Promise<void> { const epoch = ++this.epoch; this.set({ busy: true, error: '' }); try {
@@ -382,12 +382,12 @@ export class ProfileEditorStore {
         throw new Error('Open a profile first.'); const next = addProfileResources(editor.document, editor.assignments, resources); this.update(next.document, next.assignments); }
     back(discard = false): boolean { if (this.value.editor && profileEditorDirty(this.value.editor) && !discard)
         return false; this.epoch++; this.set({ view: 'list', editor: null, busy: false, error: '' }); return true; }
-    async save(): Promise<void> { this.authoringAllowed(); const editor = this.value.editor; if (!editor || this.value.busy)
+    async save(persist: ProfileEditorApi['editorSave'] = this.api.editorSave.bind(this.api)): Promise<void> { this.authoringAllowed(); const editor = this.value.editor; if (!editor || this.value.busy)
         return; const epoch = this.epoch; const submitted = clone(editor); this.set({ busy: true, error: '' }); try {
         const error = profileDocumentError(submitted.document) || profileAssignmentsError(submitted.assignments) || profileBrokenResourceError(submitted.document,submitted.assignments,this.value.inventory,this.value.inventoryLoaded);
         if (error)
             throw new Error(error);
-        const result = await this.api.editorSave(submitted.document, submitted.baseRevision, submitted.assignments);
+        const result = await persist(submitted.document, submitted.baseRevision, submitted.assignments);
         if (!result.document || !result.assignments || result.document.id !== submitted.document.id)
             throw new Error('Save did not return this profile and its local assignments.');
         const summaries = result.profiles?.filter(row => row.id === result.document.id) ?? [];

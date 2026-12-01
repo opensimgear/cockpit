@@ -55,4 +55,8 @@ Profiles Duplicate button and starts with empty local assignments. The existing
 
 `tests/ui/mcp-mounted-profile-open.mjs` checks blank and copied identities,
 saved base revisions, editor ownership and an unchanged library in the live
-Cockpit. Mounted discard and Save remain separate operations.
+Cockpit. `profile_editor_save` takes the mounted session and editor IDs, the
+exact editor and saved base revisions, and the observed active owner. The
+caller chooses `save-only` or `replace-own-active`. The latter follows desktop
+Save when the profile owns the active run. The same mounted editor adopts the
+committed base, and the receipt reports persistence and application separately.

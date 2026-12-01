@@ -37,7 +37,7 @@
   import { gameCatalogue as registeredGames, isGameId, gameHasIntegration, type Game, type GameId } from './games';
   import { observeGamesState, observeGameDetails, type GameModelState, type GamesSummaryState } from './game-read-models/shared';
   let { editorStore: suppliedStore, resourceClient: suppliedResources, runtimeClient: suppliedRuntime, libraryClient:suppliedLibrary, companionClient:suppliedCompanion, openGameSettings, active=true, onNavigate }: { editorStore?: ProfileEditorStore; resourceClient?: ProfileInventoryClient; runtimeClient?: ProfileRuntimeClient;libraryClient?:ProfileLibraryClient;companionClient?:Pick<ProfileCompanionAuthoringClient,'catalogue'|'inspect'>; openGameSettings?: (gameId: GameId, returnState?: unknown) => void; active?:boolean; onNavigate?: (profileId:string|null)=>void } = $props();
-  type ProfileEditorMutation={editorId:string;expectedEditorRevision:number;action:{kind:'replace';document:ProfileDocument;assignments:ProfileLocalAssignment[]}|{kind:'undo'}|{kind:'redo'}};
+  type ProfileEditorMutation={editorId:string;expectedEditorRevision:number;action:{kind:'replace';document:ProfileDocument;assignments:ProfileLocalAssignment[]}|{kind:'undo'|'redo'|'save'}};
   const supplied = untrack(() => suppliedStore);
   const resources = untrack(() => suppliedResources) ?? new ProfileInventoryClient(async request => { const result=(await gatewayRequest(request)).profileResources;if(!result)throw new Error('Resource inventory is unavailable. Reconnect the native service.');return result; });
   const profiles = new ProfilesClient(async request => { const result=(await gatewayRequest(request)).profiles;if(!result)throw new Error('Profiles are unavailable. Reconnect the native service.');return result; });
@@ -145,7 +145,14 @@
           if(!action.document||action.document.id!==current.editor.document.id||action.document.revision!==current.editor.document.revision||!Array.isArray(action.assignments))throw new Error('The replacement draft does not match the mounted profile.');
           report(()=>history.edit(action.document,action.assignments,'Edit profile graph'));
         }else if(action.kind==='undo'||action.kind==='redo'){
-          report(()=>{if(!history.step(action.kind))throw new Error(`Profile history has no available ${action.kind} step.`);});
+          const step=action.kind;
+          report(()=>{if(!history.step(step))throw new Error(`Profile history has no available ${step} step.`);});
+        }else if(action.kind==='save'){
+          if(!snapshot.dirty||snapshot.conflict)throw new Error('Save requires a changed Profiles draft without a saved revision conflict.');
+          notice='';
+          await store.save((document,revision,assignments)=>profiles.editorSave(document,revision,assignments,
+            ()=>invoke('profile_editor_commit_save',{requestId})));
+          if(store.state.error)throw new Error(store.state.error);
         }else throw new Error('The profile mutation action is invalid.');
         if(notice)throw new Error(notice);
         const updated=snapshotFor(store.state,claimed.editorId,false);

@@ -169,6 +169,7 @@ impl EditorBridge {
                 | "profile_editor_change"
                 | "profile_editor_history"
                 | "profile_editor_begin"
+                | "profile_mounted_save"
         )
     }
 

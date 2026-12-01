@@ -35,7 +35,7 @@ fn nullable_revision() -> Value {
 fn revision() -> Value {
     integer(1, osg_profiles::MAX_REVISION)
 }
-fn owner() -> Value {
+pub(super) fn owner() -> Value {
     json!({"type":["object","null"],"description":"Exact profileSession.owner from profile_status, or explicit null when stopped. Never invent a native owner.","additionalProperties":false,"properties":{"session":string(36),"generation":revision(),"profileId":string(36),"profileRevision":revision(),"gameId":{"type":["string","null"]}},"required":["session","generation","profileId","profileRevision","gameId"]})
 }
 fn scope() -> Value {
@@ -398,6 +398,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_editor_release"
                 | "profile_editor_change"
                 | "profile_editor_history"
+                | "profile_editor_save"
                 | "profile_apply"
                 | "game_launch"
                 | "activation_cancel"

@@ -90,6 +90,8 @@ const BACKGROUND_OVERRIDES: &[Override] = &[Override {
     equals: Argument::Null(()),
     effect: Effect::Destructive,
 }];
+const PROFILE_EDITOR_SAVE_OVERRIDES: &[Override] =
+    &[text(&["apply"], "save-only", Effect::Configuration)];
 
 /// Match only after the typed catalogue has resolved the tool name. A new
 /// write needs an explicit classification before dispatch can admit it.
@@ -175,6 +177,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         "optional_driver_utility_open"
         // Panel Save can update live companion assignments and an active profile.
         | "designer_editor_save"
+        | "profile_editor_save"
         | "profile_apply"
         | "activation_cancel"
         | "profile_stop"
@@ -263,6 +266,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         "gateway_controller_change" => CONTROLLER_LIFECYCLE_OVERRIDES,
         "local_settings_save" => LOCAL_SETTINGS_OVERRIDES,
         "companion_publish_commit" => PUBLICATION_OVERRIDES,
+        "profile_editor_save" => PROFILE_EDITOR_SAVE_OVERRIDES,
         "game_background_save" => BACKGROUND_OVERRIDES,
         _ => &[],
     };

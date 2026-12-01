@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-editor-commit-save"
+description = "Enables the profile_editor_commit_save command without any pre-configured scope."
+commands.allow = ["profile_editor_commit_save"]
+
+[[permission]]
+identifier = "deny-profile-editor-commit-save"
+description = "Denies the profile_editor_commit_save command without any pre-configured scope."
+commands.deny = ["profile_editor_commit_save"]

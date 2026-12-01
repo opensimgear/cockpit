@@ -36,5 +36,11 @@ pub(super) fn catalogue() -> Vec<Value> {
         tool("profile_editor_history", "Undo or redo one step in the exact attached Profiles editor revision through its own history. Unavailable steps are rejected. This does not save or activate the profile.",
             vec![("sessionId",uuid()),("expectedEditorRevision",revision()),("action",json!({"enum":["undo","redo"]}))],
             &["sessionId","expectedEditorRevision","action"]),
+        tool("profile_editor_save", "Save the exact attached Profiles working copy and its local assignments. Use save-only to persist without applying, or replace-own-active to also attempt replacement of this profile's exact observed active run. Check both effects and saveApplication.",
+            vec![("sessionId",uuid()),("editorId",uuid()),("expectedEditorRevision",revision()),
+                ("expectedSavedRevision",json!({"type":["integer","null"],"minimum":1,"maximum":osg_profiles::MAX_REVISION})),
+                ("expectedActiveOwner",super::definitions::owner()),
+                ("apply",json!({"enum":["save-only","replace-own-active"]}))],
+            &["sessionId","editorId","expectedEditorRevision","expectedSavedRevision","expectedActiveOwner","apply"]),
     ]
 }

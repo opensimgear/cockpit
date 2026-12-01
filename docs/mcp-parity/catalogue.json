@@ -163,6 +163,7 @@
   "profile_editor_history",
   "profile_editor_read",
   "profile_editor_release",
+  "profile_editor_save",
   "profile_editor_status",
   "profile_export",
   "profile_get",

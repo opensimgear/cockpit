@@ -8,6 +8,7 @@ async function closeNew(page) {
 }
 
 export async function verifyFirstProfileOpen({page, writer, call}) {
+  await until(() => page.evaluate(`!!document.querySelector('nav[aria-label="Main navigation"] button[title="Profiles"]')`));
   assert.equal(await page.evaluate(`!!document.querySelector('section.profiles-workspace')`), false);
   const opened = await call(writer, 'profile_editor_begin', {
     operationId:randomUUID(), binding:'visible-editor', source:{kind:'blank',name:'First mounted draft'}, expectedEditor:null,

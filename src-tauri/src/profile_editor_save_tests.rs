@@ -445,11 +445,19 @@ fn editor_save_updates_only_its_active_profile_and_keeps_manual_selection() {
     let document = request(&manager, "profile_get", None, json!({"id":id}))["state"]["profiles"]
         ["document"]
         .clone();
+    let stale = request(
+        &manager,
+        "profile_editor_save",
+        None,
+        json!({"document":document,"expectedRevision":1,"assignments":[],"expectedActiveOwner":null}),
+    );
+    assert_eq!(stale["ok"], false, "{stale}");
+    assert!(stale["error"].as_str().unwrap().contains("active profile changed"), "{stale}");
     let saved = request(
         &manager,
         "profile_editor_save",
         None,
-        json!({"document":document,"expectedRevision":1,"assignments":[]}),
+        json!({"document":document,"expectedRevision":1,"assignments":[],"expectedActiveOwner":original}),
     );
     assert_eq!(saved["ok"], true, "{saved}");
     let profiles = &saved["state"]["profiles"];

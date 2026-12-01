@@ -82,7 +82,12 @@ impl GatewayManager {
         &self,
         request: &Value,
         arrival: Option<u64>,
+        authorization: Option<&McpAuthorization>,
     ) -> Result<Value, String> {
+        let expected_owner = request.get("expectedActiveOwner")
+            .map(|value| serde_json::from_value::<Option<RunOwner>>(value.clone()))
+            .transpose()
+            .map_err(|_| "Provide the exact observed active owner or null.")?;
         // A shared guard keeps the target inactive through persistence while
         // admitting debug input for the current run. Recheck an active target
         // after switching to the exclusive guard used for replacement.
@@ -95,7 +100,15 @@ impl GatewayManager {
             } else {
                 (Some(admission), None, None)
             };
-            let normalized = self.normalize_editor_panels(request)?;
+            self.check_mcp_authorization(authorization)?;
+            if let Some(expected) = &expected_owner {
+                self.profile_session.lock().unwrap_or_else(PoisonError::into_inner)
+                    .check_expected_owner(expected)?;
+            }
+            let mut normalized = self.normalize_editor_panels(request)?;
+            if expected_owner.is_some() {
+                normalized.as_object_mut().unwrap().remove("expectedActiveOwner");
+            }
             let request = &normalized;
             self.validate_profile_save_request(request)?;
             let mut profiles = self.profiles.lock().unwrap_or_else(PoisonError::into_inner);
@@ -131,7 +144,7 @@ impl GatewayManager {
                             "The saved profile is missing its active candidate.".to_owned()
                         })
                     })
-                    .and_then(|candidate| self.apply_saved_editor(candidate, &owner, arrival));
+                    .and_then(|candidate| self.apply_saved_editor(candidate, &owner, arrival, authorization));
                 match result {
                     Ok(()) => json!({"state":"applied","error":null}),
                     Err(error) => {
@@ -150,6 +163,7 @@ impl GatewayManager {
         mut candidate: Candidate,
         previous: &RunOwner,
         arrival: Option<u64>,
+        authorization: Option<&McpAuthorization>,
     ) -> Result<(), String> {
         let epoch = arrival
             .filter(|epoch| *epoch == self.profile_admission_epoch.load(Ordering::Acquire))
@@ -190,6 +204,7 @@ impl GatewayManager {
                 .game_admission
                 .read()
                 .unwrap_or_else(PoisonError::into_inner);
+            self.check_mcp_authorization(authorization)?;
             if self.closed.load(Ordering::Acquire)
                 || self.profile_admission_epoch.load(Ordering::Acquire) != epoch
             {

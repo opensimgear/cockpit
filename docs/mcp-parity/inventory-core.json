@@ -16,7 +16,7 @@
     "mcp": "profile_create; profile_rename; profile_duplicate; profile_editor_begin opens blank, copied and saved drafts in the mounted editor",
     "input": "name; existing id and expectedRevision for MCP rename/duplicate; operationId", "output": "Saved profile identity and revision",
     "effect": "Persist library change without applying outputs", "guard": "Configure access; native profile limits, name validation and revision admission",
-    "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. Mounted discard and Save still have separate contract work.",
+    "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. profile_editor_save persists the mounted draft. Desktop-approved mounted discard remains open.",
     "scenario": "tests/ui/mcp-mounted-profile-open.mjs verifies blank, saved and copied drafts against the live Profiles editor, including exact saved revision, fresh copy identity, caller ownership and unchanged library."
   },
   {
@@ -43,10 +43,10 @@
     "workflow": "Author profile resources, routes, processing and vehicle tabs", "status": "partial",
     "ui": "src/lib/ProfileCanvas.svelte; src/lib/ProfileRoutingEditor.svelte; src/lib/ProfileProcessingEditor.svelte; src/lib/ProfileDesktopEditor.svelte; src/lib/ProfileVirtualEditor.svelte; src/lib/ProfileSignalLanes.svelte; src/lib/profile-inspector/ControlConnectionBadge.svelte; src/lib/ProfileVehicleConflicts.svelte",
     "native": "profile_compile; profile_editor_save/profile_draft_save",
-    "mcp": "profile_prepare_changes; compilation_inspect; profile_save_prepared. The mounted editor supports profile_editor_status/attach/read/release for inspection, profile_editor_change for typed edits and profile_editor_history for undo and redo.",
+    "mcp": "profile_prepare_changes; compilation_inspect; profile_save_prepared. The mounted editor supports profile_editor_status/attach/read/release for inspection, profile_editor_change for typed edits, profile_editor_history for undo and redo, and profile_editor_save for durable Save.",
     "input": "Full typed ProfileDocument or bounded typed edits; expectedRevision; separate local assignments. replace_desktop_outputs configures repeat delay/interval; upsert_processing_node configures tap edge/repeat frequency; replace_virtual_outputs configures label/required/counts/axis range/fallback/removal. remove_processing_node plus replacement bindings represents transform deletion. profile_get reads saved route endpoints for inspection.", "output": "draftId, deterministic diff, validation, compiler report; saved revision after commit",
-    "effect": "MCP preparation is ephemeral and prepared save persists only. UI editor Save can replace its own active run after committing. Preserve the separate persistence and application outcomes.", "guard": "src-tauri/src/mcp_tools/authoring.rs prepare/save_prepared; strict types, native compiler, client-owned draft and optimistic revision",
-    "lifecycle": "Prepared drafts expire after 30 minutes or restart. A mounted attachment expires after two minutes idle or on revocation or reload. Mounted changes use the editor's undo history. Discard and save-with-application require the remaining editor-session contract in core-contracts.md.",
+    "effect": "MCP preparation is ephemeral and prepared save persists only. Mounted Save offers persistence alone or the UI's replacement of its own active run after committing. It reports persistence and application independently.", "guard": "Prepared save uses strict types, native compiler, client-owned draft and optimistic revision. Mounted Save pins the editor, saved base, and native active owner.",
+    "lifecycle": "Prepared drafts expire after 30 minutes or restart. A mounted attachment expires after two minutes idle or on revocation or reload. Mounted changes use the editor's undo history. Desktop-approved mounted discard remains open.",
     "scenario": "Compare prep/save-only with editor Save on its active profile. Verify saved and applied revisions independently, including persistence success followed by failed application. Presentation-only tooltip hover/focus/Escape and middle-press gesture suppression do not introduce an MCP mutation. Behavioral evidence and exact typed edit mapping are documented in profile-actions.md; unsaved visible-editor parity remains partial."
   },
   {

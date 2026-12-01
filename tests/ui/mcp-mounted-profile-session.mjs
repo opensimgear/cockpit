@@ -12,6 +12,7 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_begin'), 'MCP can open drafts in the Profiles editor');
   assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_change'), 'MCP can edit the open Profiles draft');
   assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_history'));
+  assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_save'), 'MCP can save the open Profiles draft');
   assert.ok(!readCatalogue.some(item => item.name === 'profile_editor_change'));
   const snapshot = await call(reader, tool, {});
   assert.equal(snapshot.ok, true, JSON.stringify(snapshot));
@@ -103,14 +104,95 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(same.ok, true, JSON.stringify(same));
   assert.equal(same.data.changed, false);
   assert.deepEqual(await call(writer, 'profiles_list', {}), savedBeforeEdits);
+  const saveDraft = await read({});
+  assert.equal(saveDraft.ok, true, JSON.stringify(saveDraft));
+  const exactDraft = JSON.parse(Buffer.from(saveDraft.data.base64, 'base64').toString('utf8'));
+  assert.deepEqual(exactDraft.assignments, []);
+  const runtime = async () => {
+    const result = await call(writer, 'profile_status', {});
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return {owner:result.data.profileSession.owner, state:result.data.profileSession.state};
+  };
+  const runtimeBeforeSave = await runtime();
+  const saveArgs = mutation({sessionId, editorId:metadata.editorId, expectedEditorRevision:saveDraft.data.editorRevision,
+    expectedSavedRevision:null, expectedActiveOwner:runtimeBeforeSave.owner, apply:'save-only'});
+  const staleSave = await call(writer, 'profile_editor_save', {...saveArgs, operationId:randomUUID(), expectedEditorRevision:saveDraft.data.editorRevision-1});
+  assert.equal(staleSave.ok, false, JSON.stringify(staleSave));
+  const foreignSave = await call(outsider, 'profile_editor_save', {...saveArgs, operationId:randomUUID()});
+  assert.equal(foreignSave.ok, false, JSON.stringify(foreignSave));
+  const savedDraft = await call(writer, 'profile_editor_save', saveArgs);
+  assert.equal(savedDraft.ok, true, JSON.stringify(savedDraft));
+  assert.deepEqual(savedDraft.data.effects, {saved:true, applied:false});
+  assert.equal(savedDraft.data.saveApplication.state, 'saved');
+  assert.deepEqual(await call(writer, 'profile_editor_save', saveArgs), savedDraft);
+  const postSave = await call(reader, tool, {});
+  assert.equal(postSave.ok, true, JSON.stringify(postSave));
+  assert.equal(postSave.data.editorId, metadata.editorId);
+  assert.equal(postSave.data.editorRevision, savedDraft.data.editorRevision);
+  assert.equal(postSave.data.dirty, false);
+  assert.ok(postSave.data.baseRevision >= 1);
+  assert.equal(savedDraft.data.editorId, metadata.editorId);
+  const afterSaveRead = await read({});
+  assert.equal(afterSaveRead.ok, true, JSON.stringify(afterSaveRead));
+  assert.deepEqual(JSON.parse(Buffer.from(afterSaveRead.data.base64, 'base64').toString('utf8')), exactDraft);
+  assert.deepEqual(await runtime(), runtimeBeforeSave);
+  const savedList = await call(writer, 'profiles_list', {});
+  assert.equal(savedList.ok, true, JSON.stringify(savedList));
+  assert.ok(savedList.data.profiles.some(row => row.name === 'Replaced mounted fixture'));
+  const changedAfterSave = await change(writer, {edits:[{kind:'set_name',name:'Replaced mounted fixture update'}]}, postSave.data.editorRevision);
+  assert.equal(changedAfterSave.ok, true, JSON.stringify(changedAfterSave));
+  const updateArgs = mutation({sessionId, editorId:metadata.editorId,
+    expectedEditorRevision:changedAfterSave.data.editorRevision, expectedSavedRevision:postSave.data.baseRevision,
+    expectedActiveOwner:null, apply:'replace-own-active'});
+  const staleBase = await call(writer, 'profile_editor_save', {...updateArgs, operationId:randomUUID(), expectedSavedRevision:null});
+  assert.equal(staleBase.ok, false, JSON.stringify(staleBase));
+  assert.match(JSON.stringify(staleBase), /saved base revision/i);
+  const wrongOwner = {session:randomUUID(), generation:1, profileId:metadata.profileId, profileRevision:1, gameId:null};
+  const staleOwner = await call(writer, 'profile_editor_save', {...updateArgs, operationId:randomUUID(), expectedActiveOwner:wrongOwner});
+  assert.equal(staleOwner.ok, false, JSON.stringify(staleOwner));
+  assert.match(JSON.stringify(staleOwner), /active profile changed/i);
+  const updatedSavedDraft = await call(writer, 'profile_editor_save', updateArgs);
+  assert.equal(updatedSavedDraft.ok, true, JSON.stringify(updatedSavedDraft));
+  assert.deepEqual(updatedSavedDraft.data.effects, {saved:true, applied:false});
+  assert.equal(updatedSavedDraft.data.saveApplication.state, 'inactive');
+  assert.deepEqual(await call(writer, 'profile_editor_save', updateArgs), updatedSavedDraft);
+  const postUpdate = await call(reader, tool, {});
+  assert.equal(postUpdate.data.editorId, metadata.editorId);
+  assert.equal(postUpdate.data.editorRevision, updatedSavedDraft.data.editorRevision);
+  assert.equal(postUpdate.data.dirty, false);
+  assert.deepEqual(await runtime(), runtimeBeforeSave);
+  const activation = await call(writer, 'profile_apply', mutation({
+    id:postUpdate.data.profileId, expectedRevision:postUpdate.data.baseRevision, expectedActiveOwner:null,
+  }));
+  assert.equal(activation.ok, true, JSON.stringify(activation));
+  const active = await runtime();
+  assert.equal(active.owner.profileId, postUpdate.data.profileId);
+  try {
+    const changedActive = await change(writer, {edits:[{kind:'set_name',name:'Replaced mounted fixture active'}]}, postUpdate.data.editorRevision);
+    assert.equal(changedActive.ok, true, JSON.stringify(changedActive));
+    const appliedSave = await call(writer, 'profile_editor_save', mutation({sessionId, editorId:metadata.editorId,
+      expectedEditorRevision:changedActive.data.editorRevision, expectedSavedRevision:postUpdate.data.baseRevision,
+      expectedActiveOwner:active.owner, apply:'replace-own-active'}));
+    assert.equal(appliedSave.ok, true, JSON.stringify(appliedSave));
+    assert.deepEqual(appliedSave.data.effects, {saved:true, applied:true});
+    assert.equal(appliedSave.data.saveApplication.state, 'applied');
+    const replacedActive = await runtime();
+    assert.equal(replacedActive.owner.profileId, active.owner.profileId);
+    assert.equal(replacedActive.owner.profileRevision, appliedSave.data.baseRevision);
+    assert.notEqual(replacedActive.owner.generation, active.owner.generation);
+  } finally {
+    const stopped = await call(writer, 'profile_stop', mutation({}));
+    assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  }
+  assert.ok((await call(writer, 'profiles_list', {})).data.profiles.some(row => row.name === 'Replaced mounted fixture active'));
   const releases = mutation({sessionId});
   assert.equal((await call(outsider, 'profile_editor_release', mutation({sessionId}))).ok, false);
   const released = await call(writer, 'profile_editor_release', releases);
   assert.equal(released.data.released, true);
   assert.deepEqual(await call(writer, 'profile_editor_release', releases), released);
   assert.equal((await read({})).ok, false);
-  assert.equal(await title(), 'Replaced mounted fixture');
-  await page.evaluate(`document.querySelector('section.profiles-workspace .editor-save-actions .destructive-button').click()`);
+  assert.equal(await title(), 'Replaced mounted fixture active');
+  await page.evaluate(`document.querySelector('section.profiles-workspace button.header-back').click()`);
   await until(() => page.evaluate(`!!document.querySelector('section.profiles-workspace [aria-label="Saved profiles"]')`));
   assert.equal((await call(reader, tool, {})).ok, false);
   await page.evaluate(`document.querySelector('section.profiles-workspace button[aria-label="Edit Default"]').click()`);

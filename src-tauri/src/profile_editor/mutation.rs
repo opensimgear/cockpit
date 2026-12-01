@@ -7,6 +7,7 @@ use tauri::Emitter;
 
 const EVENT: &str = "profile-editor-mutate";
 const EDIT_TIMEOUT: Duration = Duration::from_secs(8);
+const SAVE_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -17,6 +18,7 @@ enum Action {
     },
     Undo,
     Redo,
+    Save,
 }
 
 #[derive(Serialize)]
@@ -37,7 +39,10 @@ pub(super) struct PendingMutation {
     authorization: McpAuthorization,
     deadline: Instant,
     task: Option<MutationTask>,
-    reply: mpsc::SyncSender<Result<Snapshot, String>>,
+    saved_revision: Option<u64>,
+    save_request: Option<Value>,
+    save_application: Option<Value>,
+    reply: mpsc::SyncSender<Result<(Snapshot, Option<Value>), String>>,
 }
 
 impl PendingMutation {
@@ -104,7 +109,11 @@ impl EditorBridge {
         )?
         .editor_id;
         let replace = command == "profile_editor_change";
-        let (page, snapshot) = sample(editor, replace)?;
+        let save = command == "profile_mounted_save";
+        if save && canonical_id(request, "editorId")? != editor {
+            return Err("The Profiles editor attachment changed.".into());
+        }
+        let (page, snapshot) = sample(editor, replace || save)?;
         if snapshot.editor_id != editor || snapshot.editor_revision != revision {
             return Err(
                 "The mounted Profiles editor revision changed. Read the draft again.".into(),
@@ -113,7 +122,39 @@ impl EditorBridge {
         if snapshot.busy || snapshot.read_only {
             return Err("The mounted Profiles editor is busy or read-only.".into());
         }
-        let (action, delta) = if replace {
+        let save_request = if save {
+            if snapshot.conflict || !snapshot.dirty {
+                return Err(
+                    "Save requires a changed Profiles draft without a saved revision conflict."
+                        .into(),
+                );
+            }
+            let draft = snapshot
+                .draft
+                .as_ref()
+                .filter(|draft| draft.document["id"] == json!(snapshot.profile_id))
+                .ok_or("The mounted Profiles editor did not provide its exact draft.")?;
+            if request.get("expectedSavedRevision") != Some(&json!(snapshot.base_revision)) {
+                return Err(
+                    "The Profiles saved base revision changed. Read the draft again.".into(),
+                );
+            }
+            let command = match request["apply"].as_str() {
+                Some("save-only") => "profile_draft_save",
+                Some("replace-own-active") => "profile_editor_save",
+                _ => return Err("Choose save-only or replace-own-active.".into()),
+            };
+            let owner = request
+                .get("expectedActiveOwner")
+                .ok_or("Provide the observed active owner or null.")?;
+            Some(json!({"command":command,"document":draft.document,
+                "expectedRevision":snapshot.base_revision,"assignments":draft.assignments,"expectedActiveOwner":owner}))
+        } else {
+            None
+        };
+        let (action, delta) = if save {
+            (Action::Save, None)
+        } else if replace {
             let draft = snapshot
                 .draft
                 .as_ref()
@@ -141,6 +182,7 @@ impl EditorBridge {
             (action, None)
         };
         let id = Uuid::new_v4();
+        let timeout = if save { SAVE_TIMEOUT } else { EDIT_TIMEOUT };
         let (reply, response) = mpsc::sync_channel(1);
         {
             let _authorized = authorize()?;
@@ -166,17 +208,24 @@ impl EditorBridge {
                 authorization,
                 profile: snapshot.profile_id,
                 base_revision: snapshot.base_revision,
-                deadline: now + EDIT_TIMEOUT,
+                deadline: now + timeout,
                 task: Some(MutationTask {
                     editor_id: editor,
                     expected_editor_revision: revision,
                     action,
                 }),
+                saved_revision: save.then(|| {
+                    snapshot
+                        .base_revision
+                        .map_or(1, |base| base.saturating_add(1))
+                }),
+                save_request,
+                save_application: None,
                 reply,
             });
         }
         let result = emit(id)
-            .then(|| response.recv_timeout(EDIT_TIMEOUT).ok())
+            .then(|| response.recv_timeout(timeout).ok())
             .flatten();
         let mut state = self.lock();
         if state
@@ -187,13 +236,19 @@ impl EditorBridge {
             state.mutation = None;
         }
         drop(state);
-        let confirmed = result.ok_or(
+        let (confirmed, application) = result.ok_or(
             "The Profiles edit was not confirmed. Inspect the active draft before another edit.",
         )??;
         let mut result = confirmed.metadata();
         result["sessionId"] = json!(session);
         result["changed"] = json!(confirmed.editor_revision != revision);
-        result["effects"] = json!({"saved":false,"applied":false});
+        let applied = application
+            .as_ref()
+            .is_some_and(|value| value["state"] == "applied");
+        result["effects"] = json!({"saved":application.is_some(),"applied":applied});
+        if let Some(application) = application {
+            result["saveApplication"] = application;
+        }
         if let Some(delta) = delta {
             result["diff"] = delta;
         }
@@ -226,6 +281,56 @@ impl EditorBridge {
         state.mutation.as_mut()?.task.take()
     }
 
+    pub(crate) fn admit_save(&self, id: Uuid) -> Result<(McpAuthorization, Value), String> {
+        let unavailable = "The mounted Profiles save is unavailable.";
+        let mut state = self.lock();
+        let now = Instant::now();
+        let pending = state
+            .mutation
+            .as_ref()
+            .filter(|pending| pending.id == id && pending.task.is_none() && now < pending.deadline)
+            .ok_or(unavailable)?;
+        let (session, editor, authorization) = (
+            pending.session,
+            pending.editor,
+            pending.authorization.clone(),
+        );
+        let lease = Lease::owned(&mut state.lease, authorization.client(), session, now)?;
+        if lease.editor_id != editor {
+            return Err(unavailable.into());
+        }
+        let request = state
+            .mutation
+            .as_mut()
+            .and_then(|pending| pending.save_request.take())
+            .ok_or(unavailable)?;
+        Ok((authorization, request))
+    }
+
+    pub(crate) fn record_save(&self, id: Uuid, result: &Value) -> Result<(), String> {
+        let mut state = self.lock();
+        let pending = state
+            .mutation
+            .as_mut()
+            .filter(|pending| {
+                pending.id == id
+                    && pending.saved_revision.is_some()
+                    && pending.save_request.is_none()
+            })
+            .ok_or("The mounted Profiles save receipt expired. Inspect the saved profile.")?;
+        if result["document"]["id"] != json!(pending.profile)
+            || result["document"]["revision"].as_u64() != pending.saved_revision
+            || !matches!(
+                result["saveApplication"]["state"].as_str(),
+                Some("saved" | "inactive" | "applied" | "failed")
+            )
+        {
+            return Err("The native save did not return the exact committed revision.".into());
+        }
+        pending.save_application = Some(result["saveApplication"].clone());
+        Ok(())
+    }
+
     fn finish_mutation(&self, id: Uuid, snapshot: Option<Snapshot>, error: Option<String>) -> bool {
         let mut state = self.lock();
         let Some(pending) = state
@@ -240,10 +345,14 @@ impl EditorBridge {
                 if snapshot.editor_id == pending.editor
                     && snapshot.profile_id == pending.profile
                     && snapshot.editor_revision >= pending.revision
-                    && snapshot.base_revision == pending.base_revision
+                    && snapshot.base_revision
+                        == pending.saved_revision.or(pending.base_revision)
+                    && (pending.saved_revision.is_none()
+                        || (pending.save_application.is_some()
+                            && snapshot.editor_revision > pending.revision))
                     && snapshot.draft.is_none() =>
             {
-                Ok(snapshot)
+                Ok((snapshot, pending.save_application.clone()))
             }
             (None, Some(error)) => Err(error.chars().take(320).collect()),
             _ => return false,
@@ -253,6 +362,18 @@ impl EditorBridge {
             .take()
             .is_some_and(|pending| pending.reply.try_send(response).is_ok())
     }
+}
+
+#[tauri::command]
+pub(crate) async fn profile_editor_commit_save(
+    window: WebviewWindow,
+    request_id: Uuid,
+) -> Result<Value, String> {
+    require_main(&window)?;
+    let gateway = window.state::<crate::NativeGateway>().0.clone();
+    tauri::async_runtime::spawn_blocking(move || gateway.commit_profile_editor_save(request_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

@@ -35,6 +35,10 @@ fn native_policy_resolves_arguments_for_shared_tools() {
     let background = policy("game_background_save").unwrap();
     assert_eq!(background.resolve(&json!({"path":null})), Destructive);
     assert_eq!(background.resolve(&json!({})), Filesystem);
+
+    let profile_save = policy("profile_editor_save").unwrap();
+    assert_eq!(profile_save.resolve(&json!({"apply":"save-only"})), Configuration);
+    assert_eq!(profile_save.resolve(&json!({"apply":"replace-own-active"})), LiveDevice);
 }
 
 #[test]

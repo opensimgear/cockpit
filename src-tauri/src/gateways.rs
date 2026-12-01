@@ -1342,6 +1342,23 @@ impl GatewayManager {
         Ok(self.profile_editor.take_mutation(id))
     }
 
+    pub(crate) fn commit_profile_editor_save(&self, id: uuid::Uuid) -> Result<Value, String> {
+        let (authorization, mut request) = self.profile_editor.admit_save(id)?;
+        let expected = serde_json::from_value::<Option<crate::profile_session::RunOwner>>(request["expectedActiveOwner"].clone())
+            .map_err(|_| "Provide the exact observed active owner or null.")?;
+        if request["command"] == "profile_draft_save" {
+            request.as_object_mut().unwrap().remove("expectedActiveOwner");
+        }
+        request["clientId"] = json!(authorization.client());
+        let response = self.request_checked(request, Some(expected), true, Some(authorization));
+        if response["ok"] != true {
+            return Err(response["error"].as_str().unwrap_or("Native Profiles save failed.").into());
+        }
+        let profiles = &response["state"]["profiles"];
+        self.profile_editor.record_save(id, profiles)?;
+        Ok(profiles.clone())
+    }
+
     pub(crate) fn take_profile_editor_open(&self, id: uuid::Uuid) -> Result<Option<crate::profile_editor::open::OpenTask>, String> {
         let Some(authorization) = self.profile_editor.open_authorization(id) else { return Ok(None); };
         let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
@@ -1595,7 +1612,7 @@ impl GatewayManager {
             let authorize = || self.mcp_authorization_guard(Some(authorization));
             let result = match command {
                 "profile_editor_begin" => self.profile_editor.open(&request, authorization.clone(), authorize),
-                "profile_editor_change" | "profile_editor_history" =>
+                "profile_editor_change" | "profile_editor_history" | "profile_mounted_save" =>
                     self.profile_editor.mutate(command, &request, authorization.clone(), authorize),
                 _ => self.profile_editor.request(command, &authorization.client, &request, authorize),
             };
@@ -2074,6 +2091,12 @@ impl GatewayManager {
         let interrupt=save_running || (!reviewed_profile_selection && learning_interrupt(&request));
         let tracked_activation=command=="profile_apply"&&request.get("activationId").is_some();
         let cleanup = matches!(command, "profile_stop" | "profile_recover");
+        if editor_save {
+            if let Some(expected) = &expected_owner {
+                let check = self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).check_expected_owner(expected);
+                if let Err(error) = check { return self.error(&error, None); }
+            }
+        }
         let (_policy, _pending, arrival_epoch, cleanup) = {
             let _authorized = match self.mcp_authorization_guard(native_authorization.as_ref()) {
                 Ok(guard) => guard,
@@ -2404,7 +2427,7 @@ impl GatewayManager {
                 if let Err(error)=self.refresh_saved_panel_references(){return json!({"ok":false,"error":error});}
             }
             if command == "profile_editor_save" {
-                return match self.save_profile_editor(&request, native_arrival_epoch) {
+                return match self.save_profile_editor(&request, native_arrival_epoch, native_authorization) {
                     Ok(profiles) => json!({"ok":true,"state":{"profiles":profiles}}),
                     Err(error) => json!({"ok":false,"error":error.chars().take(512).collect::<String>()}),
                 };

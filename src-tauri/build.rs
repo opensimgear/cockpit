@@ -88,6 +88,7 @@ fn main() {
             "profile_editor_confirm_open",
             "profile_editor_open_result",
             "profile_editor_take_mutation",
+            "profile_editor_commit_save",
             "profile_editor_mutation_result",
             "designer_editor_take_edit",
             "designer_editor_edit_result",

@@ -104,7 +104,7 @@ export type ProfileRequest =
   | { command: 'profile_stop' | 'profile_recover' }
   | { command: 'profile_selection_mode'; mode: ProfileSelectionMode }
   | { command: 'profile_reset'; confirm: true };
-export type ProfileSaveApplication = { state: 'inactive' | 'applied' | 'failed'; error: string | null };
+export type ProfileSaveApplication = { state: 'saved' | 'inactive' | 'applied' | 'failed'; error: string | null };
 export type ProfileResult = { publicationReferences?: ProfilePublicationReferences; document?: ProfileDocument; profiles?: ProfileSummary[]; session?: ProfileSession; profileSession?: import('./profile-runtime').NativeProfileStatus; automatic?: import('./profile-automatic').ProfileAutomaticStatus; deletedId?: string; diagnostics?: string[]; readOnly?: boolean; assignments?: ProfileLocalAssignment[]; saveApplication?: ProfileSaveApplication };
 export type ProfileEditorSaveResult = { document: ProfileDocument; assignments: ProfileLocalAssignment[]; profiles: ProfileSummary[]; session: ProfileSession; saveApplication?: ProfileSaveApplication };
 export type ProfileSend = (request: ProfileRequest) => Promise<ProfileResult>;
@@ -398,13 +398,13 @@ export class ProfilesClient {
     return documentResult(await this.request({ command: 'profile_save', document: checked, expectedRevision }));
   }
   /** Save the graph and local assignments; native also updates this profile if it is running. */
-  async editorSave(document: ProfileDocument, expectedRevision: number | null, assignments: ProfileLocalAssignment[]): Promise<ProfileEditorSaveResult> {
+  async editorSave(document: ProfileDocument, expectedRevision: number | null, assignments: ProfileLocalAssignment[], send: ProfileSend = this.send): Promise<ProfileEditorSaveResult> {
     const error = profileDocumentError(document) || profileDocumentAssignmentsError(document, assignments);
     if (error) throw new Error(error);
     if (expectedRevision === null ? document.revision !== 1 || document.id === DEFAULT_PROFILE_ID : !whole(expectedRevision, 1, Number.MAX_SAFE_INTEGER) || document.revision !== expectedRevision) throw new Error('Keep the saved revision, or use a fresh profile identity at revision 1.');
     if (document.id === DEFAULT_PROFILE_ID && document.name !== 'Default') throw new Error('The built-in Default profile keeps its protected name.');
     const checked = parseProfileDocument(JSON.stringify(document));
-    const result = clone(await this.send({ command: 'profile_editor_save', document: checked, expectedRevision, assignments: clone(assignments) }));
+    const result = clone(await send({ command: 'profile_editor_save', document: checked, expectedRevision, assignments: clone(assignments) }));
     const saved = documentResult(result);
     if (saved.id !== document.id || saved.revision !== (expectedRevision === null ? 1 : expectedRevision + 1) || profileDocumentAssignmentsError(saved, result.assignments) || !result.session || !validProfileSummaries(result.profiles)) throw new Error('Malformed atomic editor save response.');
     const summary = result.profiles.find(summary => summary.id === saved.id);

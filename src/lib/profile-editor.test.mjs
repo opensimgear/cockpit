@@ -334,7 +334,7 @@ const libraryState=(h,versions={},generation='1')=>({status:'ready',generation,r
 test('stream baselines preserve identical editor references and history, and unrelated profile versions never reload it',async()=>{
  const h=harness();await h.store.open(DEFAULT_PROFILE_ID);const {ProfileEditorUndo}=modules.get('./profile-graph-history'),history=new ProfileEditorUndo(h.store);
  const changed=plain(h.store.state.editor.document);changed.name='Draft name';history.edit(changed,undefined,'Name');history.step('undo');assert.equal(history.status.canRedo,true);
- const original=h.store.state.editor,epoch=h.store.editorEpoch;h.store.observeLibrary(libraryState(h));await settleObservation();assert.equal(h.store.state.editor,original);assert.equal(h.store.editorEpoch,epoch);assert.equal(history.status.canRedo,true);
+ const original=h.store.state.editor,epoch=h.store.editorEpoch,mount=h.store.editorMount;h.store.observeLibrary(libraryState(h));await settleObservation();assert.equal(h.store.state.editor,original);assert.equal(h.store.editorEpoch,epoch);assert.equal(h.store.editorMount,mount);assert.equal(history.status.canRedo,true);
  const reads=h.calls.filter(call=>Array.isArray(call)&&call[0]==='get').length;h.docs.set(uid(30),blankProfile(uid(30),'Another'));
  h.store.observeLibrary(libraryState(h,{[uid(30)]:'9'}));await settleObservation();assert.equal(h.store.state.profiles.length,2);assert.equal(h.calls.filter(call=>Array.isArray(call)&&call[0]==='get').length,reads);assert.equal(h.store.state.editor,original);
 });

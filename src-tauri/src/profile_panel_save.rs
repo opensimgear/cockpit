@@ -152,7 +152,7 @@ impl GatewayManager {
             // Profile-owned effects continue through the journaled takeover.
             match (owner, candidate) {
                 (Some(owner), Some(candidate)) => {
-                    self.apply_saved_editor(candidate, &owner, apply_epoch)?;
+                    self.apply_saved_editor(candidate, &owner, apply_epoch, None)?;
                     Ok(true)
                 }
                 _ => Ok(false),

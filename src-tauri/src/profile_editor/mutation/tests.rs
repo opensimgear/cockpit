@@ -142,6 +142,57 @@ fn profile_editor_mutation_requires_exact_claim_and_acknowledgement() {
 }
 
 #[test]
+fn profile_editor_save_commits_only_the_captured_draft_with_a_native_receipt() {
+    let (gateway, authorization, editor, profile, mut args) = fixture();
+    args["editorId"] = json!(editor);
+    args["expectedSavedRevision"] = Value::Null;
+    args["expectedActiveOwner"] = Value::Null;
+    args["apply"] = json!("save-only");
+    let bridge = &gateway.profile_editor;
+    let result = bridge
+        .mutate_with(
+            "profile_mounted_save",
+            &args,
+            authorization,
+            || Ok(()),
+            |_, include| {
+                assert!(include);
+                Ok((0, snapshot(editor, profile, 7, true)))
+            },
+            |id| {
+                assert!(gateway.commit_profile_editor_save(id).is_err());
+                assert!(matches!(
+                    gateway
+                        .take_profile_editor_mutation(id)
+                        .unwrap()
+                        .unwrap()
+                        .action,
+                    Action::Save
+                ));
+                let mut updated = snapshot(editor, profile, 8, false);
+                updated.base_revision = Some(1);
+                updated.dirty = false;
+                assert!(!bridge.finish_mutation(id, Some(updated), None));
+                let saved = gateway.commit_profile_editor_save(id).unwrap();
+                assert_eq!(saved["document"]["id"], json!(profile));
+                assert_eq!(saved["document"]["name"], "Mounted");
+                assert_eq!(saved["assignments"], json!([]));
+                assert!(gateway.commit_profile_editor_save(id).is_err());
+                let mut updated = snapshot(editor, profile, 8, false);
+                updated.base_revision = Some(1);
+                updated.dirty = false;
+                assert!(bridge.finish_mutation(id, Some(updated), None));
+                true
+            },
+        )
+        .unwrap();
+    assert_eq!(result["baseRevision"], 1);
+    assert_eq!(result["sessionId"], args["sessionId"]);
+    assert_eq!(result["effects"], json!({"saved":true,"applied":false}));
+    assert_eq!(result["saveApplication"]["state"], "saved");
+}
+
+#[test]
 fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() {
     let (gateway, authorization, editor, profile, args) = fixture();
     let bridge = &gateway.profile_editor;
