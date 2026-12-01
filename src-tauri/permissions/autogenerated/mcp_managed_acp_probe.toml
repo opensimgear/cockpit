@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-managed-acp-probe"
+description = "Enables the mcp_managed_acp_probe command without any pre-configured scope."
+commands.allow = ["mcp_managed_acp_probe"]
+
+[[permission]]
+identifier = "deny-mcp-managed-acp-probe"
+description = "Denies the mcp_managed_acp_probe command without any pre-configured scope."
+commands.deny = ["mcp_managed_acp_probe"]

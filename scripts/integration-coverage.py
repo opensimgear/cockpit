@@ -59,6 +59,7 @@ def main():
     module_names.extend(['mcp/server/execution.rs', 'mcp/server/caller.rs', 'mcp/server/external_turns.rs',
                          'mcp/server/external_turns/conversation.rs',
                          'mcp/server/approval_review.rs', 'mcp/server/provider.rs',
+                         'mcp/server/managed_acp/wire.rs',
                          'mcp/server/assistant_selection.rs', 'mcp/server/chat_completions/turn.rs',
                          'mcp/server/chat_completions/mod.rs', 'mcp/server/chat_completions/sse.rs',
                          'mcp/server/chat_completions/settings.rs',

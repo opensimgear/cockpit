@@ -35,6 +35,7 @@ pub(crate) mod assistant_selection;
 pub(crate) mod chat_completions;
 mod execution;
 mod external_turns;
+pub(crate) mod managed_acp;
 pub(crate) mod ollama;
 pub(crate) mod provider;
 mod settings_observation;

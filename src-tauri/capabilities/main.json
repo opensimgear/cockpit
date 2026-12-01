@@ -21,6 +21,7 @@
     "allow-mcp-assistant-ask",
     "allow-mcp-assistant-settings-get",
     "allow-mcp-assistant-settings-select",
+    "allow-mcp-managed-acp-probe",
     "allow-mcp-ollama-stop",
     "allow-mcp-ollama-approval-state",
     "allow-mcp-chat-completions-probe",

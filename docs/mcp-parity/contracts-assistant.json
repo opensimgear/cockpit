@@ -131,5 +131,25 @@
       {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_save"},
       {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_remove"}
     ]
+  },
+  {
+    "workflow": "Test a managed ACP agent connection",
+    "proposedTools": [
+      {
+        "name": "assistant_acp_connection_probe",
+        "input": "Exact qualified installed agent profile, expected revision, and operation identity.",
+        "output": "Negotiated protocol version and safe agent metadata or a sanitized error.",
+        "effect": "Check ACP initialization and create a fresh session using the qualified launcher.",
+        "guard": "Require native approval and a qualified execution profile for the exact installed agent.",
+        "lifecycle": "Bound startup and clean up the child on completion, failure, or timeout."
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"assert.deepEqual(fixture.requests[1].params.mcpServers, [])"},
+      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"await until(() => exited(hung.pid))"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_probe"}
+    ]
   }
 ]

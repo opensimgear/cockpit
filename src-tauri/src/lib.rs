@@ -441,6 +441,7 @@ pub fn run() {
             mcp::assistant_selection::mcp_assistant_ask,
             mcp::assistant_selection::mcp_assistant_settings_get,
             mcp::assistant_selection::mcp_assistant_settings_select,
+            mcp::managed_acp::mcp_managed_acp_probe,
             mcp::ollama::mcp_ollama_stop,
             mcp::ollama::mcp_ollama_approval_state,
             mcp::chat_completions::mcp_chat_completions_probe,

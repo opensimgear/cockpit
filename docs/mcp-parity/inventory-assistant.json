@@ -102,5 +102,18 @@
     "guard": "Use native protected storage, keep key and destination in the same record, and require the expected revision at commit.",
     "lifecycle": "Provider credentials are omitted from portable backups and restore does not revive historical authority.",
     "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies trusted key entry, verified enrollment, declined and approved MCP removal, replay, and desktop recovery of a damaged key record."
+  },
+  {
+    "workflow": "Test a managed ACP agent connection",
+    "ui": "The dev Cockpit can exercise the connection through a native fixture. Installed-agent settings are pending.",
+    "native": "src-tauri/src/mcp/server/managed_acp/mod.rs launches the development fixture, negotiates ACP v1, creates a session, and reaps the child.",
+    "mcp": "A test for an installed agent by exact qualified profile and revision is proposed.",
+    "status": "partial",
+    "input": "The development launcher supplies the absolute fixture executable and script. The product test will use an installed agent profile.",
+    "output": "Negotiated protocol version and optional bounded agent name.",
+    "effect": "Launch a subprocess in a temporary working directory and check that it can create an ACP session.",
+    "guard": "Restrict the fixture to the trusted development window. Advertise no client capabilities or MCP servers. Bound frames and startup time.",
+    "lifecycle": "Each check owns one child. Close its input and reap it after completion or timeout.",
+    "scenario": "tests/ui/mcp-managed-acp-native.mjs verifies negotiation, a fresh session, and reaping after a stalled handshake."
   }
 ]
