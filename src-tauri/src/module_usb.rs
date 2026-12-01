@@ -714,6 +714,10 @@ impl Worker {
         self.action(route, ActionRequest::State)
     }
     fn action(&mut self, route: &UsbRouteToken, action: ActionRequest) -> Result<(), String> {
+        self.action_admitted(route, action, None)
+    }
+    fn action_admitted(&mut self, route: &UsbRouteToken, action: ActionRequest,
+        admit: Option<&dyn Fn() -> Result<(), String>>) -> Result<(), String> {
         if matches!(action, ActionRequest::Describe) {
             return self.describe(route);
         }
@@ -823,6 +827,11 @@ impl Worker {
         } else {
             "state".into()
         };
+        if let Some(admit) = admit {
+            self.guard(route)?;
+            admit()?;
+            self.guard(route)?;
+        }
         let result: Result<(), String> = (|| {
             let reply = self.json(&format!("action {child}"))?;
             self.status()?;
@@ -873,6 +882,17 @@ impl Worker {
             Ok(())
         })();
         if let Err(error) = result {
+            if admit.is_some() {
+                let rejection = match error.as_str() {
+                    "The USB module rejected the request: outputBusy" => Some(crate::actions::STANDALONE_OUTPUT_OWNED),
+                    "The USB module rejected the request: staleCatalogue" => Some(crate::actions::STANDALONE_CATALOGUE_CHANGED),
+                    _ => None,
+                };
+                if let Some(rejection) = rejection {
+                    self.snapshot.actions = Some(cache);
+                    return Err(rejection.into());
+                }
+            }
             cache["status"] = json!(if mutating { "uncertain" } else { "error" });
             cache["states"] = json!([]);
             cache["error"] = json!(if mutating {
@@ -1000,6 +1020,7 @@ impl Worker {
 enum Message {
     Request(UsbRequest, mpsc::Sender<Result<UsbSnapshot, String>>),
     StandaloneActionRead(String, Option<(String, u64)>, mpsc::Sender<Result<Value, String>>),
+    StandaloneActionInvoke(String, crate::actions::StandaloneInvocation, crate::actions::StandaloneAdmission, mpsc::Sender<Result<Value, String>>),
     PrepareConfiguration(String, UsbRouteToken, String, bool, mpsc::Sender<Result<UsbConfigurationApproval, String>>),
     ApplyConfiguration(UsbConfigurationApproval, Arc<dyn Fn() -> Result<(), String> + Send + Sync>, mpsc::Sender<Result<UsbSnapshot, String>>),
     Shutdown,
@@ -1064,6 +1085,12 @@ impl ModuleUsbService {
                         Ok(false)=>{},
                     }
                     match receiver.try_recv() {
+                        Ok(Message::StandaloneActionInvoke(key, invocation, admit, reply)) => {
+                            let result = module.standalone_action_invoke(&key, &invocation, admit);
+                            module.snapshot.error = result.as_ref().err().cloned();
+                            publish(&module);
+                            let _ = reply.send(result);
+                        }
                         Ok(Message::StandaloneActionRead(key, expected, reply)) => {
                             let result = module.standalone_action_read(&key, expected.as_ref().map(|(hash, revision)| (hash.as_str(), *revision)));
                             module.snapshot.error = result.as_ref().err().cloned();
@@ -1099,7 +1126,7 @@ impl ModuleUsbService {
                     match message {
                         Message::Request(_, reply) | Message::ApplyConfiguration(_, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
                         Message::PrepareConfiguration(_, _, _, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
-                        Message::StandaloneActionRead(_, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
+                        Message::StandaloneActionRead(_, _, reply) | Message::StandaloneActionInvoke(_, _, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
                         Message::Shutdown => {}
                     }
                 }

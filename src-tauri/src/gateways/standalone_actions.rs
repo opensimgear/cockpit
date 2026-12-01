@@ -15,8 +15,7 @@ impl GatewayManager {
             Some("gateway") => {
                 let gateway = target["gatewayId"].as_str().ok_or("Provide the gateway ID.")?;
                 let module = target["moduleId"].as_str().ok_or("Provide the module ID.")?;
-                let adapter = self.sessions.lock().unwrap_or_else(|p| p.into_inner()).get(gateway).cloned()
-                    .ok_or("The gateway session changed or is unavailable. Reconnect it and discover actions again.")?;
+                let adapter = self.standalone_action_adapter(gateway)?;
                 adapter.standalone_action_read(module, expected)
             }
             Some("usb") => {
@@ -25,6 +24,11 @@ impl GatewayManager {
             }
             _ => Err("Choose a gateway or USB module target.".into()),
         }
+    }
+
+    pub(super) fn standalone_action_adapter(&self, gateway: &str) -> Result<Arc<dyn Adapter>, String> {
+        self.sessions.lock().unwrap_or_else(|p| p.into_inner()).get(gateway).cloned()
+            .ok_or_else(|| "The gateway session changed or is unavailable. Reconnect it and discover actions again.".into())
     }
 }
 

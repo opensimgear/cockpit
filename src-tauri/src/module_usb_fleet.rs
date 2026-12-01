@@ -33,6 +33,10 @@ trait Endpoint: Send + Sync {
     fn standalone_action_read(&self, _key: &str, _expected: Option<(&str, u64)>) -> Result<Value, String> {
         Err("The standalone USB action route changed or is unavailable.".into())
     }
+    fn standalone_action_invoke(&self, _key: &str, _invocation: &crate::actions::StandaloneInvocation,
+        _admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        Err("The standalone USB action route changed or is unavailable.".into())
+    }
     fn prepare_configuration_approval(&self, _key: &str, _route: UsbRouteToken, _requester: &str, _reset: bool) -> Result<module_usb::UsbConfigurationApproval, String> { Err("Native USB configuration approvals are unavailable.".into()) }
     fn apply_configuration_approval(&self, _plan: &module_usb::UsbConfigurationApproval, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<UsbSnapshot, String> { Err("Native USB configuration approvals are unavailable.".into()) }
     fn metadata_snapshot(&self)->UsbSnapshot{self.snapshot()}
@@ -45,6 +49,10 @@ trait Endpoint: Send + Sync {
     fn shutdown(&self);
 }
 impl Endpoint for ModuleUsbService {
+    fn standalone_action_invoke(&self, key: &str, invocation: &crate::actions::StandaloneInvocation,
+        admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        self.standalone_action_invoke(key, invocation, admit)
+    }
     fn standalone_action_read(&self, key: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
         self.standalone_action_read(key, expected)
     }

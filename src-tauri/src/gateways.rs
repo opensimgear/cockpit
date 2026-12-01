@@ -33,6 +33,8 @@ pub(crate) use gateway_module_forget::GatewayModuleForget;
 mod controller_lifecycle;
 pub(crate) use controller_lifecycle::ControllerLifecyclePlan;
 mod standalone_actions;
+mod standalone_action_approval;
+pub(crate) use standalone_action_approval::StandaloneActionApproval;
 pub(crate) use controller_reassignment::{ControllerIdentityEdit, ControllerIdentityPlan};
 mod usb_configuration_approval;
 mod can_configuration_approval;
@@ -120,12 +122,18 @@ trait Adapter: Send + Sync {
     fn standalone_action_read(&self, _module: &str, _expected: Option<(&str, u64)>) -> Result<Value, String> {
         Err("This gateway does not support standalone action discovery.".into())
     }
+    fn standalone_action_invoke(&self, _module: &str, _invocation: &crate::actions::StandaloneInvocation, _admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        Err("This gateway does not support protected standalone actions.".into())
+    }
     fn apply_controller_lifecycle(&self, _action: &str, _module: Option<&str>, _hash: &str, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
         Err("This gateway does not support the requested controller layout action.".into())
     }
     fn shutdown(&self);
 }
 impl Adapter for PicoService {
+    fn standalone_action_invoke(&self, module: &str, invocation: &crate::actions::StandaloneInvocation, admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        PicoService::standalone_action_invoke(self, module, invocation, admit)
+    }
     fn standalone_action_read(&self, module: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
         PicoService::standalone_action_read(self, module, expected)
     }
@@ -154,6 +162,9 @@ impl Adapter for PicoService {
     }
 }
 impl Adapter for Stm32Service {
+    fn standalone_action_invoke(&self, module: &str, invocation: &crate::actions::StandaloneInvocation, admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        Stm32Service::standalone_action_invoke(self, module, invocation, admit)
+    }
     fn standalone_action_read(&self, module: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
         Stm32Service::standalone_action_read(self, module, expected)
     }
@@ -1432,6 +1443,12 @@ impl GatewayManager {
         }
         if command == "forget" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP forgetting a gateway module requires desktop approval.", None);
+        }
+        if matches!(command, "action_invoke" | "action_invoke_owned" | "module_usb_actions_invoke" |
+            "action_claim" | "action_claim_current" | "action_renew" | "action_release")
+            && (passive_profile_reads || native_authorization.is_some())
+        {
+            return self.error("MCP standalone device actions require desktop approval.", None);
         }
         if matches!(command, "enable" | "disable" | "update-profile" | "register" | "unregister" | "remove" | "apply" | "reconnect" | "save")
             && (passive_profile_reads || native_authorization.is_some())

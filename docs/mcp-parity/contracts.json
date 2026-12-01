@@ -1,7 +1,7 @@
 [
   {
     "workflow": "Discover and invoke standalone module actions",
-    "tools": ["device_actions_list", "device_actions_state"],
+    "tools": ["device_actions_list", "device_actions_state", "device_action_invoke"],
     "tests": [
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
@@ -10,6 +10,18 @@
       {
         "path": "src-tauri/src/gateways/standalone_actions.rs",
         "anchor": "standalone_action_tools_page_the_exact_native_read"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A write credential must discover approved standalone actions"
+      },
+      {
+        "path": "src-tauri/src/module_usb/standalone_invoke_tests.rs",
+        "anchor": "standalone_invoke_never_retries_lost_or_invalid_native_receipts_or_bypasses_leases"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/standalone_action_tests.rs",
+        "anchor": "standalone_action_invoke_requires_approval_and_fences_route_and_unknown_outcomes"
       }
     ]
   },

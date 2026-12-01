@@ -1,4 +1,4 @@
-//! Read-only standalone action observation. Returned data is a bounded projection,
+//! Protected standalone action observation and effects. Returned data is a bounded projection,
 //! never a device envelope or an endpoint lease capability.
 use super::*;
 use sha2::{Digest, Sha256};
@@ -27,6 +27,36 @@ fn fingerprint(route: &Value, data: &Value) -> Result<String, String> {
 }
 
 impl Gateway {
+    pub(super) fn standalone_action_invoke(&mut self,module:&str,invocation:&crate::actions::StandaloneInvocation,
+        admit:crate::actions::StandaloneAdmission,
+    )->Result<Value,String> {
+        let observed=self.standalone_action_read(module,Some((&invocation.expected_route_hash,invocation.catalogue_revision)))?;
+        let before=self.standalone_action_route(module)?;
+        let written=Arc::new(AtomicBool::new(false));
+        let sent=written.clone();
+        let admission:crate::actions::StandaloneAdmission=Arc::new(move||{admit()?;sent.store(true,Ordering::Release);Ok(())});
+        let result=(||->Result<Value,String>{
+            self.action_request_checked(module,"action_invoke",&json!({"boot":observed["boot"],
+                "catalogueRevision":invocation.catalogue_revision,"actionId":invocation.action_id,"values":invocation.values}),Some(admission))?;
+            self.exchange("snapshot",self.timing.command)?;
+            if before!=self.standalone_action_route(module)? {return Err(CHANGED.into());}
+            let cache=self.actions.get(module).ok_or(CHANGED)?;
+            let data=catalogue(&cache.value)?;
+            if fingerprint(&before,&data)?!=invocation.expected_route_hash {return Err(CHANGED.into());}
+            let applied=data["states"].as_array().ok_or(crate::actions::INVALID)?.iter()
+                .find(|state|state["id"]==invocation.action_id).ok_or(crate::actions::INVALID)?;
+            Ok(json!({"actionId":invocation.action_id,"values":applied["values"],
+                "catalogueRevision":invocation.catalogue_revision,"boot":observed["boot"]}))
+        })();
+        match result {
+            Err(error) if error==PUBLICATION_EVIDENCE_CHANGED=>Err(CHANGED.into()),
+            Err(error) if error == crate::actions::STANDALONE_OUTPUT_OWNED
+                || error == crate::actions::STANDALONE_CATALOGUE_CHANGED => Err(error),
+            Err(error) if written.load(Ordering::Acquire)=>Err(format!("{} {error} Read the device state before retrying.",crate::actions::STANDALONE_OUTCOME_UNCERTAIN)),
+            result=>result,
+        }
+    }
+
     fn standalone_action_route(&self, module: &str) -> Result<Value,String> {
         let route = action_route(&self.state,module).ok_or(CHANGED)?;
         let board = self.board.as_ref().ok_or(CHANGED)?;
@@ -69,6 +99,16 @@ impl Gateway {
 }
 
 impl Stm32Service {
+    pub(crate) fn standalone_action_invoke(&self,module:&str,invocation:&crate::actions::StandaloneInvocation,
+        admit:crate::actions::StandaloneAdmission,
+    )->Result<Value,String> {
+        if self.closed.load(Ordering::Acquire) {return Err(CLOSED.into());}
+        let (sender,receiver)=mpsc::channel();
+        self.sender.try_send(Message::StandaloneActionInvoke(module.into(),invocation.clone(),admit,sender))
+            .map_err(|error|match error {mpsc::TrySendError::Full(_)=>"CAN gateway is busy; wait for the current request.".to_owned(),mpsc::TrySendError::Disconnected(_)=>CLOSED.to_owned()})?;
+        receiver.recv().map_err(|_|format!("{} Read the device state before retrying.",crate::actions::STANDALONE_OUTCOME_UNCERTAIN))?
+    }
+
     pub(crate) fn standalone_action_read(&self, module: &str, expected: Option<(&str,u64)>) -> Result<Value,String> {
         if self.closed.load(Ordering::Acquire) { return Err(CLOSED.into()); }
         let (sender,receiver) = mpsc::channel();

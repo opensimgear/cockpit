@@ -65,6 +65,7 @@
   "desktop_autostart_get",
   "desktop_autostart_set",
   "device_config_prepare",
+  "device_action_invoke",
   "device_actions_list",
   "device_actions_state",
   "device_history_preview",

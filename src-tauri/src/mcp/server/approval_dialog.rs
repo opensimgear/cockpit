@@ -139,6 +139,10 @@ pub(super) fn details(
             "Approve forgetting this offline controller?", "Forget controller", "Keep controller", "", "",
             "Cockpit will remove this remembered controller identity. Saved profiles assigned to it may need to be updated.",
         ),
+        ApprovalAction::StandaloneDeviceAction => (
+            "Approve this device action?", "Run action", "Cancel", "", "",
+            "Cockpit will send the reviewed command once. The action can change the module’s outputs.",
+        ),
         ApprovalAction::GatewayControllerLifecycle { layout: false } => (
             "Approve changing this gateway controller?", "Change controller", "Keep controller", "", "",
             "The change can affect USB controller order and game bindings. A legacy gateway stages registration changes until you approve applying its layout.",
@@ -196,7 +200,7 @@ pub(super) fn details(
         name.lines().take(line_count).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)

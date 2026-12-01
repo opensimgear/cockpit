@@ -9,6 +9,13 @@ struct NativeEndpoint {
     receipt: Mutex<Option<UsbSnapshot>>,
 }
 impl Endpoint for NativeEndpoint {
+    fn standalone_action_invoke(&self, key: &str, invocation: &crate::actions::StandaloneInvocation,
+        admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        if let Some(hook) = self.before.lock().unwrap().take() { hook(); }
+        let result = self.service.standalone_action_invoke(key, invocation, admit);
+        if let Some(hook) = self.after.lock().unwrap().take() { hook(); }
+        result
+    }
     fn snapshot(&self) -> UsbSnapshot {
         self.service.snapshot()
     }
@@ -72,6 +79,38 @@ fn standalone_action_fleet_reads_native_worker_and_rejects_lost_topology() {
     assert_eq!(writes(), 0);
     fleet.shutdown();
     assert!(fleet.standalone_action_read(&key, None).unwrap_err().contains("changed"));
+}
+
+#[test]
+fn standalone_action_fleet_rechecks_topology_at_admission_and_preserves_uncertain_write() {
+    for after_write in [false, true] {
+        let (fleet, key, _, endpoint, _) = native_fixture();
+        let evidence = fleet.standalone_action_read(&key, None).unwrap();
+        let invocation = crate::actions::StandaloneInvocation {
+            expected_route_hash: evidence["expectedRouteHash"].as_str().unwrap().into(),
+            catalogue_revision: evidence["catalogueRevision"].as_u64().unwrap(),
+            action_id: "led.boolean.set_enabled".into(), values: json!([true]),
+        };
+        let state = fleet.state.clone();
+        let changed_key = key.clone();
+        let change: Box<dyn Fn() + Send> = Box::new(move || {
+            state.lock().unwrap().slots.get_mut(&changed_key).unwrap().ambiguous = true;
+        });
+        if after_write { *endpoint.after.lock().unwrap() = Some(change); }
+        else { *endpoint.before.lock().unwrap() = Some(change); }
+        let admitted = Arc::new(AtomicBool::new(false));
+        let called = admitted.clone();
+        let error = fleet.standalone_action_invoke(&key, &invocation, Arc::new(move || {
+            called.store(true, Ordering::SeqCst);
+            Ok(())
+        })).unwrap_err();
+        if after_write {
+            assert_eq!(error, crate::actions::STANDALONE_OUTCOME_UNCERTAIN);
+        } else { assert!(error.contains("changed"), "{error}"); }
+        assert_eq!(admitted.load(Ordering::SeqCst), after_write);
+        let snapshot = endpoint.snapshot();
+        assert_eq!(snapshot.actions.unwrap()["states"][0]["values"], json!([after_write]));
+    }
 }
 fn native_fixture() -> (
     Arc<Fleet>,

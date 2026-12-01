@@ -177,6 +177,9 @@ impl Tools {
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::StandaloneDeviceAction(plan) => (
+                manager.mcp_approved_standalone_action(&plan, authorization), "deviceAction",
+            ),
             TargetEvidence::GatewayControllerLifecycle { plan, .. } => (
                 manager.mcp_approved_gateway_controller_lifecycle(&plan, authorization),
                 "gatewayControllerLifecycle",

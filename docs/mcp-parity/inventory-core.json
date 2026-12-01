@@ -382,14 +382,14 @@
     "scenario": "Drive software CAN fixture and compare live UI calibrated values with inspected topic; disconnect withdraws preview."
   },
   {
-    "workflow": "Discover and invoke standalone module actions", "status": "partial",
+    "workflow": "Discover and invoke standalone module actions", "status": "supported",
     "ui": "src/lib/ManualActions.svelte invoke; ActionControl.svelte",
     "native": "action_describe; action_state; action_invoke; USB module actions commands",
-    "mcp": "device_actions_list and device_actions_state discover and read advertised CAN and direct USB actions. Standalone invocation remains pending.",
+    "mcp": "device_actions_list and device_actions_state read advertised CAN and direct USB actions. device_action_invoke requests approval for one advertised action with exact native route, catalogue and arguments.",
     "input": "moduleId, boot, catalogueRevision, actionId, typed values", "output": "Advertised action/state or uncertain/error/unsupported result",
     "effect": "Manual native action can operate physical outputs independently of profile routes", "guard": "Advertised firmware contracts, exact boot/catalogue, action readiness, profile blocking and ownership admission",
     "lifecycle": "Uncertain command requires state refresh; physical output verification remains separate from readback",
-    "scenario": "Discover fixture actions and inspect readable values through MCP. Reject changed routes and catalogue revisions. Standalone invocation still needs a matching MCP scenario."
+    "scenario": "Discover fixture actions and inspect readable values through MCP. Approve an exact action, verify native readback and replay, and reject stale, denied and uncertain attempts without duplicate dispatch."
   },
   {
     "workflow": "Create/manage simulated devices and drive raw simulated inputs", "status": "partial",

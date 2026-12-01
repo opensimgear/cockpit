@@ -45,6 +45,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "desktop-output-settings".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
+    } else if matches!(proposal.evidence, TargetEvidence::StandaloneDeviceAction(_)) {
+        "standalone-device-action".into()
     } else if matches!(proposal.evidence, TargetEvidence::GatewayControllerLifecycle { .. }) {
         "gateway-controller-layout".into()
     } else if matches!(proposal.evidence, TargetEvidence::GatewayModuleForget(_)) {
@@ -130,6 +132,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::ControllerIdentity { action, .. } => (
             *action, "devices", if action.tool() == "controller_forget" { "Offline controller removal" } else { "Controller identity reassignment" },
         ),
+        TargetEvidence::StandaloneDeviceAction(_) => (ApprovalAction::StandaloneDeviceAction, "devices", "Standalone device action"),
         TargetEvidence::GatewayControllerLifecycle { action, .. } => (*action, "devices", "Gateway controller layout change"),
         TargetEvidence::GatewayModuleForget(_) => (ApprovalAction::GatewayModuleForget, "devices", "Offline gateway module removal"),
         TargetEvidence::DeviceHistoryRemove { .. } => (ApprovalAction::DeviceHistoryRemove, "devices", "Local device history removal"),
@@ -177,6 +180,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::ControllerIdentity(_) => "Controller connection generation",
         ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",
+        ApprovalAction::StandaloneDeviceAction => "Action catalogue revision",
         ApprovalAction::DesktopOutputSettings => "Native admission generation",
         ApprovalAction::ProcessMonitorEnable => "Monitor cancel generation",
         _ => "Target revision",

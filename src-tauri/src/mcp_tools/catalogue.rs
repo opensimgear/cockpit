@@ -120,7 +120,8 @@ pub fn catalogue() -> Vec<Value> {
     let mut tools=vec![
         tool("controller_update","Set the saved local name and role of a host controller. Discover its source ID in the controllers.inventory observation.",vec![("sourceId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("name",string(80)),("role",choice(&["controller","joystick","wheelbase","pedals","throttle","panel"]))],&["sourceId","name","role"]),
         tool("device_actions_list","Discover the bounded firmware-advertised actions of a connected CAN or direct USB module. Returns its catalogue revision and route fingerprint for state reads.",fields(vec![("target",action_target.clone())],action_page()),&["target"]),
-        tool("device_actions_state","Read current values for the readable actions on the exact module route and catalogue returned by device_actions_list.",fields(vec![("target",action_target),("expectedRouteHash",gateway_hash()),("expectedCatalogueRevision",integer(1,u32::MAX as u64))],action_page()),&["target","expectedRouteHash","expectedCatalogueRevision"]),
+        tool("device_actions_state","Read current values for the readable actions on the exact module route and catalogue returned by device_actions_list.",fields(vec![("target",action_target.clone()),("expectedRouteHash",gateway_hash()),("expectedCatalogueRevision",integer(1,u32::MAX as u64))],action_page()),&["target","expectedRouteHash","expectedCatalogueRevision"]),
+        tool("device_action_invoke","Request desktop approval to run one firmware-advertised CAN or direct USB action. Use the exact route fingerprint and catalogue revision from discovery and the advertised parameter values. Poll operation_status with the original operationId.",vec![("target",action_target),("expectedRouteHash",gateway_hash()),("expectedCatalogueRevision",integer(1,u32::MAX as u64)),("actionId",string(31)),("values",json!({"type":"array","maxItems":4,"items":{"anyOf":[{"type":"boolean"},{"type":"integer","minimum":i32::MIN,"maximum":i32::MAX},{"type":"string","maxLength":63}]}})),("expectedActiveOwner",owner())],&["target","expectedRouteHash","expectedCatalogueRevision","actionId","values","expectedActiveOwner"]),
         tool("gateway_controller_preview","Review an exact gateway controller action and its firmware capabilities. Use the returned fingerprint for the change.",gateway_action.clone(),&["gatewayId","moduleId","action"]),
         tool("gateway_controller_change","Request desktop approval to change one gateway controller. Automatic STM32 and Pico firmware publish their layouts. Legacy STM32 registration stages it. Poll operation_status with the original operationId.",fields(gateway_action,vec![("expectedStateHash",gateway_hash()),("expectedActiveOwner",owner())]),&["gatewayId","moduleId","action","expectedStateHash","expectedActiveOwner"]),
         tool("gateway_layout_preview","Review the pending USB controller layout of a connected legacy STM32 gateway.",vec![("gatewayId",stm32_gateway())],&["gatewayId"]),
@@ -310,6 +311,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "controller_reassign"
                 | "controller_forget"
                 | "gateway_module_forget"
+                | "device_action_invoke"
                 | "gateway_controller_change"
                 | "gateway_layout_apply"
                 | "storage_cancel_create"

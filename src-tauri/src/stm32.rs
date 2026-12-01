@@ -1447,6 +1447,12 @@ impl Gateway {
         route: &mut Value,
         child: &str,
     ) -> Result<Value, String> {
+        self.action_command_checked(id,route,child,None)
+    }
+    fn action_command_checked(
+        &mut self, id:&str, route:&mut Value, child:&str,
+        admission:Option<&crate::actions::StandaloneAdmission>,
+    ) -> Result<Value,String> {
         if action_route(&self.state, id).as_ref() != Some(route) {
             return Err("The device action route changed. Discover its actions again.".into());
         }
@@ -1456,9 +1462,11 @@ impl Gateway {
             || child.starts_with("ownership ");
         let result = loop {
             let previous = if read_only { self.current_publication() } else { None };
-            let result = self.exchange(
-                &format!("action {id} {} {child}", route[3]),
-                self.timing.command,
+            let protected_fence=admission.and_then(|_|self.current_publication());
+            if let Some(admit)=admission { admit()?; }
+            let result = self.exchange_guarded(
+                &format!("action {id} {} {child}", route[3]), self.timing.command,
+                None,None,protected_fence.as_ref(),
             );
             if read_only
                 && result.as_ref().is_err_and(|error| {
@@ -1510,6 +1518,9 @@ impl Gateway {
                 .filter(|s| printable(s, 128))
                 .ok_or(crate::actions::INVALID)?;
             return Err(match error {
+                "outputBusy" if admission.is_some() => crate::actions::STANDALONE_OUTPUT_OWNED.into(),
+                "staleCatalogue" | "stale_catalogue" | "stale_catalogue_revision" if admission.is_some() =>
+                    crate::actions::STANDALONE_CATALOGUE_CHANGED.into(),
                 "failed" => crate::actions::UNKNOWN.into(),
                 "unknownCommand"
                 | "unknown_command"
@@ -1526,6 +1537,11 @@ impl Gateway {
     }
 
     fn action_request(&mut self, id: &str, command: &str, request: &Value) -> Result<(), String> {
+        self.action_request_checked(id,command,request,None)
+    }
+    fn action_request_checked(&mut self,id:&str,command:&str,request:&Value,
+        admission:Option<crate::actions::StandaloneAdmission>,
+    )->Result<(),String> {
         if !hex_identity(id, 32) {
             return Err("Module identity must be 32 hexadecimal digits.".into());
         }
@@ -1665,7 +1681,7 @@ impl Gateway {
             } else {
                 "state".into()
             };
-            let reply = self.action_command(id, &mut route, &child)?;
+            let reply = self.action_command_checked(id, &mut route, &child,admission.as_ref())?;
             if let Some(capability) = reply.get("ownership") {
                 cached["ownership"] = crate::output_leases::capability(capability)?;
             }
@@ -2433,6 +2449,7 @@ enum Message {
     PrepareControllerLifecycle(String,Option<String>,mpsc::Sender<Result<Value,String>>),
     ApplyControllerLifecycle(String,Option<String>,String,controller_lifecycle::Admission,mpsc::Sender<Result<Value,String>>),
     StandaloneActionRead(String,Option<(String,u64)>,mpsc::Sender<Result<Value,String>>),
+    StandaloneActionInvoke(String,crate::actions::StandaloneInvocation,crate::actions::StandaloneAdmission,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
     RetireDebugInputs(String, u64),
     Shutdown,
@@ -2608,6 +2625,12 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
+                        Ok(Message::StandaloneActionInvoke(module,invocation,admit,response)) => {
+                            seen = Instant::now();
+                            let result=gateway.standalone_action_invoke(&module,&invocation,admit);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
                         Ok(Message::RenewWorkspace(client, response)) => {
                             let result = gateway.renew_workspace(&client);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
@@ -2635,6 +2658,7 @@ impl Stm32Service {
                         Message::PrepareControllerLifecycle(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::ApplyControllerLifecycle(_,_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::StandaloneActionRead(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::StandaloneActionInvoke(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
@@ -3152,6 +3176,7 @@ mod tests {
         disconnect_snapshot_once: bool,
         forget_race: bool,
         action_enabled: bool,
+        drop_standalone_invoke_ack: bool,
         action_error: Option<&'static str>,
         action_replies: VecDeque<Value>,
         action_outer_error: Option<&'static str>,
@@ -3321,6 +3346,7 @@ mod tests {
                                     assert_eq!(tokens[7], "1");
                                     assert_eq!(tokens[8], "led.set_enabled");
                                     context.action_enabled = tokens[9] == "1";
+                                    if context.drop_standalone_invoke_ack { return Ok(bytes.len()); }
                                     json!({"ok":true,"schemaVersion":1,"catalogueRevision":1,"id":"led.set_enabled","values":[context.action_enabled]})
                                 }
                                 _ => panic!("unexpected action"),
@@ -3532,6 +3558,7 @@ mod tests {
             disconnect_snapshot_once: false,
             forget_race: false,
             action_enabled: false,
+            drop_standalone_invoke_ack: false,
             action_error: None,
             action_replies: VecDeque::new(),
             action_outer_error: None,
@@ -3850,6 +3877,49 @@ mod tests {
         drop(mock);
         (gateway, context)
     }
+    #[test]
+    fn standalone_action_invoke_rechecks_native_evidence_and_admits_before_one_write() {
+        let (mut gateway, context) = action_harness();
+        assert_eq!(connect(&mut gateway)["ok"],true);
+        let observed = gateway.standalone_action_read(MODULE,None).unwrap();
+        let mut invocation = crate::actions::StandaloneInvocation {
+            expected_route_hash:observed["expectedRouteHash"].as_str().unwrap().into(),catalogue_revision:1,
+            action_id:"led.set_enabled".into(),values:json!([true]),
+        };
+        assert_eq!(gateway.standalone_action_invoke(MODULE,&invocation,Arc::new(||Err("Authorization revoked".into()))).unwrap_err(),"Authorization revoked");
+        assert!(!context.lock().unwrap().writes.iter().any(|line|line.contains(" invoke ")));
+        gateway.standalone_action_read(MODULE,None).unwrap();
+        invocation.values=json!(["invalid"]);
+        assert!(gateway.standalone_action_invoke(MODULE,&invocation,Arc::new(||panic!("invalid arguments cannot admit"))).is_err());
+        invocation.values=json!([true]);
+        context.lock().unwrap().state["modules"][0]["lease"]=json!(65539);
+        assert!(gateway.standalone_action_invoke(MODULE,&invocation,Arc::new(||panic!("stale cannot admit"))).unwrap_err().contains("changed"));
+        assert!(!context.lock().unwrap().writes.iter().any(|line|line.contains(" invoke ")));
+        let fresh=gateway.standalone_action_read(MODULE,None).unwrap();
+        invocation.expected_route_hash=fresh["expectedRouteHash"].as_str().unwrap().into();
+        let receipt=gateway.standalone_action_invoke(MODULE,&invocation,Arc::new(||Ok(()))).unwrap();
+        assert_eq!(receipt,json!({"actionId":"led.set_enabled","values":[true],"catalogueRevision":1,"boot":100}));
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line|line.contains(" invoke ")).count(),1);
+    }
+
+    #[test]
+    fn standalone_action_invoke_worker_lost_ack_is_uncertain_without_replay() {
+        let (_,context)=action_harness();
+        let service=Stm32Service::with_factory(Box::new(MockFactory(context.clone())),timing());
+        assert_eq!(service.request(json!({"command":"connect","clientId":CLIENT,"port":PATH}))["ok"],true);
+        let observed=service.standalone_action_read(MODULE,None).unwrap();
+        let invocation=crate::actions::StandaloneInvocation {
+            expected_route_hash:observed["expectedRouteHash"].as_str().unwrap().into(),catalogue_revision:1,
+            action_id:"led.set_enabled".into(),values:json!([true]),
+        };
+        context.lock().unwrap().drop_standalone_invoke_ack=true;
+        assert!(service.standalone_action_invoke(MODULE,&invocation,Arc::new(||Ok(()))).unwrap_err().starts_with(crate::actions::STANDALONE_OUTCOME_UNCERTAIN));
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line|line.contains(" invoke ")).count(),1);
+        assert!(context.lock().unwrap().action_enabled,"effect may commit despite missing reply");
+        service.shutdown();
+        assert_eq!(service.standalone_action_invoke(MODULE,&invocation,Arc::new(||panic!("closed cannot admit"))).unwrap_err(),CLOSED);
+    }
+
     #[test]
     fn standalone_action_reads_bind_route_and_revision_and_strip_private_fields() {
         let (mut gateway, context) = action_harness();

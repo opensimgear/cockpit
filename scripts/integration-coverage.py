@@ -81,6 +81,7 @@ def main():
                          'gateways/controller_lifecycle.rs', 'mcp_tools/controller_lifecycle.rs',
                          'stm32/controller_lifecycle.rs', 'gateways/standalone_actions.rs',
                          'mcp_tools/standalone_actions.rs', 'stm32/standalone_actions.rs',
+                         'gateways/standalone_action_approval.rs',
                          'module_usb/standalone_actions.rs', 'module_usb_fleet/standalone_actions.rs'])
     module_names.extend(['games/artwork/installation_cache.rs', 'profile_session_journal.rs', 'profile_retired_recovery.rs', 'persistence/development.rs','persistence/backup/mod.rs','persistence/backup/model.rs','persistence/backup/assets.rs','persistence/backup/startup.rs','persistence/backup/gateway.rs','persistence/backup/trust.rs'])
     module_names.extend(['persistence/ui/mod.rs', 'persistence/ui/validation.rs', 'persistence/ui/window_writer.rs', 'persistence/ui/commands.rs', 'window_persistence.rs'])

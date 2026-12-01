@@ -261,7 +261,7 @@ impl Tools {
         if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
-        if matches!(name, "device_actions_list" | "device_actions_state") {
+        if matches!(name, "device_actions_list" | "device_actions_state" | "device_action_invoke") {
             standalone_actions::validate_arguments(name, args)?;
         }
         if matches!(name, "gateway_controller_preview" | "gateway_controller_change" | "gateway_layout_preview" | "gateway_layout_apply") {
@@ -1081,8 +1081,11 @@ fn native_error(message: &str) -> Value {
         || message.starts_with(osg_controller_input::CONTROLLER_FORGET_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::MODULE_FORGET_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::CONTROLLER_LIFECYCLE_OUTCOME_UNCERTAIN)
+        || message.starts_with(crate::actions::STANDALONE_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
+    } else if message.starts_with(crate::actions::INVALID_STANDALONE_ARGUMENTS) {
+        "invalid_arguments"
     } else if lower.contains("authorization") {
         "access_denied"
     } else if lower.contains("companion panel references") || lower.contains("saved profiles still reference this can module") {

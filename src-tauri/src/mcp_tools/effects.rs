@@ -227,7 +227,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_usb_provision"
         | "game_process_monitor_enable" => Access,
 
-        "gateway_controller_change" | "gateway_layout_apply" => LiveDevice,
+        "gateway_controller_change" | "gateway_layout_apply" | "device_action_invoke" => LiveDevice,
         "controller_visibility_save" => Automatic,
         _ if !super::definitions::is_mutation(name) => Read,
         _ => return None,

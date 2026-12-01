@@ -13,6 +13,8 @@ mod recovery_wait;
 mod recovery_topology;
 #[path = "module_usb/standalone_action_tests.rs"]
 mod standalone_actions;
+#[path = "module_usb/standalone_invoke_tests.rs"]
+mod standalone_invoke;
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},

@@ -7,6 +7,19 @@ use std::collections::HashSet;
 pub const INVALID: &str = "The device returned an invalid action catalogue or state.";
 pub const UNKNOWN: &str = "The action reply was lost. The output may have changed; refresh its state before invoking again.";
 pub const MAX_ACTIONS: usize = 16;
+pub(crate) const STANDALONE_OUTCOME_UNCERTAIN: &str = "The standalone device action outcome is uncertain.";
+pub(crate) const INVALID_STANDALONE_ARGUMENTS: &str = "Invalid standalone device action arguments.";
+pub(crate) const STANDALONE_OUTPUT_OWNED: &str = "An existing output owner blocked the device action.";
+pub(crate) const STANDALONE_CATALOGUE_CHANGED: &str = "The device action catalogue changed before dispatch. Discover its actions again.";
+pub(crate) type StandaloneAdmission = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct StandaloneInvocation {
+    pub(crate) expected_route_hash: String,
+    pub(crate) catalogue_revision: u64,
+    pub(crate) action_id: String,
+    pub(crate) values: Value,
+}
 
 fn identifier(v: &Value) -> bool {
     v.as_str().is_some_and(|s| {

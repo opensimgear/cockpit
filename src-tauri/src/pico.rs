@@ -85,6 +85,10 @@ impl PicoService {
         self.selected_service()?.standalone_action_read(module, expected)
     }
 
+    pub(crate) fn standalone_action_invoke(&self, module: &str, invocation: &crate::actions::StandaloneInvocation, admit: crate::actions::StandaloneAdmission) -> Result<Value, String> {
+        self.selected_service()?.standalone_action_invoke(module, invocation, admit)
+    }
+
     fn selected_service(&self) -> Result<Arc<crate::stm32::Stm32Service>, String> {
         let service = self.selected.lock().unwrap_or_else(|p| p.into_inner()).clone();
         service.ok_or_else(|| "The Pico gateway session changed or is unavailable.".into())
