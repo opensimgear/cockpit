@@ -39,9 +39,8 @@ impl CompanionRevocation {
 fn identity(value: &impl Serialize) -> Result<String, String> {
     // Temporary serialization can contain credential hashes; never retain or
     // expose it as preview metadata.
-    let bytes = Zeroizing::new(
-        serde_json::to_vec(value).map_err(|_| "Cannot capture companion revocation.")?,
-    );
+    let bytes =
+        Zeroizing::new(serde_json::to_vec(value).map_err(|_| "Cannot capture companion revocation.")?);
     Ok(hash(&bytes))
 }
 
@@ -125,10 +124,7 @@ impl Hub {
         companion_id: &str,
         expected_host_token: &str,
     ) -> Result<CompanionRevocation, String> {
-        let inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let token = self.snapshot_token();
         ensure(token == expected_host_token, CHANGED)?;
         capture(
@@ -146,16 +142,22 @@ impl Hub {
         plan: &CompanionRevocation,
         admit: impl Fn() -> Result<(), String>,
     ) -> Result<Value, String> {
+        self.companion_revoke_admitted_with_snapshot(plan, admit)
+            .map(|(receipt, _)| receipt)
+    }
+
+    /// Return the exact successor token from the commit, before another host
+    /// mutation can change the record revision.
+    pub fn companion_revoke_admitted_with_snapshot(
+        &self,
+        plan: &CompanionRevocation,
+        admit: impl Fn() -> Result<(), String>,
+    ) -> Result<(Value, String), String> {
         let mut inner = self.mutation();
         let revision = self.record_revision.load(Ordering::Acquire);
         ensure(self.snapshot_token() == plan.host_token, CHANGED)?;
         ensure(
-            capture(
-                &inner,
-                &plan.companion_id,
-                plan.host_token.clone(),
-                revision,
-            )? == *plan,
+            capture(&inner, &plan.companion_id, plan.host_token.clone(), revision)? == *plan,
             CHANGED,
         )?;
         let removed = inner
@@ -195,10 +197,11 @@ impl Hub {
             inner.diagnostic = Some(diagnostic.clone());
             result["cleanupDiagnostic"] = json!(diagnostic);
         }
+        let successor = self.snapshot_token();
         drop(inner);
         self.notify_presence();
         self.notify_panel_operations();
-        Ok(result)
+        Ok((result, successor))
     }
 
     /// Common postcommit teardown. Existing manual/wire callers retain their

@@ -6,7 +6,7 @@ const PREVIEW_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const MAX_PREVIEWS: usize = 64;
 const MAX_PREVIEWS_PER_CLIENT: usize = 8;
 const MAX_TARGETS: usize = 64;
-const MAX_PREVIEW_BYTES: usize = 256 * 1024;
+const MAX_PREVIEW_BYTES: usize = 512 * 1024;
 const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
 struct Preview {
@@ -90,7 +90,16 @@ impl Book {
             created: now,
             bytes,
         });
-        self.lookup(client, &id, &hash, now)
+        let mut reply = self.lookup(client, &id, &hash, now)?;
+        for target in reply["targets"]
+            .as_array_mut()
+            .expect("stored cleanup targets")
+        {
+            if let Some(evidence) = target.get_mut("evidence") {
+                crate::gateways::strip_gateway_cleanup_proof(evidence);
+            }
+        }
+        Ok(reply)
     }
 
     /// Look up without consuming: an exact retry can enter the operation ledger,
@@ -148,6 +157,47 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_cleanup_preview_hides_full_gateway_proof_but_retains_it_for_approval() {
+        let roster = (0..32)
+            .map(|id| {
+                json!({
+                    "moduleId":format!("{id:032x}"),"fingerprint":format!("sha256:{id:064x}"),
+                })
+            })
+            .collect::<Vec<_>>();
+        let targets = (0..64).map(|id| json!({"id":format!("gateway-module:target-{id}"),
+            "evidence":{"expectedRosterHash":format!("sha256:{id:064x}"),"batchContextHash":"gateway-session",
+                "batchTargetHash":"configuration","batchRoster":roster}
+        })).collect::<Vec<_>>();
+        let mut book = Book::default();
+        let now = Instant::now();
+        let public = book.insert("cleanup-client", json!(targets), now).unwrap();
+        assert_eq!(public["targets"].as_array().unwrap().len(), 64);
+        assert_eq!(
+            public["targets"][0]["evidence"]["expectedRosterHash"],
+            targets[0]["evidence"]["expectedRosterHash"]
+        );
+        assert!(public["targets"][0]["evidence"]
+            .get("batchRoster")
+            .is_none());
+        assert!(public["targets"][0]["evidence"]
+            .get("batchContextHash")
+            .is_none());
+        assert!(public["targets"][0]["evidence"]
+            .get("batchTargetHash")
+            .is_none());
+        let retained = book
+            .lookup(
+                "cleanup-client",
+                public["previewId"].as_str().unwrap(),
+                public["previewHash"].as_str().unwrap(),
+                now,
+            )
+            .unwrap();
+        assert_eq!(retained["targets"], json!(targets));
+    }
 
     #[test]
     fn preview_is_ordered_non_consuming_client_scoped_and_expires() {

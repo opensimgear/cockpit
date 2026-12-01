@@ -305,7 +305,7 @@
     "workflow": "Forget offline controllers/modules and cleanup device inventory", "status": "partial",
     "ui": "src/lib/SystemDevices.svelte forget; HostControllers.svelte Forget offline controller; system-inventory-providers.ts forget",
     "native": "controller_forget; gateway forget; frontend remembered metadata removal; companion_revoke for companions",
-    "mcp": "Typed single-device tools cover offline host controllers, connected STM32 gateway CAN rosters, absent gateway history, local metadata, and companion trust. devices_cleanup_preview and devices_cleanup_apply support approved mixed batches with per-target outcomes and cancellation. A prior removal can invalidate another target on the same live provider when the provider fingerprint changes.",
+    "mcp": "Typed single-device tools cover offline host controllers, connected STM32 gateway CAN rosters, absent gateway history, local metadata, and companion trust. devices_cleanup_preview and devices_cleanup_apply support approved mixed batches with per-target outcomes and cancellation. Later targets can continue when the same batch's verified removals account for the provider change.",
     "input": "Reviewed offline device identities and stored references", "output": "Per-device cleanup/revocation result and remaining inventory",
     "effect": "Remove eligible remembered identities; companion revoke also changes trust", "guard": "Offline, unowned, visible/eligible; profile reference checks; fresh cleanup review",
     "lifecycle": "Native identity forget differs from editing remembered cache; cancel stops remaining batch, not committed deletions",

@@ -1,3 +1,4 @@
+use super::device_cleanup_preview::project_approved_cleanup_review;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -7,6 +8,13 @@ use std::collections::BTreeSet;
 pub(crate) struct CleanupExecution {
     remembered: Option<(u64, u64)>,
     remembered_changed: bool,
+    companion: Option<CompanionAdvance>,
+    forgotten_gateway_modules: BTreeMap<String, Vec<String>>,
+}
+
+struct CompanionAdvance {
+    approved_token: String,
+    successor: String,
 }
 
 impl GatewayManager {
@@ -55,10 +63,53 @@ impl GatewayManager {
                 Some(&authorization),
                 revision.map(|(original, _)| original),
             )?;
+            let approved_evidence = &reviewed["evidence"];
+            let current_evidence = &fresh["evidence"];
+            let equivalent_review = match (target["kind"].as_str(), &context.companion) {
+                (Some("companion"), Some(advance))
+                    if approved_evidence["expectedHostToken"] == advance.approved_token
+                        && current_evidence["expectedHostToken"] == advance.successor =>
+                {
+                    project_approved_cleanup_review(
+                        target,
+                        &fresh,
+                        approved_evidence,
+                        &["expectedHostToken", "revision"],
+                    )?
+                }
+                (Some("gateway-module"), _) => {
+                    let gateway = target["gatewayId"]
+                        .as_str()
+                        .ok_or("Cleanup gateway is unavailable.")?;
+                    if let Some(removed) = context.forgotten_gateway_modules.get(gateway) {
+                        if !Self::gateway_module_forget_batch_matches(
+                            approved_evidence,
+                            current_evidence,
+                            removed,
+                        ) {
+                            return Err("The CAN roster changed outside this approved batch. Review cleanup again.".into());
+                        }
+                        project_approved_cleanup_review(
+                            target,
+                            &fresh,
+                            approved_evidence,
+                            &[
+                                "expectedRosterHash",
+                                "batchContextHash",
+                                "batchRoster",
+                                "batchTargetHash",
+                            ],
+                        )?
+                    } else {
+                        fresh.clone()
+                    }
+                }
+                _ => fresh.clone(),
+            };
             // Compare every reviewed field, including the full graph's native
             // fingerprint, not just the bounded aggregate counts.
             for field in ["eligible", "effect", "profileReferences", "evidence", "reason"] {
-                if fresh[field] != reviewed[field] {
+                if equivalent_review[field] != reviewed[field] {
                     return Err("Device cleanup evidence changed. Review this target again.".into());
                 }
             }
@@ -66,7 +117,7 @@ impl GatewayManager {
                 return Err("The cleanup target is no longer eligible.".into());
             }
             let mut args = target.clone();
-            for (key, value) in reviewed["evidence"]
+            for (key, value) in current_evidence
                 .as_object()
                 .ok_or("Cleanup evidence is unavailable.")?
             {
@@ -91,10 +142,39 @@ impl GatewayManager {
                 }
                 Some("gateway-module") => {
                     let plan = self.prepare_gateway_module_forget(&args, &authorization)?;
-                    self.mcp_approved_gateway_module_forget(&plan, authorization)
+                    let response = self.mcp_approved_gateway_module_forget(&plan, authorization);
+                    let receipt = &response["state"]["gatewayModuleForget"];
+                    if response["ok"] == true
+                        && receipt["forgotten"] == true
+                        && receipt["gatewayId"] == target["gatewayId"]
+                        && receipt["moduleId"] == target["moduleId"]
+                    {
+                        let gateway = target["gatewayId"].as_str().expect("reviewed gateway ID");
+                        let module = target["moduleId"].as_str().expect("reviewed module ID");
+                        context
+                            .forgotten_gateway_modules
+                            .entry(gateway.into())
+                            .or_default()
+                            .push(module.into());
+                    }
+                    response
                 }
                 Some("companion") => {
-                    self.cleanup_execute_companion(target, &args, expected_owner, client, authorization)?
+                    let approved_token = approved_evidence["expectedHostToken"]
+                        .as_str()
+                        .ok_or("The approved companion snapshot is unavailable.")?;
+                    let (response, successor) = self.cleanup_execute_companion(
+                        target,
+                        &args,
+                        expected_owner,
+                        client,
+                        authorization,
+                    )?;
+                    context.companion = Some(CompanionAdvance {
+                        approved_token: approved_token.into(),
+                        successor,
+                    });
+                    response
                 }
                 Some("remembered") => {
                     let (original, current) = revision.ok_or("Remembered revision is unavailable.")?;
@@ -212,7 +292,7 @@ impl GatewayManager {
         expected_owner: &Value,
         client: &str,
         authorization: McpAuthorization,
-    ) -> Result<Value, String> {
+    ) -> Result<(Value, String), String> {
         let id = target["companionId"]
             .as_str()
             .ok_or("Companion identity is unavailable.")?;
@@ -247,9 +327,9 @@ impl GatewayManager {
         if !self.cleanup_profile_references(sources)?.is_empty() {
             return Err("Saved companion profile references changed. Review cleanup again.".into());
         }
-        let state = self
-            .companion_host
-            .revoke_admitted(&plan, || self.check_mcp_authorization(Some(&authorization)))?;
-        Ok(json!({"ok":true,"state":{"companions":state}}))
+        let (state, successor) = self.companion_host.revoke_admitted_with_snapshot(&plan, || {
+            self.check_mcp_authorization(Some(&authorization))
+        })?;
+        Ok((json!({"ok":true,"state":{"companions":state}}), successor))
     }
 }

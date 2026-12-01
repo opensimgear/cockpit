@@ -32,8 +32,27 @@ impl Gateway {
             self.state["layoutPending"],self.state["layoutError"],roster,
             self.configs.get(id),self.active_configs.get(id)
         ])).map_err(|_| "Cannot encode gateway module removal evidence.")?;
+        let fingerprint = |value: Value| -> Result<String, String> {
+            let bytes = serde_json::to_vec(&value).map_err(|_| "Cannot encode gateway module removal evidence.")?;
+            Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+        };
+        let batch_context = fingerprint(json!([
+            self.connection_incarnation,board.uid,board.info.path,self.state["epoch"],
+            self.state["layoutPending"],self.state["layoutError"]
+        ]))?;
+        let batch_roster = modules.iter().zip(&roster).map(|(module, row)| {
+            Ok(json!({"moduleId":module["id"],"fingerprint":fingerprint(json!([
+                row,self.configs.get(module["id"].as_str().ok_or(CHANGED)?),
+                self.active_configs.get(module["id"].as_str().ok_or(CHANGED)?)
+            ]))?}))
+        }).collect::<Result<Vec<_>, String>>()?;
+        let batch_target = fingerprint(json!([self.configs.get(id),self.active_configs.get(id)]))?;
+        // The worker CAS must also fence unrelated module configuration edits
+        // occurring after the batch proof was checked by the manager.
+        let roster_hash = fingerprint(json!([bytes,batch_roster]))?;
         Ok(json!({"moduleId":id,"name":target["name"],"online":false,"boot":target["boot"],
-            "expectedRosterHash":format!("sha256:{:x}", Sha256::digest(bytes))}))
+            "batchContextHash":batch_context,"batchRoster":batch_roster,"batchTargetHash":batch_target,
+            "expectedRosterHash":roster_hash}))
     }
 
     pub(super) fn prepare_module_forget(&mut self, id: &str) -> Result<Value, String> {

@@ -30,6 +30,7 @@ mod controller_reassignment;
 mod device_history;
 mod gateway_history;
 mod device_cleanup_preview;
+pub(crate) use device_cleanup_preview::strip_gateway_cleanup_proof;
 mod device_cleanup_execution;
 pub(crate) use device_cleanup_execution::CleanupExecution;
 #[cfg(test)]
@@ -1596,7 +1597,10 @@ impl GatewayManager {
             let gateway = request["gatewayId"].as_str().unwrap_or_default();
             let module = request["moduleId"].as_str().unwrap_or_default();
             return match self.gateway_module_forget_evidence(gateway, module) {
-                Ok(evidence) => json!({"ok":true,"state":{"gatewayModuleForget":evidence}}),
+                Ok(mut evidence) => {
+                    strip_gateway_cleanup_proof(&mut evidence);
+                    json!({"ok":true,"state":{"gatewayModuleForget":evidence}})
+                }
                 Err(error) => self.error(&error, None),
             };
         }

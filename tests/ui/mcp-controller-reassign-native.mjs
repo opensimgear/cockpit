@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import {verifySameHostCleanup} from './native/cleanup-companion-fixture.mjs';
 
 async function freePort() {
   const server = createServer();
@@ -19,7 +20,7 @@ async function freePort() {
 
 test('running Cockpit scopes reassignment and rejects missing controller evidence', {
   skip: process.env.OSG_MCP_CONTROLLER_REASSIGN_NATIVE !== '1',
-  timeout: process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE ? 120000 : 60000,
+  timeout: process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE || process.env.OSG_MCP_CLEANUP_COMPANION_PROBE ? 150000 : 60000,
 }, async () => {
   let page = await nativePage();
   const invoke = (command, args = {}) => page.evaluate(
@@ -240,6 +241,10 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(reader, 'device_history_preview', {id:retainedId})).ok, true);
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
+    const companionProbe = process.env.OSG_MCP_CLEANUP_COMPANION_PROBE;
+    if (companionProbe) {
+      await verifySameHostCleanup({invoke,call:(name,args) => call(writer,name,args),freePort,executable:companionProbe});
+    }
     const restartExecutable = process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE;
     if (restartExecutable) {
       await Promise.allSettled(clients.map(client => client.close()));
@@ -268,7 +273,8 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,
       historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,mixedCleanupPreviewVerified:true,
-      mixedCleanupApprovalVerified:true,mixedCleanupRestartVerified:Boolean(restartExecutable),noPhysicalControllerRequired:true}));
+      mixedCleanupApprovalVerified:true,mixedCleanupRestartVerified:Boolean(restartExecutable),
+      sameHostCompanionCleanupVerified:Boolean(companionProbe),noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

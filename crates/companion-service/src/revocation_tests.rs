@@ -127,9 +127,14 @@ fn offline_revocation_snapshot_rejects_a_reconnected_companion() {
     hub.disconnect_connection("screen-link", hub.now_ms());
     let plan = preview(&hub);
     assert!(plan.is_offline());
-    assert_eq!(wire(&hub, "reconnected", json!({"type":"auth","token":token}))["ok"], true);
+    assert_eq!(
+        wire(&hub, "reconnected", json!({"type":"auth","token":token}))["ok"],
+        true
+    );
     assert!(!preview(&hub).is_offline());
-    assert!(hub.companion_revoke_admitted(&plan, || panic!("stale revocation was admitted")).is_err());
+    assert!(hub
+        .companion_revoke_admitted(&plan, || panic!("stale revocation was admitted"))
+        .is_err());
 }
 
 #[test]
@@ -220,8 +225,14 @@ fn revocation_persists_then_retires_exact_authority_and_old_credential() {
     let memory = Arc::new(Memory::default());
     let (hub, sink, token, opened, publication) = setup(memory.clone());
     let plan = preview(&hub);
-    let result = hub.companion_revoke_admitted(&plan, || Ok(())).unwrap();
+    let (result, successor) = hub
+        .companion_revoke_admitted_with_snapshot(&plan, || Ok(()))
+        .unwrap();
     assert_eq!(result, json!({"revoked":true}));
+    assert_eq!(
+        operator(&hub, json!({"command":"companion_status"}))["snapshotToken"],
+        successor
+    );
     assert!(sink.live.owners.lock().unwrap().is_empty());
     assert!(sink.live.defs.lock().unwrap().is_empty());
     assert_eq!(sink.removals.load(Ordering::SeqCst), 1);

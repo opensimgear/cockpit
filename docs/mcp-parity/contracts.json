@@ -105,11 +105,11 @@
         "anchor": "cleanup_preview_keeps_order_and_is_read_only_for_mixed_targets"
       },
       {
-        "path": "src-tauri/src/gateways/device_cleanup_preview.rs",
+        "path": "src-tauri/src/gateways/device_cleanup_preview_tests.rs",
         "anchor": "cleanup_native_module_and_remembered_reviews_use_real_effect_evidence_and_references"
       },
       {
-        "path": "src-tauri/src/gateways/device_cleanup_preview.rs",
+        "path": "src-tauri/src/gateways/device_cleanup_preview_tests.rs",
         "anchor": "cleanup_companion_review_is_offline_reference_aware_and_credential_free"
       },
       {
@@ -135,6 +135,14 @@
       {
         "path": "src-tauri/src/mcp_tools/device_cleanup_restart_tests.rs",
         "anchor": "interrupted_cleanup_recovers_only_the_in_flight_target_as_uncertain"
+      },
+      {
+        "path": "src-tauri/src/gateways/device_cleanup_execution_tests.rs",
+        "anchor": "approved_batch_can_modules_advance_only_through_their_verified_roster_removals"
+      },
+      {
+        "path": "src-tauri/src/gateways/device_cleanup_execution_tests.rs",
+        "anchor": "approved_batch_companions_advance_only_through_their_verified_native_removals"
       },
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
