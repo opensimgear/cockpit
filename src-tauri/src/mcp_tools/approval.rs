@@ -34,6 +34,7 @@ pub(super) enum TargetEvidence {
     StorageRestart(crate::persistence::backup::RestartApproval),
     HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
+    DeviceHistoryRemove { client: String },
     UsbConfiguration {
         plan: Arc<crate::module_usb::UsbConfigurationApproval>,
         owner: Option<crate::profile_session::RunOwner>,
@@ -98,6 +99,26 @@ impl Tools {
         }
         if let ApprovalAction::ControllerIdentity(edit) = action {
             return self.prepare_controller_identity_edit(manager, authorization, edit, args, client, operation);
+        }
+        if matches!(action, ApprovalAction::DeviceHistoryRemove) {
+            let signature = digest(&json!([tool, args]));
+            if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
+                return Ok((reply, None));
+            }
+            let id = text(args, "id")?;
+            let revision = args["expectedRevision"].as_u64()
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact device history revision.", false))?;
+            let native_client = native_client(client);
+            let record = manager.device_history_preview(id, &native_client, Some(authorization)).map_err(|error| native_error(&error))?;
+            if record["revision"] != revision {
+                return Err(failure("revision_conflict", "Device history changed. Preview the stored history again.", false));
+            }
+            let name = record["name"].as_str().unwrap_or("Device history");
+            let description = format!("{} ({})", name, record["type"].as_str().unwrap_or("device"));
+            let proposal = Proposal { id: uuid::Uuid::new_v4().to_string(), target:id.into(), revision,
+                evidence: TargetEvidence::DeviceHistoryRemove { client: native_client },
+                expires: Instant::now() + Duration::from_secs(120) };
+            return self.submit_approval(client, operation, signature, action, description, proposal);
         }
         if let ApprovalAction::UsbConfiguration { reset } = action {
             return self.prepare_usb_configuration_approval(manager, authorization, reset, args, client, operation);
@@ -173,7 +194,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),

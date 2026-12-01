@@ -139,6 +139,10 @@ pub(super) fn details(
             "Approve forgetting this offline controller?", "Forget controller", "Keep controller", "", "",
             "Cockpit will remove this remembered controller identity. Saved profiles assigned to it may need to be updated.",
         ),
+        ApprovalAction::DeviceHistoryRemove => (
+            "Remove this row from local device history?", "Remove history", "Keep history", "Record", "History revision",
+            "Cockpit will remove this local history entry. A live sighting can restore the entry. Device settings and profile bindings are preserved.",
+        ),
         ApprovalAction::UsbConfiguration { reset: true } => (
             "Approve loading USB module defaults?", "Load defaults", "Keep draft", "USB module", "Configuration generation",
             "Cockpit will replace the current module draft with build defaults. Apply and save are separate actions.",

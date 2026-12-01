@@ -177,6 +177,10 @@ impl Tools {
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::DeviceHistoryRemove { client } => (
+                manager.mcp_approved_device_history_remove(&proposal.target, proposal.revision, &client, authorization),
+                "deviceHistory",
+            ),
             TargetEvidence::UsbConfiguration { plan, owner } => (
                 manager.mcp_approved_usb_configuration(&plan, &owner, authorization),
                 "moduleUsb",

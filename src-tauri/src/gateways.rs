@@ -27,6 +27,7 @@ mod companion_listener_approval;
 mod companion_assignment_approval;
 mod hid_recording_approval;
 mod controller_reassignment;
+mod device_history;
 pub(crate) use controller_reassignment::{ControllerIdentityEdit, ControllerIdentityPlan};
 mod usb_configuration_approval;
 mod can_configuration_approval;
@@ -1486,10 +1487,21 @@ impl GatewayManager {
             return self.error("MCP backup removal and restore require an explicit approved request.", None);
         }
         if matches!(command,"storage_status"|"storage_create"|"storage_cancel_create"|"storage_remove"|"storage_restore"|"storage_restart"){return self.storage_request(&request,native_authorization.as_ref());}
+        if command == "device_history_preview" {
+            let id = request["id"].as_str().unwrap_or("");
+            let client = request["clientId"].as_str().unwrap_or("");
+            return self.device_history_response(self.device_history_preview(id, client, native_authorization.as_ref()));
+        }
+        if command == "device_history_remove" {
+            return self.error("Removing device history through MCP requires desktop approval.", None);
+        }
         if matches!(command,"ui_preferences_get"|"ui_preferences_save") {
             if self.closed.load(Ordering::Acquire)||!request["clientId"].as_str().is_some_and(|s|crate::protocol::identifier(s,16,80)){return self.error("Invalid UI settings client or closed cockpit.",None);}
             let _admission=self.profile_admission.read().unwrap_or_else(|p|p.into_inner());
             if let Err(error)=self.check_mcp_authorization(native_authorization.as_ref()){return self.error(&error,None);}
+            if command == "ui_preferences_save" && request["key"] == "remembered" && (passive_profile_reads || native_authorization.is_some()) {
+                return self.error("Use the approved device history removal workflow from MCP.", None);
+            }
             let remembered=(command=="ui_preferences_save"&&request["key"]=="remembered").then(||self.ui_preferences.cached("remembered"));
             return match self.ui_preferences.request(&request){Ok(settings)=>{
                 if let Some(before)=remembered {self.activity.remembered_changes(&before,&settings["value"],&request);}

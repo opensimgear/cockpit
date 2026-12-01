@@ -65,6 +65,8 @@
   "desktop_autostart_get",
   "desktop_autostart_set",
   "device_config_prepare",
+  "device_history_preview",
+  "device_history_remove",
   "game_add",
   "game_aircraft_resource",
   "game_artwork_list",

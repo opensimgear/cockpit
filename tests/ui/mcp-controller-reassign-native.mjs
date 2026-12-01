@@ -79,7 +79,37 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     const absentCleanup = await call(reader, 'controller_forget_preview', {sourceId:forget.sourceId});
     assert.equal(absentCleanup.ok, false);
     assert.equal((await call(writer, 'controller_forget', forget)).error.code, 'revision_conflict');
-    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,noPhysicalControllerRequired:true}));
+    assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
+      'Read credentials discover local device history preview');
+    assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
+    const history = (await writer.listTools()).tools.find(tool => tool.name === 'device_history_remove');
+    assert.equal(history?.annotations.readOnlyHint, false);
+    const removeHistory = {id:`history:${randomUUID()}`,expectedRevision:1,operationId:randomUUID()};
+    await assert.rejects(() => call(reader, 'device_history_remove', removeHistory), /does not permit changes/i);
+    assert.equal((await call(reader, 'device_history_preview', {id:removeHistory.id})).ok, false);
+    const historyFixture = {id:removeHistory.id,name:'Remembered USB fixture',type:'controller',role:'',presence:'offline',
+      hidden:false,enabled:null,owner:null,capture:'unknown',status:'Disconnected',diagnostics:[],connections:[],
+      targets:[],evidence:[],references:[],firstSeen:1,lastSeen:2,observedAt:2,provider:'controllers',stale:true,
+      forget:{allowed:false,reason:'Refresh first',effect:'Local history'}};
+    const historyClient = 'trusted-device-history-fixture';
+    const seeded = await until(async () => {
+      const read = await invoke('gateway_request', {request:{command:'ui_preferences_get',key:'remembered',clientId:historyClient}});
+      assert.equal(read.ok, true, read.error);
+      const {revision,value} = read.state.uiPreferences;
+      const memory = value ?? {components:[],forgotten:{}};
+      const save = await invoke('gateway_request', {request:{command:'ui_preferences_save',key:'remembered',clientId:historyClient,
+        expectedRevision:revision,value:{components:[...memory.components,historyFixture],forgotten:memory.forgotten}}});
+      if (!save.ok) assert.match(save.error, /revision conflict/i);
+      return save;
+    }, result => result.ok);
+    const stored = await call(reader, 'device_history_preview', {id:removeHistory.id});
+    assert.equal(stored.ok, true, JSON.stringify(stored.error));
+    const {revision: readRevision, ...historySummary} = stored.data;
+    assert.ok(readRevision >= seeded.state.uiPreferences.revision);
+    assert.deepEqual(historySummary, {id:removeHistory.id,name:'Remembered USB fixture',type:'controller',provider:'controllers',lastSeen:2});
+    assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
+      operationId:randomUUID()})).error.code, 'invalid_arguments');
+    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

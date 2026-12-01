@@ -28,6 +28,21 @@ test('durable tombstones suppress stale records and allow genuinely reconnected 
  await assert.rejects(async()=>await reload.forget('wheel'));
 });
 
+test('native local-history removal remains hidden until a positive connected sighting',async()=>{
+ const disk=storage(),registry=new SystemInventoryRegistry(disk);
+ const disconnected=observation('history:wheel',{presence:'offline',connections:[]});
+ await registry.update([disconnected,observation('retain')],['controllers']);
+ const saved=JSON.parse(disk.getItem(INVENTORY_STORAGE_KEY));
+ saved.components=saved.components.filter(row=>row.id!=='history:wheel');
+ saved.forgotten['history:wheel']={signature:'history:1:20',sawAbsent:true,type:'controller',provider:'controllers',activityRecorded:true};
+ disk.setItem(INVENTORY_STORAGE_KEY,JSON.stringify(saved));
+ await registry.update([disconnected,observation('retain')],['controllers']);
+ assert.deepEqual(registry.snapshot.components.map(row=>row.id),['retain']);
+ await registry.update([observation('history:wheel'),observation('retain')],['controllers']);
+ assert.deepEqual(registry.snapshot.components.map(row=>row.id).sort(),['history:wheel','retain']);
+ assert.equal(Object.hasOwn(JSON.parse(disk.getItem(INVENTORY_STORAGE_KEY)).forgotten,'history:wheel'),false);
+});
+
 test('cached HidHide flags require fresh policy evidence and clear when rules disappear',async()=>{
  const r=new SystemInventoryRegistry(storage());
  const hidden=observation('old-hid',{provider:'native',hidden:true,targets:[{kind:'visibility',id:'HID/OLD'}],status:'Configured visibility rule'});

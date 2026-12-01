@@ -403,6 +403,7 @@ impl Tools {
             }
             "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
             "controller_forget_preview" => forward(name, &["sourceId"], Some("controllers")),
+            "device_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "activity_list" => {
                 let mut fields = selected(&["committedOnly"]);
                 fields["activityFilter"] = selected(&["search","categories","levels","eventTypes","entityId","since","until","throughId","offset","limit"]);

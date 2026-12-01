@@ -45,6 +45,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "desktop-output-settings".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
+    } else if matches!(proposal.evidence, TargetEvidence::DeviceHistoryRemove { .. }) {
+        "device-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
         "usb-module-configuration".into()
     } else if matches!(proposal.evidence, TargetEvidence::CanConfiguration { .. }) {
@@ -124,6 +126,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::ControllerIdentity { action, .. } => (
             *action, "devices", if action.tool() == "controller_forget" { "Offline controller removal" } else { "Controller identity reassignment" },
         ),
+        TargetEvidence::DeviceHistoryRemove { .. } => (ApprovalAction::DeviceHistoryRemove, "devices", "Local device history removal"),
         TargetEvidence::UsbConfiguration { plan, .. } => (
             ApprovalAction::UsbConfiguration { reset: plan.reset() }, "devices",
             if plan.reset() { "USB configuration draft reset" } else { "USB configuration draft discard" },

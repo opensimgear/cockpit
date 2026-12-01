@@ -1,12 +1,16 @@
 [
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
-    "tools": ["controller_forget_preview", "controller_forget"],
+    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove"],
     "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"}],
     "tests": [
       {
         "path": "src-tauri/src/mcp/server/controller_reassignment_tests.rs",
         "anchor": "controller_forget_requires_approval_and_removes_only_the_reviewed_offline_record"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/device_history_tests.rs",
+        "anchor": "device_history_removal_requires_approval_and_rechecks_storage_revision"
       },
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",

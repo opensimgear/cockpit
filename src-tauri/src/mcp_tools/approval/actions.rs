@@ -36,6 +36,7 @@ pub(crate) enum ApprovalAction {
     StorageRestart,
     HidRecordingDiscard,
     ControllerIdentity(ControllerIdentityEdit),
+    DeviceHistoryRemove,
     UsbConfiguration { reset: bool },
     CanConfiguration { reset: bool },
 }
@@ -88,6 +89,7 @@ impl ApprovalAction {
             "controller_hid_record_discard" => Some(Self::HidRecordingDiscard),
             "controller_reassign" => Some(Self::ControllerIdentity(ControllerIdentityEdit::Reassign)),
             "controller_forget" => Some(Self::ControllerIdentity(ControllerIdentityEdit::Forget)),
+            "device_history_remove" => Some(Self::DeviceHistoryRemove),
             _ => None,
         }
     }
@@ -126,6 +128,7 @@ impl ApprovalAction {
             Self::StorageRestart => "storage_restart",
             Self::HidRecordingDiscard => "controller_hid_record_discard",
             Self::ControllerIdentity(edit) => edit.command(),
+            Self::DeviceHistoryRemove => "device_history_remove",
             Self::UsbConfiguration { .. } => "usb_module_config_change",
             Self::CanConfiguration { .. } => "gateway_config_change",
         }
