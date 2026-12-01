@@ -29,6 +29,7 @@ mod hid_recording_approval;
 mod controller_reassignment;
 mod device_history;
 mod gateway_history;
+mod device_cleanup_preview;
 pub(crate) use gateway_history::gateway_history_identity;
 mod gateway_module_forget;
 pub(crate) use gateway_module_forget::GatewayModuleForget;
@@ -1592,6 +1593,13 @@ impl GatewayManager {
             let module = request["moduleId"].as_str().unwrap_or_default();
             return match self.gateway_module_forget_evidence(gateway, module) {
                 Ok(evidence) => json!({"ok":true,"state":{"gatewayModuleForget":evidence}}),
+                Err(error) => self.error(&error, None),
+            };
+        }
+        if command == "device_cleanup_review" {
+            let client = request["clientId"].as_str().unwrap_or_default();
+            return match self.device_cleanup_review(&request["target"], client, native_authorization.as_ref()) {
+                Ok(review) => json!({"ok":true,"state":{"deviceCleanup":review}}),
                 Err(error) => self.error(&error, None),
             };
         }

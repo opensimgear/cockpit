@@ -759,6 +759,24 @@ impl Runtime {
         )).collect())
     }
 
+    /// Cleanup uses retained exact native sightings, without transport reads or
+    /// capability acquisition. Assigned instance keys belong to this paired ID.
+    pub(crate) fn companion_cleanup_source_ids(&self, companion: &str, instances: &[&str]) -> Result<Vec<String>, String> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if self.stop.load(Ordering::Acquire) || state.read_only {
+            return Err("The companion profile inventory is unavailable or changed. Review cleanup again.".into());
+        }
+        let mut sources = BTreeSet::from([companion.to_owned(), format!("companion:{companion}")]);
+        for instance in instances {
+            sources.insert((*instance).into());
+            sources.insert(format!("companion-instance:{instance}"));
+            sources.extend(state.registry.source_ids_for_sighting(
+                osg_profiles::resources::ResourceType::Companion, "companions", instance,
+            ));
+        }
+        Ok(sources.into_iter().collect())
+    }
+
     pub(crate) fn request(&self, request: &Value) -> Result<Value, String> {
         if self.stop.load(Ordering::Acquire) {
             return Err("Resource inventory has stopped.".into());

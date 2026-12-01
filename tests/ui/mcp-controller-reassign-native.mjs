@@ -132,6 +132,8 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     await assert.rejects(() => call(reader, 'gateway_history_remove', eraseGateway), /does not permit changes/i);
     assert.equal((await call(reader, 'gateway_history_preview', gatewayHistory)).error.code, 'revision_conflict');
     assert.equal((await call(writer, 'gateway_history_remove', eraseGateway)).error.code, 'revision_conflict');
+    assert.ok(readers.some(tool => tool.name === 'devices_cleanup_preview' && tool.annotations.readOnlyHint),
+      'A read credential must discover mixed device cleanup review');
     assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
       'Read credentials discover local device history preview');
     assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
@@ -178,11 +180,23 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.deepEqual(aggregate.data.removedIds, [gatewayHistory.id,orphanId]);
     assert.deepEqual(aggregate.data.retainedIds, [retainedId]);
     assert.equal(aggregate.data.eligible, true);
+    const cleanupTargets = [
+      {kind:'remembered',id:gatewayHistory.id},
+      {kind:'remembered',id:removeHistory.id},
+      {kind:'controller',sourceId:randomUUID()},
+    ];
+    const batch = await call(reader, 'devices_cleanup_preview', {targets:cleanupTargets});
+    assert.equal(batch.ok, true, JSON.stringify(batch.error));
+    assert.match(batch.data.previewHash, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(batch.data.expiresInSeconds, 300);
+    assert.deepEqual(batch.data.targets.map(item => item.target), cleanupTargets);
+    assert.deepEqual(batch.data.targets.map(item => item.eligible), [true,true,false]);
+    assert.equal((await call(reader, 'devices_cleanup_preview', {targets:[cleanupTargets[0],cleanupTargets[0]]})).error.code, 'invalid_arguments');
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,
-      historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,noPhysicalControllerRequired:true}));
+      historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,mixedCleanupPreviewVerified:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

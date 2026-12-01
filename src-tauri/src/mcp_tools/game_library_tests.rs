@@ -297,6 +297,7 @@ fn fixture(response: Value) -> (Tools, Arc<Fixture>) {
             backend: backend.clone(),
             ledger: Mutex::new(Default::default()),
             drafts: Mutex::new(vec![]),
+            cleanup_previews: Mutex::default(),
             workspace_uploads: Mutex::new(vec![]),
             integration: OnceLock::new(),
             approval_journal: None,

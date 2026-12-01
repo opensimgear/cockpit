@@ -83,6 +83,8 @@ def main():
                          'mcp_tools/standalone_actions.rs', 'stm32/standalone_actions.rs',
                          'gateways/standalone_action_approval.rs', 'gateways/gateway_history.rs',
                          'mcp_tools/gateway_history.rs', 'persistence/ui/gateway_history.rs',
+                         'gateways/device_cleanup_preview.rs', 'mcp_tools/device_cleanup.rs',
+                         'mcp_tools/cleanup_previews.rs',
                          'module_usb/standalone_actions.rs', 'module_usb_fleet/standalone_actions.rs'])
     module_names.extend(['games/artwork/installation_cache.rs', 'profile_session_journal.rs', 'profile_retired_recovery.rs', 'persistence/development.rs','persistence/backup/mod.rs','persistence/backup/model.rs','persistence/backup/assets.rs','persistence/backup/startup.rs','persistence/backup/gateway.rs','persistence/backup/trust.rs'])
     module_names.extend(['persistence/ui/mod.rs', 'persistence/ui/validation.rs', 'persistence/ui/window_writer.rs', 'persistence/ui/commands.rs', 'window_persistence.rs'])

@@ -53,11 +53,15 @@
   },
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
-    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget", "gateway_history_preview", "gateway_history_remove"],
+    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget", "gateway_history_preview", "gateway_history_remove", "devices_cleanup_preview"],
     "actions": [
       {"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"},
       {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "pico"},
-      {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "stm32"}
+      {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "stm32"},
+      {"path": "src-tauri/src/gateways/device_cleanup_preview.rs", "kind": "dispatch", "anchor": "controller"},
+      {"path": "src-tauri/src/gateways/device_cleanup_preview.rs", "kind": "dispatch", "anchor": "gateway-module"},
+      {"path": "src-tauri/src/gateways/device_cleanup_preview.rs", "kind": "dispatch", "anchor": "remembered"},
+      {"path": "src-tauri/src/gateways/device_cleanup_preview.rs", "kind": "dispatch", "anchor": "companion"}
     ],
     "tests": [
       {
@@ -95,6 +99,22 @@
       {
         "path": "src-tauri/src/mcp/server/gateway_history_tests.rs",
         "anchor": "gateway_history_mcp_approval_rechecks_topology_and_replays_committed_tombstones"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/device_cleanup.rs",
+        "anchor": "cleanup_preview_keeps_order_and_is_read_only_for_mixed_targets"
+      },
+      {
+        "path": "src-tauri/src/gateways/device_cleanup_preview.rs",
+        "anchor": "cleanup_native_module_and_remembered_reviews_use_real_effect_evidence_and_references"
+      },
+      {
+        "path": "src-tauri/src/gateways/device_cleanup_preview.rs",
+        "anchor": "cleanup_companion_review_is_offline_reference_aware_and_credential_free"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover mixed device cleanup review"
       }
     ]
   },

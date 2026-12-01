@@ -15,7 +15,7 @@ impl Backend for HidBackend {
 #[test]
 fn hid_tasks_are_explicit_bounded_and_forward_the_same_native_projection() {
     let backend=Arc::new(HidBackend::default());
-    let tools=Tools {backend:backend.clone(),ledger:Mutex::new(Ledger::default()),drafts:Mutex::new(vec![]),workspace_uploads:Mutex::new(vec![]),integration:OnceLock::new(), approval_journal: None};
+    let tools=Tools {backend:backend.clone(),ledger:Mutex::new(Ledger::default()),drafts:Mutex::new(vec![]),cleanup_previews:Mutex::default(),workspace_uploads:Mutex::new(vec![]),integration:OnceLock::new(), approval_journal: None};
     for name in ["controller_hid_list","controller_hid_catalog","controller_hid_inspect","controller_hid_snapshot","controller_hid_open","controller_hid_state","controller_hid_reports","controller_hid_get","controller_hid_close"] {
         assert!(catalogue().iter().any(|tool|tool["name"]==name),"{name}");
         assert_eq!(is_mutation(name),matches!(name,"controller_hid_open"|"controller_hid_get"|"controller_hid_close"));
@@ -44,7 +44,7 @@ fn recording_and_offline_replay_use_bounded_authenticated_native_tasks() {
     let backend = Arc::new(HidBackend::default());
     let tools = Tools {
         backend: backend.clone(), ledger: Mutex::new(Ledger::default()),
-        drafts: Mutex::new(vec![]), workspace_uploads: Mutex::new(vec![]), integration: OnceLock::new(),
+        drafts: Mutex::new(vec![]), cleanup_previews: Mutex::default(), workspace_uploads: Mutex::new(vec![]), integration: OnceLock::new(),
         approval_journal: None,
     };
     let identity = json!({"interfaceId":"rudder","generation":"first"});

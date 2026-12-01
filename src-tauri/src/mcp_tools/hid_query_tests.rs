@@ -41,6 +41,7 @@ fn tools(backend: Arc<QueryBackend>) -> Tools {
         backend,
         ledger: Mutex::new(Ledger::default()),
         drafts: Mutex::new(vec![]),
+        cleanup_previews: Mutex::default(),
         workspace_uploads: Mutex::new(vec![]),
         integration: OnceLock::new(),
         approval_journal: None,

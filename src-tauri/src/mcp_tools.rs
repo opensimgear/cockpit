@@ -71,6 +71,10 @@ mod controller_lifecycle;
 mod standalone_actions;
 #[path = "mcp_tools/gateway_history.rs"]
 mod gateway_history;
+#[path = "mcp_tools/device_cleanup.rs"]
+mod device_cleanup;
+#[path = "mcp_tools/cleanup_previews.rs"]
+mod cleanup_previews;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -122,6 +126,7 @@ pub struct Tools {
     backend: Arc<dyn Backend>,
     ledger: Mutex<Ledger>,
     drafts: Mutex<Vec<Draft>>,
+    cleanup_previews: Mutex<cleanup_previews::Book>,
     workspace_uploads: Mutex<Vec<workspace::Upload>>,
     integration:OnceLock<std::sync::Weak<crate::mcp::Server>>,
     approval_journal: Option<Result<Mutex<approval_journal::Journal>, String>>,
@@ -164,6 +169,7 @@ impl Tools {
             backend: manager,
             ledger: Mutex::new(Ledger::default()),
             drafts: Mutex::new(vec![]),
+            cleanup_previews: Mutex::default(),
             workspace_uploads: Mutex::new(vec![]),
             integration:OnceLock::new(),
             approval_journal: None,
@@ -430,6 +436,7 @@ impl Tools {
             "gateway_controller_preview" => forward(name, &["gatewayId", "moduleId", "action"], Some("gatewayControllerLifecycle")),
             "gateway_layout_preview" => forward(name, &["gatewayId"], Some("gatewayControllerLifecycle")),
             "gateway_module_forget_preview" => forward(name, &["gatewayId", "moduleId"], Some("gatewayModuleForget")),
+            "devices_cleanup_preview" => self.devices_cleanup_preview(args, client),
             "gateway_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "device_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "activity_list" => {
