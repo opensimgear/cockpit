@@ -2,6 +2,19 @@ use super::*;
 use notify::Event;
 use std::{sync::mpsc, thread, time::{Duration, Instant}};
 
+#[test]
+fn registration_bytes_distinguish_absence_and_exact_bounded_data() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("autostart.desktop");
+    let source = Source::new(entry.clone());
+    assert_eq!(source.registration_bytes().unwrap(), None);
+    let bytes = b"[Desktop Entry]\nExec=fixture\n";
+    fs::write(&entry, bytes).unwrap();
+    assert_eq!(source.registration_bytes().unwrap().as_deref(), Some(bytes.as_slice()));
+    fs::write(&entry, vec![0; 64 * 1024 + 1]).unwrap();
+    assert!(source.registration_bytes().is_err());
+}
+
 fn with_source(entry: &Path, checks: impl FnOnce(&dyn Fn(bool))) {
     let source = Source::new(entry.to_path_buf());
     let stop = Arc::new(Stop::new().unwrap());

@@ -2,7 +2,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher, WatcherKind}
 use osg_streams::NativeWake;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fs, io::{self, Read},
     path::{Component, Path, PathBuf},
     sync::{atomic::{AtomicBool, Ordering}, Arc},
 };
@@ -97,6 +97,31 @@ impl Scope {
 
 impl Source {
     pub(super) fn new(path: PathBuf) -> Self { Self(path) }
+
+    pub(super) fn registration_bytes(&self) -> io::Result<Option<Vec<u8>>> {
+        const LIMIT: u64 = 64 * 1024;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        let file = match options.open(&self.0) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("The auto-start registration is not a regular file."));
+        }
+        let mut bytes = Vec::new();
+        file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(io::Error::other("The auto-start registration exceeds 64 KiB."));
+        }
+        Ok(Some(bytes))
+    }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn registration(app_name: &str) -> Result<Self, String> {

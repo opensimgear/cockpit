@@ -211,14 +211,14 @@
     "workflow": "OS sign-in autostart",
     "ui": "src/lib/DesktopPreferences.svelte toggle(autostartEnabled)",
     "native": "src-tauri/src/desktop.rs set_autostart; desktop/autostart_observation.rs; autostart_files.rs; autostart_registry.rs",
-    "mcp": "No set_autostart MCP catalogue task; settings.autostart observation read exists",
-    "status": "missing",
+    "mcp": "desktop_autostart_get reads current OS registration and its opaque fingerprint. The MCP write is pending.",
+    "status": "partial",
     "input": "Boolean enabled; actual platform registration state",
     "output": "Applied OS registration boolean/error",
     "effect": "Create/remove actual OS startup registration",
     "guard": "UI disables unsupported/unknown-state action; autostart cannot be changed through ui_preferences_save",
     "lifecycle": "settings.autostart observes file/registry state; UI subscriptions scoped to visibility",
-    "scenario": "Toggle in UI and inspect OS registration; equivalent MCP mutation unavailable at HEAD. Behavioral source: tests/ui/desktop-autostart-observation-native.mjs (not executed by this audit)."
+    "scenario": "Toggle in UI and inspect OS registration. Read through MCP and verify that changes to the exact registration change its fingerprint. Behavioral source: tests/ui/desktop-autostart-observation-native.mjs (not executed by this audit)."
   },
   {
     "workflow": "Activity search/filter/pagination and clear",

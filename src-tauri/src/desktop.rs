@@ -22,6 +22,8 @@ use autostart_registry as autostart_source;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use autostart_files as autostart_source;
 
+mod autostart_registration;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase",deny_unknown_fields)]
 pub struct TrayPreferences {
@@ -100,14 +102,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     {
-        let builder = tauri_plugin_autostart::Builder::new();
+        let builder = tauri_plugin_autostart::Builder::new()
+            .app_name(autostart_registration_name(app.handle()));
         #[cfg(target_os = "macos")]
         let builder = builder.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
-        #[cfg(all(windows, feature = "reactive-qualification"))]
-        let builder = match std::env::var("OSG_AUTOSTART_QUALIFICATION_ID").ok().and_then(|id| uuid::Uuid::parse_str(&id).ok()) {
-            Some(id) => builder.app_name(format!("OpenSimGear-Autostart-Test-{id}")),
-            None => builder,
-        };
         app.handle().plugin(builder.build())?;
     }
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -117,7 +115,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(windows)]
         let source = Ok(autostart_source::Source);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let source = autostart_source::Source::registration(&app.package_info().name);
+        let source = autostart_source::Source::registration(&autostart_registration_name(app.handle()));
         match source.and_then(|source| autostart_observation::Observer::register(observations, source)) {
             Ok(observer) => {
                 observer.ensure(move || read_autostart(&app_handle));
@@ -150,6 +148,43 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         autostart,
     });
     Ok(())
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn autostart_registration_name(app: &tauri::AppHandle) -> String {
+    #[cfg(all(windows, feature = "reactive-qualification"))]
+    if let Some(id) = std::env::var("OSG_AUTOSTART_QUALIFICATION_ID").ok().and_then(|id| uuid::Uuid::parse_str(&id).ok()) {
+        return format!("OpenSimGear-Autostart-Test-{id}");
+    }
+    app.package_info().name.clone()
+}
+
+pub(crate) fn autostart_status(_app: Option<&tauri::AppHandle>) -> Value {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let registration = _app
+        .filter(|app| app.try_state::<DesktopState>().is_some())
+        .and_then(|app| current_registration(app).ok());
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let registration = None;
+    autostart_registration::status(registration)
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn current_registration(app: &tauri::AppHandle) -> Result<(bool, String), String> {
+    let name = autostart_registration_name(app);
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    let executable = app.env().appimage.filter(|path| path.to_str().is_some()).unwrap_or(executable);
+    #[cfg(target_os = "macos")]
+    let executable = executable.canonicalize().map_err(|error| error.to_string())?;
+
+    #[cfg(windows)]
+    let records = || autostart_source::registration_values(&name).map_err(|error| error.to_string());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let source = autostart_source::Source::registration(&name)?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let records = || source.registration_bytes().map_err(|error| error.to_string());
+    autostart_registration::stable_registration(&name, executable.as_os_str().as_encoded_bytes(), records, || read_autostart(app))
 }
 
 #[tauri::command]

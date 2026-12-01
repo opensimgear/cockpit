@@ -4,11 +4,12 @@ use std::{
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_KEY_DELETED, WAIT_FAILED, WAIT_OBJECT_0},
+    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_KEY_DELETED, ERROR_MORE_DATA, WAIT_FAILED, WAIT_OBJECT_0},
     System::{
         Registry::{
-            RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
-            HKEY_LOCAL_MACHINE, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+            RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW, HKEY,
+            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_QUERY_VALUE,
+            REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
         },
         Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, INFINITE},
     },
@@ -16,11 +17,32 @@ use windows_sys::Win32::{
 
 const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+const MAX_VALUE_BYTES: u32 = 64 * 1024;
 
 #[derive(Clone)]
 pub(super) struct Source;
 
 pub(super) struct Stop(OwnedHandle);
+
+/// Reads only the exact application value from the four known autostart keys.
+/// The returned order is HKCU Run, HKLM Run, HKCU StartupApproved Run,
+/// HKLM StartupApproved Run. No registry values are written.
+pub(super) fn registration_values(name: &str) -> io::Result<[Option<(u32, Vec<u8>)>; 4]> {
+    if name.is_empty() || name.contains('\0') {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid auto-start value name."));
+    }
+    let paths = [(HKEY_CURRENT_USER, RUN), (HKEY_LOCAL_MACHINE, RUN),
+        (HKEY_CURRENT_USER, APPROVED), (HKEY_LOCAL_MACHINE, APPROVED)];
+    let mut values = [None, None, None, None];
+    for (index, (hive, path)) in paths.into_iter().enumerate() {
+        match Key::open_access(hive, path, KEY_QUERY_VALUE) {
+            Ok(key) => values[index] = query_value(&key, name)?,
+            Err(error) if missing(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(values)
+}
 
 impl Stop {
     pub(super) fn new() -> io::Result<Self> { event().map(Self) }
@@ -48,13 +70,45 @@ struct Key(HKEY);
 
 impl Key {
     fn open(hive: HKEY, path: &str) -> io::Result<Self> {
+        Self::open_access(hive, path, KEY_NOTIFY)
+    }
+
+    fn open_access(hive: HKEY, path: &str, access: u32) -> io::Result<Self> {
         let path: Vec<_> = path.encode_utf16().chain([0]).collect();
         let mut key = null_mut();
-        match unsafe { RegOpenKeyExW(hive, path.as_ptr(), 0, KEY_NOTIFY, &mut key) } {
+        match unsafe { RegOpenKeyExW(hive, path.as_ptr(), 0, access, &mut key) } {
             0 => Ok(Self(key)),
             error => Err(io::Error::from_raw_os_error(error as i32)),
         }
     }
+}
+
+fn query_value(key: &Key, name: &str) -> io::Result<Option<(u32, Vec<u8>)>> {
+    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let mut value_type = 0;
+    let mut size = 0_u32;
+    let status = unsafe {
+        RegQueryValueExW(key.0, name.as_ptr(), null_mut(), &mut value_type, null_mut(), &mut size)
+    };
+    if status == ERROR_FILE_NOT_FOUND { return Ok(None); }
+    if status != 0 { return Err(io::Error::from_raw_os_error(status as i32)); }
+    if size > MAX_VALUE_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Auto-start registration value exceeds the read limit."));
+    }
+    let mut bytes = vec![0_u8; (size as usize).max(1)];
+    let mut actual_size = size;
+    let mut actual_type = value_type;
+    let status = unsafe {
+        RegQueryValueExW(key.0, name.as_ptr(), null_mut(), &mut actual_type,
+            bytes.as_mut_ptr(), &mut actual_size)
+    };
+    if status == ERROR_FILE_NOT_FOUND { return Ok(None); }
+    if status == ERROR_MORE_DATA || actual_size > MAX_VALUE_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Auto-start registration value changed or exceeds the read limit."));
+    }
+    if status != 0 { return Err(io::Error::from_raw_os_error(status as i32)); }
+    bytes.truncate(actual_size as usize);
+    Ok(Some((actual_type, bytes)))
 }
 
 impl Drop for Key {
@@ -136,7 +190,7 @@ mod tests {
     use super::*;
     use std::{sync::{mpsc, Arc}, thread, time::{Duration, Instant}};
     use windows_sys::Win32::System::{
-        Registry::{RegCreateKeyExW, RegDeleteKeyW, RegSetValueExW, KEY_SET_VALUE, REG_DWORD},
+        Registry::{RegCreateKeyExW, RegDeleteKeyW, RegSetValueExW, KEY_SET_VALUE, REG_BINARY, REG_DWORD},
         Threading::SetEvent,
     };
 
@@ -149,7 +203,7 @@ mod tests {
             let mut key = null_mut();
             assert_eq!(unsafe {
                 RegCreateKeyExW(HKEY_CURRENT_USER, self.wide().as_ptr(), 0, null(), 0,
-                    KEY_SET_VALUE, null(), &mut key, null_mut())
+                    KEY_SET_VALUE | KEY_QUERY_VALUE, null(), &mut key, null_mut())
             }, 0);
             Key(key)
         }
@@ -197,5 +251,20 @@ mod tests {
         assert_ne!(unsafe { SetEvent(stop.as_raw_handle()) }, 0);
         worker.join().unwrap().unwrap();
         if let Err(panic) = outcome { std::panic::resume_unwind(panic); }
+    }
+
+    #[test]
+    fn reads_exact_named_value_and_preserves_registry_type_and_bytes() {
+        let leaf = TestKey(format!(r"SOFTWARE\OpenSimGear-Autostart-Read-{}", uuid::Uuid::new_v4()));
+        let key = leaf.create();
+        let name: Vec<_> = "CockpitProbe".encode_utf16().chain([0]).collect();
+        let bytes = 0x1234_5678_u32.to_le_bytes();
+        assert_eq!(unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, REG_DWORD, bytes.as_ptr(), bytes.len() as u32) }, 0);
+        assert_eq!(query_value(&key, "CockpitProbe").unwrap(), Some((REG_DWORD, bytes.to_vec())));
+        assert_eq!(query_value(&key, "OtherValue").unwrap(), None);
+        assert_eq!(unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, REG_BINARY, null(), 0) }, 0);
+        assert_eq!(query_value(&key, "CockpitProbe").unwrap(), Some((REG_BINARY, Vec::new())));
+        drop(key);
+        assert_eq!(leaf.remove(), 0);
     }
 }

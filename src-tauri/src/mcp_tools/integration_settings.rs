@@ -1,6 +1,12 @@
 //! Read-only inspection of the same running server shown in desktop settings.
 use super::*;
 impl Tools {
+    pub(super) fn desktop_autostart_status(&self) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("unavailable", "The running desktop is unavailable.", false))?;
+        Ok(server.desktop_autostart_status())
+    }
+
     pub(super) fn assistant_provider_selection<Guard>(
         &self,
         name: &str,
@@ -79,6 +85,24 @@ impl Tools {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn autostart_read_without_a_desktop_reports_unavailable() {
+        let manager = Arc::new(GatewayManager::mcp_test_manager());
+        let server = crate::mcp::Server::open(manager.clone(), None);
+        let tools = Tools::new(manager);
+        tools.bind_integration(Arc::downgrade(&server));
+        let reply = tools.call("desktop_autostart_get", json!({}), "reader");
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["data"]["enabled"].is_null());
+        assert!(reply["data"]["registrationHash"].is_null());
+        assert!(reply["data"]["error"]["code"].is_string());
+        assert_eq!(
+            tools.call("desktop_autostart_get", json!({"path":"arbitrary"}), "reader")["error"]["code"],
+            "invalid_arguments",
+        );
+        server.shutdown();
+    }
+
     #[test]
     fn direct_dispatch_cannot_issue_or_replace_credentials(){
         let server=crate::mcp::Server::open(Arc::new(GatewayManager::mcp_test_manager()),None);

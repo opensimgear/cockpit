@@ -3,6 +3,11 @@ use crate::gateways::McpAuthorization;
 use crate::mcp_tools::{ApprovalAction, IntegrationAction, IntegrationChange};
 
 impl Server {
+    pub(crate) fn desktop_autostart_status(&self) -> Value {
+        let app = self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        crate::desktop::autostart_status(app.as_ref())
+    }
+
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
         *self
             .approval_window

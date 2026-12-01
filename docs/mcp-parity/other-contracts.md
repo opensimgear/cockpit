@@ -44,10 +44,10 @@ Proposed capacity: 2 concurrent compile jobs/client, 8 globally, 32 MiB aggregat
 
 ## OS autostart
 
-Current UI calls native `set_autostart` from `DesktopPreferences.svelte`; `settings.autostart` observes real files/registry (`desktop/autostart_*`). This is a missing MCP mutation, not a preference key. Proposed shared service:
+The UI calls native `set_autostart` from `DesktopPreferences.svelte`. The `settings.autostart` observation follows the platform's registration file or registry values. MCP can read the registration now. The shared write and fingerprint check are pending.
 
 - `desktop_autostart_get({}) -> {supported:boolean,enabled:boolean|null,registrationHash:Hash|null,error:PublicError|null}` reads actual OS registration and known executable identity. Read never registers anything.
-- `desktop_autostart_set({operationId,enabled:boolean,expectedRegistrationHash:Hash}) -> {supported:true,enabled:boolean,registrationHash:Hash}` atomically checks currently observed registration identity, changes only Cockpit's fixed registration and re-reads the result. No program path, arguments, registry path or desktop file text is caller-controlled.
+- Proposed `desktop_autostart_set({operationId,enabled:boolean,expectedRegistrationHash:Hash}) -> {supported:true,enabled:boolean,registrationHash:Hash}` atomically checks currently observed registration identity, changes only Cockpit's fixed registration and re-reads the result. No program path, arguments, registry path or desktop file text is caller-controlled.
 - Unsupported OS => `unsupported_platform`; unreadable/ambiguous current registration => `registration_unavailable`; external change => `registration_conflict`; OS write denied => `permission_denied`; success cannot be reported until native observation confirms requested registration. On uncertain OS outcome return `reconciliation_required` and fresh read guidance. Disabling does not kill Cockpit. Never route this through `ui_preferences_save`.
 
 The existing UI native command currently accepts a boolean without this hash fence. The shared implementation must add the fence for both UI and MCP, rather than inventing MCP-only protection. Test external registry/file edits, denied writes, unsupported OS and reopen observation.

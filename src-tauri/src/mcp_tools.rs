@@ -405,6 +405,7 @@ impl Tools {
             "ui_preferences_save"=>forward("ui_preferences_save",&["key","expectedRevision","value"],Some("uiPreferences")),
             name if companion_controls::handles(name)=>self.companion_tool(name,args,client),
             "mcp_settings_get" => self.integration_status(),
+            "desktop_autostart_get" => self.desktop_autostart_status(),
             "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
             "assistant_ollama_settings_get" | "assistant_ollama_settings_save" => self.ollama_configuration(name, args, authorize),
             "assistant_api_connection_get" | "assistant_api_connection_probe" => self.api_connection(name, args, authorize),
