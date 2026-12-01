@@ -11,20 +11,25 @@ pub(crate) enum PermissionMode {
     Yolo,
 }
 
+pub(in crate::mcp) const AUTO_DESTRUCTIVE_NOTE: &str = "Auto flagged this action as potentially destructive.";
+
 impl PermissionMode {
     pub(super) fn requires_confirmation(self, name: &str, arguments: &Value) -> bool {
-        if !crate::mcp_tools::is_mutation(name)
-            || crate::mcp_tools::is_urgent(name)
-            || crate::mcp_tools::ApprovalAction::for_call(name, arguments)
-                .is_some_and(|action| !action.is_conditional())
-        {
+        if !crate::mcp_tools::is_mutation(name) {
             return false;
         }
+        let native_approval = crate::mcp_tools::ApprovalAction::for_call(name, arguments);
         match self {
-            Self::Ask => true,
-            Self::Auto => !crate::mcp_tools::assistant_routine_configuration(name, arguments),
+            // An unconditional native review already asks about this exact modification.
+            Self::Ask => native_approval.is_none_or(|action| action.is_conditional()),
+            Self::Auto => native_approval.is_none() && crate::mcp_tools::assistant_destructive_action(name, arguments),
             Self::Yolo => false,
         }
+    }
+
+    pub(super) fn should_review_for_destruction(self, name: &str, arguments: &Value) -> bool {
+        matches!(self, Self::Auto) && crate::mcp_tools::is_mutation(name)
+            && crate::mcp_tools::assistant_destructive_action(name, arguments)
     }
 }
 
@@ -34,6 +39,7 @@ impl Server {
         run: &AssistantRun,
         name: &str,
         arguments: &Value,
+        auto_flagged: bool,
     ) -> Result<(), String> {
         self.check_provider_run(run).map_err(|_| super::STOPPED)?;
         let app = self
@@ -46,9 +52,10 @@ impl Server {
             .get_webview_window("main")
             .ok_or("Open the Cockpit window to approve this Assistant action.")?;
         let target = safe_preview(arguments);
+        let note = if auto_flagged { format!("\n\n{AUTO_DESTRUCTIVE_NOTE}") } else { String::new() };
         let (send, receive) = tokio::sync::oneshot::channel();
         app.dialog()
-            .message(format!("Allow the Assistant to run {name}?{target}\n\nThis approval applies to this request once."))
+            .message(format!("Allow the Assistant to run {name}?{target}{note}\n\nThis approval applies to this request once."))
             .title("Assistant permission")
             .parent(&window)
             .buttons(MessageDialogButtons::OkCancelCustom("Allow once".into(), "Decline".into()))
@@ -61,7 +68,7 @@ impl Server {
     }
 }
 
-fn safe_preview(arguments: &Value) -> String {
+pub(super) fn safe_preview(arguments: &Value) -> String {
     [
         "action",
         "name",

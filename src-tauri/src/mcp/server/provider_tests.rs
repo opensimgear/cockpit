@@ -1,4 +1,5 @@
 use super::*;
+use super::super::execution::ApprovalPolicy;
 use crate::{gateways::GatewayManager, mcp::RunProvider};
 use serde_json::json;
 
@@ -37,7 +38,7 @@ async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisi
     stale["operationId"] = json!(uuid::Uuid::new_v4());
     stale["expectedRevision"] = json!(document["revision"].as_u64().unwrap() + 1);
     let rejected = server
-        .call_assistant_provider_with_approval(&run, call("stale", "profile_delete", stale), true)
+        .call_assistant_provider_with_approval(&run, call("stale", "profile_delete", stale), ApprovalPolicy::Automatic)
         .await
         .unwrap()
         .result;
@@ -46,7 +47,7 @@ async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisi
         .call_assistant_provider_with_approval(
             &run,
             call("delete", "profile_delete", args.clone()),
-            true,
+            ApprovalPolicy::Automatic,
         )
         .await
         .unwrap()
@@ -57,7 +58,7 @@ async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisi
         .call_assistant_provider_with_approval(
             &run,
             call("replay", "profile_delete", args.clone()),
-            true,
+            ApprovalPolicy::Automatic,
         )
         .await
         .unwrap()
@@ -91,7 +92,7 @@ async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisi
             .call_assistant_provider_with_approval(
                 &run,
                 call("retired", "profile_delete", args),
-                true
+                ApprovalPolicy::Automatic
             )
             .await
             .unwrap_err(),

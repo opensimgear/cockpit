@@ -4,7 +4,14 @@ use serde_json::Map;
 pub(super) struct Invocation {
     name: String,
     arguments: Value,
-    automatic_approval: bool,
+    approval: ApprovalPolicy,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ApprovalPolicy {
+    Native,
+    AutoFlagged,
+    Automatic,
 }
 
 impl Invocation {
@@ -12,7 +19,7 @@ impl Invocation {
         Self {
             name,
             arguments: Value::Object(arguments),
-            automatic_approval: false,
+            approval: ApprovalPolicy::Native,
         }
     }
 
@@ -24,8 +31,8 @@ impl Invocation {
         mcp_tools::is_urgent(&self.name)
     }
 
-    pub(super) fn with_automatic_approval(mut self, enabled: bool) -> Self {
-        self.automatic_approval = enabled;
+    pub(super) fn with_approval(mut self, approval: ApprovalPolicy) -> Self {
+        self.approval = approval;
         self
     }
 }
@@ -65,7 +72,7 @@ impl Server {
                 false,
             );
         }
-        let Invocation { name, arguments, automatic_approval } = invocation;
+        let Invocation { name, arguments, approval } = invocation;
         if !self.manager.mcp_runtime_open()
             && mcp_tools::is_mutation(&name)
             && !matches!(
@@ -76,10 +83,13 @@ impl Server {
             return mcp_tools::runtime_stopped();
         }
         if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &arguments) {
-            let automatic_approval = automatic_approval
-                && matches!(&caller, Caller::Assistant(run)
-                    if run.provider() == super::RunProvider::ManagedAcp && run.owner().is_none());
-            return self.request_approval_with_policy(caller, action, arguments, automatic_approval);
+            let approval = if matches!(&caller, Caller::Assistant(run)
+                if run.provider() == super::RunProvider::ManagedAcp && run.owner().is_none()) {
+                approval
+            } else {
+                ApprovalPolicy::Native
+            };
+            return self.request_approval_with_policy(caller, action, arguments, approval);
         }
         let cancelled_operation = (name == "operation_cancel")
             .then(|| arguments["operationId"].as_str().map(str::to_owned))

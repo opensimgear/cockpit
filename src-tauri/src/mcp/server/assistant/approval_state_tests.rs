@@ -47,7 +47,7 @@ fn review(server: &Arc<Server>, run: &AssistantRun, document: &Value) -> (Uuid, 
     let prompt = prompt.unwrap();
     let proposal = prompt.proposal.clone();
     server
-        .show_approval_review(caller, authority, prompt, false)
+        .show_approval_review(caller, authority, prompt, false, false)
         .unwrap();
     (operation, proposal)
 }

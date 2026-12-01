@@ -164,14 +164,14 @@ impl Server {
         run: &AssistantRun,
         request: ProviderToolCall,
     ) -> Result<ProviderToolResult, ProviderToolError> {
-        self.call_assistant_provider_with_approval(run, request, false).await
+        self.call_assistant_provider_with_approval(run, request, super::execution::ApprovalPolicy::Native).await
     }
 
     pub(super) async fn call_assistant_provider_with_approval(
         self: &Arc<Self>,
         run: &AssistantRun,
         request: ProviderToolCall,
-        automatic_approval: bool,
+        approval: super::execution::ApprovalPolicy,
     ) -> Result<ProviderToolResult, ProviderToolError> {
         self.check_provider_run(run)?;
         if request.call_id.is_empty()
@@ -183,7 +183,7 @@ impl Server {
             return Err(ProviderToolError::InvalidCall);
         }
         let invocation = Invocation::new(request.name, request.arguments)
-            .with_automatic_approval(automatic_approval);
+            .with_approval(approval);
         run.provider_calls
             .reserve(&request.call_id, invocation.is_urgent())?;
         let result = self.execute_tool(run.clone().into(), invocation).await;

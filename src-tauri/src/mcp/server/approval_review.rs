@@ -24,13 +24,18 @@ impl Server {
         authorization: McpAuthorization,
         prompt: ApprovalPrompt,
         needs_password: bool,
+        auto_flagged: bool,
     ) -> Result<(), Value> {
         let client = caller.client_key().into_owned();
         let operation = prompt.operation.clone();
         let proposal = prompt.proposal.clone();
-        let (title, approve, decline, summary) = approval_dialog::details(
+        let (title, approve, decline, mut summary) = approval_dialog::details(
             prompt.action, &prompt.name, &prompt.target, prompt.revision,
         );
+        if auto_flagged {
+            summary.push_str("\n\n");
+            summary.push_str(super::assistant::AUTO_DESTRUCTIVE_NOTE);
+        }
         let remaining = prompt.expires.saturating_duration_since(Instant::now());
         let expires_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -188,10 +193,7 @@ impl Server {
             || review.prompt.expires <= Instant::now() {
             return None;
         }
-        let (title, _, _, summary) = approval_dialog::details(
-            review.prompt.action, &review.prompt.name, &review.prompt.target, review.prompt.revision,
-        );
-        Some((run.clone(), review.prompt.operation.clone(), title.into(), summary,
+        Some((run.clone(), review.prompt.operation.clone(), review.display["title"].as_str()?.into(), review.display["summary"].as_str()?.into(),
             review.display["expiresAtMs"].as_u64()?))
     }
 }

@@ -115,10 +115,11 @@ async fn cancellation_releases_review_and_late_decision_cannot_take_replacement(
     let first = profile_review(&server, &caller, &authority);
     let first_id = first.proposal.clone();
     let operation = first.operation.clone();
-    server.show_approval_review(caller.clone(), authority.clone(), first, false).unwrap();
+    server.show_approval_review(caller.clone(), authority.clone(), first, false, true).unwrap();
     assert_eq!(server.pending_approval_review().unwrap()["proposalId"], first_id);
+    assert!(server.pending_approval_review().unwrap()["summary"].as_str().unwrap().contains(super::super::assistant::AUTO_DESTRUCTIVE_NOTE));
     let busy = server.show_approval_review(
-        caller.clone(), authority.clone(), profile_review(&server, &caller, &authority), false,
+        caller.clone(), authority.clone(), profile_review(&server, &caller, &authority), false, false,
     ).unwrap_err();
     assert_eq!(busy["error"]["code"], "approval_busy");
 
@@ -129,7 +130,7 @@ async fn cancellation_releases_review_and_late_decision_cannot_take_replacement(
     let next = profile_review(&server, &caller, &authority);
     let next_id = next.proposal.clone();
     let target = next.target.clone();
-    server.show_approval_review(caller, authority, next, false).unwrap();
+    server.show_approval_review(caller, authority, next, false, false).unwrap();
     assert!(server.decide_approval_review(&first_id, true, None).unwrap_err().contains("no longer pending"));
     assert!(server.decide_approval_review(&next_id, true, Some("fixture".into())).is_err());
     assert_eq!(server.pending_approval_review().unwrap()["proposalId"], next_id);
@@ -148,7 +149,7 @@ async fn expired_or_retired_review_cannot_block_a_live_proposal() {
     let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
     let mut expiring = profile_review(&server, &caller, &authority);
     expiring.expires = Instant::now() + Duration::from_millis(5);
-    server.show_approval_review(caller.clone(), authority.clone(), expiring, false).unwrap();
+    server.show_approval_review(caller.clone(), authority.clone(), expiring, false, false).unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         while server.pending_approval_review().is_some() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -157,10 +158,10 @@ async fn expired_or_retired_review_cannot_block_a_live_proposal() {
 
     let next = profile_review(&server, &caller, &authority);
     let stale = profile_review(&server, &caller, &authority);
-    server.show_approval_review(caller.clone(), authority.clone(), next, false).unwrap();
+    server.show_approval_review(caller.clone(), authority.clone(), next, false, false).unwrap();
     server.retire_assistant_run(&run);
     assert!(server.pending_approval_review().is_none());
-    assert!(server.show_approval_review(caller, authority, stale, false).is_err());
+    assert!(server.show_approval_review(caller, authority, stale, false, false).is_err());
     server.shutdown();
 }
 
@@ -175,7 +176,7 @@ fn ledger_cancellation_wins_before_the_renderer_is_notified() {
     let proposal = review.proposal.clone();
     let operation = review.operation.clone();
     let target = review.target.clone();
-    server.show_approval_review(caller, authority, review, false).unwrap();
+    server.show_approval_review(caller, authority, review, false, false).unwrap();
 
     // Cancel at the ledger, then deliver a desktop decision before the
     // dispatcher has had a chance to remove the review and notify the renderer.

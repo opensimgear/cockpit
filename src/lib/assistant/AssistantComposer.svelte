@@ -22,8 +22,8 @@
   } = $props();
 
   const permissions = {
-    ask: { icon: 'lock', description: 'Ask before making changes.' },
-    auto: { icon: 'wand', description: 'Check the request with a lightweight model before allowing routine changes.' },
+    ask: { icon: 'lock', description: 'Ask for approval before every change.' },
+    auto: { icon: 'wand', description: 'Allow ordinary changes and use the Auto model to flag potentially destructive actions.' },
     yolo: { icon: 'rocket', description: 'Run Cockpit actions without confirmation, including protected changes.' },
   };
   const permission = $derived(permissions[permissionMode]);

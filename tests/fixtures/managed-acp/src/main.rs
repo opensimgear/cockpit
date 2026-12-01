@@ -23,7 +23,7 @@ fn log(path: &PathBuf, value: Value) {
         .append(true)
         .open(path)
         .unwrap();
-    writeln!(output, "{value}").unwrap();
+    output.write_all(format!("{value}\n").as_bytes()).unwrap();
 }
 
 struct Bridge {
@@ -138,6 +138,15 @@ impl Bridge {
         }), true);
         assert_eq!(status, 200);
         response.unwrap()["result"]["structuredContent"].clone()
+    }
+
+    fn call_result(&mut self, id: u32, name: &str, arguments: Value) -> Value {
+        let (status, response) = self.request(json!({
+            "jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}
+        }), true);
+        assert_eq!(status, 200);
+        let result = response.unwrap()["result"].clone();
+        result.get("structuredContent").cloned().unwrap_or(result)
     }
 
     fn create_profile(&mut self) -> Value {
@@ -314,15 +323,16 @@ fn main() {
                     restricted,
                     "Cockpit must select the restricted mode before prompting"
                 );
-                if prompt.starts_with("Classify the following Cockpit user request only.") {
-                    assert!((selected_model == lightweight || selected_model == "fixture-auto") && bridge.is_none());
+                if prompt.starts_with("Assess this proposed Cockpit action") {
+                    assert_eq!(selected_model, "fixture-auto");
+                    assert!(bridge.is_none(), "Auto classification must use a tool-free session");
                     log(
                         &log_path,
-                        json!({"event":"preflight","model":selected_model,"bridgePresent":false}),
+                        json!({"event":"classifier","model":selected_model,"bridgePresent":false,"verdict":"DESTRUCTIVE"}),
                     );
                     send(
                         json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
-                        "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ALLOW_ROUTINE"}}}}),
+                        "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"DESTRUCTIVE"}}}}),
                     );
                     send(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
                     continue;
@@ -392,11 +402,36 @@ fn main() {
                         log(&log_path, json!({"event":"yoloProtectedComplete"}));
                     }
                     if prompt.ends_with("SYNTHETIC_AUTO") {
+                        let prepared = bridge.call(4, "profile_prepare_changes", json!({
+                            "name":"ACP Auto prepared fixture",
+                            "expectedRevision":null,
+                            "edits":[{"kind":"set_eligibility","eligibility":{"gameIds":["dcs"]}}]
+                        }));
+                        assert_eq!(prepared["ok"], true, "{prepared}");
+                        let saved = bridge.call(5, "profile_save_prepared", json!({
+                            "draftId":prepared["data"]["draftId"],
+                            "operationId":"a6d0f0b2-68b4-4b13-9862-5c7237b6476e"
+                        }));
+                        assert_eq!(saved["ok"], true, "{saved}");
+                        log(&log_path, json!({"event":"autoRoutineComplete","savedProfileId":saved["data"]["document"]["id"]}));
+                        let release = root.join(format!("{provider}.continue-auto-destructive"));
+                        for _ in 0..1500 {
+                            if release.is_file() { break; }
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        assert!(release.is_file(), "The desktop did not release the Auto destructive-action fixture.");
+
                         let created = bridge.call(4, "profile_create", json!({
-                            "operationId":"a6d0f0b2-68b4-4b13-9862-5c7237b6476e","name":"ACP Auto fixture"
+                            "operationId":"e0d34de7-6d3e-4e8e-a23d-9e40c443c055","name":"ACP Auto disposable delete fixture"
                         }));
                         assert_eq!(created["ok"], true, "{created}");
-                        log(&log_path, json!({"event":"autoRoutineComplete"}));
+                        let profile = &created["data"]["document"];
+                        let operation = "698282b0-1cd6-42cb-a910-b50ca1772b71";
+                        log(&log_path, json!({"event":"autoDeleteRequested","profileId":profile["id"],"operationId":operation}));
+                        let result = bridge.call_result(6, "profile_delete", json!({
+                            "operationId":operation,"id":profile["id"],"expectedRevision":profile["revision"]
+                        }));
+                        log(&log_path, json!({"event":"autoDeleteReturned","result":result}));
                     }
                 }
                 let text = format!(

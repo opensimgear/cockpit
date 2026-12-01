@@ -12,7 +12,7 @@
       },
       {
         "path": "src-tauri/src/mcp/server/assistant/permissions_tests.rs",
-        "anchor": "modes_apply_to_effects_and_keep_native_reviews_and_urgent_controls"
+        "anchor": "auto_reviews_only_destructive_effects_and_ask_confirms_every_mutation"
       },
       {
         "path": "src-tauri/src/mcp/server/managed_acp/session_lifetime_tests.rs",
@@ -178,7 +178,7 @@
       },
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
-        "anchor": "Auto uses the saved model in a tool-free session before the main Assistant turn."
+        "anchor": "Auto saves an ordinary prepared profile before classifying the later destructive action."
       }
     ],
     "actions": [

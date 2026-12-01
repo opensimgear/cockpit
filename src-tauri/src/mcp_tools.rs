@@ -1111,9 +1111,9 @@ pub(crate) fn runtime_stopped() -> Value {
     failure("runtime_stopped", "Cockpit is stopped for restore. Restart before starting new work.", false)
 }
 
-pub(crate) fn assistant_routine_configuration(name: &str, arguments: &Value) -> bool {
+pub(crate) fn assistant_destructive_action(name: &str, arguments: &Value) -> bool {
     effects::policy(name).is_some_and(|policy| {
-        matches!(policy.resolve(arguments), effects::Effect::Configuration)
+        matches!(policy.resolve(arguments), effects::Effect::Destructive)
     })
 }
 

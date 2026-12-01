@@ -183,7 +183,7 @@ async fn automatic_approval_is_restricted_to_the_native_managed_assistant() {
     let delete = |automatic| {
         Invocation::new("profile_delete".into(), arguments(json!({
         "operationId":uuid::Uuid::new_v4(),"id":document["id"],"expectedRevision":document["revision"]
-    }))).with_automatic_approval(automatic)
+    }))).with_approval(if automatic { ApprovalPolicy::Automatic } else { ApprovalPolicy::Native })
     };
     let external = server.execute_tool(principal.into(), delete(true)).await;
     assert_eq!(external["data"]["state"], "awaiting-approval", "{external}");

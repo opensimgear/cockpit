@@ -3,20 +3,30 @@ use crate::{gateways::GatewayManager, mcp::RunProvider};
 use serde_json::json;
 
 #[test]
-fn modes_apply_to_effects_and_keep_native_reviews_and_urgent_controls() {
+fn auto_reviews_only_destructive_effects_and_ask_confirms_every_mutation() {
     let args = json!({});
     assert!(PermissionMode::default().requires_confirmation("profile_create", &args));
     assert!(!PermissionMode::Auto.requires_confirmation("profile_create", &args));
-    assert!(PermissionMode::Auto.requires_confirmation("profile_apply", &args));
+    assert!(!PermissionMode::Auto.requires_confirmation("profile_apply", &args));
     assert!(!PermissionMode::Yolo.requires_confirmation("profile_apply", &args));
     assert!(PermissionMode::Ask.requires_confirmation("game_tag_definitions_save", &args));
+    for tool in ["profile_save_prepared", "profile_apply", "profile_stop", "ui_preferences_save"] {
+        assert!(PermissionMode::Ask.requires_confirmation(tool, &args), "{tool}");
+        assert!(!PermissionMode::Auto.requires_confirmation(tool, &args), "{tool}");
+        assert!(!PermissionMode::Auto.should_review_for_destruction(tool, &args), "{tool}");
+    }
+    assert!(PermissionMode::Auto.should_review_for_destruction("profile_delete", &args));
+    assert!(PermissionMode::Auto.should_review_for_destruction("game_background_save", &json!({"path":null})));
+    assert!(!PermissionMode::Auto.should_review_for_destruction("game_background_save", &json!({"path":"replacement.png"})));
+    assert!(!PermissionMode::Ask.should_review_for_destruction("profile_delete", &args));
+    assert!(!PermissionMode::Yolo.should_review_for_destruction("profile_delete", &args));
     for mode in [
         PermissionMode::Ask,
         PermissionMode::Auto,
         PermissionMode::Yolo,
     ] {
         assert!(!mode.requires_confirmation("profiles_list", &args));
-        assert!(!mode.requires_confirmation("profile_stop", &args));
+        // Deleting a profile already gets a native review, so no additional confirmation is shown.
         assert!(!mode.requires_confirmation("profile_delete", &args));
     }
     assert!(serde_json::from_value::<PermissionMode>(json!("bypass")).is_err());
@@ -67,7 +77,7 @@ async fn missing_local_window_cannot_grant_permission() {
         .start_assistant_run(RunProvider::ManagedAcp, 1)
         .unwrap();
     assert!(server
-        .confirm_assistant_call(&run, "profile_create", &json!({"name":"test"}))
+        .confirm_assistant_call(&run, "profile_create", &json!({"name":"test"}), false)
         .await
         .unwrap_err()
         .contains("Cockpit window"));

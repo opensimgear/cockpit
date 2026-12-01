@@ -8,7 +8,7 @@
     "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask keeps native confirmations. Auto validates in a tool-free session using the saved ACP model or an advertised lightweight default. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
+    "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask confirms every modification. Auto allows ordinary changes and assesses potentially destructive calls in a tool-free session. Native approval and required input still apply. Yolo skips Cockpit confirmations for the exact prepared operation. Page context carries no authority.",
     "lifecycle": "Ordinary turns keep waiting after ACP startup, and active-session progress updates do not consume the control message budget. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
@@ -61,7 +61,7 @@
     "output": "Advertised model IDs and labels, current adapter model, selection support, and persisted choices.",
     "effect": "The chat and tool-free Auto validation sessions apply the corresponding model chosen for that adapter.",
     "guard": "Discovery sends no prompt and exposes no Cockpit tools. Saves use approved desktop or authenticated MCP authority and accept only advertised IDs. Pi uses its adapter default because switching can change the adapter's own settings.",
-    "lifecycle": "Choices survive restart and apply to subsequent turns. Default chat uses the adapter's model. Default Auto uses an advertised lightweight model and falls back to Ask if validation fails.",
+    "lifecycle": "Choices survive restart and apply to subsequent turns. Default chat uses the adapter's model. Default Auto uses an advertised lightweight model to flag potentially destructive actions. If that model is unavailable, native approvals still apply and ordinary changes can proceed.",
     "scenario": "The live fixture verifies independent model selection for chat and Auto, tool-free discovery, and external MCP discovery and saving. The native store test verifies choices after reopening the database."
   },
   {

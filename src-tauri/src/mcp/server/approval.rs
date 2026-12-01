@@ -1,4 +1,5 @@
 use super::*;
+use super::execution::ApprovalPolicy;
 use crate::gateways::McpAuthorization;
 use crate::mcp_tools::{ApprovalAction, IntegrationAction, IntegrationChange};
 
@@ -30,7 +31,7 @@ impl Server {
         caller: Caller,
         action: ApprovalAction,
         args: Value,
-        automatic_approval: bool,
+        approval: ApprovalPolicy,
     ) -> Value {
         let active = self.approval_lifecycle.read().unwrap_or_else(|p| p.into_inner());
         let client = caller.client_key().into_owned();
@@ -68,7 +69,7 @@ impl Server {
                 return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
             }
         }
-        if automatic_approval {
+        if approval == ApprovalPolicy::Automatic {
             if let Some(prompt) = prompt {
                 let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
                     && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
@@ -103,7 +104,7 @@ impl Server {
             drop(active);
             let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
                 && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
-            if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password) {
+            if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password, approval == ApprovalPolicy::AutoFlagged) {
                 return error;
             }
         }

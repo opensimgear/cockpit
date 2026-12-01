@@ -1,16 +1,15 @@
 use super::*;
 
 #[test]
-fn auto_validation_requires_an_exact_successful_verdict() {
-    assert!(accepts_validation("end_turn", " ALLOW_ROUTINE\n"));
-    assert!(!accepts_validation("max_tokens", "ALLOW_ROUTINE"));
-    assert!(!accepts_validation(
-        "end_turn",
-        "ALLOW_ROUTINE, then continue"
-    ));
-    assert!(!accepts_validation("end_turn", "ASK"));
-    let prompt = validation_prompt("rename \"demo\"\nnow", "");
-    assert!(prompt.contains(r#""rename \"demo\"\nnow""#));
+fn auto_assesses_only_the_sanitized_action_and_requires_an_exact_destructive_verdict() {
+    assert!(flags_destruction("end_turn", " DESTRUCTIVE\n"));
+    assert!(!flags_destruction("max_tokens", "DESTRUCTIVE"));
+    assert!(!flags_destruction("end_turn", "DESTRUCTIVE, then continue"));
+    assert!(!flags_destruction("end_turn", "UNKNOWN"));
+    let prompt = validation_prompt("profile_delete", &json!({"id":"profile-1", "password":"private"}));
+    assert!(prompt.contains(r#""tool":"profile_delete""#));
+    assert!(prompt.contains("id = profile-1"));
+    assert!(!prompt.contains("private"));
 }
 use crate::gateways::GatewayManager;
 use std::io::BufRead;
@@ -65,6 +64,7 @@ async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
         operations: operations.clone(),
         progress: progress::Reporter::new(server.clone(), run.clone(), request, None),
         permission_mode: PermissionMode::Yolo,
+        auto_review: None,
         permission_gate: Arc::default(),
     })
     .await

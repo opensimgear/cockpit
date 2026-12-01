@@ -4,6 +4,7 @@ mod page_context;
 mod permissions;
 pub(crate) use page_context::PageContext;
 pub(crate) use permissions::PermissionMode;
+pub(super) use permissions::AUTO_DESTRUCTIVE_NOTE;
 pub(crate) mod commands;
 pub(super) use commands::require_local;
 

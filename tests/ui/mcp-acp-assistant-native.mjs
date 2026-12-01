@@ -20,7 +20,10 @@ const agents = [
 const records = provider => {
   const executable = agents.find(([agent]) => agent === provider)[2];
   const log = join(fixtureRoot, `${executable}.jsonl`);
-  return existsSync(log) ? readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)) : [];
+  if (!existsSync(log)) return [];
+  const lines = readFileSync(log, 'utf8').split(/\r?\n/);
+  lines.pop(); // The fixture may still be writing the final line.
+  return lines.map(line => JSON.parse(line));
 };
 const exited = pid => {
   try { process.kill(pid, 0); return false; } catch (error) {
@@ -232,22 +235,50 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       })()`);
       await until(() => page.evaluate(`document.querySelector(${JSON.stringify(mode)} + ':not(:disabled)')?.value === ${JSON.stringify(provider === 'codex' ? 'yolo' : 'auto')}`));
       await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT'
-        : 'Create the disposable ACP Auto fixture profile. SYNTHETIC_AUTO');
+        : 'Save a prepared profile, then review the disposable profile deletion. SYNTHETIC_AUTO');
       await until(() => page.evaluate(`document.querySelector('#assistant-submit:not(:disabled)')?.textContent.trim() === 'Send'`));
       await page.evaluate(`document.querySelector('#assistant-submit').click()`);
-      await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
-      assert.equal(await page.evaluate(`document.querySelector('#assistant-submit').textContent.trim()`), 'Stop');
-      if (provider === 'claude') await verifyAssistantNotifications(page, toggleDrawer);
+      if (provider === 'claude') {
+        await until(() => records(provider).slice(beforeWait).some(record => record.event === 'autoRoutineComplete'));
+        await verifyAssistantNotifications(page, toggleDrawer);
+        const release = join(fixtureRoot, `${executable}.continue-auto-destructive`);
+        markers.push(release);
+        writeFileSync(release, 'continue to the destructive fixture action');
+        const approval = await until(() => page.evaluate(`(() => {
+          const section = document.querySelector('#assistant-pending-approval');
+          return section && {title:section.querySelector('h3')?.textContent, summary:section.querySelector('p')?.textContent};
+        })()`), value => value?.summary?.includes('Auto flagged this action as potentially destructive.'));
+        assert.equal(approval.title, 'Approve profile deletion?');
+        assert.equal(await page.evaluate(`document.querySelector('#assistant-submit').textContent.trim()`), 'Stop');
+      } else {
+        await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
+        assert.equal(await page.evaluate(`document.querySelector('#assistant-submit').textContent.trim()`), 'Stop');
+      }
       await page.evaluate(`document.querySelector('#assistant-submit').click()`);
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer [data-turn-outcome="stopped"]')`));
       await until(() => records(provider).slice(beforeWait).some(record => record.event === 'cancelled'));
       const waitRecords = records(provider).slice(beforeWait);
       if (provider === 'claude') {
-        const preflight = waitRecords.findIndex(record => record.event === 'preflight' && record.model === 'fixture-auto' && !record.bridgePresent);
-        assert.ok(preflight >= 0 && preflight < waitRecords.findIndex(record => record.event === 'bridgeVerified'),
-          'Auto uses the saved model in a tool-free session before the main Assistant turn.');
+        const ordinary = waitRecords.findIndex(record => record.event === 'autoRoutineComplete');
+        const classifier = waitRecords.findIndex(record => record.event === 'classifier'
+          && record.model === 'fixture-auto' && !record.bridgePresent && record.verdict === 'DESTRUCTIVE');
+        assert.ok(ordinary >= 0 && classifier > ordinary,
+          'Auto saves an ordinary prepared profile before classifying the later destructive action.');
+        assert.equal(waitRecords.findIndex(record => record.event === 'classifier'), classifier,
+          'The fixture receives one classifier call for the destructive action only.');
         assert.ok(waitRecords.some(record => record.event === 'modelSelected' && record.model === 'fixture-chat' && record.bridgePresent));
-        assert.ok(waitRecords.some(record => record.event === 'autoRoutineComplete'));
+        const deletion = waitRecords.find(record => record.event === 'autoDeleteReturned');
+        assert.ok(deletion && deletion.result.data?.state === 'awaiting-approval',
+          'Auto publishes the destructive action for native review without approving it.');
+        assert.equal(await invoke('mcp_approval_review'), null,
+          'Stopping the turn removes the pending native review.');
+        const retained = await invoke('gateway_request', { request: {
+          command: 'profile_get', id: waitRecords.find(record => record.event === 'autoDeleteRequested').profileId,
+          clientId: 'native-acp-auto-review-acceptance',
+        } });
+        assert.equal(retained.ok, true, retained.error);
+        assert.equal(retained.state.profiles.document.id, waitRecords.find(record => record.event === 'autoDeleteRequested').profileId,
+          'The disposable profile remains saved after the unapproved delete is cancelled.');
       }
       const stopped = waitRecords.findLast(record => record.event === 'started');
       await until(() => exited(stopped.pid));
