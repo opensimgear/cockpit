@@ -34,6 +34,7 @@ pub(crate) enum ApprovalAction {
     Backup(BackupAction),
     StorageRestart,
     HidRecordingDiscard,
+    ControllerReassign,
     UsbConfiguration { reset: bool },
     CanConfiguration { reset: bool },
 }
@@ -84,6 +85,7 @@ impl ApprovalAction {
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             "storage_restart" => Some(Self::StorageRestart),
             "controller_hid_record_discard" => Some(Self::HidRecordingDiscard),
+            "controller_reassign" => Some(Self::ControllerReassign),
             _ => None,
         }
     }
@@ -121,6 +123,7 @@ impl ApprovalAction {
             Self::Backup(BackupAction::Restore) => "storage_restore",
             Self::StorageRestart => "storage_restart",
             Self::HidRecordingDiscard => "controller_hid_record_discard",
+            Self::ControllerReassign => "controller_reassign",
             Self::UsbConfiguration { .. } => "usb_module_config_change",
             Self::CanConfiguration { .. } => "gateway_config_change",
         }

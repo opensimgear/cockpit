@@ -30,6 +30,9 @@ use capture::macos::Wake as CaptureWake;
 use windows::Wake as CaptureWake;
 use registry::{Registry, SavedSource};
 use serde_json::Value;
+
+#[cfg(feature = "test-support")]
+mod reassignment_fixture;
 use std::{
     path::PathBuf,
     sync::{
@@ -288,6 +291,9 @@ impl ControllerService {
             )?,
             "controller_forget" => staged.forget(id)?,
             "controller_reassign" => {
+                if let Some(expected) = request.get("expectedInventoryHash") {
+                    before.check_reassignment(id, request["observedId"].as_str().unwrap_or(""), expected)?;
+                }
                 staged.reassign(id, request["observedId"].as_str().unwrap_or(""))?
             }
             _ => return Err("Unknown controller edit.".into()),
@@ -324,6 +330,13 @@ impl ControllerService {
         }
         if command.starts_with("controller_visibility_") {
             return self.visibility.request(request);
+        }
+        if command == "controller_reassign_preview" {
+            if !self.storage_valid {
+                return Err("Repair controller persistence before inspecting reassignment evidence.".into());
+            }
+            return self.registry.lock().unwrap_or_else(|p| p.into_inner()).reassignment_preview(
+                request["sourceId"].as_str().unwrap_or(""), request["observedId"].as_str().unwrap_or(""));
         }
         if self.visibility.active()
             && matches!(
@@ -516,6 +529,8 @@ fn native_run(
 mod tests;
 #[cfg(test)]
 mod clock_tests;
+#[cfg(test)]
+mod reassignment_tests;
 
 #[cfg(test)]
 pub(crate) fn test_directory() -> tempfile::TempDir {

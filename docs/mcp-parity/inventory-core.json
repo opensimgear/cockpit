@@ -292,14 +292,14 @@
     "scenario": "Rename fixture controller and role through MCP; compare HostControllers fields after observation."
   },
   {
-    "workflow": "Reassign moved host controller to remembered offline identity", "status": "missing",
+    "workflow": "Reassign moved host controller to remembered offline identity", "status": "supported",
     "ui": "src/lib/HostControllers.svelte Reassign this connection",
     "native": "controller_reassign with sourceId and observedId",
-    "mcp": "No controller_reassign tool in catalogue.rs",
+    "mcp": "controller_reassign_preview; controller_reassign; operation_status",
     "input": "Remembered offline sourceId and current observedId", "output": "Updated stable controller association",
     "effect": "Persist physical connection reassignment", "guard": "Native controller identity/eligibility checks; UI requires fresh inventory",
     "lifecycle": "Reconcile current and offline identities after movement; stale inventory must not overwrite",
-    "scenario": "Create moved/offline fixture identities, reassign in UI and demonstrate missing MCP equivalent."
+    "scenario": "Preview a compatible offline/online pair, change its evidence after approval is requested, then verify the stale operation leaves both identities intact. Approve a fresh request, replay it, and verify persisted identity after reopening storage."
   },
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory", "status": "partial",

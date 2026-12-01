@@ -131,6 +131,10 @@ pub(super) fn details(
             "Approve discarding the HID recording?", "Discard recording", "Keep recording", "HID interface", "Archived entries",
             "Cockpit will release this sealed recording. It will no longer be available to export.",
         ),
+        ApprovalAction::ControllerReassign => (
+            "Approve reassigning this controller connection?", "Reassign connection", "Keep both identities", "", "",
+            "Cockpit will keep the remembered identity and retire the connected controller's current identity. Profiles assigned to the retired identity may need to be updated.",
+        ),
         ApprovalAction::UsbConfiguration { reset: true } => (
             "Approve loading USB module defaults?", "Load defaults", "Keep draft", "USB module", "Configuration generation",
             "Cockpit will replace the current module draft with build defaults. Apply and save are separate actions.",
@@ -172,7 +176,7 @@ pub(super) fn details(
         name.lines().take(line_count).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerReassign) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)

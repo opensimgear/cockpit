@@ -101,6 +101,8 @@ fn tool(name: &str, description: &str, properties: Vec<(&str, Value)>, required:
 pub fn catalogue() -> Vec<Value> {
     let mut tools=vec![
         tool("controller_update","Set the saved local name and role of a host controller. Discover its source ID in the controllers.inventory observation.",vec![("sourceId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("name",string(80)),("role",choice(&["controller","joystick","wheelbase","pedals","throttle","panel"]))],&["sourceId","name","role"]),
+        tool("controller_reassign_preview","Review an offline remembered controller and a compatible connected controller. Use the exact returned inventory fingerprint for reassignment.",vec![("sourceId",uuid()),("observedId",uuid())],&["sourceId","observedId"]),
+        tool("controller_reassign","Request desktop approval to move a connected controller to a remembered offline identity. Use the exact preview fingerprint and active owner. Poll operation_status using the original operationId.",vec![("sourceId",uuid()),("observedId",uuid()),("expectedInventoryHash",json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())],&["sourceId","observedId","expectedInventoryHash","expectedActiveOwner"]),
         tool("storage_status","List native SQLite backups and the exact catalogue revision. Backup paths and arbitrary SQL are never accepted.",vec![],&[]),
         tool("storage_create","Create an online SQLite backup with hash-checked immutable assets. One backup slot is reserved for restore rollback.",vec![("expectedRevision",integer(0,9007199254740990))],&["expectedRevision"]),
         tool("storage_cancel_create","Cancel the exact active backup creation reported by storage.backups before its inventory commit.",vec![("createId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["createId"]),
@@ -275,6 +277,7 @@ pub fn is_mutation(name: &str) -> bool {
             "assistant_turn_start"
                 | "storage_create"
                 | "controller_update"
+                | "controller_reassign"
                 | "storage_cancel_create"
                 | "storage_remove"
                 | "storage_restore"

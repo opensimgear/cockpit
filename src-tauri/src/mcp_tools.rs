@@ -61,6 +61,8 @@ mod integration_removal;
 mod retired_recovery_approval;
 mod companion_approvals;
 mod hid_recording_approval;
+#[path = "mcp_tools/controller_reassignment.rs"]
+mod controller_reassignment;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -250,6 +252,9 @@ impl Tools {
         if name == "desktop_autostart_set" && !args["expectedRegistrationHash"].as_str().is_some_and(crate::desktop::valid_registration_hash) {
             return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by desktop_autostart_get.", false));
         }
+        if matches!(name, "controller_reassign" | "controller_reassign_preview") {
+            controller_reassignment::validate_arguments(name, args)?;
+        }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
             && ["imageData", "crop", "positionX", "positionY"].iter().any(|key| args.get(key).is_some())
         {
@@ -396,6 +401,7 @@ impl Tools {
                 let source = &updated["source"];
                 Ok(json!({"source":{"id":source["id"],"name":source["name"],"role":source["role"]}}))
             }
+            "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
             "activity_list" => {
                 let mut fields = selected(&["committedOnly"]);
                 fields["activityFilter"] = selected(&["search","categories","levels","eventTypes","entityId","since","until","throughId","offset","limit"]);

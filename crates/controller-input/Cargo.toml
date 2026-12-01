@@ -5,6 +5,9 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.90"
 
+[features]
+test-support = []
+
 [dependencies]
 osg-streams = { path = "../streams" }
 osg-persistence = { path = "../persistence" }

@@ -173,6 +173,10 @@ impl Tools {
                 manager.mcp_approved_hid_recording_discard(plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::ControllerReassign(plan) => (
+                manager.mcp_approved_controller_reassignment(&plan, authorization),
+                "controllers",
+            ),
             TargetEvidence::UsbConfiguration { plan, owner } => (
                 manager.mcp_approved_usb_configuration(&plan, &owner, authorization),
                 "moduleUsb",

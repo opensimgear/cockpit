@@ -33,6 +33,7 @@ pub(super) enum TargetEvidence {
     Backup { action: BackupAction, epoch: String },
     StorageRestart(crate::persistence::backup::RestartApproval),
     HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
+    ControllerReassign(Arc<crate::gateways::ControllerReassignment>),
     UsbConfiguration {
         plan: Arc<crate::module_usb::UsbConfigurationApproval>,
         owner: Option<crate::profile_session::RunOwner>,
@@ -94,6 +95,9 @@ impl Tools {
         }
         if matches!(action, ApprovalAction::HidRecordingDiscard) {
             return self.prepare_hid_recording_discard(manager, authorization, args, client, operation);
+        }
+        if matches!(action, ApprovalAction::ControllerReassign) {
+            return self.prepare_controller_reassignment(manager, authorization, args, client, operation);
         }
         if let ApprovalAction::UsbConfiguration { reset } = action {
             return self.prepare_usb_configuration_approval(manager, authorization, reset, args, client, operation);
@@ -169,7 +173,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerReassign | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),

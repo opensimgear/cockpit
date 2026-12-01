@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Reassign moved host controller to remembered offline identity",
+    "tools": ["controller_reassign_preview", "controller_reassign"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/controller_reassignment_tests.rs",
+        "anchor": "controller_reassignment_approval_fences_evidence_and_preserves_identity_on_disk"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "running Cockpit scopes reassignment and rejects missing controller evidence"
+      }
+    ]
+  },
+  {
     "workflow": "OS sign-in autostart",
     "tools": ["desktop_autostart_get", "desktop_autostart_set"],
     "tests": [

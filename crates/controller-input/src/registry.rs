@@ -11,6 +11,7 @@ include!("registry/model.rs");
 mod input;
 mod inventory_observation;
 mod metadata;
+mod reassignment;
 mod observation;
 mod snapshots;
 #[derive(Clone)]
@@ -184,23 +185,7 @@ impl Registry {
     }
     /// Reassign only an offline record to a compatible live observation, preserving its local UUID.
     pub fn reassign(&mut self, remembered: &str, observed: &str) -> Result<(), String> {
-        let previous = self
-            .sources
-            .get(remembered)
-            .ok_or("Unknown remembered controller.")?;
-        let next = self
-            .sources
-            .get(observed)
-            .ok_or("Unknown observed controller.")?;
-        if previous.online
-            || !next.online
-            || !previous.saved.identity.compatible(&next.saved.identity)
-        {
-            return Err(
-                "Reassignment requires an offline identity and a compatible connected controller."
-                    .into(),
-            );
-        }
+        let (previous, next) = self.reassignment_pair(remembered, observed)?;
         let mut replacement = next.clone();
         replacement.saved.id = remembered.into();
         replacement.saved.name = previous.saved.name.clone();

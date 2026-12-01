@@ -121,6 +121,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::HidRecordingDiscard(_) => (
             ApprovalAction::HidRecordingDiscard, "devices", "HID recording discard",
         ),
+        TargetEvidence::ControllerReassign(_) => (
+            ApprovalAction::ControllerReassign, "devices", "Controller identity reassignment",
+        ),
         TargetEvidence::UsbConfiguration { plan, .. } => (
             ApprovalAction::UsbConfiguration { reset: plan.reset() }, "devices",
             if plan.reset() { "USB configuration draft reset" } else { "USB configuration draft discard" },
@@ -162,6 +165,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let revision_label = match action {
         ApprovalAction::RetiredOutputAcknowledge => "Owner generation",
         ApprovalAction::HidRecordingDiscard => "Archived entries",
+        ApprovalAction::ControllerReassign => "Observed connection generation",
         ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",
         ApprovalAction::DesktopOutputSettings => "Native admission generation",

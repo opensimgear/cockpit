@@ -39,6 +39,8 @@ pub(crate) mod managed_acp;
 pub(crate) mod ollama;
 pub(crate) mod provider;
 mod settings_observation;
+#[cfg(test)]
+mod controller_reassignment_tests;
 use caller::Caller;
 pub(crate) use caller::{AssistantRun, RunProvider};
 
