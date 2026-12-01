@@ -1,0 +1,387 @@
+//! A provider's destination and key share one native protected SQLite record.
+use super::{completion_url, probe, Probe};
+use crate::mcp::Server;
+use osg_companion_service::persistence::{self, NativeSealer};
+use osg_persistence::{Change, Database};
+use serde::{Deserialize, Serialize};
+use std::{path::Path, sync::Arc};
+use tauri::Emitter;
+use zeroize::{Zeroize, Zeroizing};
+
+const DOMAIN: &str = "secrets";
+const KEY: &str = "assistant-chat-completions";
+const MAX_RECORD_BYTES: usize = 16 * 1024;
+const CONFLICT: &str = "API connection changed. Reload before saving.";
+const UNAVAILABLE: &str = "Protected API connection storage is unavailable.";
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Provider {
+    pub endpoint: String,
+    pub model: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Snapshot {
+    pub revision: u64,
+    pub provider: Option<Provider>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub unavailable: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Update {
+    pub expected_revision: u64,
+    pub endpoint: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Protected {
+    endpoint: String,
+    model: String,
+    api_key: String,
+}
+
+impl Drop for Protected {
+    fn drop(&mut self) {
+        self.api_key.zeroize();
+    }
+}
+
+impl Protected {
+    fn provider(&self) -> Provider {
+        Provider {
+            endpoint: self.endpoint.clone(),
+            model: self.model.clone(),
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        completion_url(&self.endpoint)?;
+        if self.endpoint.trim() != self.endpoint
+            || self.model.trim() != self.model
+            || self.model.is_empty()
+            || self.model.len() > 128
+            || self.model.chars().any(char::is_control)
+            || self.api_key.is_empty()
+            || self.api_key.len() > 4096
+            || !self.api_key.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err("Enter a valid endpoint, model, and API key.".into());
+        }
+        Ok(())
+    }
+}
+
+struct PlatformSealer;
+impl NativeSealer for PlatformSealer {
+    fn available(&self) -> Result<(), String> {
+        persistence::available()
+    }
+    fn seal(&self, bytes: &[u8]) -> Result<Vec<u8>, String> {
+        persistence::seal(bytes)
+    }
+    fn unseal(&self, bytes: &[u8]) -> Result<Vec<u8>, String> {
+        persistence::unseal(bytes)
+    }
+}
+
+pub(in crate::mcp) struct Store {
+    database: Result<Database, String>,
+    sealer: Arc<dyn NativeSealer>,
+}
+
+impl Store {
+    pub(in crate::mcp) fn open(path: Option<&Path>) -> Self {
+        Self {
+            database: path
+                .ok_or_else(|| UNAVAILABLE.to_owned())
+                .and_then(Database::for_namespace),
+            sealer: Arc::new(PlatformSealer),
+        }
+    }
+
+    fn database(&self) -> Result<&Database, String> {
+        self.database.as_ref().map_err(Clone::clone)
+    }
+
+    fn load(&self) -> Result<(u64, Option<Protected>), String> {
+        let (revision, record) = self.database()?.read_with_revision(DOMAIN, KEY)?;
+        let record = record
+            .map(|record| self.decode(&record.payload))
+            .transpose()?;
+        Ok((revision, record))
+    }
+
+    fn decode(&self, ciphertext: &[u8]) -> Result<Protected, String> {
+        if ciphertext.len() > MAX_RECORD_BYTES {
+            return Err(UNAVAILABLE.to_owned());
+        }
+        let bytes = Zeroizing::new(self.sealer.unseal(ciphertext).map_err(|_| UNAVAILABLE)?);
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(UNAVAILABLE.to_owned());
+        }
+        let protected: Protected = serde_json::from_slice(&bytes).map_err(|_| UNAVAILABLE)?;
+        protected.validate().map_err(|_| UNAVAILABLE)?;
+        Ok(protected)
+    }
+
+    fn read(&self) -> Result<Snapshot, String> {
+        let (revision, record) = self.database()?.read_with_revision(DOMAIN, KEY)?;
+        match record
+            .map(|record| self.decode(&record.payload))
+            .transpose()
+        {
+            Ok(record) => Ok(Snapshot {
+                revision,
+                provider: record.as_ref().map(Protected::provider),
+                unavailable: false,
+            }),
+            Err(_) => Ok(Snapshot {
+                revision,
+                provider: None,
+                unavailable: true,
+            }),
+        }
+    }
+
+    fn save(&self, expected_revision: u64, record: &Protected) -> Result<Snapshot, String> {
+        let (revision, _old) = self.load()?;
+        if revision != expected_revision {
+            return Err(CONFLICT.into());
+        }
+        record.validate()?;
+        self.sealer.available().map_err(|_| UNAVAILABLE)?;
+        let plain = Zeroizing::new(serde_json::to_vec(record).map_err(|_| UNAVAILABLE)?);
+        let encrypted = self.sealer.seal(&plain).map_err(|_| UNAVAILABLE)?;
+        if encrypted.len() > MAX_RECORD_BYTES {
+            return Err(UNAVAILABLE.into());
+        }
+        let revision = self.database()?.commit(&[Change {
+            domain: DOMAIN,
+            key: KEY,
+            expected_revision,
+            payload: Some(&encrypted),
+        }])?[0];
+        Ok(Snapshot {
+            revision,
+            provider: Some(record.provider()),
+            unavailable: false,
+        })
+    }
+
+    fn remove(&self, expected_revision: u64) -> Result<Snapshot, String> {
+        // Explicit removal can discard a damaged opaque record without decrypting it.
+        let (revision, record) = self.database()?.read_with_revision(DOMAIN, KEY)?;
+        if revision != expected_revision {
+            return Err(CONFLICT.into());
+        }
+        if record.is_none() {
+            return Ok(Snapshot {
+                revision,
+                provider: None,
+                unavailable: false,
+            });
+        }
+        let revision = self.database()?.commit(&[Change {
+            domain: DOMAIN,
+            key: KEY,
+            expected_revision,
+            payload: None,
+        }])?[0];
+        Ok(Snapshot {
+            revision,
+            provider: None,
+            unavailable: false,
+        })
+    }
+}
+
+impl Server {
+    pub(crate) fn chat_completions_settings(&self) -> Result<Snapshot, String> {
+        self.chat_completions_settings
+            .lock()
+            .map_err(|_| UNAVAILABLE)?
+            .read()
+    }
+
+    pub(crate) fn save_chat_completions_settings<Guard>(
+        &self,
+        update: Update,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Snapshot, String> {
+        let candidate = Protected {
+            endpoint: update.endpoint.trim().into(),
+            model: update.model.trim().into(),
+            api_key: update.api_key,
+        };
+        candidate.validate()?;
+        let current = self.chat_completions_settings()?;
+        if current.unavailable {
+            return Err(UNAVAILABLE.into());
+        }
+        if current.revision != update.expected_revision {
+            return Err(CONFLICT.into());
+        }
+        let _probe = super::PROBE_SLOT
+            .try_acquire()
+            .map_err(|_| "An API connection test is already running.")?;
+        probe(&candidate.endpoint, &candidate.model, &candidate.api_key)?;
+        let store = self
+            .chat_completions_settings
+            .lock()
+            .map_err(|_| UNAVAILABLE)?;
+        let saved = {
+            let _authority = authorize()?;
+            let _admission = self.manager.mcp_settings_admission()?;
+            store.save(update.expected_revision, &candidate)?
+        };
+        self.api_connection_changed(saved.revision);
+        Ok(saved)
+    }
+
+    pub(crate) fn remove_chat_completions_settings<Guard>(
+        &self,
+        expected_revision: u64,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Snapshot, String> {
+        let _permit = super::PROBE_SLOT
+            .try_acquire()
+            .map_err(|_| "An API connection test is already running.")?;
+        let store = self
+            .chat_completions_settings
+            .lock()
+            .map_err(|_| UNAVAILABLE)?;
+        let saved = {
+            let _authority = authorize()?;
+            let _admission = self.manager.mcp_settings_admission()?;
+            store.remove(expected_revision)?
+        };
+        self.api_connection_changed(saved.revision);
+        Ok(saved)
+    }
+
+    pub(crate) fn probe_saved_chat_completions<Guard>(
+        &self,
+        expected_revision: u64,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Probe, String> {
+        let _permit = super::PROBE_SLOT
+            .try_acquire()
+            .map_err(|_| "An API connection test is already running.")?;
+        let (revision, record) = self
+            .chat_completions_settings
+            .lock()
+            .map_err(|_| UNAVAILABLE)?
+            .load()?;
+        if revision != expected_revision {
+            return Err(CONFLICT.into());
+        }
+        let record = record.ok_or("Save an API connection first.")?;
+        {
+            let _authority = authorize()?;
+            let _admission = self.manager.mcp_settings_admission()?;
+        }
+        let result = probe(&record.endpoint, &record.model, &record.api_key)?;
+        if self.chat_completions_settings()?.revision != revision {
+            return Err(CONFLICT.into());
+        }
+        Ok(result)
+    }
+
+    fn api_connection_changed(&self, revision: u64) {
+        if let Some(app) = self
+            .approval_window
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+        {
+            let _ = app.emit_to(
+                "main",
+                "assistant-chat-completions-settings-changed",
+                revision,
+            );
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn mcp_chat_completions_settings_get(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+) -> Result<Snapshot, String> {
+    super::super::ollama::require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || server.chat_completions_settings())
+        .await
+        .map_err(|_| "The API connection settings worker stopped.")?
+}
+
+#[tauri::command]
+pub async fn mcp_chat_completions_settings_save(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    expected_revision: u64,
+    endpoint: String,
+    model: String,
+    api_key: String,
+) -> Result<Snapshot, String> {
+    super::super::ollama::require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        server.save_chat_completions_settings(
+            Update {
+                expected_revision,
+                endpoint,
+                model,
+                api_key,
+            },
+            || Ok(()),
+        )
+    })
+    .await
+    .map_err(|_| "The API connection settings worker stopped.")?
+}
+
+#[tauri::command]
+pub async fn mcp_chat_completions_settings_remove(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    expected_revision: u64,
+) -> Result<Snapshot, String> {
+    super::super::ollama::require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        server.remove_chat_completions_settings(expected_revision, || Ok(()))
+    })
+    .await
+    .map_err(|_| "The API connection settings worker stopped.")?
+}
+
+#[tauri::command]
+pub async fn mcp_chat_completions_settings_probe(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    expected_revision: u64,
+) -> Result<Probe, String> {
+    super::super::ollama::require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        server.probe_saved_chat_completions(expected_revision, || Ok(()))
+    })
+    .await
+    .map_err(|_| "The API connection test worker stopped.")?
+}
+
+#[cfg(test)]
+#[path = "settings_tests.rs"]
+mod tests;

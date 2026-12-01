@@ -107,24 +107,50 @@
   },
   {
     "workflow": "Test an API-key-backed assistant connection",
-    "proposedTools": [
-      {
-        "name": "assistant_api_connection_probe",
-        "input": "The exact locally configured provider identity and configuration revision.",
-        "output": "Verified streaming and function-tool capability, or a sanitized error.",
-        "effect": "Send a bounded synthetic chat request using the locally configured provider's endpoint and credential.",
-        "guard": "Require authorized use of the configured provider and preserve its destination and credential binding.",
-        "lifecycle": "The probe never executes a Cockpit tool. Verification applies to the exact current provider revision."
-      }
-    ],
+    "tools": ["assistant_api_connection_probe"],
     "tests": [
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"running Cockpit tests an API connection using a transient key and a fragmented tool call"},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying the operation must not invoke the provider again."},
       {"path":"src-tauri/src/mcp/server/chat_completions/probe_tests.rs","anchor":"refuses_redirects_to_other_destinations"}
     ],
     "actions": [
       {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={edited}"},
       {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void testConnection(); }}"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/mod.rs","kind":"native","anchor":"mcp_chat_completions_probe"}
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={testSavedProvider}"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/mod.rs","kind":"native","anchor":"mcp_chat_completions_probe"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_probe"}
+    ]
+  },
+  {
+    "workflow": "Manage the saved API-key provider",
+    "tools": ["assistant_api_connection_get"],
+    "proposedTools": [
+      {
+        "name": "assistant_api_connection_enroll",
+        "input": "Expected provider revision, endpoint, model, and operation identity.",
+        "output": "Native enrollment review status and safe provider metadata after commit.",
+        "effect": "Open a trusted desktop prompt for a fresh key, test the exact binding, and seal the provider.",
+        "guard": "Require write scope, a trusted local key entry, and the same expected revision at commit.",
+        "lifecycle": "A denied, expired, failed, or stale enrollment preserves the previous binding."
+      },
+      {
+        "name": "assistant_api_connection_remove",
+        "input": "Expected provider revision and operation identity.",
+        "output": "Native removal review status and safe settings revision after commit.",
+        "effect": "Remove the exact saved key and its associated provider settings.",
+        "guard": "Require write scope and a trusted desktop decision bound to the exact provider revision.",
+        "lifecycle": "A removed key cannot be reused by an old probe or restored from an exported backup."
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Removed credentials must not reach the provider."},
+      {"path":"src-tauri/src/persistence/backup/tests.rs","anchor":"backup_omits_assistant_provider_keys_and_erases_their_payload_bytes"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={saveProvider}"},
+      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={removeProvider}"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_get"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_save"},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_remove"}
     ]
   }
 ]

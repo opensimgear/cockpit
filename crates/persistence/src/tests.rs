@@ -191,6 +191,40 @@ fn online_backup_preserves_a_consistent_committed_snapshot() {
 }
 
 #[test]
+fn filtered_backup_erases_exact_records_and_preserves_live_revisions() {
+    let (dir, db) = setup();
+    let old = b"removed historical provider credential";
+    let current = b"removed current provider credential";
+    db.commit(&[change("private", 0, Some(old))]).unwrap();
+    db.commit(&[
+        change("private", 1, Some(current)),
+        change("kept", 0, Some(b"retained settings")),
+    ])
+    .unwrap();
+    let rejected = dir.path().join("invalid-filter.sqlite3");
+    assert!(db.backup_excluding(&rejected, &[("", "private")]).is_err());
+    assert!(!rejected.exists());
+    let target = dir.path().join("filtered.sqlite3");
+    db.backup_excluding(&target, &[("settings", "private")]).unwrap();
+    let snapshot = Database::open_snapshot(&target).unwrap();
+    assert_eq!(snapshot.revision("settings", "private").unwrap(), 0);
+    assert!(snapshot.read("settings", "private").unwrap().is_none());
+    assert_eq!(
+        snapshot.read("settings", "kept").unwrap().unwrap().payload,
+        b"retained settings"
+    );
+    assert_eq!(db.revision("settings", "private").unwrap(), 2);
+    assert_eq!(
+        db.read("settings", "private").unwrap().unwrap().payload,
+        current
+    );
+    let bytes = std::fs::read(&target).unwrap();
+    for marker in [old.as_slice(), current.as_slice()] {
+        assert!(!bytes.windows(marker.len()).any(|window| window == marker));
+    }
+    assert!(db.backup_excluding(&target, &[("settings", "private")]).is_err());
+}
+#[test]
 fn unsafe_paths_are_rejected() {
     let (dir, _db) = setup();
     let path = dir.path().join("source.json");

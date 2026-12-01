@@ -59,6 +59,7 @@ def main():
     module_names.extend(['mcp/server/execution.rs', 'mcp/server/caller.rs',
                          'mcp/server/approval_review.rs', 'mcp/server/provider.rs',
                          'mcp/server/chat_completions/mod.rs', 'mcp/server/chat_completions/sse.rs',
+                         'mcp/server/chat_completions/settings.rs',
                          'mcp/server/ollama/mod.rs', 'mcp/server/ollama/stream.rs',
                          'mcp/server/ollama/progress.rs', 'mcp/server/ollama/turn.rs',
                          'mcp/server/ollama/approval_state.rs',

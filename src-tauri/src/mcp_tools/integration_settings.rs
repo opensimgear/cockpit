@@ -1,6 +1,26 @@
 //! Read-only inspection of the same running server shown in desktop settings.
 use super::*;
 impl Tools {
+    pub(super) fn api_connection<Guard>(
+        &self,
+        name: &str,
+        args: &Value,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
+        if name == "assistant_api_connection_get" {
+            return server.chat_completions_settings()
+                .map(|snapshot| json!(snapshot))
+                .map_err(|error| failure("provider_settings_failed", &error, false));
+        }
+        let revision = args["expectedRevision"].as_u64()
+            .ok_or_else(|| failure("invalid_arguments", "Provide the exact API connection revision.", false))?;
+        server.probe_saved_chat_completions(revision, authorize)
+            .map(|result| json!(result))
+            .map_err(|error| failure("provider_check_failed", &error, false))
+    }
+
     pub(super) fn ollama_configuration<Guard>(&self, name: &str, args: &Value, authorize: impl FnOnce() -> Result<Guard, String>) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;

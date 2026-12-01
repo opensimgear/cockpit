@@ -157,6 +157,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("assistant_ollama_settings_get","Read saved machine-local Ollama enablement, port, model and settings revision.",vec![],&[]),
         tool("assistant_ollama_settings_save","Save Ollama enablement, port and model at the exact revision. Test a new enabled connection with assistant_ollama_probe before saving. Changing settings stops the old assistant turn.",vec![("expectedRevision",integer(0,9007199254740991)),("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("model",json!({"type":"string","maxLength":128}))],&["expectedRevision","enabled","port","model"]),
         tool("assistant_ollama_probe","Verify one Ollama model using a synthetic streaming tool call. This may load the model. The probe sends no Cockpit context and cannot execute Cockpit tools.",vec![("port",integer(1024,65535)),("model",string(128))],&["port","model"]),
+        tool("assistant_api_connection_get","Read the machine-local API connection endpoint, model, and revision from Cockpit settings.",vec![],&[]),
+        tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
         tool("mcp_credential_rotate","Request desktop approval to replace a credential at exact expectedSettingsRevision while retaining its name and scope. After approval, show the replacement token in the desktop AI integration settings.",vec![("id",string(36)),("expectedSettingsRevision",integer(0,9007199254740991))],&["id","expectedSettingsRevision"]),
@@ -259,6 +261,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "widget_save"
                 | "mcp_settings_update"
                 | "assistant_ollama_probe"
+                | "assistant_api_connection_probe"
                 | "assistant_ollama_settings_save"
                 | "mcp_credential_create"
                 | "mcp_credential_rotate"

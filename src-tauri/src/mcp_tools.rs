@@ -195,6 +195,15 @@ impl Tools {
                 false,
             ));
         }
+        if matches!(name, "assistant_api_connection_get" | "assistant_api_connection_probe")
+            && client.starts_with(ASSISTANT_RUN_PREFIX)
+        {
+            return Err(failure(
+                "access_denied",
+                "Manage the API connection from Cockpit settings or an authenticated MCP client.",
+                false,
+            ));
+        }
         let Some(schema) = catalogue().into_iter().find(|tool| tool["name"] == name) else {
             return Err(failure(
                 "unknown_tool",
@@ -375,6 +384,7 @@ impl Tools {
             "mcp_settings_get" => self.integration_status(),
             "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
             "assistant_ollama_settings_get" | "assistant_ollama_settings_save" => self.ollama_configuration(name, args, authorize),
+            "assistant_api_connection_get" | "assistant_api_connection_probe" => self.api_connection(name, args, authorize),
             "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),

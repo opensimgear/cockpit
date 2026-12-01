@@ -6,6 +6,7 @@ use tauri::Url;
 use tokio::sync::Semaphore;
 
 mod sse;
+pub(crate) mod settings;
 
 const CHECK_TOOL: &str = "cockpit_connection_check";
 const INVALID_URL: &str = "Use an HTTPS endpoint or HTTP with a literal loopback IP. Remove any credentials, query, or fragment from the URL.";

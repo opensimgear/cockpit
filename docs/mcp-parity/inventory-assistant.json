@@ -68,13 +68,26 @@
     "workflow": "Test an API-key-backed assistant connection",
     "ui": "src/lib/assistant/ApiConnectionProbe.svelte in Settings AI integration",
     "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream.",
-    "mcp": "A test contract using a locally configured provider identity is pending. The desktop supplies the transient key.",
+    "mcp": "assistant_api_connection_probe tests the saved connection at its exact revision. An unsaved key can be tested from the trusted desktop.",
     "status": "partial",
-    "input": "Configured endpoint base URL, model, and a one-use API key from the trusted desktop window.",
+    "input": "Saved revision and operation identity, or an endpoint base URL, model, and one-use key from the trusted desktop window.",
     "output": "Model and verified streaming and function-tool capability, or a sanitized error.",
     "effect": "Send a bounded synthetic chat request to the configured endpoint and require the expected harmless tool call.",
     "guard": "Allow HTTPS or literal loopback HTTP. Reject redirects, URL credentials, and remote error details. The key is used only as transport authorization.",
-    "lifecycle": "The input clears on submission or navigation. The probe creates no saved provider or assistant run.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies the probe in the running desktop with a fragmented tool call and a sanitized key rejection."
+    "lifecycle": "The input clears on submission or navigation. Saved MCP tests require write scope and same-operation replay does not repeat provider usage.",
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies fragmented tool calls, safe key rejection, write scope and saved-revision replay."
+  },
+  {
+    "workflow": "Manage the saved API-key provider",
+    "ui": "src/lib/assistant/ApiConnectionProbe.svelte save, inspect and remove",
+    "native": "src-tauri/src/mcp/server/chat_completions/settings.rs verifies and seals the endpoint, model, and key as one record.",
+    "mcp": "assistant_api_connection_get reads safe metadata. Native review contracts for enrollment and removal are pending.",
+    "status": "partial",
+    "input": "Exact saved revision. Saving requires an endpoint, model, and fresh key entered in the trusted desktop.",
+    "output": "Saved revision, endpoint, and model, or a revision with no configured provider. An unreadable record exposes only its revision and unavailable status.",
+    "effect": "Replace the saved native provider after verifying the exact connection, or remove it at its current revision.",
+    "guard": "Use native protected storage, keep key and destination in the same record, and require the expected revision at commit.",
+    "lifecycle": "Provider credentials are omitted from portable backups and restore does not revive historical authority.",
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs saves, reopens, tests, and removes the provider, including a damaged key record. Native storage tests cover byte-level export exclusion."
   }
 ]

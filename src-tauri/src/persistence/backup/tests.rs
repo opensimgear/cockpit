@@ -40,6 +40,46 @@ fn set(runtime: &Runtime, domain: &str, key: &str, value: &[u8]) {
     .unwrap();
 }
 #[test]
+fn backup_omits_assistant_provider_keys_and_erases_their_payload_bytes() {
+    let (_directory, runtime) = fixture();
+    let former = b"former assistant API ciphertext marker that must leave the export";
+    let current = b"current assistant API ciphertext marker that must leave the export";
+    set(&runtime, "secrets", "assistant-chat-completions", former);
+    set(&runtime, "secrets", "assistant-chat-completions", current);
+    set(&runtime, "secrets", "companion-host", b"native sealed ciphertext");
+    set(&runtime, "ui", "theme", b"true");
+
+    let created = runtime.create(0).unwrap();
+    let id = created["backup"]["id"].as_str().unwrap();
+    runtime.verify(id, 1).unwrap();
+    let path = runtime.directory(id).unwrap().join("snapshot.sqlite3");
+    let captured = Database::open_snapshot(&path).unwrap();
+    assert!(captured
+        .read("secrets", "assistant-chat-completions")
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        captured.read("secrets", "companion-host").unwrap().unwrap().payload,
+        b"native sealed ciphertext"
+    );
+    assert_eq!(
+        captured.read("ui", "theme").unwrap().unwrap().payload,
+        b"true"
+    );
+    let bytes = fs::read(&path).unwrap();
+    for marker in [former.as_slice(), current.as_slice()] {
+        assert!(!bytes.windows(marker.len()).any(|window| window == marker));
+    }
+    let live = runtime
+        .database()
+        .unwrap()
+        .read("secrets", "assistant-chat-completions")
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.revision, 2);
+    assert_eq!(live.payload, current);
+}
+#[test]
 fn online_backup_restore_reopens_content_with_rollback_and_no_historical_authority() {
     let (_directory, runtime) = fixture();
     set(&runtime, "ui", "theme", b"true");

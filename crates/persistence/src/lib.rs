@@ -358,6 +358,35 @@ impl Database {
         }
         Ok(())
     }
+    /// Omit selected native credentials from a portable snapshot and compact
+    /// its pages so previous payload revisions cannot survive in free space.
+    pub fn backup_excluding(&self, target: &Path, records: &[(&str, &str)]) -> Result<(), String> {
+        for (domain, key) in records {
+            identifier(domain)?;
+            identifier(key)?;
+        }
+        self.backup(target)?;
+        let captured = Self::open_snapshot(target)?;
+        let mut connection = captured.connection()?;
+        connection
+            .pragma_update(None, "secure_delete", true)
+            .map_err(failure)?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(failure)?;
+        for (domain, key) in records {
+            tx.execute(
+                "DELETE FROM records WHERE domain=?1 AND key=?2",
+                params![domain, key],
+            )
+            .map_err(failure)?;
+        }
+        tx.commit().map_err(failure)?;
+        connection.execute_batch("VACUUM").map_err(failure)?;
+        drop(connection);
+        journal_mode::require_snapshot(target)?;
+        captured.integrity_check()
+    }
     pub fn integrity_check(&self) -> Result<(), String> {
         let connection = self.connection()?;
         let result: String = connection

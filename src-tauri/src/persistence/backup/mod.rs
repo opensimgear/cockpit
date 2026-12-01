@@ -220,7 +220,10 @@ impl Runtime {
         lock.try_lock()
             .map_err(|_| "Managed artwork is busy. Retry the backup.")?;
         let snapshot = directory.join("snapshot.sqlite3");
-        self.database()?.backup(&snapshot)?;
+        self.database()?.backup_excluding(
+            &snapshot,
+            &[("secrets", "assistant-chat-completions")],
+        )?;
         self.check_create_cancelled()?;
         let captured = Database::open_snapshot(&snapshot)?;
         captured.integrity_check()?;
