@@ -64,7 +64,8 @@ struct Claims {
     exp: u64,
     iat: u64,
     nbf: Option<u64>,
-    nonce: String,
+    nonce: Option<String>,
+    auth_time: Option<u64>,
     sub: String,
     email: Option<String>,
 }
@@ -82,6 +83,63 @@ pub(super) fn verify(
     expected_subject: Option<&str>,
     now: u64,
 ) -> Result<Identity, &'static str> {
+    let claims = verified_claims(token, issuer_keys, client, now)?;
+    if nonce.is_empty()
+        || !claims
+            .nonce
+            .as_deref()
+            .is_some_and(|value| bool::from(value.as_bytes().ct_eq(nonce.as_bytes())))
+    {
+        return Err(INVALID);
+    }
+    if expected_subject.is_some_and(|subject| subject != claims.sub) {
+        return Err(WRONG_ACCOUNT);
+    }
+    Ok(Identity {
+        subject: claims.sub,
+        email: claims.email.filter(|email| bounded_identifier(email, 320)),
+    })
+}
+
+/// The original token comes from the authenticated native vault and was verified at sign-in.
+pub(super) fn verify_refreshed(
+    token: &str,
+    original: &str,
+    issuer_keys: &[u8],
+    client: &str,
+    subject: &str,
+    now: u64,
+) -> Result<(), &'static str> {
+    let claims = verified_claims(token, issuer_keys, client, now)?;
+    if claims.sub != subject {
+        return Err(WRONG_ACCOUNT);
+    }
+    let (_, payload) = original
+        .rsplit_once('.')
+        .and_then(|(signed, _)| signed.split_once('.'))
+        .ok_or(INVALID)?;
+    let previous: Claims = decode_json(payload)?;
+    if claims.iat < previous.iat
+        || claims.azp != previous.azp
+        || claims
+            .auth_time
+            .is_some_and(|time| Some(time) != previous.auth_time)
+        || claims
+            .nonce
+            .as_ref()
+            .is_some_and(|nonce| Some(nonce) != previous.nonce.as_ref())
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+fn verified_claims(
+    token: &str,
+    issuer_keys: &[u8],
+    client: &str,
+    now: u64,
+) -> Result<Claims, &'static str> {
     if token.len() > MAX_TOKEN_LEN || issuer_keys.len() > MAX_KEYS_LEN {
         return Err(INVALID);
     }
@@ -131,19 +189,11 @@ pub(super) fn verify(
         || claims
             .nbf
             .is_some_and(|start| start > future_limit || start >= claims.exp)
-        || nonce.is_empty()
-        || !bool::from(claims.nonce.as_bytes().ct_eq(nonce.as_bytes()))
         || !bounded_identifier(&claims.sub, 255)
     {
         return Err(INVALID);
     }
-    if expected_subject.is_some_and(|subject| subject != claims.sub) {
-        return Err(WRONG_ACCOUNT);
-    }
-    Ok(Identity {
-        subject: claims.sub,
-        email: claims.email.filter(|email| bounded_identifier(email, 320)),
-    })
+    Ok(claims)
 }
 
 fn bounded_identifier(value: &str, max: usize) -> bool {

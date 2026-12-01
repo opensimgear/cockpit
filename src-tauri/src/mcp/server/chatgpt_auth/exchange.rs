@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
-const KEYS_URL: &str = "https://auth.openai.com/.well-known/jwks.json";
+pub(super) const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
+pub(super) const KEYS_URL: &str = "https://auth.openai.com/.well-known/jwks.json";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const BODY_LIMIT: usize = 64 * 1024;
 const UNAVAILABLE: &str = "Could not reach ChatGPT sign-in. Try reconnecting.";
@@ -145,29 +145,45 @@ async fn exchange(
 
 impl TokenResponse {
     fn validate(&self, now: u64) -> Result<u64, &'static str> {
-        if !self.token_type.eq_ignore_ascii_case("bearer")
-            || self.expires_in == 0
-            || [&self.access_token, &self.refresh_token, &self.id_token]
-                .into_iter()
-                .any(|token| token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()))
-        {
-            return Err(INVALID);
-        }
-        let granted = self.scope.split_ascii_whitespace();
-        if !["chatgpt.tokens.use.direct", "resource.invoke"]
-            .into_iter()
-            .all(|scope| granted.clone().any(|item| item == scope))
-        {
-            return Err(MISSING_PLAN);
-        }
-        if !["openid", "offline_access"]
-            .into_iter()
-            .all(|scope| granted.clone().any(|item| item == scope))
-        {
-            return Err(INVALID);
-        }
-        now.checked_add(self.expires_in).ok_or(INVALID)
+        validate_tokens(
+            &self.token_type,
+            self.expires_in,
+            &self.scope,
+            [&*self.access_token, &*self.refresh_token, &*self.id_token],
+            now,
+        )
     }
+}
+
+fn validate_tokens<'a>(
+    token_type: &str,
+    expires_in: u64,
+    scope: &str,
+    tokens: impl IntoIterator<Item = &'a String>,
+    now: u64,
+) -> Result<u64, &'static str> {
+    if !token_type.eq_ignore_ascii_case("bearer")
+        || expires_in == 0
+        || tokens
+            .into_iter()
+            .any(|token| token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()))
+    {
+        return Err(INVALID);
+    }
+    let granted = scope.split_ascii_whitespace();
+    if !["chatgpt.tokens.use.direct", "resource.invoke"]
+        .into_iter()
+        .all(|scope| granted.clone().any(|item| item == scope))
+    {
+        return Err(MISSING_PLAN);
+    }
+    if !["openid", "offline_access"]
+        .into_iter()
+        .all(|scope| granted.clone().any(|item| item == scope))
+    {
+        return Err(INVALID);
+    }
+    now.checked_add(expires_in).ok_or(INVALID)
 }
 
 fn unix_seconds() -> Result<u64, &'static str> {
@@ -215,3 +231,6 @@ pub(super) mod fixture;
 #[cfg(test)]
 #[path = "exchange_tests.rs"]
 mod tests;
+
+#[path = "exchange_refresh.rs"]
+pub(super) mod refresh;

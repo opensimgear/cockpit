@@ -117,19 +117,50 @@ pub async fn mcp_chatgpt_callback_fixture(
         #[cfg(debug_assertions)]
         Outcome::Granted(_) => {
             match exchange::fixture::verify(completed, &authorization_uri, &cancellation).await {
-                Ok(session) => {
-                    let result = tokio::task::spawn_blocking(move || {
-                        let revision = vault.save(session, revision, &cancellation)?;
-                        if vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)? != Some(revision)
-                        {
-                            return Err("Cockpit could not read back the stored ChatGPT session.");
+                Ok((session, issuer)) => {
+                    let result = async {
+                        let writer = vault.clone();
+                        let token = cancellation.clone();
+                        let saved = tokio::task::spawn_blocking(move || {
+                            writer.save(session, revision, &token)
+                        })
+                        .await
+                        .map_err(|_| "The ChatGPT account storage worker stopped.")??;
+                        let token_url = issuer.endpoint("/token");
+                        let keys_url = issuer.endpoint("/keys");
+                        let first = vault
+                            .refresh(
+                                [&token_url, &keys_url],
+                                FIXTURE_CLIENT,
+                                oidc::fixture::SUBJECT,
+                                saved,
+                                &cancellation,
+                            )
+                            .await?;
+                        let second = vault
+                            .refresh(
+                                [&token_url, &keys_url],
+                                FIXTURE_CLIENT,
+                                oidc::fixture::SUBJECT,
+                                first,
+                                &cancellation,
+                            )
+                            .await?;
+                        let stored = tokio::task::spawn_blocking(move || {
+                            vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)
+                        })
+                        .await
+                        .map_err(|_| "The ChatGPT account storage worker stopped.")??;
+                        if stored != Some(second) {
+                            return Err(
+                                "Cockpit could not read back the refreshed ChatGPT session.",
+                            );
                         }
                         Ok(())
-                    })
-                    .await
-                    .map_err(|_| "The ChatGPT account storage worker stopped.")?;
+                    }
+                    .await;
                     match result {
-                        Ok(()) => "session-stored",
+                        Ok(()) => "session-refreshed",
                         Err(exchange::CANCELLED) => "cancelled",
                         Err(error) => return Err(error.into()),
                     }

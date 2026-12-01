@@ -153,3 +153,136 @@ fn cancelled_and_stale_writes_keep_the_current_record() {
         assert_eq!(vault.revision("client", "user").unwrap(), Some(written));
     });
 }
+
+#[tokio::test]
+async fn rotating_refresh_serializes_requests_and_persists_replacement() {
+    use crate::mcp::chatgpt_auth::exchange::fixture::Server;
+    use axum::{routing::post, Json, Router};
+    use serde_json::json;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let directory = directory();
+    let vault = Vault {
+        directory: directory.path().join("accounts"),
+        host: Uuid::new_v4(),
+    };
+    let token = CancellationToken::new();
+    let revision = vault
+        .save(session("client", "user", "before"), None, &token)
+        .unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let requests = count.clone();
+    let server = Server::start(Router::new().route("/token", post(move || async move {
+        requests.fetch_add(1, Ordering::SeqCst);
+        Json(json!({"token_type":"Bearer", "expires_in":3600, "access_token":"rotated-access", "refresh_token":"rotated-refresh"}))
+    }))).await.unwrap();
+    let endpoint = server.endpoint("/token");
+    let keys = server.endpoint("/keys");
+    let endpoints = [&*endpoint, &*keys];
+    let (a, b) = tokio::join!(
+        vault.refresh(endpoints, "client", "user", revision, &token),
+        vault.refresh(endpoints, "client", "user", revision, &token)
+    );
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let successes = [a, b];
+    assert_eq!(
+        successes
+            .iter()
+            .filter(|result| matches!(result, Err(CHANGED)))
+            .count(),
+        1
+    );
+    let current = vault
+        .read(&vault.path("client", "user"), "client", "user")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        successes.into_iter().find_map(Result::ok),
+        Some(current.revision)
+    );
+    assert_eq!(current.access_token.as_str(), "rotated-access");
+    assert_eq!(current.refresh_token.as_str(), "rotated-refresh");
+    assert!(!current.renewal_pending);
+    assert_eq!(current.id_token.as_str(), "protected-id-credential");
+}
+
+#[tokio::test]
+async fn uncertain_refresh_is_fenced_and_unusable_tokens_are_cleared() {
+    use crate::mcp::chatgpt_auth::exchange::fixture::Server;
+    use axum::{http::StatusCode, routing::post, Json, Router};
+    use serde_json::json;
+
+    let directory = directory();
+    let vault = Vault {
+        directory: directory.path().join("accounts"),
+        host: Uuid::new_v4(),
+    };
+    let token = CancellationToken::new();
+    let revision = vault
+        .save(session("client", "user", "before"), None, &token)
+        .unwrap();
+    let server =
+        Server::start(Router::new().route("/token", post(|| async { StatusCode::BAD_GATEWAY })))
+            .await
+            .unwrap();
+    let endpoint = server.endpoint("/token");
+    let endpoints = [&*endpoint, &*endpoint];
+    let first = vault
+        .refresh(endpoints, "client", "user", revision, &token)
+        .await
+        .unwrap_err();
+    let record = vault
+        .read(&vault.path("client", "user"), "client", "user")
+        .unwrap()
+        .unwrap();
+    assert!(record.renewal_pending);
+    assert_eq!(
+        record.refresh_token.as_str(),
+        "protected-refresh-credential"
+    );
+    assert_eq!(
+        vault
+            .refresh(endpoints, "client", "user", revision, &token)
+            .await
+            .unwrap_err(),
+        first
+    );
+
+    let revision = vault
+        .save(
+            session("client", "user", "reauthorized"),
+            Some(revision),
+            &token,
+        )
+        .unwrap();
+    let server = Server::start(Router::new().route(
+        "/token",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":"refresh_token_invalidated"})),
+            )
+        }),
+    ))
+    .await
+    .unwrap();
+    let endpoint = server.endpoint("/token");
+    assert!(vault
+        .refresh([&endpoint, &endpoint], "client", "user", revision, &token)
+        .await
+        .is_err());
+    let record = vault
+        .read(&vault.path("client", "user"), "client", "user")
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.subject, "user");
+    assert!(
+        record.access_token.is_empty()
+            && record.refresh_token.is_empty()
+            && record.id_token.is_empty()
+    );
+    assert!(!record.renewal_pending);
+}

@@ -11,6 +11,76 @@ use std::sync::{
     Arc,
 };
 
+#[tokio::test]
+async fn refresh_validates_a_replacement_identity_and_classifies_known_errors() {
+    use super::refresh::{self, Failed, Stored};
+    let now = unix_seconds().unwrap();
+    let mut claims = oidc::fixture::claims("oaiapp_fixture", "fixture-nonce");
+    claims["iat"] = json!(now);
+    claims["exp"] = json!(now + 90);
+    let original = oidc::fixture::sign(&oidc::fixture::header(), &claims);
+    let saved = || Stored {
+        client: "oaiapp_fixture",
+        subject: oidc::fixture::SUBJECT,
+        original_id_token: &original,
+        refresh_token: "previous",
+        scope: "offline_access openid resource.invoke chatgpt.tokens.use.direct",
+    };
+    let issue = |claims: &serde_json::Value| {
+        let token = oidc::fixture::sign(&oidc::fixture::header(), claims);
+        let payload = json!({"access_token":"access", "refresh_token":"new", "id_token":token.as_str(), "token_type":"Bearer", "expires_in":3600});
+        Router::new()
+            .route("/token", post(move || async move { axum::Json(payload) }))
+            .route("/keys", get(|| async { oidc::fixture::keys() }))
+    };
+    let server = Server::start(issue(&claims)).await.unwrap();
+    let grant = refresh::request(
+        [&server.endpoint("/token"), &server.endpoint("/keys")],
+        saved(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(grant.refresh_token.as_str(), "new");
+    claims["sub"] = json!("unlinked-account");
+    let server = Server::start(issue(&claims)).await.unwrap();
+    assert!(matches!(
+        refresh::request(
+            [&server.endpoint("/token"), &server.endpoint("/keys")],
+            saved()
+        )
+        .await,
+        Err(Failed::Uncertain(_))
+    ));
+
+    let server = Server::start(
+        Router::new()
+            .route("/limit", post(|| async { StatusCode::TOO_MANY_REQUESTS }))
+            .route(
+                "/client",
+                post(|| async {
+                    (
+                        StatusCode::UNAUTHORIZED,
+                        axum::Json(json!({"error":"invalid_client"})),
+                    )
+                }),
+            ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refresh::request([&server.endpoint("/limit"), ""], saved())
+            .await
+            .err(),
+        Some(Failed::Retryable)
+    );
+    assert_eq!(
+        refresh::request([&server.endpoint("/client"), ""], saved())
+            .await
+            .err(),
+        Some(Failed::InvalidClient)
+    );
+}
+
 fn completed() -> Completed {
     Completed {
         client_id: "oaiapp_fixture".into(),

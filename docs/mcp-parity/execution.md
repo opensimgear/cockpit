@@ -421,8 +421,12 @@ never contacts the OpenAI endpoints. Validated sessions are sealed using the
 native protection layer and stored per client and account outside managed
 backups. Writes require the observed record revision. Development replay
 exercises protected readback after restart and exposes only whether the fixture
-account is stored. Client approval, live qualification, account switching,
-refresh and sign-out, and signed-in inference remain open under #174.
+account is stored. Native refresh holds the account lock through the request
+and credential replacement. It preserves the saved grant when the issuer
+omits scopes, fences an unconfirmed rotation, and clears definitively invalid
+credentials while keeping the account mapping. The dev fixture completes two
+successive rotations. Client approval, live qualification, account switching,
+refresh scheduling, sign-out, and signed-in inference remain open under #174.
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come

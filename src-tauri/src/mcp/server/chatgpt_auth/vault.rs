@@ -18,6 +18,7 @@ const UNAVAILABLE: &str = "Cockpit could not access protected ChatGPT account st
 const INVALID: &str = "Cockpit could not verify the saved ChatGPT account record.";
 const CHANGED: &str = "The saved ChatGPT account changed. Start sign-in again.";
 
+#[derive(Clone)]
 pub(super) struct Vault {
     directory: PathBuf,
     host: Uuid,
@@ -39,6 +40,8 @@ struct Record {
     id_token: Zeroizing<String>,
     expires_at: u64,
     scope: String,
+    #[serde(default)]
+    renewal_pending: bool,
 }
 
 impl Vault {
@@ -78,9 +81,19 @@ impl Vault {
             id_token: session.id_token,
             expires_at: session.expires_at,
             scope: session.scope,
+            renewal_pending: false,
         };
         let path = self.path(&record.client_id, &record.subject);
-        let lock_path = self.directory.join("write.lock");
+        let _lock = self.lock(&path)?;
+        if self.revision(&record.client_id, &record.subject)? != expected {
+            return Err(CHANGED);
+        }
+        self.persist(&path, &record, cancellation)?;
+        Ok(record.revision)
+    }
+
+    fn lock(&self, path: &Path) -> Result<File, &'static str> {
+        let lock_path = path.with_extension("lock");
         osg_persistence::check_path(&lock_path, true).map_err(|_| UNAVAILABLE)?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -91,12 +104,18 @@ impl Vault {
         }
         let lock = options.open(lock_path).map_err(|_| UNAVAILABLE)?;
         lock.lock().map_err(|_| UNAVAILABLE)?;
-        if self.revision(&record.client_id, &record.subject)? != expected {
-            return Err(CHANGED);
-        }
+        Ok(lock)
+    }
+
+    fn persist(
+        &self,
+        path: &Path,
+        record: &Record,
+        cancellation: &CancellationToken,
+    ) -> Result<(), &'static str> {
         let mut buffer = Zeroizing::new(vec![0; MAX_RECORD]);
         let mut output = Cursor::new(buffer.as_mut_slice());
-        serde_json::to_writer(&mut output, &record).map_err(|_| INVALID)?;
+        serde_json::to_writer(&mut output, record).map_err(|_| INVALID)?;
         let end = output.position() as usize;
         let encrypted = seal(&buffer[..end]).map_err(|_| UNAVAILABLE)?;
         if encrypted.len() > MAX_SEALED {
@@ -111,8 +130,8 @@ impl Vault {
         if cancellation.is_cancelled() {
             return Err(CANCELLED);
         }
-        temporary.persist(&path).map_err(|_| UNAVAILABLE)?;
-        Ok(record.revision)
+        temporary.persist(path).map_err(|_| UNAVAILABLE)?;
+        Ok(())
     }
 
     fn path(&self, client: &str, subject: &str) -> PathBuf {
@@ -175,3 +194,6 @@ mod secret {
 #[cfg(all(test, windows))]
 #[path = "vault_tests.rs"]
 mod tests;
+
+#[path = "vault_renewal.rs"]
+mod renewal;

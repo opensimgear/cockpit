@@ -7,6 +7,36 @@ use serde_json::{json, Value};
 const CLIENT: &str = "oaiapp_fixture";
 const NONCE: &str = "pending-attempt-nonce";
 
+#[test]
+fn refresh_identity_keeps_the_original_account_and_authentication_context() {
+    let mut original = claims(CLIENT, NONCE);
+    original["auth_time"] = json!(NOW - 30);
+    let original = sign(&header(), &original);
+    let mut next = claims(CLIENT, NONCE);
+    next.as_object_mut().unwrap().remove("nonce");
+    next["iat"] = json!(NOW);
+    let verify_next = |next: &Value| {
+        verify_refreshed(
+            &sign(&header(), next),
+            &original,
+            &keys(),
+            CLIENT,
+            SUBJECT,
+            NOW,
+        )
+    };
+    assert!(verify_next(&next).is_ok());
+    next["nonce"] = json!("unexpected-nonce");
+    assert_eq!(verify_next(&next), Err(INVALID));
+    next["nonce"] = json!(NONCE);
+    next["auth_time"] = json!(NOW - 29);
+    assert_eq!(verify_next(&next), Err(INVALID));
+    next["auth_time"] = json!(NOW - 30);
+    assert!(verify_next(&next).is_ok());
+    next["sub"] = json!("other-account");
+    assert_eq!(verify_next(&next), Err(WRONG_ACCOUNT));
+}
+
 fn validate(token: &str, keys: &[u8]) -> Result<Identity, &'static str> {
     verify(token, keys, CLIENT, NONCE, Some(SUBJECT), NOW)
 }

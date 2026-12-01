@@ -8,6 +8,10 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use tauri::Url;
 use tokio::{net::TcpListener, task::JoinHandle};
 
@@ -24,15 +28,16 @@ struct Issuer {
     client: String,
     redirect: String,
     nonce: String,
+    refreshes: Arc<AtomicUsize>,
 }
 
-pub(super) struct Server {
+pub(in crate::mcp::chatgpt_auth) struct Server {
     address: String,
     task: JoinHandle<()>,
 }
 
 impl Server {
-    pub(super) async fn start(router: Router) -> Result<Self, &'static str> {
+    pub(in crate::mcp::chatgpt_auth) async fn start(router: Router) -> Result<Self, &'static str> {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(|_| UNAVAILABLE)?;
@@ -43,7 +48,7 @@ impl Server {
         Ok(Self { address, task })
     }
 
-    pub(super) fn endpoint(&self, route: &str) -> String {
+    pub(in crate::mcp::chatgpt_auth) fn endpoint(&self, route: &str) -> String {
         format!("{}{route}", self.address)
     }
 }
@@ -58,7 +63,7 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     completed: Completed,
     authorization: &Url,
     cancellation: &CancellationToken,
-) -> Result<Session, String> {
+) -> Result<(Session, Server), String> {
     let request: BTreeMap<_, _> = authorization.query_pairs().collect();
     let value = |key| {
         request
@@ -71,6 +76,7 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
         client: value("client_id")?,
         redirect: value("redirect_uri")?,
         nonce: value("nonce")?,
+        refreshes: Arc::new(AtomicUsize::new(0)),
     };
     let router = Router::new()
         .route("/token", post(issue))
@@ -95,7 +101,7 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     {
         return Err("The ChatGPT exchange fixture returned an unexpected session.".into());
     }
-    Ok(session)
+    Ok((session, server))
 }
 
 async fn issue(
@@ -103,6 +109,30 @@ async fn issue(
     Form(form): Form<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
     let field = |key| form.get(key).map(String::as_str);
+    if field("grant_type") == Some("refresh_token") {
+        if form.len() != 4
+            || field("client_id") != Some(&issuer.client)
+            || field("resource") != Some(RESOURCE)
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        let attempt = issuer.refreshes.fetch_add(1, Ordering::SeqCst);
+        let (expected, next) = match attempt {
+            0 => (REFRESH, "synthetic-refresh-token-first-rotation"),
+            1 => (
+                "synthetic-refresh-token-first-rotation",
+                "synthetic-refresh-token-second-rotation",
+            ),
+            _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+        };
+        if field("refresh_token") != Some(expected) {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        return Ok(Json(
+            json!({"access_token": "synthetic-rotated-access-token", "refresh_token": next,
+            "token_type": "Bearer", "expires_in": 3600}),
+        ));
+    }
     let verifier = field("code_verifier").ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     if form.len() != 6

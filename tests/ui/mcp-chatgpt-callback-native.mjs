@@ -63,7 +63,7 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     assert.equal(successful.status, 200);
     assert.equal(successful.headers.get('cache-control'), 'no-store');
     assert.doesNotMatch(await successful.text(), /cockpit-synthetic-authorization-code/);
-    assert.deepEqual(await active.result(), {state:'session-stored'});
+    assert.deepEqual(await active.result(), {state:'session-refreshed'});
     await assert.rejects(() => fetch(active.callback));
 
     const wrongIdentity = await start();
