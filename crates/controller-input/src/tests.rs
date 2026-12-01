@@ -2,6 +2,21 @@ use super::*;
 use crate::registry::*;
 use serde_json::json;
 use std::collections::BTreeMap;
+
+#[test]
+fn stopped_capture_rejects_game_visibility_activation() {
+    let controllers = ControllerService::new(None, false);
+    assert!(!controllers.visibility_active());
+    controllers.shutdown();
+    for operation in ["capture", "preflight", "handoff_preflight", "handoff_validate", "start"] {
+        let error = controllers.game_visibility(operation, &json!({})).unwrap_err();
+        assert!(error.contains("capture has stopped"), "{error}");
+    }
+    let error = controllers.wait_game_visibility_phase("unowned", false, std::time::Duration::ZERO).unwrap_err();
+    assert!(error.contains("ownership changed"), "{error}");
+    assert!(controllers.game_visibility("unknown", &json!({})).is_err());
+}
+
 pub(crate) fn fixture(path: &str, serial: Option<&str>) -> Definition {
     let mut axis = Control::new(1, 0x30, 1, 0, 1);
     axis.bits = 16;

@@ -315,3 +315,43 @@ fn recordings_survive_closed_generations_and_can_be_discarded_and_restarted() {
         .is_ok());
     service.shutdown();
 }
+
+#[test]
+fn controller_service_admits_exact_stopped_hid_recording_discard() {
+    let mut controllers = crate::ControllerService::new(None, false);
+    controllers.hid = Service {
+        backend: Some(Arc::new(Fixture(AtomicUsize::new(0)))),
+        ..Service::new(false, None)
+    };
+    let request = |command: &str, mut fields: Value| {
+        fields["command"] = json!(format!("controller_hid_{command}"));
+        fields["clientId"] = json!("recording-fixture");
+        controllers.request(&fields)
+    };
+    let open = || request("open", json!({"interfaceId":"a"})).unwrap();
+    let first = open();
+    request("record_start", first.clone()).unwrap();
+    assert!(controllers.prepare_hid_recording_discard(&first).err().unwrap().contains("Stop the active recording"));
+    controllers.release_hid_client("recording-fixture");
+    assert_eq!(request("record_list", json!({})).unwrap()["recordings"][0]["status"], "stopped");
+
+    let plan = controllers.prepare_hid_recording_discard(&first).unwrap();
+    assert_eq!(plan.interface_id(), "a");
+    assert_eq!(first["generation"], plan.generation());
+    let denied = controllers.discard_approved_hid_recording(plan.clone(), || Err("Approval revoked".into()));
+    assert_eq!(denied.unwrap_err(), "Approval revoked");
+    assert!(request("record_status", first.clone()).is_ok());
+    let discarded = controllers.discard_approved_hid_recording(plan, || Ok(())).unwrap();
+    assert_eq!(discarded["generation"], first["generation"]);
+    assert_eq!(discarded["result"]["discarded"], true);
+    assert!(request("record_status", first).is_err());
+
+    let second = open();
+    request("record_start", second.clone()).unwrap();
+    request("record_stop", second.clone()).unwrap();
+    let plan = controllers.prepare_hid_recording_discard(&second).unwrap();
+    controllers.shutdown();
+    assert_eq!(controllers.prepare_hid_recording_discard(&second).err().unwrap(), "Controller service has stopped.");
+    let closed = controllers.discard_approved_hid_recording(plan, || panic!("a stopped service cannot admit removal"));
+    assert_eq!(closed.unwrap_err(), "Controller service has stopped.");
+}
