@@ -61,8 +61,12 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     assert.equal(successful.status, 200);
     assert.equal(successful.headers.get('cache-control'), 'no-store');
     assert.doesNotMatch(await successful.text(), /cockpit-synthetic-authorization-code/);
-    assert.deepEqual(await active.result(), {state:'accepted'});
+    assert.deepEqual(await active.result(), {state:'identity-verified'});
     await assert.rejects(() => fetch(active.callback));
+
+    const wrongIdentity = await start();
+    assert.equal((await wrongIdentity.reply({code:'cockpit-synthetic-wrong-nonce'})).status, 200);
+    assert.deepEqual(await wrongIdentity.result(), {error:'ChatGPT returned an invalid sign-in identity.'});
 
     const cancelled = await start();
     assert.notEqual(cancelled.state, active.state);

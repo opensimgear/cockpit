@@ -3,6 +3,8 @@
 mod host_id;
 #[path = "chatgpt_auth/loopback.rs"]
 mod loopback;
+#[path = "chatgpt_auth/oidc.rs"]
+mod oidc;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use loopback::{Attempt, Outcome};
@@ -14,6 +16,7 @@ use uuid::Uuid;
 
 const FIXTURE_CLIENT: &str = "oaiapp_cockpit_dev_fixture";
 const FIXTURE_CODE: &str = "cockpit-synthetic-authorization-code";
+const FIXTURE_WRONG_NONCE_CODE: &str = "cockpit-synthetic-wrong-nonce";
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(6);
 static ACTIVE_FIXTURE: Mutex<Option<FixtureAttempt>> = Mutex::new(None);
 
@@ -107,7 +110,17 @@ pub async fn mcp_chatgpt_callback_fixture(
         );
     }
     let state = match completed.outcome {
-        Outcome::Granted(code) if code.as_str() == FIXTURE_CODE => "accepted",
+        Outcome::Granted(code)
+            if matches!(code.as_str(), FIXTURE_CODE | FIXTURE_WRONG_NONCE_CODE) =>
+        {
+            #[cfg(debug_assertions)]
+            oidc::fixture::verify(
+                &completed.nonce,
+                FIXTURE_CLIENT,
+                code.as_str() == FIXTURE_WRONG_NONCE_CODE,
+            )?;
+            "identity-verified"
+        }
         Outcome::Granted(_) => {
             return Err("The ChatGPT callback fixture received a different synthetic code.".into())
         }

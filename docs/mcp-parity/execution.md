@@ -411,9 +411,12 @@ so an existing account registration keeps its identity. The ID is outside
 the SQLite snapshot used for managed backups. The fixture generates a fresh state, nonce, and
 S256 verifier for each attempt, and checks the callback's host, path, state,
 and optional client ID before consuming the code. Completion, cancellation,
-and expiry close the listener. The fixture uses synthetic input and contacts
-no OpenAI endpoint. Client approval, token exchange and validation, protected
-account storage, and signed-in inference remain open under #174.
+and expiry close the listener. The native identity verifier uses RS256 and
+checks the signing key, issuer, client audience, expiry, nonce, and selected
+account subject. A synthetic signed token exercises that verifier through the
+development callback, without contacting OpenAI. Client approval, live key
+retrieval, token exchange and scope checks, protected account storage, and
+signed-in inference remain open under #174.
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come
