@@ -33,6 +33,7 @@ mod device_cleanup_preview;
 pub(crate) use device_cleanup_preview::strip_gateway_cleanup_proof;
 mod device_cleanup_execution;
 mod profile_selection;
+mod profile_library_reset;
 pub(crate) use device_cleanup_execution::CleanupExecution;
 #[cfg(test)]
 mod device_cleanup_execution_tests;
@@ -1422,6 +1423,20 @@ impl GatewayManager {
         }
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if command == "profile_reset" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("Profile library reset requires explicit native approval.", None);
+        }
+        if command == "profile_reset_preview" {
+            if request.as_object().is_none_or(|fields| fields.keys().any(|key| !["command", "clientId"].contains(&key.as_str())))
+                || !request["clientId"].as_str().is_some_and(|client| crate::protocol::identifier(client, 16, 80))
+            {
+                return self.error("Invalid profile library reset preview request.", None);
+            }
+            return match self.profile_library_reset_preview(native_authorization.as_ref()) {
+                Ok(preview) => json!({"ok":true,"state":{"profileLibraryReset":preview}}),
+                Err(error) => self.error(&error,None),
+            };
+        }
         if reviewed_profile_selection && expected_owner.is_none() {
             return self.error("Provide the exact observed active profile owner or null.", None);
         }

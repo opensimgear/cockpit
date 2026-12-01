@@ -174,6 +174,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("profile_duplicate","Duplicate an exact saved revision to a new identity without activating it. Reconnect retries require the original operationId.",vec![("id",string(36)),("name",string(80)),("expectedRevision",revision())],&["id","name","expectedRevision"]),
         tool("profile_rename","Rename exactly one saved revision. A stale expectedRevision is rejected; no activation is implied.",vec![("id",string(36)),("name",string(80)),("expectedRevision",revision())],&["id","name","expectedRevision"]),
         tool("profile_delete","Request desktop approval to delete exactly one saved revision. Poll operation_status or cancel with operation_cancel using the original operationId. Default and active profiles are protected by native admission.",vec![("id",string(36)),("expectedRevision",revision())],&["id","expectedRevision"]),
+        tool("profile_reset_preview","Review the saved profile library and the native eligibility for replacing it with Default. The preview leaves the library and outputs unchanged.",vec![],&[]),
+        tool("profile_reset","Request desktop approval to replace the exact reviewed saved profile library with Default. Use the hash and owner from profile_reset_preview. Stop applied profiles and resolve runtime recovery before requesting reset.",vec![("expectedLibraryHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())],&["expectedLibraryHash","expectedActiveOwner"]),
         tool("profile_import","Validate and import a portable profile into a fresh identity. Unknown nested fields, oversized graphs and invalid bindings are rejected.",vec![("document",schema::reference("ProfileDocument")),("name",string(80))],&["document"]),
         tool("resources_list","List cached native devices, modules, controllers, games and companions. Retained offline identities are distinguished from current capabilities.",page(),&[]),
         tool("resource_inspect","Inspect current/retained native port descriptors, contracts and stable identity evidence. These metadata do not grant output ownership.",fields(vec![("resourceId",string(36))],page()),&["resourceId"]),
@@ -358,6 +360,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_workspace_abort"
                 | "profile_duplicate"
                 | "profile_rename"
+                | "profile_reset"
                 | "profile_select"
                 | "profile_delete"
                 | "profile_import"

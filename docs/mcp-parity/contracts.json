@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Reset entire profile library to defaults",
+    "tools": ["profile_reset_preview", "profile_reset"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp_tools/profile_reset.rs",
+        "anchor": "profile_reset_binds_desktop_approval_to_saved_library_and_replays"
+      },
+      {
+        "path": "tests/ui/mcp-profile-select-native.mjs",
+        "anchor": "OSG_MCP_PROFILE_RESET_NATIVE"
+      }
+    ]
+  },
+  {
     "workflow": "Select a saved profile without applying it",
     "tools": ["profile_select"],
     "tests": [

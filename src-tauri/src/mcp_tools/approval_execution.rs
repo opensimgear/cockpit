@@ -24,6 +24,8 @@ impl Tools {
             _ => None,
         };
         let (response, section) = match proposal.evidence {
+            TargetEvidence::ProfileReset { hash, owner } =>
+                (manager.mcp_approved_profile_reset(&hash, &owner, authorization), "profileLibraryReset"),
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
                 request["id"] = json!(proposal.target);

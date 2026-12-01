@@ -10,6 +10,7 @@ pub(crate) enum BackupAction {
 #[derive(Clone, Copy)]
 pub(crate) enum ApprovalAction {
     ProfileDelete,
+    ProfileReset,
     RetiredOutputAcknowledge,
     CompanionPairing,
     CompanionRevocation,
@@ -62,6 +63,7 @@ impl ApprovalAction {
     pub(crate) fn from_tool(name: &str) -> Option<Self> {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
+            "profile_reset" => Some(Self::ProfileReset),
             "profile_retired_recovery_acknowledge" => Some(Self::RetiredOutputAcknowledge),
             "companion_approve" => Some(Self::CompanionPairing),
             "companion_revoke" => Some(Self::CompanionRevocation),
@@ -112,6 +114,7 @@ impl ApprovalAction {
     pub(crate) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",
+            Self::ProfileReset => "profile_reset",
             Self::RetiredOutputAcknowledge => "profile_retired_recovery_acknowledge",
             Self::CompanionPairing => "companion_approve",
             Self::CompanionRevocation => "companion_revoke",

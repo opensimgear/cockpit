@@ -19,7 +19,9 @@ pub(super) enum Stage {
 pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
     let operation = Uuid::parse_str(operation).ok()?;
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
-    let target = if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
+    let target = if matches!(proposal.evidence, TargetEvidence::ProfileReset { .. }) {
+        "profile-library".into()
+    } else if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
         "activity-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::ActivityRetention { .. }) {
         "activity-retention".into()
@@ -74,6 +76,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     };
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
+        TargetEvidence::ProfileReset { .. } => (ApprovalAction::ProfileReset, "profiles", "Profile library reset"),
         TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
         TargetEvidence::CompanionPairing(_) => (ApprovalAction::CompanionPairing, "companions", "Companion pairing"),
         TargetEvidence::CompanionRevocation(_) => (ApprovalAction::CompanionRevocation, "companions", "Companion credential revocation"),
@@ -190,6 +193,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::DesktopOutputSettings => "Native admission generation",
         ApprovalAction::ProcessMonitorEnable => "Monitor cancel generation",
         ApprovalAction::DeviceCleanup => "Selected targets",
+        ApprovalAction::ProfileReset => "Saved profiles",
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());

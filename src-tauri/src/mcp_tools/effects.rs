@@ -210,7 +210,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_usb_flash"
         | "companion_usb_forget"
         | "controller_hid_record_discard" => Destructive,
-        "controller_reassign" | "controller_forget" | "device_history_remove" | "gateway_history_remove" | "gateway_module_forget" | "devices_cleanup_apply" => Destructive,
+        "profile_reset" | "controller_reassign" | "controller_forget" | "device_history_remove" | "gateway_history_remove" | "gateway_module_forget" | "devices_cleanup_apply" => Destructive,
         "assistant_api_connection_remove" => Destructive,
 
         "assistant_api_connection_enroll"

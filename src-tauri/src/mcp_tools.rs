@@ -75,6 +75,8 @@ mod gateway_history;
 mod device_cleanup;
 #[path = "mcp_tools/device_cleanup_approval.rs"]
 mod device_cleanup_approval;
+#[path = "mcp_tools/profile_reset.rs"]
+mod profile_reset;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
 mod cleanup_checkpoint;
 #[path = "mcp_tools/device_cleanup_batch.rs"]
@@ -511,6 +513,7 @@ impl Tools {
             }
             "profile_export" => forward("profile_export", &["id"], Some("profiles")),
             "profile_status" => forward("profile_status", &[], Some("profiles")),
+            "profile_reset_preview" => forward("profile_reset_preview", &[], Some("profileLibraryReset")),
             "profile_select" => self.guarded("profile_select",
                 json!({"id":args["id"],"expectedRevision":args["expectedRevision"],"selectionSource":"manual"}),
                 client, &args["expectedActiveOwner"], Some("profiles")),

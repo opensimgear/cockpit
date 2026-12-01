@@ -404,14 +404,14 @@
     "scenario": "The native Pico fixture exercises typed input dispatch, expiry and stale-boot rejection. The desktop MCP fixture verifies discovery, scope and missing-gateway rejection. Connected Pico SDK acceptance remains open."
   },
   {
-    "workflow": "Reset entire profile library to defaults", "status": "missing",
+    "workflow": "Reset entire profile library to defaults", "status": "supported",
     "ui": "src/lib/profiles.ts ProfilesClient.reset exists; no visible reset control confirmed in inspected ProfilesPanel/ProfileLibraryTools",
     "native": "profile_reset with confirm:true",
-    "mcp": "No profile_reset tool in catalogue.rs",
-    "input": "Explicit confirm:true", "output": "Native reset profile/library state",
-    "effect": "Destructive profile reset through native command", "guard": "Native profile ownership/mutation authorization; explicit confirmation field",
-    "lifecycle": "Caller must reconcile active state; UI exposure not confirmed and should not be claimed as manual portal feature",
-    "scenario": "Native-only reset coverage: inspect admission/tests before deciding whether parity obligation applies; do not assert visible UI action."
+    "mcp": "profile_reset_preview; profile_reset",
+    "input": "Exact saved library fingerprint, observed owner, operation ID and trusted desktop approval", "output": "Native reset receipt with Default",
+    "effect": "Replace the saved library, local assignments and virtual slot pins with Default", "guard": "Exact library and authorization; stopped, recovered runtime",
+    "lifecycle": "Poll operation_status and reconcile any uncertain outcome against native profile state",
+    "scenario": "Verify read-scope preview, desktop denial, stale review after saved edits, successful reset and exact replay."
   },
   {
     "workflow": "Inspect and install optional drivers or open their configuration utility", "status": "partial",

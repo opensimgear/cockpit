@@ -183,6 +183,17 @@ impl Store {
     pub fn load(&self) -> Result<Option<Library>, String> {
         self.repository()?.load()
     }
+    /// Passive persisted evidence; unlike load, this never advances the cached
+    /// compare-and-swap revision used by the next save or reset.
+    pub(crate) fn reset_evidence(&self) -> Result<Vec<u8>, String> {
+        let database = osg_persistence::Database::for_namespace(&self.root.join("library.json"))?;
+        let record = database.read("profiles", "library")?
+            .ok_or("The persisted profile library is unavailable.")?;
+        if record.payload.len() > MAX_LIBRARY_BYTES {
+            return Err("The persisted profile library exceeds its size limit.".into());
+        }
+        Ok(record.payload)
+    }
     pub fn save(&self, library: &Library) -> Result<(), String> {
         library.encode()?;
         self.repository()?.save(library)

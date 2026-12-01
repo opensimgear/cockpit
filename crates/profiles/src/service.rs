@@ -12,6 +12,7 @@ use std::path::PathBuf;
 pub mod virtual_slots;
 #[path = "service/read_model.rs"]
 pub mod read_model;
+mod reset_evidence;
 
 pub struct Service {
     library: Library,

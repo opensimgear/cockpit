@@ -12,6 +12,10 @@ pub(super) fn details(
             "Approve profile deletion?", "Delete profile", "Keep profile", "Profile", "Saved revision",
             "Deleting this profile cannot be undone.",
         ),
+        ApprovalAction::ProfileReset => (
+            "Reset the saved profile library?", "Reset library", "Keep profiles", "", "",
+            "Cockpit will replace the saved library with Default and discard its local assignments and virtual slot pins. This action cannot be undone.",
+        ),
         ApprovalAction::RetiredOutputAcknowledge => (
             "Approve dismissing retained output recovery?", "Dismiss recovery record", "Keep recovery record", "Retained output", "Owner generation",
             "Cockpit will acknowledge this uncertain record and stop offering it for recovery. This action sends no output. Review the device state before dismissing the record.",
@@ -203,7 +207,7 @@ pub(super) fn details(
         )
     ) {
         name.to_owned()
-    } else if matches!(action, ApprovalAction::DeviceCleanup) {
+    } else if matches!(action, ApprovalAction::DeviceCleanup | ApprovalAction::ProfileReset) {
         name.lines().map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::GameIntegrationRemove | ApprovalAction::GameLaunch) {
         let line_count = if matches!(action, ApprovalAction::GameLaunch) { 5 } else { 2 };

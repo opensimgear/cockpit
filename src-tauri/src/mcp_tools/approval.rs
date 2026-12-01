@@ -10,6 +10,7 @@ pub(crate) use actions::{ApprovalAction, BackupAction};
 #[derive(Clone)]
 pub(super) enum TargetEvidence {
     Profile { owner: Value },
+    ProfileReset { hash: String, owner: Value },
     RetiredOutput { reference: crate::profile_retired_recovery::JournalRef },
     CompanionPairing(osg_companion_service::PairingApproval),
     CompanionRevocation(osg_companion_service::CompanionRevocation),
@@ -74,6 +75,9 @@ impl Tools {
         }
         if let ApprovalAction::Integration(action) = action {
             return self.prepare_integration_approval(action, args, client, operation);
+        }
+        if matches!(action, ApprovalAction::ProfileReset) {
+            return self.prepare_profile_reset(manager, authorization, args, client, operation);
         }
         if matches!(action, ApprovalAction::GameIntegrationRemove) {
             return self.prepare_integration_removal(manager, authorization, args, client, operation);
@@ -208,7 +212,7 @@ impl Tools {
             ApprovalAction::ProfileDelete => self.inspect_profile_delete(target, revision, client)?,
             ApprovalAction::GameRemove => self.inspect_game_remove(target, revision, client)?,
             ApprovalAction::Backup(action) => self.inspect_backup(action, target, revision, client)?,
-            ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset | ApprovalAction::GameLaunch
+            ApprovalAction::ProfileReset | ApprovalAction::DiscoveryApply | ApprovalAction::TagDefinitions | ApprovalAction::ActivityClear | ApprovalAction::GameArtworkReset | ApprovalAction::GameLaunch
             | ApprovalAction::DesktopOutputSettings | ApprovalAction::ProcessMonitorEnable
             | ApprovalAction::ActivityRetention | ApprovalAction::Integration(_) | ApprovalAction::GameIntegrationRemove
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing

@@ -84,7 +84,56 @@ test('running Cockpit selects an exact saved profile without changing the applie
     const refreshed = await ok('profile_status');
     assert.equal(refreshed.session.selectedProfileId,selection.id);
     assert.deepEqual(refreshed.profileSession.owner,before.profileSession.owner);
-    console.log(JSON.stringify({profileSelectionVerified:true,writeScopeVerified:true,appliedOwnerUnchanged:true,replayVerified:true}));
+    if (process.env.OSG_MCP_PROFILE_RESET_NATIVE === '1') {
+      assert.ok((await reader.listTools()).tools.some(entry => entry.name === 'profile_reset_preview'));
+      assert.ok(!(await reader.listTools()).tools.some(entry => entry.name === 'profile_reset'));
+      const activeReview = await call(reader,'profile_reset_preview');
+      assert.equal(activeReview.data?.eligible,false,JSON.stringify(activeReview));
+      await ok('profile_stop',mutate({}));
+      const preview = async () => {
+        const reply = await call(reader,'profile_reset_preview');
+        assert.equal(reply.ok,true,JSON.stringify(reply.error));
+        assert.equal(reply.data.eligible,true,JSON.stringify(reply.data));
+        assert.match(reply.data.expectedLibraryHash,/^sha256:[a-f0-9]{64}$/);
+        assert.equal(reply.data.expectedActiveOwner,null);
+        return reply.data;
+      };
+      const args = evidence => mutate({
+        expectedLibraryHash:evidence.expectedLibraryHash,expectedActiveOwner:evidence.expectedActiveOwner,
+      });
+      const first = await preview();
+      assert.ok(first.profileCount >= 3);
+      const denied = args(first);
+      await assert.rejects(() => call(reader,'profile_reset',denied),/does not permit changes/i);
+      const approve = async (proposal,approved) => {
+        assert.equal(proposal.data?.state,'awaiting-approval',JSON.stringify(proposal));
+        const review = await until(() => invoke('mcp_approval_review'),
+          current => current?.proposalId === proposal.data.proposalId);
+        await invoke('mcp_approval_respond',{proposalId:review.proposalId,approved,password:null});
+      };
+      const status = command => until(() => call(writer,'operation_status',{operationId:command.operationId}),
+        current => !['awaiting-approval','executing'].includes(current?.data?.state));
+      await approve(await call(writer,'profile_reset',denied),false);
+      assert.equal((await status(denied)).data.state,'rejected');
+      assert.equal((await preview()).expectedLibraryHash,first.expectedLibraryHash);
+
+      const stale = args(first);
+      const waiting = await call(writer,'profile_reset',stale);
+      await ok('profile_rename',mutate({id:selection.id,name:'Edited after reset review',expectedRevision:selection.revision}));
+      await approve(waiting,true);
+      assert.equal((await status(stale)).data.state,'stale');
+      const current = await preview();
+      assert.notEqual(current.expectedLibraryHash,first.expectedLibraryHash);
+      const reset = args(current);
+      await approve(await call(writer,'profile_reset',reset),true);
+      const completed = await status(reset);
+      assert.equal(completed.data?.state,'completed',JSON.stringify(completed));
+      assert.equal((await preview()).profileCount,1);
+      assert.equal((await ok('profile_status')).profileSession.owner,null);
+      assert.deepEqual(await call(writer,'profile_reset',reset),completed.data.result);
+    }
+    console.log(JSON.stringify({profileSelectionVerified:true,writeScopeVerified:true,appliedOwnerUnchanged:true,
+      replayVerified:true,profileResetVerified:process.env.OSG_MCP_PROFILE_RESET_NATIVE === '1'}));
   } finally {
     if (writer) await call(writer,'profile_stop',mutate({})).catch(() => {});
     await Promise.allSettled(clients.map(client => client.close()));
