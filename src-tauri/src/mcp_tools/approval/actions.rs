@@ -11,6 +11,7 @@ pub(crate) enum BackupAction {
 pub(crate) enum ApprovalAction {
     ProfileDelete,
     ProfileReset,
+    DriverUtility,
     RetiredOutputAcknowledge,
     CompanionPairing,
     CompanionRevocation,
@@ -64,6 +65,7 @@ impl ApprovalAction {
         match name {
             "profile_delete" => Some(Self::ProfileDelete),
             "profile_reset" => Some(Self::ProfileReset),
+            "optional_driver_utility_open" => Some(Self::DriverUtility),
             "profile_retired_recovery_acknowledge" => Some(Self::RetiredOutputAcknowledge),
             "companion_approve" => Some(Self::CompanionPairing),
             "companion_revoke" => Some(Self::CompanionRevocation),
@@ -115,6 +117,7 @@ impl ApprovalAction {
         match self {
             Self::ProfileDelete => "profile_delete",
             Self::ProfileReset => "profile_reset",
+            Self::DriverUtility => "optional_driver_utility_open",
             Self::RetiredOutputAcknowledge => "profile_retired_recovery_acknowledge",
             Self::CompanionPairing => "companion_approve",
             Self::CompanionRevocation => "companion_revoke",

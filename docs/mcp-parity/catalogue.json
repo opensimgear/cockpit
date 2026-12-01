@@ -123,6 +123,8 @@
   "mcp_settings_update",
   "operation_cancel",
   "operation_status",
+  "optional_driver_utility_open",
+  "optional_driver_utility_preview",
   "processing_operations_list",
   "profile_apply",
   "profile_create",

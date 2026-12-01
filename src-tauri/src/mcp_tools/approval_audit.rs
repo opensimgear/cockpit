@@ -19,7 +19,12 @@ pub(super) enum Stage {
 pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
     let operation = Uuid::parse_str(operation).ok()?;
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
-    let target = if matches!(proposal.evidence, TargetEvidence::ProfileReset { .. }) {
+    let target = if matches!(proposal.evidence, TargetEvidence::DriverUtility { .. }) {
+        match proposal.target.as_str() {
+            "vjoy" | "hidhide" => proposal.target.clone(),
+            _ => return None,
+        }
+    } else if matches!(proposal.evidence, TargetEvidence::ProfileReset { .. }) {
         "profile-library".into()
     } else if matches!(proposal.evidence, TargetEvidence::ActivityClear) {
         "activity-history".into()
@@ -77,6 +82,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let (action, category, label) = match &proposal.evidence {
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
         TargetEvidence::ProfileReset { .. } => (ApprovalAction::ProfileReset, "profiles", "Profile library reset"),
+        TargetEvidence::DriverUtility { .. } => (ApprovalAction::DriverUtility, "devices", "Driver configuration utility"),
         TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
         TargetEvidence::CompanionPairing(_) => (ApprovalAction::CompanionPairing, "companions", "Companion pairing"),
         TargetEvidence::CompanionRevocation(_) => (ApprovalAction::CompanionRevocation, "companions", "Companion credential revocation"),
@@ -197,7 +203,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());
-    if !matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
+    if !matches!(action, ApprovalAction::DriverUtility | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
         event.detail.push_str(&format!("\n{revision_label} {}", proposal.revision));
     }
     Some(event)

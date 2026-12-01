@@ -77,6 +77,8 @@ mod device_cleanup;
 mod device_cleanup_approval;
 #[path = "mcp_tools/profile_reset.rs"]
 mod profile_reset;
+#[path = "mcp_tools/driver_utility.rs"]
+mod driver_utility;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
 mod cleanup_checkpoint;
 #[path = "mcp_tools/device_cleanup_batch.rs"]
@@ -514,6 +516,7 @@ impl Tools {
             "profile_export" => forward("profile_export", &["id"], Some("profiles")),
             "profile_status" => forward("profile_status", &[], Some("profiles")),
             "profile_reset_preview" => forward("profile_reset_preview", &[], Some("profileLibraryReset")),
+            "optional_driver_utility_preview" => forward("optional_driver_utility_preview", &["id"], Some("driverUtility")),
             "profile_select" => self.guarded("profile_select",
                 json!({"id":args["id"],"expectedRevision":args["expectedRevision"],"selectionSource":"manual"}),
                 client, &args["expectedActiveOwner"], Some("profiles")),

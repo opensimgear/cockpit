@@ -152,7 +152,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_input_learn_cancel"
         | "workspace_client_renew" => Configuration,
 
-        "profile_apply"
+        "optional_driver_utility_open"
+        | "profile_apply"
         | "activation_cancel"
         | "profile_stop"
         | "profile_recover"

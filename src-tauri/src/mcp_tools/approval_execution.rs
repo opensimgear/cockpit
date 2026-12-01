@@ -26,6 +26,11 @@ impl Tools {
         let (response, section) = match proposal.evidence {
             TargetEvidence::ProfileReset { hash, owner } =>
                 (manager.mcp_approved_profile_reset(&hash, &owner, authorization), "profileLibraryReset"),
+            TargetEvidence::DriverUtility { hash, owner } => {
+                return Self::driver_utility_result(
+                    manager.mcp_approved_driver_utility(&proposal.target, &hash, &owner, authorization)
+                );
+            }
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
                 request["id"] = json!(proposal.target);

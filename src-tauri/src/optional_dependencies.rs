@@ -5,6 +5,8 @@ use std::{fs::File, io::Read, path::Path, sync::Mutex};
 
 const MANIFEST: &str = include_str!("../resources/dependencies/manifest.json");
 static SETUP: Mutex<()> = Mutex::new(());
+mod driver_utility;
+pub(crate) use driver_utility::{configuration_evidence, launch_reviewed_configuration};
 
 fn catalog() -> Vec<Value> {
     serde_json::from_str(MANIFEST).expect("valid bundled dependency manifest")
@@ -92,8 +94,6 @@ try {
 /// into its command text. This lets tools that require administrator rights show UAC.
 #[cfg(windows)]
 fn launch_configuration(app: ConfigurationApp) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
     let root = std::env::var_os("ProgramW6432")
         .or_else(|| std::env::var_os("ProgramFiles"))
         .ok_or("Windows Program Files directory is unavailable.")?;
@@ -101,6 +101,12 @@ fn launch_configuration(app: ConfigurationApp) -> Result<(), String> {
     if !path.is_file() {
         return Err(app.missing_message().into());
     }
+    launch_configuration_path(app, &path)
+}
+
+#[cfg(windows)]
+fn launch_configuration_path(app: ConfigurationApp, path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
     let system =
         std::env::var_os("SystemRoot").ok_or("Windows system directory is unavailable.")?;
     let result = std::process::Command::new(

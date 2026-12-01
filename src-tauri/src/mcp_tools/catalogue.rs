@@ -274,6 +274,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("applied_ports_inspect","Inspect actual declared-port samples for an exact applied owner. Saved/selected profile state cannot impersonate an applied runtime.",fields(vec![("owner",owner()),("nodeId",string(80))],page()),&["owner"]),
         tool("applied_topology_inspect","Page immutable nodes or edges from an exact native applied owner.",fields(vec![("owner",owner()),("section",choice(&["nodes","edges"]))],page()),&["owner","section"]),
         tool("system_inventory","Read a committed system inventory snapshot. Use refresh:true on the first page for an explicit native inspection, and observedAt to page the captured snapshot.",vec![("offset",integer(0,4096)),("limit",integer(1,32)),("observedAt",integer(1,u64::MAX)),("refresh",json!({"type":"boolean"}))],&[]),
+        tool("optional_driver_utility_preview","Review availability and the exact installed vJoy or HidHide configuration utility. Returns the current owner and a fingerprint for approval.",vec![("id",choice(&["vjoy","hidhide"]))],&["id"]),
+        tool("optional_driver_utility_open","Request desktop approval to open the reviewed vJoy or HidHide configuration utility. Windows may ask the operator for elevation. Reinspect driver state after making changes in the utility.",vec![("id",choice(&["vjoy","hidhide"])),("expectedUtilityHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())],&["id","expectedUtilityHash","expectedActiveOwner"]),
         tool("gateways_list","Discover supported gateway identities and ports without opening endpoints. Use the exact gatewayId for every subsequent operation.",page(),&[]),
         tool("gateway_inspect","Read one connected/discovered gateway state and typed module capabilities.",vec![("gatewayId",string(100))],&["gatewayId"]),
         tool("debug_devices_get","Read advertised presets, simulated devices, and available module samples from one connected Pico debug gateway.",vec![("gatewayId",string(100))],&["gatewayId"]),
@@ -361,6 +363,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_duplicate"
                 | "profile_rename"
                 | "profile_reset"
+                | "optional_driver_utility_open"
                 | "profile_select"
                 | "profile_delete"
                 | "profile_import"

@@ -88,6 +88,8 @@ def main():
                          'gateways/device_cleanup_execution.rs', 'mcp_tools/cleanup_checkpoint.rs',
                          'mcp_tools/device_cleanup_batch.rs', 'gateways/profile_selection.rs',
                          'gateways/profile_library_reset.rs', 'mcp_tools/profile_reset.rs',
+                         'gateways/driver_utility.rs', 'mcp_tools/driver_utility.rs',
+                         'optional_dependencies/driver_utility.rs',
                          'module_usb/standalone_actions.rs', 'module_usb_fleet/standalone_actions.rs'])
     module_names.extend(['games/artwork/installation_cache.rs', 'profile_session_journal.rs', 'profile_retired_recovery.rs', 'persistence/development.rs','persistence/backup/mod.rs','persistence/backup/model.rs','persistence/backup/assets.rs','persistence/backup/startup.rs','persistence/backup/gateway.rs','persistence/backup/trust.rs'])
     module_names.extend(['persistence/ui/mod.rs', 'persistence/ui/validation.rs', 'persistence/ui/window_writer.rs', 'persistence/ui/commands.rs', 'window_persistence.rs'])

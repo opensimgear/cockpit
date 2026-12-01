@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Inspect and install optional drivers or open their configuration utility",
+    "tools": ["optional_driver_utility_preview", "optional_driver_utility_open"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp_tools/driver_utility.rs",
+        "anchor": "driver_utility_approval_checks_exact_review_and_distinguishes_elevation_cancellation"
+      },
+      {
+        "path": "tests/ui/mcp-optional-driver-native.mjs",
+        "anchor": "running Cockpit reviews a fixed installed driver utility and fences its desktop approval"
+      }
+    ]
+  },
+  {
     "workflow": "Reset entire profile library to defaults",
     "tools": ["profile_reset_preview", "profile_reset"],
     "tests": [

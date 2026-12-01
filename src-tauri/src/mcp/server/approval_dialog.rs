@@ -16,6 +16,10 @@ pub(super) fn details(
             "Reset the saved profile library?", "Reset library", "Keep profiles", "", "",
             "Cockpit will replace the saved library with Default and discard its local assignments and virtual slot pins. This action cannot be undone.",
         ),
+        ApprovalAction::DriverUtility => (
+            "Open the driver configuration utility?", "Open utility", "Cancel", "", "",
+            "Cockpit will ask Windows to open the reviewed installed utility. Windows may require elevation. Changes made in the utility can affect device configuration.",
+        ),
         ApprovalAction::RetiredOutputAcknowledge => (
             "Approve dismissing retained output recovery?", "Dismiss recovery record", "Keep recovery record", "Retained output", "Owner generation",
             "Cockpit will acknowledge this uncertain record and stop offering it for recovery. This action sends no output. Review the device state before dismissing the record.",

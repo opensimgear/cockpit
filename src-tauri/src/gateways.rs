@@ -50,6 +50,7 @@ mod usb_configuration_approval;
 mod can_configuration_approval;
 mod companion_firmware_approval;
 mod desktop_settings_approval;
+mod driver_utility;
 pub(crate) use desktop_settings_approval::DesktopSettingsApproval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
@@ -1423,6 +1424,20 @@ impl GatewayManager {
         }
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if command == "optional_driver_utility_launch" {
+            return self.error("Driver configuration utility launch requires explicit native approval.", None);
+        }
+        if command == "optional_driver_utility_preview" {
+            if request.as_object().is_none_or(|fields| fields.len() != 3 || fields.keys().any(|key| !["command", "clientId", "id"].contains(&key.as_str())))
+                || !request["clientId"].as_str().is_some_and(|client| crate::protocol::identifier(client, 16, 80))
+            {
+                return self.error("Invalid driver configuration utility preview request.", None);
+            }
+            return match self.driver_utility_preview(request["id"].as_str().unwrap_or(""), native_authorization.as_ref()) {
+                Ok(preview) => json!({"ok":true,"state":{"driverUtility":preview}}),
+                Err(error) => self.error(&error,None),
+            };
+        }
         if command == "profile_reset" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("Profile library reset requires explicit native approval.", None);
         }

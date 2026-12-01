@@ -417,11 +417,11 @@
     "workflow": "Inspect and install optional drivers or open their configuration utility", "status": "partial",
     "ui": "src/lib/OptionalDependencies.svelte install and src/lib/OutputSettings.svelte manageDriver",
     "native": "src-tauri/src/lib.rs optional_dependencies, optional_dependency_install, open_vjoy and open_hidhide. src-tauri/src/optional_dependencies.rs owns allowlisted installation and launch.",
-    "mcp": "system_inventory and system.inventory.drivers expose installed state. Installer submission, job reconciliation and fixed configuration utility launch are proposed in core-contracts.md.",
+    "mcp": "system_inventory and system.inventory.drivers expose installed state. optional_driver_utility_preview and optional_driver_utility_open cover fixed configuration utility launch. Installer submission and job reconciliation remain pending.",
     "input": "Pinned dependency ID vjoy or hidhide, observed manifest and system revision, expected owner, operation UUID.", "output": "Bundled package identity, platform availability, job phase, native outcome and subsequent installed-state readback.",
     "effect": "Reads inspect local state. Installation writes system files and can require elevation or restart. Opening the utility starts an external application.", "guard": "Native Windows x64 eligibility, fixed manifest, package size/hash, installation and ownership preflight. OS elevation stays with the operator.",
     "lifecycle": "Serialize installs. Reconcile an interrupted reply against job and installed state. A cancelled elevation produces no successful install receipt.",
-    "scenario": "Reject a mismatched manifest and concurrent install. Compare denial, restart-required and fresh installed version through both entry points."
+    "scenario": "Verify missing utility, changed executable, desktop denial, and cancelled elevation. Installer coverage still needs concurrent job, restart-required, and installed-version evidence."
   },
   {
     "workflow": "Route advertised input events and feedback through an applied profile", "status": "supported",
