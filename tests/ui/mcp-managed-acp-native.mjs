@@ -26,12 +26,14 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
   const log = process.env.OSG_ACP_FIXTURE_LOG;
   assert.ok(log, 'The fixture log path must point to the copied isolated ACP fixture.');
   const hangMarker = join(dirname(log), 'mcp-managed-acp-hang');
+  const hangPromptMarker = join(dirname(log), 'mcp-managed-acp-hang-prompt');
   const releaseMarker = join(dirname(log), 'mcp-managed-acp-release');
   rmSync(releaseMarker, { force: true });
   const page = await nativePage();
   try {
     await until(() => page.evaluate("Boolean(window.__TAURI_INTERNALS__?.invoke)"));
     const probe = () => page.evaluate("window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_probe')");
+    const stop = requestId => page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_stop', ${JSON.stringify({ requestId })})`);
     const result = await probe();
     assert.deepEqual(result, { protocolVersion: 1, agentName: 'Cockpit fixture agent' });
 
@@ -99,6 +101,53 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
     });
     await until(() => exited(prompted.started.pid));
     assert.equal(existsSync(prompted.started.cwd), false);
+    rmSync(releaseMarker);
+
+    const requestId = '7db394f9-b08e-41c9-92ec-d4564ca35563';
+    await page.evaluate(`(async()=>{
+      const {Channel}=await import('/node_modules/@tauri-apps/api/core.js');
+      window.__cancelChunks=[];
+      const onText=new Channel(value=>window.__cancelChunks.push(value));
+      window.__cancelPrompt=window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_probe', {prompt:'cancel this',requestId:${JSON.stringify(requestId)},onText});
+    })()`);
+    const canceling = await until(() => {
+      const observed = records(log);
+      const started = observed.filter(record => record.event === 'started').at(-1);
+      const promptRequest = observed.find(record => record.pid === started?.pid && record.event === 'request' && record.message.method === 'session/prompt');
+      return started && promptRequest && started.pid !== prompted.started.pid ? started : undefined;
+    }, Boolean);
+    await until(() => page.evaluate('window.__cancelChunks.length === 1'));
+    assert.equal(await stop('00000000-0000-4000-8000-000000000000'), false);
+    assert.equal(await stop(requestId), true);
+    const cancelled = await page.evaluate('window.__cancelPrompt');
+    assert.deepEqual(cancelled, { protocolVersion: 1, agentName: 'Cockpit fixture agent', answer: { text: 'Hello ', stopReason: 'cancelled' } });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.deepEqual(await page.evaluate('window.__cancelChunks'), ['Hello '], 'Late text after cancellation must be filtered.');
+    assert.equal(await stop(requestId), false);
+    const cancelRecord = await until(() => records(log).find(record => record.pid === canceling.pid && record.event === 'cancel'));
+    assert.equal(cancelRecord.message.id, undefined, 'session/cancel must be a notification without a JSON-RPC id.');
+    assert.deepEqual(cancelRecord.message.params, { sessionId: 'fixture-session-1' });
+    await until(() => exited(canceling.pid));
+    assert.equal(existsSync(canceling.cwd), false);
+
+    writeFileSync(hangPromptMarker, '');
+    const hungRequestId = '2a0a9ba6-6d10-44e1-a999-956e0d1db7fe';
+    await page.evaluate(`(async()=>{
+      const {Channel}=await import('/node_modules/@tauri-apps/api/core.js');
+      const onText=new Channel(()=>{});
+      window.__hungPrompt=window.__TAURI_INTERNALS__.invoke('mcp_managed_acp_probe', {prompt:'hang until stopped',requestId:${JSON.stringify(hungRequestId)},onText});
+    })()`);
+    const hungPrompt = await until(() => records(log).find(record => record.event === 'started' && record.hangPrompt));
+    await until(() => records(log).some(record => record.pid === hungPrompt.pid && record.event === 'request' && record.message.method === 'session/prompt'));
+    const stoppedAt = Date.now();
+    assert.equal(await stop(hungRequestId), true);
+    const hungResult = await page.evaluate('window.__hungPrompt');
+    assert.deepEqual(hungResult.answer, { text: '', stopReason: 'cancelled' });
+    await until(() => exited(hungPrompt.pid), Boolean, 3000);
+    assert.ok(Date.now() - stoppedAt <= 3000, 'A non-cooperative agent must be killed and reaped promptly.');
+    assert.equal(records(log).filter(record => record.pid === hungPrompt.pid && record.event === 'cancel').length, 1);
+    assert.equal(existsSync(hungPrompt.cwd), false);
+    rmSync(hangPromptMarker);
 
     writeFileSync(hangMarker, '');
     const timeout = assert.rejects(probe, /did not finish its connection check in time/);
@@ -110,6 +159,7 @@ test('running Cockpit probes an installed managed ACP agent over stdio and reaps
     assert.equal(existsSync(hung.cwd), false);
   } finally {
     rmSync(hangMarker, { force: true });
+    rmSync(hangPromptMarker, { force: true });
     rmSync(releaseMarker, { force: true });
     page.close();
   }

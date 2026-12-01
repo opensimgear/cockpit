@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::Value;
 use tokio::io::{split, BufReader};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 async fn receive<R: AsyncBufRead + Unpin>(read: &mut R) -> Value {
     let mut line = Vec::new();
@@ -67,6 +69,7 @@ async fn initializes_and_creates_a_session_over_newline_delimited_json_rpc() {
         client_write,
         Path::new("C:/cockpit"),
         None,
+        &CancellationToken::new(),
         |_| {},
     )
     .await
@@ -103,6 +106,7 @@ async fn refuses_a_different_protocol_version_and_sanitizes_agent_errors() {
             client_write,
             Path::new("C:/cockpit"),
             None,
+            &CancellationToken::new(),
             |_| {},
         )
         .await
@@ -141,6 +145,7 @@ async fn rejects_mismatched_response_ids_and_invalid_session_ids() {
             client_write,
             Path::new("C:/cockpit"),
             None,
+            &CancellationToken::new(),
             |_| {},
         )
         .await;
@@ -168,6 +173,7 @@ async fn rejects_oversized_frames() {
         client_write,
         Path::new("C:/cockpit"),
         None,
+        &CancellationToken::new(),
         |_| {},
     )
     .await
@@ -232,6 +238,7 @@ async fn streams_only_text_chunks_for_the_created_session_and_returns_stop_reaso
         client_write,
         Path::new("C:/cockpit"),
         Some("Summarize this fixture."),
+        &CancellationToken::new(),
         |chunk| chunks.push(chunk.to_owned()),
     )
     .await
@@ -240,6 +247,97 @@ async fn streams_only_text_chunks_for_the_created_session_and_returns_stop_reaso
     assert_eq!(
         serde_json::to_value(result).unwrap()["answer"],
         json!({"text":"Fixture answer.","stopReason":"end_turn"})
+    );
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn cancellation_notifies_the_session_and_keeps_only_text_received_before_stop() {
+    let (client, agent) = tokio::io::duplex(8192);
+    let (client_read, client_write) = split(client);
+    let (agent_read, mut agent_write) = split(agent);
+    let mut agent_read = BufReader::new(agent_read);
+    let cancellation = CancellationToken::new();
+    let worker_cancellation = cancellation.clone();
+    let worker = tokio::spawn(async move {
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}),
+        )
+        .await;
+        let _ = receive(&mut agent_read).await;
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"cancel-session"}}),
+        )
+        .await;
+        let prompt = receive(&mut agent_read).await;
+        assert_eq!(prompt["method"], "session/prompt");
+
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":"cancel-session","update":{"sessionUpdate":"agent_message_chunk",
+                "content":{"type":"text","text":"kept"}}
+            }}),
+        )
+        .await;
+        let late_update = serde_json::to_vec(&json!({"jsonrpc":"2.0","method":"session/update","params":{
+            "sessionId":"cancel-session","update":{"sessionUpdate":"agent_message_chunk",
+            "content":{"type":"text","text":"discarded"}}
+        }}))
+        .unwrap();
+        let split_at = late_update.len() / 2;
+        agent_write.write_all(&late_update[..split_at]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(worker_cancellation.is_cancelled());
+
+        let cancel = receive(&mut agent_read).await;
+        assert_eq!(cancel["jsonrpc"], "2.0");
+        assert_eq!(cancel["method"], "session/cancel");
+        assert!(cancel.get("id").is_none());
+        assert_eq!(cancel["params"]["sessionId"], "cancel-session");
+
+        agent_write.write_all(&late_update[split_at..]).await.unwrap();
+        agent_write.write_all(b"\n").await.unwrap();
+        respond(
+            &mut agent_write,
+            json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}),
+        )
+        .await;
+    });
+
+    let (chunk_seen, chunk_confirmed) = oneshot::channel();
+    let check_cancellation = cancellation.clone();
+    let check = tokio::spawn(async move {
+        let mut chunks = Vec::new();
+        let mut chunk_seen = Some(chunk_seen);
+        let result = check(
+            BufReader::new(client_read),
+            client_write,
+            Path::new("C:/cockpit"),
+            Some("stop me"),
+            &check_cancellation,
+            |chunk| {
+                chunks.push(chunk.to_owned());
+                if let Some(chunk_seen) = chunk_seen.take() {
+                    let _ = chunk_seen.send(());
+                }
+            },
+        )
+        .await;
+        (result, chunks)
+    });
+    chunk_confirmed.await.unwrap();
+    cancellation.cancel();
+
+    let (result, chunks) = check.await.unwrap();
+    let result = result.unwrap();
+    assert_eq!(chunks, ["kept"]);
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["answer"],
+        json!({"text":"kept","stopReason":"cancelled"})
     );
     worker.await.unwrap();
 }
@@ -275,6 +373,7 @@ async fn rejects_unknown_stop_reasons_and_oversized_prompts() {
         client_write,
         Path::new("C:/cockpit"),
         Some("prompt"),
+        &CancellationToken::new(),
         |_| {},
     )
     .await
@@ -289,6 +388,7 @@ async fn rejects_unknown_stop_reasons_and_oversized_prompts() {
         client_write,
         Path::new("C:/cockpit"),
         Some(&"x".repeat(MAX_PROMPT_BYTES + 1)),
+        &CancellationToken::new(),
         |_| {},
     )
     .await

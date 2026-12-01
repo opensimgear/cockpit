@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 use std::path::Path;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::{Duration, Instant, timeout_at};
+use tokio_util::sync::CancellationToken;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_INTERVENING_MESSAGES: usize = 8;
@@ -10,12 +12,15 @@ const MAX_ANSWER_BYTES: usize = 32 * 1024;
 const MAX_SESSION_ID_BYTES: usize = 256;
 const MAX_AGENT_NAME_BYTES: usize = 128;
 const INVALID: &str = "The installed agent returned an invalid ACP handshake.";
+const CANCELLED: &str = "The ACP operation was cancelled.";
+const CANCEL_ACK_GRACE: Duration = Duration::from_millis(750);
 
 pub(super) async fn check<R, W>(
     mut read: R,
     mut write: W,
     cwd: &Path,
     prompt: Option<&str>,
+    cancellation: &CancellationToken,
     mut on_text: impl FnMut(&str),
 ) -> Result<super::Probe, String>
 where
@@ -27,7 +32,13 @@ where
     }
 
     let mut ignored_answer = String::new();
-    send(
+    let mut line = Vec::new();
+    if cancellation.is_cancelled() {
+        return Err(CANCELLED.into());
+    }
+    tokio::select! {
+        _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+        result = send(
         &mut write,
         json!({
             "jsonrpc":"2.0",
@@ -43,23 +54,32 @@ where
                 }
             }
         }),
-    )
-    .await?;
-    let initialized = response(
+    ) => result?,
+    }
+    let initialized = tokio::select! {
+        _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+        result = response(
         &mut read,
         &mut write,
         1,
         None,
         &mut ignored_answer,
         &mut on_text,
-    )
-    .await?;
+        &mut line,
+        cancellation,
+    ) => result?,
+    };
     let version = initialized["protocolVersion"].as_u64().ok_or(INVALID)?;
     if version != 1 {
         return Err("The installed agent does not support ACP version 1.".into());
     }
 
-    send(
+    if cancellation.is_cancelled() {
+        return Err(CANCELLED.into());
+    }
+    tokio::select! {
+        _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+        result = send(
         &mut write,
         json!({
             "jsonrpc":"2.0",
@@ -67,17 +87,21 @@ where
             "method":"session/new",
             "params":{"cwd":cwd.to_string_lossy(),"mcpServers":[]}
         }),
-    )
-    .await?;
-    let session = response(
+    ) => result?,
+    }
+    let session = tokio::select! {
+        _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+        result = response(
         &mut read,
         &mut write,
         2,
         None,
         &mut ignored_answer,
         &mut on_text,
-    )
-    .await?;
+        &mut line,
+        cancellation,
+    ) => result?,
+    };
     let session_id = session["sessionId"].as_str().ok_or(INVALID)?;
     if session_id.is_empty()
         || session_id.len() > MAX_SESSION_ID_BYTES
@@ -95,7 +119,10 @@ where
         .then(|| name.to_owned())
     });
     let answer = if let Some(prompt) = prompt {
-        send(
+        if cancellation.is_cancelled() {
+            return Err(CANCELLED.into());
+        }
+        let prompt_write = send(
             &mut write,
             json!({
                 "jsonrpc":"2.0",
@@ -106,18 +133,52 @@ where
                     "prompt":[{"type":"text","text":prompt}]
                 }
             }),
-        )
-        .await?;
+        );
+        tokio::select! {
+            _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+            result = prompt_write => result?,
+        }
         let mut text = String::new();
-        let result = response(
-            &mut read,
-            &mut write,
-            3,
-            Some(session_id),
-            &mut text,
-            &mut on_text,
-        )
-        .await?;
+        let result = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
+                let deadline = Instant::now() + CANCEL_ACK_GRACE;
+                let cancel_write = send(&mut write, json!({
+                    "jsonrpc":"2.0",
+                    "method":"session/cancel",
+                    "params":{"sessionId":session_id}
+                }));
+                if timeout_at(deadline, cancel_write).await.is_ok_and(|result| result.is_ok()) {
+                    let mut ignored_late_text = String::new();
+                    let mut ignore_chunk = |_: &str| {};
+                    let _ = timeout_at(deadline, response(
+                        &mut read,
+                        &mut write,
+                        3,
+                        Some(session_id),
+                        &mut ignored_late_text,
+                        &mut ignore_chunk,
+                        &mut line,
+                        cancellation,
+                    )).await;
+                }
+                return Ok(super::Probe {
+                    protocol_version: 1,
+                    agent_name,
+                    answer: Some(super::PromptAnswer { text, stop_reason: "cancelled".into() }),
+                });
+            }
+            result = response(
+                &mut read,
+                &mut write,
+                3,
+                Some(session_id),
+                &mut text,
+                &mut on_text,
+                &mut line,
+                cancellation,
+            ) => result?,
+        };
         let stop_reason = result["stopReason"].as_str().ok_or(INVALID)?;
         if !matches!(
             stop_reason,
@@ -163,6 +224,8 @@ async fn response<R, W>(
     update_session: Option<&str>,
     answer: &mut String,
     on_text: &mut impl FnMut(&str),
+    line: &mut Vec<u8>,
+    cancellation: &CancellationToken,
 ) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
@@ -174,23 +237,24 @@ where
         MAX_INTERVENING_MESSAGES
     };
     for _ in 0..=max_messages {
-        let mut line = Vec::new();
+        let remaining = (MAX_FRAME_BYTES + 1).saturating_sub(line.len());
         let count = (&mut *read)
-            .take((MAX_FRAME_BYTES + 1) as u64)
-            .read_until(b'\n', &mut line)
+            .take(remaining as u64)
+            .read_until(b'\n', line)
             .await
             .map_err(|_| "The installed agent response could not be read.".to_owned())?;
-        if count == 0 {
+        if count == 0 && line.is_empty() {
             return Err("The installed agent stopped during ACP initialization.".into());
         }
-        if count > MAX_FRAME_BYTES || line.last() != Some(&b'\n') {
+        if line.len() > MAX_FRAME_BYTES || line.last() != Some(&b'\n') {
             return Err("The installed agent exceeded the ACP message limit.".into());
         }
         line.pop();
         if line.last() == Some(&b'\r') {
             line.pop();
         }
-        let message: Value = serde_json::from_slice(&line).map_err(|_| INVALID.to_owned())?;
+        let message: Value = serde_json::from_slice(line).map_err(|_| INVALID.to_owned())?;
+        line.clear();
         if message["jsonrpc"] != "2.0" {
             return Err(INVALID.into());
         }
@@ -215,6 +279,9 @@ where
                 })
             {
                 if let Some(text) = message["params"]["update"]["content"]["text"].as_str() {
+                    if cancellation.is_cancelled() {
+                        continue;
+                    }
                     if answer.len().saturating_add(text.len()) > MAX_ANSWER_BYTES {
                         return Err("The installed agent exceeded the ACP answer limit.".into());
                     }

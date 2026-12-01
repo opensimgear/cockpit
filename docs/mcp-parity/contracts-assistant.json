@@ -147,10 +147,12 @@
     "tests": [
       {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"assert.deepEqual(fixture.requests[1].params.mcpServers, [])"},
       {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"The first message chunk must arrive before the fixture releases its final response"},
+      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"A non-cooperative agent must be killed and reaped promptly."},
       {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"await until(() => exited(hung.pid))"}
     ],
     "actions": [
-      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_probe"}
+      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_probe"},
+      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_stop"}
     ]
   }
 ]

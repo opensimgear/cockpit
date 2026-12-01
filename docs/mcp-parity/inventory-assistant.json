@@ -106,14 +106,14 @@
   {
     "workflow": "Test a managed ACP agent connection",
     "ui": "The dev Cockpit can exercise the connection through a native fixture. Installed-agent settings are pending.",
-    "native": "src-tauri/src/mcp/server/managed_acp/mod.rs launches the development fixture, negotiates ACP v1, creates a session, streams an optional text prompt turn, and reaps the child.",
+    "native": "src-tauri/src/mcp/server/managed_acp/mod.rs launches the development fixture, creates an ACP v1 session, streams a text prompt, stops the exact active turn, and reaps the child.",
     "mcp": "A test for an installed agent by exact qualified profile and revision is proposed.",
     "status": "partial",
     "input": "The development launcher supplies the absolute fixture executable and script. The trusted fixture window may submit a bounded text prompt.",
     "output": "Negotiated protocol version, optional bounded agent name, and incremental answer text and stop reason for a prompt.",
     "effect": "Launch a subprocess in a temporary working directory, create an ACP session, and optionally exercise one text turn.",
     "guard": "Restrict the fixture to the trusted development window. Advertise no client capabilities or MCP servers. Bound frames and startup time.",
-    "lifecycle": "Each check owns one child. Close its input and reap it after completion or timeout.",
-    "scenario": "tests/ui/mcp-managed-acp-native.mjs verifies negotiation, a fresh session, text delivery before the agent finishes, and reaping after a stalled handshake."
+    "lifecycle": "Each check owns one child. Stop sends a session cancellation for the active prompt, fences later text, and reaps a child that ignores cancellation.",
+    "scenario": "tests/ui/mcp-managed-acp-native.mjs verifies negotiation, text delivery during a turn, exact-request cancellation, and cleanup when an agent stops responding."
   }
 ]
