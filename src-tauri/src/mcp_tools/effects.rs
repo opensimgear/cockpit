@@ -106,16 +106,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "game_integration_check"
         | "controller_hid_get" => Read,
 
-        "assistant_ollama_probe"
-        | "assistant_api_connection_probe"
-        | "assistant_api_connection_probe_draft"
-        | "assistant_turn_start"
-        | "assistant_turn_stop"
-        | "assistant_conversation_clear" => LiveDevice,
-
-        "assistant_turn_status" | "assistant_conversation_get" => Read,
-
-        "assistant_ollama_settings_save" | "assistant_provider_select"
+        "assistant_provider_select"
         | "controller_update"
         | "ui_preferences_save"
         | "desktop_autostart_set"
@@ -240,10 +231,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_editor_discard"
         | "controller_hid_record_discard" => Destructive,
         "profile_reset" | "controller_reassign" | "controller_forget" | "device_history_remove" | "gateway_history_remove" | "gateway_module_forget" | "devices_cleanup_apply" => Destructive,
-        "assistant_api_connection_remove" => Destructive,
 
-        "assistant_api_connection_enroll"
-        | "mcp_settings_update"
+        "mcp_settings_update"
         | "mcp_credential_create"
         | "mcp_credential_rotate"
         | "mcp_credential_revoke"

@@ -10,7 +10,6 @@ use uuid::Uuid;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RunProvider {
     Embedded,
-    ApiKey,
     ManagedAcp,
 }
 
@@ -36,6 +35,10 @@ impl AssistantRun {
 
     pub(super) async fn cancelled(&self) {
         self.cancelled.cancelled().await;
+    }
+
+    pub(super) fn cancellation(&self) -> &CancellationToken {
+        &self.cancelled
     }
 
     pub(super) fn owner(&self) -> Option<&Principal> {
@@ -88,7 +91,7 @@ impl Caller {
                 .map(|owner| owner.id.as_str())
                 .unwrap_or("MCP client"),
             Self::Assistant(run) => match run.provider {
-                RunProvider::Embedded | RunProvider::ApiKey => "Cockpit AI assistant",
+                RunProvider::Embedded => "Cockpit AI assistant",
                 RunProvider::ManagedAcp => "Cockpit managed agent",
             },
         }

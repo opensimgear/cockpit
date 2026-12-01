@@ -14,26 +14,26 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+        SetHandleInformation, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
     },
-    Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenIsAppContainer},
+    Security::{GetTokenInformation, TokenIsAppContainer, SECURITY_ATTRIBUTES, TOKEN_QUERY},
     Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     },
     System::{
         JobObjects::{
-            CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
+            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
         Pipes::CreatePipe,
         Threading::{
-            CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken,
-            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, ResumeThread,
-            STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+            CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
+            OpenProcessToken, ResumeThread, UpdateProcThreadAttribute, CREATE_NO_WINDOW,
+            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+            LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            STARTF_USESTDHANDLES, STARTUPINFOEXW,
         },
     },
 };
@@ -93,19 +93,32 @@ fn command_line(executable: &OsStr, arguments: &[&OsStr]) -> Result<Vec<u16>, St
     Ok(command)
 }
 
-fn environment() -> Result<Vec<u16>, String> {
+fn environment(native: bool) -> Result<Vec<u16>, String> {
     let mut block = Vec::new();
     // Windows uses the profile directories when constructing an AppContainer
     // environment. Supply only those directories and the Windows system root.
     for name in [
+        "ANTHROPIC_API_KEY",
         "APPDATA",
+        "CODEX_API_KEY",
+        "HOME",
         "LOCALAPPDATA",
+        "OPENAI_API_KEY",
+        "PATH",
         "SystemRoot",
         "TEMP",
         "TMP",
         "USERPROFILE",
         "WINDIR",
     ] {
+        if !native
+            && matches!(
+                name,
+                "HOME" | "PATH" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "CODEX_API_KEY"
+            )
+        {
+            continue;
+        }
         if let Some(value) = std::env::var_os(name) {
             let mut entry = std::ffi::OsString::from(name);
             entry.push("=");
@@ -153,15 +166,15 @@ fn parent_only(handle: &OwnedHandle) -> Result<(), String> {
 struct Attributes(Vec<usize>);
 
 impl Attributes {
-    fn new() -> Result<Self, String> {
+    fn new(count: u32) -> Result<Self, String> {
         let mut bytes = 0;
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 3, 0, &mut bytes) };
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), count, 0, &mut bytes) };
         if bytes == 0 {
             return Err(failure("size process attributes"));
         }
         let mut storage = vec![0; bytes.div_ceil(size_of::<usize>())];
         if unsafe {
-            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &mut bytes)
+            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), count, 0, &mut bytes)
         } == 0
         {
             return Err(failure("initialize process attributes"));
@@ -213,13 +226,30 @@ pub(super) fn spawn(
     cwd: &Path,
     container: &Container,
 ) -> Result<super::AgentChild, String> {
+    spawn_inner(executable, arguments, cwd, Some(container))
+}
+
+pub(super) fn spawn_native(
+    executable: &Path,
+    arguments: &[&OsStr],
+    cwd: &Path,
+) -> Result<super::AgentChild, String> {
+    spawn_inner(executable, arguments, cwd, None)
+}
+
+fn spawn_inner(
+    executable: &Path,
+    arguments: &[&OsStr],
+    cwd: &Path,
+    container: Option<&Container>,
+) -> Result<super::AgentChild, String> {
     if !executable.is_absolute() || !cwd.is_absolute() {
         return Err("The ACP executable and working directory must be absolute paths.".into());
     }
     let application = wide(executable.as_os_str())?;
     let directory = wide(cwd.as_os_str())?;
     let mut command = command_line(executable.as_os_str(), arguments)?;
-    let environment = environment()?;
+    let environment = environment(container.is_none())?;
 
     let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
     if job.is_null() {
@@ -229,7 +259,7 @@ pub(super) fn spawn(
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags =
         JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    limits.BasicLimitInformation.ActiveProcessLimit = if container.is_some() { 1 } else { 16 };
     if unsafe {
         SetInformationJobObject(
             job.as_raw_handle(),
@@ -268,15 +298,17 @@ pub(super) fn spawn(
         stderr.as_raw_handle(),
     ];
     let jobs = [job.as_raw_handle()];
-    let capabilities = container.capabilities();
-    let mut attributes = Attributes::new()?;
+    let capabilities = container.map(Container::capabilities);
+    let mut attributes = Attributes::new(if container.is_some() { 3 } else { 2 })?;
     attributes.handles(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited)?;
     attributes.handles(PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs)?;
-    attributes.set(
-        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-        ptr::from_ref(&capabilities).cast(),
-        size_of_val(&capabilities),
-    )?;
+    if let Some(capabilities) = &capabilities {
+        attributes.set(
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            ptr::from_ref(capabilities).cast(),
+            size_of_val(capabilities),
+        )?;
+    }
 
     let mut startup = STARTUPINFOEXW::default();
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -310,9 +342,11 @@ pub(super) fn spawn(
     // handles in the parent so EOF is observable once the agent exits.
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
-    verify_appcontainer(&process_handle)?;
+    if container.is_some() {
+        verify_appcontainer(&process_handle)?;
+    }
     if unsafe { ResumeThread(thread_handle.as_raw_handle()) } == u32::MAX {
-        return Err(failure("start the verified AppContainer thread"));
+        return Err(failure("start the owned agent process thread"));
     }
     drop(thread_handle);
     drop(child_stdin);
@@ -378,12 +412,10 @@ mod tests {
     #[test]
     fn command_line_rejects_nulls_and_the_windows_size_limit() {
         assert!(command_line(OsStr::new("C:\\agent.exe"), &[OsStr::new("bad\0argument")]).is_err());
-        assert!(
-            command_line(
-                OsStr::new("C:\\agent.exe"),
-                &[OsStr::new(&"x".repeat(32_767))]
-            )
-            .is_err()
-        );
+        assert!(command_line(
+            OsStr::new("C:\\agent.exe"),
+            &[OsStr::new(&"x".repeat(32_767))]
+        )
+        .is_err());
     }
 }

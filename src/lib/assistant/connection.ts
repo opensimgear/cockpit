@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-export type AssistantProvider = 'off' | 'ollama' | 'chatCompletions';
+export type AssistantProvider = 'off' | 'acpClaude' | 'acpCodex';
 
 export type AssistantConnection = {
   selectionRevision: number;
@@ -9,14 +9,10 @@ export type AssistantConnection = {
   connectionRevision: number;
   model: string;
   ready: boolean;
-  ollamaAvailable: boolean;
-  apiAvailable: boolean;
 };
 
 const SETTINGS_EVENTS = [
   'assistant-selection-changed',
-  'assistant-ollama-settings-changed',
-  'assistant-chat-completions-settings-changed',
 ] as const;
 
 /** Subscribe before reading so a settings commit cannot fall between them. */

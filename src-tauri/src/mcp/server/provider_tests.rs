@@ -16,21 +16,7 @@ fn assistant_catalogue_pages_reach_every_callable_native_schema() {
     let run = server
         .start_assistant_run(RunProvider::Embedded, 1)
         .unwrap();
-    let operator_tools = [
-        "assistant_api_connection_enroll",
-        "assistant_api_connection_get",
-        "assistant_api_connection_probe",
-        "assistant_api_connection_probe_draft",
-        "assistant_api_connection_remove",
-        "assistant_conversation_clear",
-        "assistant_conversation_get",
-        "assistant_ollama_probe",
-        "assistant_ollama_settings_save",
-        "assistant_provider_select",
-        "assistant_turn_start",
-        "assistant_turn_status",
-        "assistant_turn_stop",
-    ];
+    let operator_tools = ["assistant_provider_select"];
     let mut expected = mcp_tools::catalogue();
     for name in operator_tools {
         assert!(expected.iter().any(|tool| tool["name"] == name));
@@ -107,19 +93,15 @@ fn assistant_catalogue_pages_reach_every_callable_native_schema() {
 #[tokio::test]
 async fn provider_callbacks_cannot_invoke_operator_only_assistant_management() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
-    for (generation, provider) in [
-        RunProvider::Embedded,
-        RunProvider::ApiKey,
-        RunProvider::ManagedAcp,
-    ]
-    .into_iter()
-    .enumerate()
+    for (generation, provider) in [RunProvider::Embedded, RunProvider::ManagedAcp]
+        .into_iter()
+        .enumerate()
     {
         let run = server
             .start_assistant_run(provider, generation as u64 + 1)
             .unwrap();
         let request =
-            json!({"operationId":uuid::Uuid::new_v4(),"expectedRevision":0,"provider":"ollama"});
+            json!({"operationId":uuid::Uuid::new_v4(),"expectedRevision":0,"provider":"acpClaude"});
         let denied = server
             .call_assistant_provider(&run, call("select", "assistant_provider_select", request))
             .await
@@ -132,7 +114,7 @@ async fn provider_callbacks_cannot_invoke_operator_only_assistant_management() {
         assert_eq!(current.result["data"]["provider"], "off");
         let disabled = server.call_assistant_provider(&run, call("turn", "assistant_turn_start",
             json!({"operationId":uuid::Uuid::new_v4(),"selectionRevision":0,"expectedRevision":0,"prompt":"fixture"}))).await.unwrap();
-        assert_eq!(disabled.result["error"]["code"], "access_denied");
+        assert_eq!(disabled.result["error"]["code"], "unknown_tool");
     }
     server.shutdown();
 }

@@ -20,9 +20,7 @@ fn integer(min: u64, max: u64) -> Value {
 fn uuid() -> Value {
     json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})
 }
-fn assistant_conversation_fields() -> Vec<(&'static str, Value)> {
-    vec![("conversationId",uuid()),("selectionRevision",integer(0,9007199254740991)),("expectedRevision",integer(0,9007199254740991))]
-}
+
 fn choice(values: &[&str]) -> Value {
     json!({"type":"string","enum":values})
 }
@@ -213,22 +211,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("mcp_settings_get","Read this running Cockpit MCP server's public configuration, credential metadata and exact settingsRevision. Bearer tokens and hashes are excluded.",vec![],&[]),
         tool("desktop_autostart_get","Read Cockpit's OS sign-in registration and its opaque fingerprint.",vec![],&[]),
         tool("desktop_autostart_set","Change whether Cockpit starts at OS sign-in. Use the exact fingerprint from desktop_autostart_get. Success requires verified native registration.",vec![("enabled",json!({"type":"boolean"})),("expectedRegistrationHash",json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"}))],&["enabled","expectedRegistrationHash"]),
-        tool("assistant_ollama_models","List model names from the Ollama service on the specified loopback port.",vec![("port",integer(1024,65535))],&["port"]),
-        tool("assistant_ollama_settings_get","Read saved machine-local Ollama enablement, port, model and settings revision.",vec![],&[]),
-        tool("assistant_ollama_settings_save","Save Ollama enablement, port and model at the exact revision. Test a new enabled connection with assistant_ollama_probe before saving. Changing settings stops the old assistant turn.",vec![("expectedRevision",integer(0,9007199254740991)),("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("model",json!({"type":"string","maxLength":128}))],&["expectedRevision","enabled","port","model"]),
-        tool("assistant_ollama_probe","Verify one Ollama model using a synthetic streaming tool call. This may load the model. The probe sends no Cockpit context and cannot execute Cockpit tools.",vec![("port",integer(1024,65535)),("model",string(128))],&["port","model"]),
-        tool("assistant_api_connection_get","Read the machine-local API connection endpoint, model, and revision from Cockpit settings.",vec![],&[]),
-        tool("assistant_api_connection_remove","Request desktop approval to remove the saved API connection and its protected key at the exact revision. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
-        tool("assistant_api_connection_enroll","Request desktop enrollment of an API connection at the exact saved revision. The trusted review collects a fresh API key and tests the displayed endpoint and model before saving. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("expectedRevision",integer(0,9007199254740991)),("endpoint",string(2048)),("model",string(128))],&["expectedRevision","endpoint","model"]),
         tool("assistant_provider_get","Read the selected assistant provider, its readiness and safe connection metadata.",vec![],&[]),
-        tool("assistant_provider_select","Select a desktop assistant provider or turn the assistant off at the exact selection revision. This retires the prior desktop run. An unconfigured provider returns ready=false. Inference requires a ready connection and an explicit Ask.",vec![("expectedRevision",integer(0,9007199254740991)),("provider",choice(&["off","ollama","chatCompletions"]))],&["expectedRevision","provider"]),
-        tool("assistant_turn_start","Start one assistant turn for the exact selected provider revision. Omit conversationId for a fresh conversation or pass the returned ID to continue with retained plain-text context. The prompt is UTF-8 text up to 8192 bytes. Poll assistant_turn_status or stop using the returned requestId.",fields(assistant_conversation_fields(),vec![("prompt",json!({"type":"string","maxLength":8192}))]),&["selectionRevision","expectedRevision","prompt"]),
-        tool("assistant_turn_status","Read lifecycle, retained output and up to four live progress events for one owned assistant turn. Start with afterSequence omitted or zero and pass progress.nextSequence for the next page. hasMore signals more retained events; gap signals older events aged out, and truncated signals that the turn reached its progress budget. Text is cumulative within its round.",vec![("requestId",uuid()),("afterSequence",integer(0,9007199254740991))],&["requestId"]),
-        tool("assistant_turn_stop","Urgently stop one assistant turn owned by this authenticated client.",vec![("requestId",uuid())],&["requestId"]),
-        tool("assistant_conversation_get","Read up to twelve retained turns of an owned conversation for the exact currently enabled provider revisions. Use each requestId with assistant_turn_status for live progress and native receipts.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
-        tool("assistant_conversation_clear","Stop an owned conversation's exact turn and forget its context and progress. Native effect receipts remain available by requestId. The exact conversationId and revisions make retries idempotent while those requests are retained.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
-        tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
-        tool("assistant_api_connection_probe_draft","Request a trusted desktop test of an unsaved endpoint and model at the exact saved connection revision. Enter the one-use API key in the Cockpit review. The synthetic streamed function call sends no Cockpit context and leaves saved settings unchanged. Poll operation_status using the original operationId.",vec![("expectedRevision",integer(0,9007199254740991)),("endpoint",string(2048)),("model",string(128))],&["expectedRevision","endpoint","model"]),
+        tool("assistant_provider_select","Select a desktop assistant provider or turn the assistant off at the exact selection revision. This retires the prior desktop run. An unconfigured provider returns ready=false. Inference requires a ready connection and an explicit Ask.",vec![("expectedRevision",integer(0,9007199254740991)),("provider",choice(&["off","acpClaude","acpCodex"]))],&["expectedRevision","provider"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
         tool("mcp_credential_rotate","Request desktop approval to replace a credential at exact expectedSettingsRevision while retaining its name and scope. After approval, show the replacement token in the desktop AI integration settings.",vec![("id",string(36)),("expectedSettingsRevision",integer(0,9007199254740991))],&["id","expectedSettingsRevision"]),
@@ -322,7 +306,7 @@ fn activity_catalogue() -> Vec<Value> {
     ]
 }
 
-pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"designer_compile_upload_chunk"|"designer_editor_upload_chunk"|"operation_cancel"|"assistant_turn_stop"|"assistant_conversation_clear")}
+pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"designer_compile_upload_chunk"|"designer_editor_upload_chunk"|"operation_cancel")}
 
 pub fn is_mutation(name: &str) -> bool {
     if matches!(name,"controller_vjoy_debug_open"|"controller_vjoy_debug_close"|"controller_vjoy_debug_record_start"|"controller_vjoy_debug_record_stop") { return true; }
@@ -332,8 +316,7 @@ pub fn is_mutation(name: &str) -> bool {
     matches!(name,"activity_clear"|"activity_settings_save") || super::companion_controls::mutation(name)
         || matches!(
             name,
-            "assistant_turn_start"
-                | "storage_create"
+                "storage_create"
                 | "controller_update"
                 | "controller_reassign"
                 | "controller_forget"
@@ -353,13 +336,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "widget_save"
                 | "mcp_settings_update"
                 | "desktop_autostart_set"
-                | "assistant_ollama_probe"
-                | "assistant_api_connection_probe"
-                | "assistant_api_connection_remove"
-                | "assistant_api_connection_enroll"
-                | "assistant_api_connection_probe_draft"
                 | "assistant_provider_select"
-                | "assistant_ollama_settings_save"
                 | "mcp_credential_create"
                 | "mcp_credential_rotate"
                 | "mcp_credential_revoke"

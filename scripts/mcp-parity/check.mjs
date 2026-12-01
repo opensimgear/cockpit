@@ -52,7 +52,9 @@ export function check(files, rows, baseline, contracts, indexedTools = [], requi
   for (const contract of contracts) {
     const before = errors.length;
     if (!workflows.has(contract.workflow)) errors.push(`Stale contract workflow: ${contract.workflow}`);
-    if (!contract.tools?.length && !contract.proposedTools?.length) errors.push(`${contract.workflow}: missing MCP contract`);
+    const desktopOnly = typeof contract.desktopOnly === 'string' && contract.desktopOnly.trim().length > 0;
+    if (!contract.tools?.length && !contract.proposedTools?.length && !desktopOnly) errors.push(`${contract.workflow}: missing MCP contract`);
+    if (desktopOnly && (contract.tools?.length || contract.proposedTools?.length)) errors.push(`${contract.workflow}: desktop-only workflows cannot also declare MCP tools`);
     for (const tool of contract.tools || []) if (!tools.has(tool)) errors.push(`${contract.workflow}: absent MCP tool ${tool}`);
     for (const proposed of contract.proposedTools || []) {
       for (const field of ['name','input','output','effect','guard','lifecycle']) {

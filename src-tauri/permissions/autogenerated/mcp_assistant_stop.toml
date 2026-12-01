@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-assistant-stop"
+description = "Enables the mcp_assistant_stop command without any pre-configured scope."
+commands.allow = ["mcp_assistant_stop"]
+
+[[permission]]
+identifier = "deny-mcp-assistant-stop"
+description = "Denies the mcp_assistant_stop command without any pre-configured scope."
+commands.deny = ["mcp_assistant_stop"]

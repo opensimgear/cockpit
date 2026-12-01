@@ -32,14 +32,10 @@ use tokio_util::sync::CancellationToken;
 
 mod caller;
 pub(crate) mod assistant_selection;
-pub(crate) mod chat_completions;
-pub(crate) mod chatgpt_auth;
 mod execution;
-mod external_turns;
 pub(crate) mod managed_acp;
-pub(crate) mod ollama;
+pub(crate) mod assistant;
 pub(crate) mod provider;
-mod provider_http;
 mod settings_observation;
 #[cfg(test)]
 mod controller_reassignment_tests;
@@ -94,18 +90,14 @@ pub struct Server {
     controls: Mutex<()>,
     assistant_control: Mutex<()>,
     assistant_selection: Mutex<assistant_selection::Store>,
-    ollama: Mutex<Option<ollama::Turn>>,
-    ollama_approval_runs: Mutex<std::collections::VecDeque<(uuid::Uuid, AssistantRun)>>,
-    cancelled_ollama_requests: Mutex<std::collections::VecDeque<uuid::Uuid>>,
-    ollama_readiness: Mutex<Option<ollama::readiness::Verified>>,
-    ollama_settings: Mutex<ollama::settings::Store>,
-    chat_completions_settings: Mutex<chat_completions::settings::Store>,
+    assistant_turn: Mutex<Option<assistant::Turn>>,
+    assistant_approval_runs: Mutex<std::collections::VecDeque<(uuid::Uuid, AssistantRun)>>,
+    cancelled_assistant_requests: Mutex<std::collections::VecDeque<uuid::Uuid>>,
     manager: Arc<GatewayManager>,
     tools: Arc<Tools>,
     calls: Arc<Semaphore>,
     urgent: Arc<Semaphore>,
     provider_exchanges: Arc<Semaphore>,
-    external_turns: Mutex<external_turns::Turns>,
     subscriptions: Semaphore,
     approval_window: Mutex<Option<tauri::AppHandle>>,
     approval_review: Mutex<Option<approval_review::Review>>,
@@ -154,18 +146,14 @@ impl Server {
             controls: Mutex::new(()),
             assistant_control: Mutex::new(()),
             assistant_selection: Mutex::new(assistant_selection::Store::open(path.as_deref())),
-            ollama: Mutex::new(None),
-            ollama_approval_runs: Mutex::new(std::collections::VecDeque::new()),
-            cancelled_ollama_requests: Mutex::new(std::collections::VecDeque::new()),
-            ollama_readiness: Mutex::new(None),
-            ollama_settings: Mutex::new(ollama::settings::Store::open(path.as_deref())),
-            chat_completions_settings: Mutex::new(chat_completions::settings::Store::open(path.as_deref())),
+            assistant_turn: Mutex::new(None),
+            assistant_approval_runs: Mutex::new(std::collections::VecDeque::new()),
+            cancelled_assistant_requests: Mutex::new(std::collections::VecDeque::new()),
             tools: Arc::new(tools),
             manager,
             calls: Arc::new(Semaphore::new(12)),
             urgent: Arc::new(Semaphore::new(4)),
             provider_exchanges: Arc::new(Semaphore::new(MAX_PROVIDER_EXCHANGES)),
-            external_turns: Mutex::default(),
             subscriptions: Semaphore::new(8),
             approval_window: Mutex::new(None),
             approval_review: Mutex::new(None),

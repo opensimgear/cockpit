@@ -10,11 +10,18 @@ use tokio::{io::BufReader, time};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod native;
 #[cfg(windows)]
 mod windows_child;
 #[cfg(windows)]
 mod windows_container;
 mod wire;
+pub(super) const MAX_PROMPT_BYTES: usize = wire::MAX_PROMPT_BYTES;
+pub(crate) use native::{
+    __cmd__mcp_managed_acp_providers, __tauri_command_name_mcp_managed_acp_providers,
+    mcp_managed_acp_providers,
+};
+pub(crate) use native::{ask_native, native_connection, NativeMcpEndpoint, NativeProvider};
 
 #[cfg(windows)]
 struct AgentChild {
@@ -59,6 +66,7 @@ struct AgentChild {
     stdin: Option<tokio::process::ChildStdin>,
     stdout: Option<tokio::process::ChildStdout>,
     process: tokio::process::Child,
+    process_group: Option<u32>,
 }
 
 #[cfg(not(windows))]
@@ -72,7 +80,20 @@ impl AgentChild {
     }
 
     fn terminate(&mut self) {
+        if let Some(group) = self.process_group {
+            // Native adapters and their children share a session-owned group.
+            unsafe { libc::kill(-(group as i32), libc::SIGKILL) };
+        }
         let _ = self.process.start_kill();
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for AgentChild {
+    fn drop(&mut self) {
+        if let Some(group) = self.process_group {
+            unsafe { libc::kill(-(group as i32), libc::SIGKILL) };
+        }
     }
 }
 
@@ -93,6 +114,7 @@ fn spawn(executable: &Path, arguments: &[&OsStr], cwd: &Path) -> Result<AgentChi
         stdin: process.stdin.take(),
         stdout: process.stdout.take(),
         process,
+        process_group: None,
     })
 }
 
@@ -163,6 +185,26 @@ fn spawn_fixture(
         container,
     )?;
     Ok((child, session))
+}
+
+#[cfg(all(test, windows))]
+#[tokio::test]
+async fn windows_native_launcher_owns_stdio_and_waits_for_exit() {
+    use tokio::io::AsyncReadExt;
+    let executable =
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/hostname.exe");
+    let workspace = tempfile::tempdir().unwrap();
+    let mut child = windows_child::spawn_native(&executable, &[], workspace.path()).unwrap();
+    let mut output = String::new();
+    time::timeout(
+        REAP_TIMEOUT,
+        child.stdout.take().unwrap().read_to_string(&mut output),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!output.trim().is_empty());
+    assert!(child.wait_for(REAP_TIMEOUT).await.unwrap());
 }
 
 #[cfg(all(test, windows))]
@@ -238,17 +280,17 @@ impl Drop for ProbeLease {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Probe {
-    protocol_version: u32,
-    agent_name: Option<String>,
+    pub(crate) protocol_version: u32,
+    pub(crate) agent_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    answer: Option<PromptAnswer>,
+    pub(crate) answer: Option<PromptAnswer>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PromptAnswer {
-    text: String,
-    stop_reason: String,
+pub(crate) struct PromptAnswer {
+    pub(crate) text: String,
+    pub(crate) stop_reason: String,
 }
 
 async fn probe(
@@ -320,7 +362,7 @@ fn fixture_path(variable: &str) -> Option<PathBuf> {
 }
 
 fn require_fixture_window(window: &tauri::WebviewWindow) -> Result<(), String> {
-    super::ollama::require_local(window)?;
+    super::assistant::require_local(window)?;
     if !cfg!(debug_assertions) {
         return Err("The managed ACP connection fixture requires a development build.".into());
     }
@@ -330,10 +372,38 @@ fn require_fixture_window(window: &tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub async fn mcp_managed_acp_probe(
     window: tauri::WebviewWindow,
+    provider: Option<NativeProvider>,
     prompt: Option<String>,
     on_text: Option<tauri::ipc::JavaScriptChannelId>,
     request_id: Option<Uuid>,
 ) -> Result<Probe, String> {
+    if let Some(provider) = provider {
+        super::assistant::require_local(&window)?;
+        let prompt = prompt
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("Reply with a short connection confirmation.");
+        super::assistant::validate_prompt(prompt)?;
+        let channel: Option<tauri::ipc::Channel<String>> =
+            on_text.map(|id| id.channel_on(window.as_ref().clone()));
+        let lease = ProbeLease::acquire(request_id)?;
+        let revision = native_connection(provider)
+            .map(|value| value.0)
+            .unwrap_or_default();
+        return ask_native(
+            provider,
+            revision,
+            prompt,
+            &lease.0,
+            |chunk| {
+                if let Some(channel) = &channel {
+                    let _ = channel.send(chunk.to_owned());
+                }
+            },
+            None,
+        )
+        .await;
+    }
     require_fixture_window(&window)?;
     // Both paths come from the operator launching the dev app. The WebView
     // and MCP clients have no API for choosing executables or arguments.
@@ -350,7 +420,7 @@ pub async fn mcp_managed_acp_probe(
         .ok_or("Configure an absolute script path for the managed ACP connection fixture.")?;
     let prompt = prompt.as_deref().map(str::trim);
     if let Some(prompt) = prompt {
-        super::ollama::validate_prompt(prompt)?;
+        super::assistant::validate_prompt(prompt)?;
     }
     let on_text = on_text.map(|id| id.channel_on(window.as_ref().clone()));
     let lease = ProbeLease::acquire(prompt.and(request_id))?;
@@ -362,7 +432,7 @@ pub fn mcp_managed_acp_stop(
     window: tauri::WebviewWindow,
     request_id: Uuid,
 ) -> Result<bool, String> {
-    require_fixture_window(&window)?;
+    super::assistant::require_local(&window)?;
     let active = ACTIVE_PROBE
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());

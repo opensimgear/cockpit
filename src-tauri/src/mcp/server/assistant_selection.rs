@@ -1,6 +1,6 @@
 //! Desktop assistant provider selection and exact-generation turn admission.
 use super::{
-    ollama::{self, Answer, HistoryTurn, Progress, Transport},
+    managed_acp::{self, NativeProvider},
     Arc, AssistantRun, RunProvider, Server,
 };
 use osg_persistence::{Database, Repository};
@@ -16,8 +16,18 @@ const STALE: &str = "The assistant connection changed. Refresh its settings firs
 pub(crate) enum Provider {
     #[default]
     Off,
-    Ollama,
-    ChatCompletions,
+    AcpClaude,
+    AcpCodex,
+}
+
+impl Provider {
+    fn acp(self) -> Option<NativeProvider> {
+        match self {
+            Self::AcpClaude => Some(NativeProvider::Claude),
+            Self::AcpCodex => Some(NativeProvider::Codex),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -28,8 +38,6 @@ pub(crate) struct Snapshot {
     connection_revision: u64,
     model: String,
     ready: bool,
-    ollama_available: bool,
-    api_available: bool,
 }
 
 impl Snapshot {
@@ -50,7 +58,7 @@ impl Store {
                 Repository::new(
                     Database::for_namespace(path)?,
                     "security",
-                    "assistant-provider",
+                    "assistant-acp-provider",
                     128,
                     |_| Ok(()),
                 )
@@ -82,16 +90,16 @@ impl Store {
 }
 
 struct Available {
-    ollama: Option<(u64, String)>,
-    api: Option<(u64, String)>,
+    claude: Option<(u64, String)>,
+    codex: Option<(u64, String)>,
 }
 
 impl Available {
     fn connection(&self, provider: Provider) -> Option<&(u64, String)> {
         match provider {
             Provider::Off => None,
-            Provider::Ollama => self.ollama.as_ref(),
-            Provider::ChatCompletions => self.api.as_ref(),
+            Provider::AcpClaude => self.claude.as_ref(),
+            Provider::AcpCodex => self.codex.as_ref(),
         }
     }
 
@@ -105,8 +113,6 @@ impl Available {
             connection_revision,
             model,
             ready: connection.is_some(),
-            ollama_available: self.ollama.is_some(),
-            api_available: self.api.is_some(),
         }
     }
 }
@@ -120,7 +126,10 @@ impl Server {
 
     pub(super) fn retire_desktop_provider(&self, provider: Option<RunProvider>) {
         let previous = {
-            let mut active = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
+            let mut active = self
+                .assistant_turn
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             if active
                 .as_ref()
                 .is_some_and(|turn| provider.is_none_or(|provider| turn.run.provider() == provider))
@@ -136,18 +145,10 @@ impl Server {
     }
 
     fn available_assistant_connections(&self) -> Available {
-        let ollama = self.ollama_settings().ok().and_then(|current| {
-            current
-                .settings
-                .enabled
-                .then_some((current.revision, current.settings.model))
-        });
-        let api = self.chat_completions_settings().ok().and_then(|current| {
-            current
-                .provider
-                .map(|provider| (current.revision, provider.model))
-        });
-        Available { ollama, api }
+        Available {
+            claude: managed_acp::native_connection(NativeProvider::Claude),
+            codex: managed_acp::native_connection(NativeProvider::Codex),
+        }
     }
 
     pub(crate) fn desktop_assistant_settings(&self) -> Result<Snapshot, String> {
@@ -196,102 +197,38 @@ impl Server {
         request: Uuid,
         selection_revision: u64,
         connection_revision: u64,
-    ) -> Result<(AssistantRun, Transport, String), String> {
-        self.begin_selected_assistant(request, selection_revision, connection_revision, None)
+    ) -> Result<(AssistantRun, NativeProvider), String> {
+        self.begin_desktop_assistant_with(
+            request,
+            selection_revision,
+            connection_revision,
+            managed_acp::native_connection,
+        )
     }
 
-    pub(super) fn begin_selected_assistant(
+    fn begin_desktop_assistant_with(
         &self,
         request: Uuid,
         selection_revision: u64,
         connection_revision: u64,
-        owner: Option<super::Principal>,
-    ) -> Result<(AssistantRun, Transport, String), String> {
+        connect: impl FnOnce(NativeProvider) -> Option<(u64, String)>,
+    ) -> Result<(AssistantRun, NativeProvider), String> {
         let mut selection = self.lock_assistant_selection()?;
         let (revision, choice) = selection.read()?;
         if revision != selection_revision {
             return Err(STALE.into());
         }
-        match choice.unwrap_or_default() {
-            Provider::Off => Err("Enable the assistant first.".into()),
-            Provider::ChatCompletions => {
-                let (model, connection) = self.api_turn_connection(connection_revision)?;
-                let run = self.begin_owned_ollama_generation(
-                    request,
-                    connection_revision,
-                    RunProvider::ApiKey,
-                    owner,
-                )?;
-                Ok((run, Transport::ChatCompletions(connection), model))
-            }
-            Provider::Ollama => {
-                let (run, connection) =
-                    self.begin_owned_saved_ollama(request, connection_revision, owner)?;
-                Ok((run, Transport::Ollama(connection.port), connection.model))
-            }
+        let Some(acp) = choice.unwrap_or_default().acp() else {
+            return Err("Enable the assistant first.".into());
+        };
+        let (revision, _) =
+            connect(acp).ok_or("Install and sign in to the selected ACP adapter first.")?;
+        if revision != connection_revision {
+            return Err(STALE.into());
         }
+        let run = self.begin_assistant_generation(request, revision, RunProvider::ManagedAcp)?;
+        Ok((run, acp))
     }
-}
-
-#[tauri::command]
-pub async fn mcp_assistant_settings_get(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Arc<Server>>,
-) -> Result<Snapshot, String> {
-    ollama::require_local(&window)?;
-    let server = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || server.desktop_assistant_settings())
-        .await
-        .map_err(|_| "The assistant settings worker stopped.")?
-}
-
-#[tauri::command]
-pub async fn mcp_assistant_settings_select(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Arc<Server>>,
-    expected_revision: u64,
-    provider: Provider,
-) -> Result<Snapshot, String> {
-    ollama::require_local(&window)?;
-    let server = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        server.select_desktop_assistant(expected_revision, provider, || Ok(()))
-    })
-    .await
-    .map_err(|_| "The assistant settings worker stopped.")?
-}
-
-#[tauri::command]
-pub async fn mcp_assistant_ask(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Arc<Server>>,
-    request_id: Uuid,
-    selection_revision: u64,
-    expected_revision: u64,
-    prompt: String,
-    history: Option<Vec<HistoryTurn>>,
-    progress: Option<tauri::ipc::JavaScriptChannelId>,
-) -> Result<Answer, String> {
-    ollama::require_local(&window)?;
-    let channel: Option<tauri::ipc::Channel<Progress>> =
-        progress.map(|id| id.channel_on(window.as_ref().clone()));
-    let prompt = prompt.trim();
-    ollama::validate_prompt(prompt)?;
-    let history = history.unwrap_or_default();
-    ollama::validate_history(&history)?;
-    let server = state.inner().clone();
-    let setup = server.clone();
-    let (run, transport, model) = tauri::async_runtime::spawn_blocking(move || {
-        setup.begin_desktop_assistant(request_id, selection_revision, expected_revision)
-    })
-    .await
-    .map_err(|_| "The assistant settings worker stopped.")??;
-    server
-        .finish_assistant(
-            run, request_id, transport, &model, prompt, &history,
-            channel.map(super::ollama::ProgressSink::Desktop),
-        )
-        .await
 }
 
 #[cfg(test)]

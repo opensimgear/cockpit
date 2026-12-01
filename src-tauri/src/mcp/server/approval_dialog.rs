@@ -112,21 +112,6 @@ pub(super) fn details(
             "Approve replacing an MCP token?", "Replace token", "Keep token", "MCP credential", "Settings revision",
             "This ends access for the current token. Open Settings → AI integration to show the replacement.",
         ),
-        ApprovalAction::Integration(IntegrationAction::ApiProviderRemove) => (
-            "Approve removing the API connection?", "Remove connection", "Keep connection",
-            "API connection", "Saved revision",
-            "Cockpit will remove the saved connection and its protected key. If this provider is active, its current assistant turn stops and the drawer requires setup.",
-        ),
-        ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll) => (
-            "Approve saving the API connection?", "Test and save", "Decline", "API connection",
-            "Saved revision",
-            "Cockpit will send a test request to the displayed endpoint using the key you enter. On success, Cockpit will save this connection and its protected key.",
-        ),
-        ApprovalAction::Integration(IntegrationAction::ApiProviderProbeDraft) => (
-            "Approve testing this API connection?", "Test connection", "Decline", "API connection draft",
-            "Saved revision",
-            "Cockpit uses the entered key once to check streamed function-tool support at the displayed endpoint and model. This synthetic request may incur provider usage.",
-        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",
@@ -216,14 +201,7 @@ pub(super) fn details(
             "Cockpit will save the connection settings on this USB device.",
         ),
     };
-    let summary = if matches!(
-        action,
-        ApprovalAction::Integration(
-            IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft
-        )
-    ) {
-        name.to_owned()
-    } else if matches!(action, ApprovalAction::DeviceCleanup | ApprovalAction::ProfileReset) {
+    let summary = if matches!(action, ApprovalAction::DeviceCleanup | ApprovalAction::ProfileReset) {
         name.lines().map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::GameIntegrationRemove | ApprovalAction::GameLaunch) {
         let line_count = if matches!(action, ApprovalAction::GameLaunch) { 5 } else { 2 };

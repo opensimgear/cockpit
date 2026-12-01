@@ -1,203 +1,219 @@
 [
   {
-    "workflow": "Continue with ChatGPT and manage the linked account",
-    "proposedTools": [
+    "workflow": "Start and stop a local assistant turn",
+    "tests": [
       {
-        "name":"ai_auth_begin",
-        "input":"Exact configured ChatGPT provider and observed revision, plus an operation ID.",
-        "output":"Opaque attempt ID, awaiting-user state, and expiry.",
-        "effect":"Start a native public-client authorization attempt with system-browser consent.",
-        "guard":"Require the approved client registration and secure native storage. Keep PKCE material and returned credentials native.",
-        "lifecycle":"Accept one matching callback and retire the listener on completion, cancellation or expiry."
+        "path": "tests/ui/mcp-assistant-profile-navigation.mjs",
+        "anchor": "The receipt opens the exact saved profile without bypassing the unsaved draft prompt."
       },
       {
-        "name":"ai_auth_cancel",
-        "input":"Exact caller-owned authorization attempt ID.",
-        "output":"Cancelled or already settled attempt state.",
-        "effect":"Close a pending loopback listener and retire its authorization proof.",
-        "guard":"Require authorized ownership of the exact attempt.",
-        "lifecycle":"A late callback must not change the linked account."
+        "path": "src-tauri/src/mcp/server/assistant/acp_bridge_tests.rs",
+        "anchor": "acp_bridge_authenticates_and_retires_scoped_tool_calls"
+      },
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
       }
     ],
-    "tests": [
-      {"path":"tests/ui/mcp-chatgpt-callback-native.mjs","anchor":"dev Cockpit accepts only the matching ChatGPT loopback attempt"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/loopback_tests.rs","anchor":"attempts_expire_cancel_and_reject_malformed_callbacks"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/host_id.rs","anchor":"concurrent_first_reads_converge_on_one_persisted_host"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/oidc_tests.rs","anchor":"rejects_signed_tokens_for_a_different_attempt_or_account_context"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/exchange_tests.rs","anchor":"valid_credentials_require_a_verified_identity_and_token_response_scopes"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"native_vault_reopens_accounts_and_rejects_copied_or_tampered_records"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"rotating_refresh_serializes_requests_and_persists_replacement"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth/vault_tests.rs","anchor":"sign_out_retries_after_local_retirement_and_preserves_other_accounts"}
-    ],
     "actions": [
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture"},
-      {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture_stop"}
-    ]
-  },
-  {
-    "workflow": "Start and stop a local assistant turn",
-    "tools": ["assistant_turn_start", "assistant_turn_status", "assistant_turn_stop", "profile_get", "profile_editor_begin"],
-    "tests": [
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
-      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Tool results must retain the exact provider call ID."},
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Stop must return the committed receipt before Ollama replies."},
-      {"path":"tests/ui/mcp-assistant-profile-navigation.mjs","anchor":"The receipt opens the exact saved profile without bypassing the unsaved draft prompt."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must settle the Ask before the provider responds."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Another MCP client must not stop an owned turn."},
-      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"MCP must expose partial text before the provider finishes."},
-      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"MCP progress identifies the owned receipt before the provider replies."},
-      {"path":"src-tauri/src/mcp/server/ollama/progress_tests.rs","anchor":"mcp_retains_bounded_cursor_pages_and_stop_fences_late_progress"},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Declining an API tool proposal must preserve the native profile."}
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onsubmit={event => { event.preventDefault(); void ask(); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void stop(); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void showProfile(profileId); }}"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant/commands.rs",
+        "kind": "native",
+        "anchor": "mcp_assistant_ask"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant/commands.rs",
+        "kind": "native",
+        "anchor": "mcp_assistant_stop"
+      }
     ],
-    "actions": [
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void showProfile(profileId); }}"},
-      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_ask"}
-    ]
+    "desktopOnly": "The desktop owns its ACP turn; external MCP clients call Cockpit tools directly."
   },
   {
     "workflow": "Select the active assistant provider",
-    "tools": ["assistant_provider_get", "assistant_provider_select"],
+    "tools": [
+      "assistant_provider_get",
+      "assistant_provider_select"
+    ],
     "tests": [
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must fence late API tool calls."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Selecting an unconfigured provider must not contact it."},
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Denied tools must not have a schema offered."},
-      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"explicit_off_is_persisted_and_retires_the_exact_desktop_request"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"saved_connection_requires_an_explicit_provider_choice"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"provider_selection_mcp_requires_authority_and_reports_safe_revision"},
-      {"path":"src-tauri/src/mcp/server/provider_tests.rs","anchor":"assistant_catalogue_pages_reach_every_callable_native_schema"},
-      {"path":"src-tauri/src/mcp/server/provider_tests.rs","anchor":"provider_callbacks_cannot_invoke_operator_only_assistant_management"}
+      {
+        "path": "src-tauri/src/mcp/server/assistant_selection_tests.rs",
+        "anchor": "explicit_off_is_persisted_and_retires_the_exact_desktop_request"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant_selection_tests.rs",
+        "anchor": "saved_connection_requires_an_explicit_provider_choice"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant_selection_tests.rs",
+        "anchor": "provider_selection_mcp_requires_authority_and_reports_safe_revision"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/provider_tests.rs",
+        "anchor": "assistant_catalogue_pages_reach_every_callable_native_schema"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/provider_tests.rs",
+        "anchor": "provider_callbacks_cannot_invoke_operator_only_assistant_management"
+      },
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
+      }
     ],
     "actions": [
-      {"path":"src/lib/assistant/AssistantProviderSettings.svelte","kind":"ui","anchor":"onclick={() => { void selectProvider(); }}"},
-      {"path":"src/lib/assistant/connection.ts","kind":"transport","anchor":"mcp_assistant_settings_get"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_settings_get"},
-      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_settings_select"}
-    ]
-  },
-  {
-    "workflow": "Discover Ollama models and test tool support",
-    "tools": ["assistant_ollama_models", "assistant_ollama_probe"],
-    "tests": [
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"assert.equal(modelProbes, 1)"},
-      {"path":"src-tauri/src/mcp/server/ollama/readiness_tests.rs","anchor":"ollama_model_discovery_returns_only_sorted_model_names_to_mcp"},
-      {"path":"src-tauri/src/mcp/server/ollama/readiness_tests.rs","anchor":"ollama_probe_requires_a_real_streamed_tool_call_and_never_dispatches_it"}
-    ],
-    "actions": [
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"oninput={onPortEdit}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"oninput={invalidateDiagnostics}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onchange={event => { const selected = event.currentTarget.value; if (selected) { model = selected; invalidateDiagnostics(); } }}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void findModels(); }}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void testModel(); }}"},
-      {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_models"},
-      {"path":"src-tauri/src/mcp/server/ollama/readiness.rs","kind":"native","anchor":"mcp_ollama_probe"}
-    ]
-  },
-  {
-    "workflow": "Save and disable the Ollama connection",
-    "tools": ["assistant_ollama_settings_get", "assistant_ollama_settings_save"],
-    "tests": [
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"assert.deepEqual(readSettings.structuredContent.data, savedSettings)"},
-      {"path":"src-tauri/src/mcp/server/ollama/settings_tests.rs","anchor":"ollama_settings_persist_and_bind_turns_to_a_verified_revision"}
-    ],
-    "actions": [
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void saveSettings(); }}"},
-      {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void reloadSettings(); }}"},
-      {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_get"},
-      {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_save"}
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void selectProvider(); }}"
+      },
+      {
+        "path": "src/lib/assistant/connection.ts",
+        "kind": "transport",
+        "anchor": "mcp_assistant_settings_get"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant/commands.rs",
+        "kind": "native",
+        "anchor": "mcp_assistant_settings_get"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/assistant/commands.rs",
+        "kind": "native",
+        "anchor": "mcp_assistant_settings_select"
+      },
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onchange={edit}"
+      }
     ]
   },
   {
     "workflow": "Open, close and reset the assistant conversation",
-    "tools": ["assistant_conversation_get", "assistant_turn_start", "assistant_turn_status", "assistant_conversation_clear"],
     "tests": [
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"A new conversation should have no previous messages."},
-      {"path":"tests/ui/mcp-ollama-failure-scenario.mjs","anchor":"The completed operation receipt must stay on the failed turn."},
-      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Clear must settle the active turn before the provider replies."},
-      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"Only completed plain-text pairs from this conversation may reach the provider."},
-      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_places_bounded_plain_text_history_before_the_current_prompt"}
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "both installed ACP paths use restricted native stdio and authenticated Cockpit tools"
+      }
     ],
     "actions": [
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void setOpen(!open); }}"},
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void setOpen(false); }}"},
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void newConversation(); }}"},
-      {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onkeydown={keydown}"}
-    ]
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void setOpen(!open); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void setOpen(false); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void newConversation(); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onkeydown={keydown}"
+      }
+    ],
+    "desktopOnly": "The built-in conversation belongs to the desktop; external clients manage their own conversation."
   },
   {
     "workflow": "Observe the assistant's native approval",
-    "tools": ["operation_status"],
+    "tools": [
+      "operation_status"
+    ],
     "tests": [
-      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"await phaseVisible(approvalIds[0], 'rejected')"}
+      {
+        "path": "src-tauri/src/mcp/server/assistant/approval_state_tests.rs",
+        "anchor": "trusted_pending_is_scoped_and_decision_receipt_survives_retirement"
+      }
     ],
     "actions": [
-      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_approval_state"}
-    ]
-  },
-  {
-    "workflow": "Test an API-key-backed assistant connection",
-    "tools": ["assistant_api_connection_probe", "assistant_api_connection_probe_draft", "operation_status"],
-    "tests": [
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying the operation must not invoke the provider again."},
-      {"path":"tests/ui/mcp-api-draft-probe.mjs","anchor":"Approval must perform one synthetic provider test."},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"approved_draft_probe_keeps_saved_provider_and_rechecks_authorization"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/probe_tests.rs","anchor":"refuses_redirects_to_other_destinations"}
-    ],
-    "actions": [
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={edited}"},
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"oninput={editedDraft}"},
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void testConnection(); }}"},
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={testSavedProvider}"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/mod.rs","kind":"native","anchor":"mcp_chat_completions_probe"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_probe"}
-    ]
-  },
-  {
-    "workflow": "Manage the saved API-key provider",
-    "tools": ["assistant_api_connection_get", "assistant_api_connection_remove", "assistant_api_connection_enroll"],
-    "tests": [
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Removed credentials must not reach the provider."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying approved removal must preserve a replacement provider."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Enrollment must commit only after the provider probe succeeds."},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"enrollment_requires_local_key_and_stale_review_sends_no_request"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"approved_removal_cannot_delete_a_replacement_or_pass_its_deadline"},
-      {"path":"src-tauri/src/persistence/backup/tests.rs","anchor":"backup_omits_assistant_provider_keys_and_erases_their_payload_bytes"}
-    ],
-    "actions": [
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={saveProvider}"},
-      {"path":"src/lib/assistant/ApiConnectionProbe.svelte","kind":"ui","anchor":"onclick={removeProvider}"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_get"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_save"},
-      {"path":"src-tauri/src/mcp/server/chat_completions/settings.rs","kind":"native","anchor":"mcp_chat_completions_settings_remove"}
+      {
+        "path": "src-tauri/src/mcp/server/assistant/commands.rs",
+        "kind": "native",
+        "anchor": "mcp_assistant_approval_state"
+      }
     ]
   },
   {
     "workflow": "Test a managed ACP agent connection",
-    "proposedTools": [
+    "tests": [
       {
-        "name": "assistant_acp_connection_probe",
-        "input": "Exact qualified installed agent profile, expected revision, and operation identity.",
-        "output": "Negotiated protocol version and safe agent metadata or a sanitized error.",
-        "effect": "Check ACP initialization and create a fresh session using the qualified launcher.",
-        "guard": "Require native approval and a qualified execution profile for the exact installed agent.",
-        "lifecycle": "Bound startup and clean up the child on completion, failure, or timeout."
+        "path": "tests/ui/mcp-managed-acp-native.mjs",
+        "anchor": "assert.deepEqual(fixture.requests[1].params.mcpServers, [])"
+      },
+      {
+        "path": "tests/ui/mcp-managed-acp-native.mjs",
+        "anchor": "The first message chunk must arrive before the fixture releases its final response"
+      },
+      {
+        "path": "tests/ui/mcp-managed-acp-native.mjs",
+        "anchor": "A non-cooperative agent must be killed and reaped promptly."
+      },
+      {
+        "path": "tests/ui/mcp-managed-acp-native.mjs",
+        "anchor": "outsideReadDenied: true"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/mod.rs",
+        "anchor": "windows_agent_launcher_pipes_output_and_waits_for_exit"
+      },
+      {
+        "path": "tests/ui/mcp-managed-acp-native.mjs",
+        "anchor": "await until(() => exited(hung.pid))"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/restricted_tests.rs",
+        "anchor": "native_turn_requires_mode_and_denies_permission_and_host_methods"
       }
     ],
-    "tests": [
-      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"assert.deepEqual(fixture.requests[1].params.mcpServers, [])"},
-      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"The first message chunk must arrive before the fixture releases its final response"},
-      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"A non-cooperative agent must be killed and reaped promptly."},
-      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"outsideReadDenied: true"},
-      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","anchor":"windows_agent_launcher_pipes_output_and_waits_for_exit"},
-      {"path":"tests/ui/mcp-managed-acp-native.mjs","anchor":"await until(() => exited(hung.pid))"}
-    ],
     "actions": [
-      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_probe"},
-      {"path":"src-tauri/src/mcp/server/managed_acp/mod.rs","kind":"native","anchor":"mcp_managed_acp_stop"}
-    ]
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/mod.rs",
+        "kind": "native",
+        "anchor": "mcp_managed_acp_probe"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/mod.rs",
+        "kind": "native",
+        "anchor": "mcp_managed_acp_stop"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/native.rs",
+        "kind": "native",
+        "anchor": "mcp_managed_acp_providers"
+      },
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={loadAgents}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={testAdapter}"
+      }
+    ],
+    "desktopOnly": "Only the desktop starts a local ACP adapter. External clients check their own connection."
   }
 ]

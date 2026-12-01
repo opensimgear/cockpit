@@ -111,7 +111,7 @@
     const { requestIds, operations } = JSON.parse(scope) as { requestIds: string[]; operations: ApprovalIdentity[] };
     if (!native || disposed || !requestIds.length) { pendingApproval = null; return; }
     try {
-      const response = await invoke<ApprovalState>('mcp_ollama_approval_state', { requestIds, operations });
+      const response = await invoke<ApprovalState>('mcp_assistant_approval_state', { requestIds, operations });
       if (disposed || generation !== runGeneration || sequence !== approvalSequence || scope !== approvalScope) return;
       const state = scopedApprovalState(response, requestIds, operations);
       pendingApproval = state.pending;
@@ -308,7 +308,7 @@
     progressStopped = true;
     error = '';
     try {
-      const cancelled = await invoke<boolean>('mcp_ollama_stop', { requestId: id });
+      const cancelled = await invoke<boolean>('mcp_assistant_stop', { requestId: id });
       if (disposed || runGeneration !== generation || lastRunId !== id) return;
       // Let the ask settle: a stopped request can still return committed receipts.
       void refreshApproval();
@@ -330,7 +330,7 @@
     resetting = !!id;
     try {
       // A completed run can still own pending native approvals.
-      if (id) await invoke('mcp_ollama_stop', { requestId: id });
+      if (id) await invoke('mcp_assistant_stop', { requestId: id });
     } catch (cause) {
       if (!disposed && generation === resetGeneration) error = errorMessage(cause);
     } finally {
@@ -346,7 +346,7 @@
 
   onMount(() => {
     if (!native) return;
-    void listen('assistant-ollama-approval-changed', () => { void refreshApproval(); }).then(stop => {
+    void listen('assistant-approval-changed', () => { void refreshApproval(); }).then(stop => {
       if (disposed) stop();
       else { unlistenApproval = stop; void refreshApproval(); }
     }).catch(() => {});
@@ -356,7 +356,7 @@
     disposed = true;
     approvalSequence += 1;
     unlistenApproval?.();
-    if (lastRunId) void invoke('mcp_ollama_stop', { requestId: lastRunId }).catch(() => {});
+    if (lastRunId) void invoke('mcp_assistant_stop', { requestId: lastRunId }).catch(() => {});
   });
 </script>
 
@@ -383,7 +383,7 @@
   </div>
   <section id="assistant-drawer" bind:this={drawer} class:open class="assistant-drawer" aria-label="Local assistant" inert={!open} aria-hidden={!open}>
     <header>
-      <div class="heading"><h2>Assistant</h2><p>{connection.provider === 'ollama' ? 'Ollama' : 'API'} · {connection.ready ? connection.model : 'Setup required'}</p></div>
+      <div class="heading"><h2>Assistant</h2><p>ACP · {connection.ready ? connection.model : 'Setup required'}</p></div>
       <div class="header-actions">
         {#if connection.ready}<button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>{/if}
         <button class="close-button" type="button" aria-label="Close assistant" bind:this={closeButton} onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
@@ -391,9 +391,7 @@
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll conversation history.) -->
     <div class="conversation" bind:this={transcript} role="region" aria-label="Conversation" tabindex="0">
-      {#if !connection.ready}<p class="empty">{connection.provider === 'ollama'
-        ? 'Set up and test Ollama in Settings → AI integration under Local assistant.'
-        : 'Save and test your API connection in Settings → AI integration.'}</p>
+      {#if !connection.ready}<p class="empty">Install and sign in to the selected ACP adapter in Settings → AI integration.</p>
       {:else if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
       {#each turns as turn}
         <article class="turn" data-turn-outcome={turn.outcome}>

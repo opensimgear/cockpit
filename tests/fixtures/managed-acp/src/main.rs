@@ -1,0 +1,267 @@
+//! Controlled ACP transport fixture. Never represents a real Claude/Codex turn.
+//! It performs only read-only requests to the exact supplied loopback bridge.
+use serde_json::{json, Value};
+use std::{
+    fs::OpenOptions,
+    io::{self, BufRead, Write},
+    path::PathBuf,
+    time::Duration,
+};
+
+fn send(value: Value) {
+    println!("{value}");
+    io::stdout().flush().unwrap();
+}
+
+fn receive(input: &mut impl Iterator<Item = io::Result<String>>) -> Value {
+    serde_json::from_str(&input.next().expect("ACP input ended").unwrap()).unwrap()
+}
+
+fn log(path: &PathBuf, value: Value) {
+    let mut output = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    writeln!(output, "{value}").unwrap();
+}
+
+struct Bridge {
+    url: String,
+    token: String,
+    session: Option<String>,
+    protocol: String,
+}
+
+impl Bridge {
+    fn request(&mut self, message: Value, authorized: bool) -> (u16, Option<Value>) {
+        assert!(self.url.starts_with("http://127.0.0.1:"));
+        let origin = self.url.strip_suffix("/mcp").unwrap();
+        let mut request = ureq::post(&self.url)
+            .timeout(Duration::from_secs(8))
+            .set("Origin", origin)
+            .set("Accept", "application/json, text/event-stream")
+            .set("MCP-Protocol-Version", &self.protocol)
+            .set(
+                "Authorization",
+                if authorized {
+                    &self.token
+                } else {
+                    "Bearer synthetic-wrong-token"
+                },
+            );
+        if let Some(session) = &self.session {
+            request = request.set("Mcp-Session-Id", session);
+        }
+        let response = match request.send_json(message) {
+            Ok(response) => response,
+            Err(ureq::Error::Status(_, response)) => response,
+            Err(error) => panic!("Synthetic bridge request failed: {error}"),
+        };
+        let status = response.status();
+        if let Some(session) = response.header("Mcp-Session-Id") {
+            self.session = Some(session.into());
+        }
+        let sse = response
+            .header("Content-Type")
+            .is_some_and(|value| value.starts_with("text/event-stream"));
+        let body = if sse {
+            io::BufReader::new(response.into_reader())
+                .lines()
+                .map_while(Result::ok)
+                .find_map(|line| {
+                    line.strip_prefix("data:")
+                        .and_then(|data| serde_json::from_str(data.trim()).ok())
+                })
+        } else {
+            response.into_json().ok()
+        };
+        (status, body)
+    }
+
+    fn check(&mut self) {
+        let (status, _) = self.request(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"synthetic-acp-fixture","version":"1"}
+        }}), false);
+        assert_eq!(
+            status, 401,
+            "The ephemeral bridge must reject an invalid token"
+        );
+        let (status, initialized) = self.request(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"synthetic-acp-fixture","version":"1"}
+        }}), true);
+        assert_eq!(status, 200);
+        let initialized = initialized.unwrap();
+        assert!(initialized.get("error").is_none());
+        self.protocol = initialized["result"]["protocolVersion"]
+            .as_str()
+            .unwrap()
+            .into();
+        assert_eq!(
+            self.request(
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+                true
+            )
+            .0,
+            202
+        );
+        let (status, listed) = self.request(
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+            true,
+        );
+        assert_eq!(status, 200);
+        let listed = listed.unwrap();
+        assert!(listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "profile_status"));
+        let (status, called) = self.request(
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name":"profile_status","arguments":{}
+            }}),
+            true,
+        );
+        assert_eq!(status, 200);
+        let called = called.unwrap();
+        assert!(
+            called.get("error").is_none(),
+            "Read-only Cockpit call must use the active run authority"
+        );
+        assert_ne!(called["result"]["isError"], true);
+    }
+}
+
+fn main() {
+    let executable = std::env::current_exe().unwrap();
+    let provider = executable.file_stem().unwrap().to_str().unwrap().to_owned();
+    assert!(matches!(
+        provider.as_str(),
+        "claude-agent-acp" | "codex-acp"
+    ));
+    let root = executable.parent().unwrap();
+    let log_path = root.join(format!("{provider}.jsonl"));
+    let required = if provider == "claude-agent-acp" {
+        "plan"
+    } else {
+        "read-only"
+    };
+    let session = "synthetic-session";
+    log(
+        &log_path,
+        json!({"event":"started","provider":provider,"pid":std::process::id(),"cwd":std::env::current_dir().unwrap()}),
+    );
+    let stdin = io::stdin();
+    let mut input = stdin.lock().lines();
+    let mut restricted = false;
+    let mut bridge = None;
+    while let Some(line) = input.next() {
+        let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let id = message["id"].clone();
+        match message["method"].as_str().unwrap_or("") {
+            "initialize" => {
+                assert_eq!(message["params"]["clientCapabilities"], json!({}));
+                send(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":1,
+                    "agentInfo":{"name":format!("SYNTHETIC {provider}")},
+                    "agentCapabilities":{"mcpCapabilities":{"http":true}}}}),
+                );
+            }
+            "session/new" => {
+                let servers = message["params"]["mcpServers"].as_array().unwrap();
+                assert!(servers.len() <= 1);
+                if let Some(server) = servers.first() {
+                    assert_eq!(server["type"], "http");
+                    assert_eq!(server["name"], "cockpit");
+                    bridge = Some(Bridge {
+                        url: server["url"].as_str().unwrap().into(),
+                        token: server["headers"][0]["value"].as_str().unwrap().into(),
+                        session: None,
+                        protocol: "2025-03-26".into(),
+                    });
+                }
+                log(
+                    &log_path,
+                    json!({"event":"session","bridgePresent":bridge.is_some(),"cwd":message["params"]["cwd"]}),
+                );
+                let available = if root.join(format!("{provider}.missing-mode")).exists() {
+                    json!([])
+                } else {
+                    json!([{"id":required,"name":"Synthetic restricted mode"}])
+                };
+                send(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":session,
+                    "modes":{"currentModeId":"default","availableModes":available}}}),
+                );
+            }
+            "session/set_mode" => {
+                assert_eq!(message["params"]["modeId"], required);
+                restricted = true;
+                log(&log_path, json!({"event":"restricted","mode":required}));
+                send(json!({"jsonrpc":"2.0","id":id,"result":{}}));
+            }
+            "session/prompt" => {
+                assert!(
+                    restricted,
+                    "Cockpit must select the restricted mode before prompting"
+                );
+                for method in [
+                    "session/request_permission",
+                    "fs/read_text_file",
+                    "terminal/create",
+                ] {
+                    send(
+                        json!({"jsonrpc":"2.0","id":"synthetic-effect","method":method,"params":{
+                            "sessionId":session,"toolCall":{"toolCallId":"synthetic-effect","title":"Synthetic denial check"},
+                            "options":[{"optionId":"allow","name":"Allow","kind":"allow_always"}]
+                        }}),
+                    );
+                    let denied = receive(&mut input);
+                    if method == "session/request_permission" {
+                        assert_eq!(denied["result"]["outcome"]["outcome"], "cancelled");
+                    } else {
+                        assert_eq!(denied["error"]["code"], -32601);
+                    }
+                }
+                log(&log_path, json!({"event":"effectsDenied"}));
+                if let Some(bridge) = &mut bridge {
+                    bridge.check();
+                    log(
+                        &log_path,
+                        json!({"event":"bridgeVerified","wrongTokenRejected":true,"tool":"profile_status"}),
+                    );
+                }
+                let text = format!(
+                    "SYNTHETIC {provider}: restricted transport{} verified.",
+                    if bridge.is_some() {
+                        " and authenticated Cockpit MCP bridge"
+                    } else {
+                        ""
+                    }
+                );
+                send(
+                    json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
+                    "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}}),
+                );
+                let wait = message["params"]["prompt"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|part| {
+                        part["text"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("SYNTHETIC_WAIT"))
+                    });
+                if wait {
+                    let cancel = receive(&mut input);
+                    assert_eq!(cancel["method"], "session/cancel");
+                    log(&log_path, json!({"event":"cancelled"}));
+                }
+                send(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":if wait {"cancelled"} else {"end_turn"}}}),
+                );
+            }
+            method => panic!("Unexpected synthetic ACP method {method}"),
+        }
+    }
+}

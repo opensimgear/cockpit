@@ -1,13 +1,13 @@
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::path::Path;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::time::{Duration, Instant, timeout_at};
+use tokio::time::{timeout_at, Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_INTERVENING_MESSAGES: usize = 8;
 const MAX_PROMPT_FRAMES: usize = 512;
-const MAX_PROMPT_BYTES: usize = 16 * 1024;
+pub(super) const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_ANSWER_BYTES: usize = 32 * 1024;
 const MAX_SESSION_ID_BYTES: usize = 256;
 const MAX_AGENT_NAME_BYTES: usize = 128;
@@ -16,12 +16,29 @@ const CANCELLED: &str = "The ACP operation was cancelled.";
 const CANCEL_ACK_GRACE: Duration = Duration::from_millis(750);
 
 pub(super) async fn check<R, W>(
+    read: R,
+    write: W,
+    cwd: &Path,
+    prompt: Option<&str>,
+    cancellation: &CancellationToken,
+    on_text: impl FnMut(&str),
+) -> Result<super::Probe, String>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    check_restricted(read, write, cwd, prompt, cancellation, on_text, None, None).await
+}
+
+pub(super) async fn check_restricted<R, W>(
     mut read: R,
     mut write: W,
     cwd: &Path,
     prompt: Option<&str>,
     cancellation: &CancellationToken,
     mut on_text: impl FnMut(&str),
+    required_mode: Option<&str>,
+    mcp: Option<&super::NativeMcpEndpoint>,
 ) -> Result<super::Probe, String>
 where
     R: AsyncBufRead + Unpin,
@@ -67,6 +84,7 @@ where
         &mut on_text,
         &mut line,
         cancellation,
+        None,
     ) => result?,
     };
     let version = initialized["protocolVersion"].as_u64().ok_or(INVALID)?;
@@ -74,6 +92,15 @@ where
         return Err("The installed agent does not support ACP version 1.".into());
     }
 
+    let mcp_servers = if let Some(endpoint) = mcp {
+        if initialized["agentCapabilities"]["mcpCapabilities"]["http"] != true {
+            return Err("The installed ACP adapter does not advertise HTTP MCP support. Update the official adapter before using Cockpit tools.".into());
+        }
+        json!([{"type":"http","name":"cockpit","url":endpoint.url,
+            "headers":[{"name":"Authorization","value":format!("Bearer {}", endpoint.token.as_str())}]}])
+    } else {
+        json!([])
+    };
     if cancellation.is_cancelled() {
         return Err(CANCELLED.into());
     }
@@ -85,7 +112,7 @@ where
             "jsonrpc":"2.0",
             "id":2,
             "method":"session/new",
-            "params":{"cwd":cwd.to_string_lossy(),"mcpServers":[]}
+            "params":{"cwd":cwd.to_string_lossy(),"mcpServers":mcp_servers}
         }),
     ) => result?,
     }
@@ -100,6 +127,7 @@ where
         &mut on_text,
         &mut line,
         cancellation,
+        None,
     ) => result?,
     };
     let session_id = session["sessionId"].as_str().ok_or(INVALID)?;
@@ -118,6 +146,29 @@ where
             && !name.chars().any(char::is_control))
         .then(|| name.to_owned())
     });
+    if let Some(mode) = required_mode {
+        if !session["modes"]["availableModes"]
+            .as_array()
+            .is_some_and(|modes| modes.iter().any(|entry| entry["id"].as_str() == Some(mode)))
+        {
+            return Err(
+                "The installed ACP adapter does not advertise the required restricted mode.".into(),
+            );
+        }
+        send(
+            &mut write,
+            json!({
+                "jsonrpc":"2.0", "id":4, "method":"session/set_mode",
+                "params":{"sessionId":session_id,"modeId":mode}
+            }),
+        )
+        .await?;
+        tokio::select! {
+            _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+            result = response(&mut read, &mut write, 4, None, &mut ignored_answer,
+                &mut on_text, &mut line, cancellation, None) => result?,
+        };
+    }
     let answer = if let Some(prompt) = prompt {
         if cancellation.is_cancelled() {
             return Err(CANCELLED.into());
@@ -160,6 +211,7 @@ where
                         &mut ignore_chunk,
                         &mut line,
                         cancellation,
+                        required_mode,
                     )).await;
                 }
                 return Ok(super::Probe {
@@ -177,6 +229,7 @@ where
                 &mut on_text,
                 &mut line,
                 cancellation,
+                required_mode,
             ) => result?,
         };
         let stop_reason = result["stopReason"].as_str().ok_or(INVALID)?;
@@ -226,6 +279,7 @@ async fn response<R, W>(
     on_text: &mut impl FnMut(&str),
     line: &mut Vec<u8>,
     cancellation: &CancellationToken,
+    required_mode: Option<&str>,
 ) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
@@ -260,15 +314,29 @@ where
         }
 
         if let Some(method) = message["method"].as_str() {
+            if method == "session/update"
+                && update_session
+                    .is_some_and(|session| message["params"]["sessionId"].as_str() == Some(session))
+                && required_mode.is_some_and(|mode| {
+                    let update = &message["params"]["update"];
+                    update["sessionUpdate"] == "current_mode_update"
+                        && update["currentModeId"].as_str() != Some(mode)
+                })
+            {
+                return Err("The ACP adapter left the required restricted mode.".into());
+            }
             if let Some(id) = message.get("id") {
                 if !id.is_string() && !id.is_number() {
                     return Err(INVALID.into());
                 }
-                send(
-                    write,
-                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported ACP method."}}),
-                )
-                .await?;
+                // Native adapter permissions never authorize Cockpit effects.
+                // No permission choice can grant terminal or file capabilities.
+                let reply = if method == "session/request_permission" {
+                    json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}})
+                } else {
+                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported ACP method."}})
+                };
+                send(write, reply).await?;
                 continue;
             }
             if method == "session/update"
@@ -318,3 +386,7 @@ where
 #[cfg(test)]
 #[path = "wire_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "restricted_tests.rs"]
+mod restricted_tests;

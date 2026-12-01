@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-assistant-approval-state"
+description = "Enables the mcp_assistant_approval_state command without any pre-configured scope."
+commands.allow = ["mcp_assistant_approval_state"]
+
+[[permission]]
+identifier = "deny-mcp-assistant-approval-state"
+description = "Denies the mcp_assistant_approval_state command without any pre-configured scope."
+commands.deny = ["mcp_assistant_approval_state"]

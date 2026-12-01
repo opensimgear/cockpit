@@ -5,7 +5,7 @@ use tauri::{Emitter, Manager};
 use zeroize::Zeroizing;
 
 const REVIEW_EVENT: &str = "mcp-approval-review";
-const OLLAMA_APPROVAL_EVENT: &str = "assistant-ollama-approval-changed";
+const ASSISTANT_APPROVAL_EVENT: &str = "assistant-approval-changed";
 const NOT_PENDING: &str = "This Cockpit approval is no longer pending.";
 
 pub(super) struct Review {
@@ -37,20 +37,12 @@ impl Server {
             .unwrap_or_default()
             .saturating_add(remaining)
             .as_millis() as u64;
-        let mut display = json!({
+        let display = json!({
             "proposalId":proposal, "title":title, "summary":summary,
             "requester":caller.requester(), "approveLabel":approve, "declineLabel":decline,
             "needsPassword":needs_password, "expiresAtMs":expires_at
         });
-        if matches!(
-            prompt.action,
-            mcp_tools::ApprovalAction::Integration(
-                mcp_tools::IntegrationAction::ApiProviderEnroll
-                    | mcp_tools::IntegrationAction::ApiProviderProbeDraft
-            )
-        ) {
-            display["secretKind"] = json!("api-key");
-        }
+
         let expiry = CancellationToken::new();
         let review = Review {
             caller, authorization, prompt, needs_password, display,
@@ -106,14 +98,14 @@ impl Server {
                 }
             }
             let _ = app.emit_to("main", REVIEW_EVENT, ());
-            let _ = app.emit_to("main", OLLAMA_APPROVAL_EVENT, ());
+            let _ = app.emit_to("main", ASSISTANT_APPROVAL_EVENT, ());
         }
     }
 
-    pub(super) fn notify_ollama_approval_state(&self) {
+    pub(super) fn notify_assistant_approval_state(&self) {
         let app = self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(app) = app {
-            let _ = app.emit_to("main", OLLAMA_APPROVAL_EVENT, ());
+            let _ = app.emit_to("main", ASSISTANT_APPROVAL_EVENT, ());
         }
     }
 
@@ -171,13 +163,7 @@ impl Server {
                 self.notify_approval_review(false);
                 return Err(NOT_PENDING.into());
             }
-            if review.display["secretKind"] == "api-key" {
-                if password.is_some() != approved || password.as_ref().is_some_and(|secret| {
-                    !chat_completions::valid_provider_key(secret)
-                }) {
-                    return Err("Supply a local API key only when approving this connection.".into());
-                }
-            } else if password.is_some() != (approved && review.needs_password)
+            if password.is_some() != (approved && review.needs_password)
                 || password.as_ref().is_some_and(|secret| secret.len() > 64) {
                 return Err("Supply a local Wi-Fi password of at most 64 bytes only when requested.".into());
             }
@@ -193,7 +179,7 @@ impl Server {
     }
 
     /// Only native Review details, scoped to its exact, still-authorized run.
-    pub(super) fn ollama_pending_review(&self) -> Option<(AssistantRun, String, String, String, u64)> {
+    pub(super) fn assistant_pending_review(&self) -> Option<(AssistantRun, String, String, String, u64)> {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
         let review = slot.as_ref()?;

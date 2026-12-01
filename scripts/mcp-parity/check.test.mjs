@@ -93,6 +93,14 @@ test('an explicit parity gap requires a complete proposed contract and test', ()
   assert.deepEqual(run(files,[planned],base,[{...row,status:'missing'}]),[]);
   assert.match(run(files,[{...planned,proposedTools:[{name:'reset'}]}],base,[{...row,status:'missing'}]).join('\n'), /missing input/);
 });
+test('a desktop-only action requires evidence and cannot advertise an external MCP tool', () => {
+  const files = changed();
+  const desktop = { ...contract(files), tools: [], desktopOnly: 'The desktop owns its ACP turn.' };
+  assert.deepEqual(run(files, [desktop]), []);
+  assert.match(run(files, [{ ...desktop, tools: ['reset'] }]).join('\n'), /desktop-only workflows cannot also declare MCP tools/);
+  assert.match(run(files, [{ ...desktop, tests: [] }]).join('\n'), /missing behavioral test/);
+});
+
 test('CLI reads bounded source roots, inventories and contract shards; fails on an added action', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-parity-'));
   const write = (path, text) => {

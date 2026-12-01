@@ -5,22 +5,7 @@ use super::*;
 /// client. Use the same rule for provider discovery and dispatch.
 pub(crate) fn assistant_tool_denial(name: &str) -> Option<&'static str> {
     match name {
-        "assistant_ollama_probe" | "assistant_ollama_settings_save" => Some(
-            "Manage the Ollama connection from Cockpit settings or an authenticated MCP client.",
-        ),
-        "assistant_turn_start"
-        | "assistant_turn_status"
-        | "assistant_turn_stop"
-        | "assistant_conversation_get"
-        | "assistant_conversation_clear" => Some(
-            "Embedded assistant identities cannot manage assistant turns or conversations.",
-        ),
-        "assistant_api_connection_get"
-        | "assistant_api_connection_probe"
-        | "assistant_api_connection_remove"
-        | "assistant_api_connection_enroll"
-        | "assistant_api_connection_probe_draft"
-        | "assistant_provider_select" => Some(
+        "assistant_provider_select" => Some(
             "Manage assistant providers from Cockpit settings or an authenticated MCP client.",
         ),
         _ => None,
@@ -65,54 +50,6 @@ impl Tools {
         };
         result.map(|snapshot| json!(snapshot))
             .map_err(|error| failure("provider_settings_failed", &error, false))
-    }
-
-    pub(super) fn api_connection<Guard>(
-        &self,
-        name: &str,
-        args: &Value,
-        authorize: impl FnOnce() -> Result<Guard, String>,
-    ) -> Result<Value, Value> {
-        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
-            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
-        if name == "assistant_api_connection_get" {
-            return server.chat_completions_settings()
-                .map(|snapshot| json!(snapshot))
-                .map_err(|error| failure("provider_settings_failed", &error, false));
-        }
-        let revision = args["expectedRevision"].as_u64()
-            .ok_or_else(|| failure("invalid_arguments", "Provide the exact API connection revision.", false))?;
-        server.probe_saved_chat_completions(revision, authorize)
-            .map(|result| json!(result))
-            .map_err(|error| failure("provider_check_failed", &error, false))
-    }
-
-    pub(super) fn ollama_configuration<Guard>(&self, name: &str, args: &Value, authorize: impl FnOnce() -> Result<Guard, String>) -> Result<Value, Value> {
-        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
-            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
-        let result = if name == "assistant_ollama_settings_get" {
-            server.ollama_settings()
-        } else {
-            let settings = serde_json::from_value(select(args, &["expectedRevision","enabled","port","model"]))
-                .map_err(|_| failure("invalid_arguments", "Invalid Ollama settings.", false))?;
-            server.save_ollama_settings(settings, authorize)
-        };
-        result.map(|snapshot| json!(snapshot)).map_err(|error| failure("provider_settings_failed", &error, false))
-    }
-
-    pub(super) fn ollama_diagnostic(&self, name: &str, args: &Value) -> Result<Value, Value> {
-        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
-            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
-        let port = args["port"].as_u64().and_then(|port| u16::try_from(port).ok())
-            .ok_or_else(|| failure("invalid_arguments", "Choose a valid Ollama port.", false))?;
-        let result = if name == "assistant_ollama_models" {
-            server.ollama_models(port).map(|result| json!(result))
-        } else {
-            let model = args["model"].as_str()
-                .ok_or_else(|| failure("invalid_arguments", "Choose an Ollama model name.", false))?;
-            server.ollama_probe(port, model).map(|result| json!(result))
-        };
-        result.map_err(|error| failure("provider_check_failed", &error, false))
     }
 
     pub(super) fn integration_status(&self) -> Result<Value, Value> {

@@ -2,19 +2,19 @@
   {
     "workflow": "Start and stop a local assistant turn",
     "ui": "src/lib/assistant/AssistantDrawer.svelte Ask and Stop",
-    "native": "src-tauri/src/mcp/server/assistant_selection.rs starts the selected provider at its exact revision. src-tauri/src/mcp/server/ollama/turn.rs executes the shared tool loop.",
-    "mcp": "assistant_turn_start, assistant_turn_status, and assistant_turn_stop manage authenticated MCP-owned turns. MCP status returns lifecycle, ordered live text and tool progress, and the retained result. Clients continue from progress.nextSequence using afterSequence. A progress gap signals expired events and truncation signals a delivery budget limit.",
+    "native": "assistant_selection starts the exact installed ACP selection. The per-turn loopback MCP bridge invokes shared native tools.",
+    "mcp": "External Codex calls Cockpit tools directly. It does not launch a built-in chat turn.",
     "status": "supported",
-    "input": "Selection revision, enabled saved connection revision, prompt, exact request UUID, and optional retained conversation identity",
+    "input": "Desktop request UUID, provider and connection revisions, prompt and bounded conversation history.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Trusted desktop command or exact authenticated MCP owner, configured transport and destination, per-round tool advertisement, native receipts and approval policy",
-    "lifecycle": "Each Ask starts a fresh native run. An MCP owner can read or stop its retained request and replace its own current run. Replay avoids repeat inference while the request is retained. Revocation fences the child at native admission.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs verify both transports settle cancellation while the provider still withholds its reply. The API fixture also observes live tool and text progress through owner-only MCP status."
+    "guard": "Exact desktop request and configured adapter revision. Scoped loopback MCP access and the shared native policy.",
+    "lifecycle": "Cancelling a turn retires its MCP connection and pending native authority.",
+    "scenario": "The native ACP desktop fixture streams replies from both selected adapters and exercises their scoped tool connection."
   },
   {
     "workflow": "Select the active assistant provider",
-    "ui": "src/lib/assistant/AssistantProviderSettings.svelte Off, Ollama or API connection",
+    "ui": "Assistant provider offers Off, Claude via ACP, and Codex via ACP.",
     "native": "src-tauri/src/mcp/server/assistant_selection.rs persists the selection and retires its previous desktop run.",
     "mcp": "assistant_provider_get and assistant_provider_select inspect and change the exact selection.",
     "status": "supported",
@@ -23,51 +23,25 @@
     "effect": "Select a provider or disable inference. Only an explicit Ask with a ready connection starts a turn.",
     "guard": "Trusted desktop or write scope, exact revision and shared native run retirement. Turn admission still requires a ready connection.",
     "lifecycle": "Defaults to Off until explicitly selected, including when a provider connection is already saved. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs checks that saving a verified connection leaves the assistant Off until Ollama is selected. tests/ui/mcp-chat-completions-native.mjs selects the API provider before setup, verifies no contact and a setup-only drawer, then verifies switching Off fences a late tool call."
-  },
-  {
-    "workflow": "Discover Ollama models and test tool support",
-    "ui": "src/lib/assistant/LocalAssistant.svelte Find models, model picker, Test model",
-    "native": "src-tauri/src/mcp/server/ollama/readiness.rs",
-    "mcp": "assistant_ollama_models, assistant_ollama_probe",
-    "status": "supported",
-    "input": "Loopback port, optional model discovery, exact model name for testing, and operation identity for the MCP probe.",
-    "output": "Sorted model names or observed streaming and tool support for one model.",
-    "effect": "Discovery reads model names. The isolated test may load the named model and perform one short synthetic inference.",
-    "guard": "Fixed loopback routes, bounded I/O, one check at a time, read scope for discovery, write scope for inference. Only the desktop or an authenticated MCP client can start a model load. The test sends a synthetic prompt and validates the callback.",
-    "lifecycle": "Each check is explicit. Editing the endpoint or model invalidates the displayed result.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs selects a model from native discovery and verifies streaming tool support through the loopback fixture."
-  },
-  {
-    "workflow": "Save and disable the Ollama connection",
-    "ui": "src/lib/assistant/LocalAssistant.svelte Enable, Save, and Reload",
-    "native": "src-tauri/src/mcp/server/ollama/settings.rs",
-    "mcp": "assistant_ollama_settings_get, assistant_ollama_settings_save",
-    "status": "supported",
-    "input": "Exact saved revision, enabled flag, loopback port and model. MCP save requires an operation identity.",
-    "output": "Saved machine-local connection and revision.",
-    "effect": "Persist the tested connection and retire the previous assistant run after a successful change. Start inference only on an explicit Ask.",
-    "guard": "Native compare-and-swap and recent verification of the exact model and port when enabling. Read scope for inspection and write scope for saving.",
-    "lifecycle": "Defaults to disabled. A stale revision or failed verification preserves the old connection. Disabling works offline and fences delayed calls from the retired run.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs saves the tested settings, reopens the settings panel, verifies the MCP read and write scopes, and disables the connection."
+    "scenario": "The native ACP fixture selects each adapter in Settings and reads back the exact provider."
   },
   {
     "workflow": "Open, close and reset the assistant conversation",
     "ui": "src/lib/assistant/AssistantDrawer.svelte bottom bar, Close, Escape, and New conversation",
-    "native": "src-tauri/src/mcp/server/ollama/mod.rs validates bounded plain-text history. src-tauri/src/mcp/server/external_turns/conversation.rs binds MCP context to its exact owner and provider revisions.",
-    "mcp": "assistant_conversation_get reads the retained transcript by conversationId. assistant_turn_start uses that ID to continue or starts fresh when omitted. assistant_conversation_clear accepts the exact ID and revisions, cancels the exact active turn, and clears context and progress while preserving native receipts.",
+    "native": "The desktop drawer owns the transcript and the native Assistant validates prior plain-text history.",
+    "mcp": "External clients retain their own conversation and call Cockpit tools directly.",
     "status": "supported",
-    "input": "Exact conversation identity, provider selection and connection revisions, and bounded plain-text context.",
+    "input": "Desktop request and bounded turn history.",
     "output": "Bounded transcript, turn lifecycle and IDs for inspecting live progress or native receipts.",
-    "effect": "Closing the desktop drawer or reconnecting an MCP client with the same credential preserves retained context. Clear removes the conversation's prompt, response text and progress, and fences future effects.",
-    "guard": "Require the exact owner and enabled provider revisions for reads and continuation. Only the exact owner can clear a retained conversation. Prior text carries no native authority.",
-    "lifecycle": "Desktop failures settle in the transcript with the original prompt, partial text, and known native receipts. Only completed replies enter the next request's context. MCP context uses the in-memory retained turn window. Settings changes and disablement prevent reattachment or continuation with the old provider revisions. Clear is idempotent while those requests are retained.",
-    "scenario": "The live Ollama fixture verifies the desktop drawer lifecycle. The live API fixture verifies owned MCP continuation, rejection of other callers and stale revisions, clear while the provider holds its response, and a fresh conversation."
+    "effect": "Close preserves the current transcript. New conversation clears context and cancels its pending turn.",
+    "guard": "The trusted desktop owns the built-in conversation. Prior text carries no authority.",
+    "lifecycle": "Provider changes retire the active request. Only completed replies carry into new prompts.",
+    "scenario": "The native ACP fixture starts a new conversation and verifies the visible response history."
   },
   {
     "workflow": "Observe the assistant's native approval",
     "ui": "src/lib/assistant/AssistantDrawer.svelte native approval summary and updated operation receipt",
-    "native": "src-tauri/src/mcp/server/ollama/approval_state.rs and src-tauri/src/mcp/server/approval_review.rs",
+    "native": "The native assistant receipt reader and trusted desktop approval dialog.",
     "mcp": "operation_status reads the requesting client's own approval phase.",
     "status": "supported",
     "input": "Exact locally issued request and operation identities in the desktop. Authenticated MCP clients use their own operation identity.",
@@ -75,58 +49,19 @@
     "effect": "Read the pending review and reconcile its committed, rejected, expired, stale or cancelled outcome. The trusted desktop dialog records decisions.",
     "guard": "The assistant run must own the operation. Native review presentation and decisions remain scoped to the trusted window.",
     "lifecycle": "A native change signal refreshes the drawer. Retired run associations are bounded and permit receipt readback only.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs verifies exact review details, no early deletion, and rejected and completed phases after trusted desktop decisions."
-  },
-  {
-    "workflow": "Test an API-key-backed assistant connection",
-    "ui": "src/lib/assistant/ApiConnectionProbe.svelte in Settings AI integration",
-    "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream. The bounded SSE decoder accepts a leading UTF-8 byte-order mark and CR, LF or CRLF line endings.",
-    "mcp": "assistant_api_connection_probe tests the saved connection at its exact revision. assistant_api_connection_probe_draft requests a desktop review for a draft endpoint and model, with the key entered in Cockpit.",
-    "status": "supported",
-    "input": "Exact saved revision and operation identity. A draft also includes an endpoint base URL and model, with its one-use key entered in the trusted desktop window.",
-    "output": "Model and verified streaming and function-tool capability, or a sanitized error.",
-    "effect": "Send a bounded synthetic chat request to the configured endpoint and require the expected harmless tool call.",
-    "guard": "Require write scope. The draft review binds the exact endpoint, model, and saved revision. Allow HTTPS or literal loopback HTTP and reject redirects, URL credentials, and remote error details.",
-    "lifecycle": "The draft key is used as transport authorization for one synthetic request. The input clears on submission or navigation. Both MCP actions return retained receipts on replay.",
-    "scenario": "The live API fixture verifies fragmented tool calls, protected key entry, a distinct draft endpoint and model, saved-state isolation, write scope, decline, and replay."
-  },
-  {
-    "workflow": "Manage the saved API-key provider",
-    "ui": "src/lib/assistant/ApiConnectionProbe.svelte save, inspect and remove",
-    "native": "src-tauri/src/mcp/server/chat_completions/settings.rs verifies and seals the endpoint, model, and key as one record.",
-    "mcp": "assistant_api_connection_get reads safe metadata. assistant_api_connection_enroll and assistant_api_connection_remove request native approval for the exact saved revision.",
-    "status": "supported",
-    "input": "Exact saved revision. Saving requires an endpoint, model, and fresh key entered in the trusted desktop.",
-    "output": "Saved revision, endpoint, and model, or a revision with no configured provider. An unreadable record exposes only its revision and unavailable status.",
-    "effect": "Replace the saved native provider after verifying the exact connection, or remove it at its current revision.",
-    "guard": "Use native protected storage, keep key and destination in the same record, and require the expected revision at commit.",
-    "lifecycle": "Provider credentials are omitted from portable backups and restore does not revive historical authority.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies trusted key entry, verified enrollment, declined and approved MCP removal, replay, and desktop recovery of a damaged key record."
-  },
-  {
-    "workflow": "Continue with ChatGPT and manage the linked account",
-    "ui": "Continue with ChatGPT, account status, cancel, and sign-out are planned for Settings AI integration.",
-    "native": "The development fixture verifies native PKCE, host identity, loopback, code exchange, plan scopes, signed identity, protected session readback after restart, serialized token rotation, and local sign-out with confirmed or unconfirmed revocation. Live qualification, release account selection and controls, and the eligible Responses API route remain open under #174.",
-    "mcp": "The proposed subscription authentication contract in other-contracts.md covers start, status, cancel, and logout. Browser consent stays with the user.",
-    "status": "missing",
-    "input": "Observed provider configuration revision and exact authentication attempt for cancel.",
-    "output": "Safe account and model status, request identity, and public lifecycle state.",
-    "effect": "Link or sign out a ChatGPT account. Sign-out retires that provider's active authority.",
-    "guard": "Cockpit's all-rights-reserved distribution requires an approved private client route for ChatGPT plan usage. Release eligibility is unverified.",
-    "lifecycle": "Validate returned state, nonce, issuer, audience, and granted plan scopes before committing credentials. Fence late callbacks and refreshes after cancel and sign-out.",
-    "scenario": "Exercise consent, denial, refresh, sign-out, and stale callbacks in Cockpit, then qualify the approved client and eligible account against the official subscription inference route."
+    "scenario": "Native tests verify exact review details and bounded receipt readback after retirement."
   },
   {
     "workflow": "Test a managed ACP agent connection",
-    "ui": "The dev Cockpit can exercise the connection through a native fixture. Installed-agent settings are pending.",
-    "native": "src-tauri/src/mcp/server/managed_acp/mod.rs launches the development fixture, creates an ACP v1 session, streams a text prompt, stops the exact active turn, and reaps the child.",
-    "mcp": "A test for an installed agent by exact qualified profile and revision is proposed.",
+    "ui": "Assistant provider Settings checks for the installed official Claude and Codex ACP adapters.",
+    "native": "Native launcher resolves a fixed adapter, negotiates ACP and requires its designated restricted mode before prompting.",
+    "mcp": "External clients use their own connection and can inspect or select the desktop provider through assistant_provider_get and assistant_provider_select.",
     "status": "partial",
-    "input": "The development launcher supplies the absolute fixture executable and script. The trusted fixture window may submit a bounded text prompt.",
+    "input": "Exact installed Claude or Codex adapter.",
     "output": "Negotiated protocol version, optional bounded agent name, and incremental answer text and stop reason for a prompt.",
     "effect": "Launch a subprocess in a temporary working directory, create an ACP session, and optionally exercise one text turn.",
-    "guard": "Restrict the fixture to the trusted development window. On Windows, give the verified AppContainer token access to the staged runtime, private workspace, and fixture observations without granting network capabilities. Launch inside a one-process job and advertise no client capabilities or MCP servers.",
+    "guard": "Trusted desktop, fixed install identity, restricted ACP negotiation and native tool approval. No arbitrary commands come from the UI or MCP.",
     "lifecycle": "Each check owns one child. Stop sends a session cancellation for the active prompt, fences later text, and reaps a child that ignores cancellation.",
-    "scenario": "tests/ui/mcp-managed-acp-native.mjs verifies negotiation, text delivery, cancellation, subprocess cleanup, writable session storage, and denial of private-file and loopback access on Windows."
+    "scenario": "Windows dev tests use synthetic standalone adapters to exercise both provider paths, and an isolated fixture to verify cancellation."
   }
 ]

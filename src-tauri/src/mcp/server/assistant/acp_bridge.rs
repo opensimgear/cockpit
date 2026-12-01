@@ -1,0 +1,302 @@
+use super::*;
+use crate::mcp::managed_acp::{self, NativeMcpEndpoint, NativeProvider};
+use axum::{
+    extract::{Request, State},
+    http::{header, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    Router,
+};
+use rmcp::{
+    model::*,
+    service::RequestContext,
+    transport::streamable_http_server::{
+        session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+    },
+    ErrorData, RoleServer, ServerHandler,
+};
+use std::{borrow::Cow, sync::Mutex};
+use subtle::ConstantTimeEq;
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+const MAX_REPLY_BYTES: usize = 96 * 1024;
+const INSTRUCTIONS: &str = "You are the OpenSimGear Cockpit assistant. Use only the Cockpit MCP tools for Cockpit actions. Report pending approvals and uncertain outcomes clearly. Use fresh operation IDs and read back changes.\n\n";
+
+#[derive(Clone)]
+struct Handler {
+    server: Arc<Server>,
+    run: AssistantRun,
+    operations: Arc<Mutex<Vec<Operation>>>,
+    progress: progress::Reporter,
+}
+
+impl Handler {
+    fn admit(&self) -> Result<(), ErrorData> {
+        self.server
+            .check_provider_run(&self.run)
+            .map_err(|_| ErrorData::invalid_request("Cockpit retired this ACP turn.", None))
+    }
+}
+
+impl ServerHandler for Handler {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
+            Implementation::new("opensimgear-cockpit", env!("CARGO_PKG_VERSION")),
+        )
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(ProtocolVersion::KNOWN_VERSIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        self.admit()?;
+        let tools: Vec<_> = crate::mcp_tools::catalogue()
+            .into_iter()
+            .filter(|tool| {
+                tool["name"]
+                    .as_str()
+                    .is_some_and(|name| crate::mcp_tools::assistant_tool_denial(name).is_none())
+            })
+            .collect();
+        serde_json::from_value(json!({"tools": tools}))
+            .map_err(|_| ErrorData::internal_error("Invalid Cockpit tool catalogue.", None))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        self.admit()?;
+        let name = request.name.into_owned();
+        let arguments = request.arguments.unwrap_or_default();
+        let operation_id = arguments
+            .get("operationId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let mut progress = self.progress.clone();
+        progress
+            .tool_started(&name, None)
+            .map_err(|_| ErrorData::invalid_request("Cockpit retired this ACP turn.", None))?;
+        let receipt = self
+            .server
+            .call_assistant_provider(
+                &self.run,
+                ProviderToolCall {
+                    call_id: Uuid::new_v4().to_string(),
+                    name: name.clone(),
+                    arguments,
+                },
+            )
+            .await;
+        let recorded = if crate::mcp_tools::is_mutation(&name) {
+            self.server.record_assistant_operation(
+                &self.run,
+                &mut self
+                    .operations
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()),
+                &name,
+                operation_id,
+                &receipt,
+            )
+        } else {
+            None
+        };
+        let value = match receipt {
+            Ok(receipt) => receipt.result,
+            Err(_) => {
+                let _ = progress.tool_finished(&name, "failed", None);
+                return Err(ErrorData::invalid_request(
+                    "Cockpit rejected this ACP tool call.",
+                    None,
+                ));
+            }
+        };
+        let _ = progress.tool_finished(&name, operation_state(&value), recorded.as_deref());
+        if serde_json::to_vec(&value).map_or(true, |result| result.len() > MAX_REPLY_BYTES) {
+            return Ok(CallToolResult::structured_error(json!({"ok":false,"operationId":value["operationId"],"error":"Request a smaller page or inspect the original operation."})).into());
+        }
+        Ok(if value["ok"] == false {
+            CallToolResult::structured_error(value).into()
+        } else {
+            CallToolResult::structured(value).into()
+        })
+    }
+}
+
+struct Bridge {
+    endpoint: NativeMcpEndpoint,
+    cancellation: CancellationToken,
+    listener: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        self.listener.abort();
+    }
+}
+
+async fn authenticate(
+    State(auth): State<Arc<Zeroizing<String>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let tokens = request.headers().get_all(header::AUTHORIZATION);
+    if tokens.iter().count() == 1
+        && tokens
+            .iter()
+            .next()
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .is_some_and(|value| bool::from(value.as_bytes().ct_eq(auth.as_bytes())))
+    {
+        return next.run(request).await;
+    }
+    StatusCode::UNAUTHORIZED.into_response()
+}
+
+async fn open(handler: Handler) -> Result<Bridge, String> {
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .map_err(|_| "Cockpit could not open the ACP tool connection.")?;
+    let authority = listener
+        .local_addr()
+        .map_err(|_| "Cockpit could not read the ACP tool address.")?
+        .to_string();
+    let origin = format!("http://{authority}");
+    let cancellation = handler.run.cancellation().child_token();
+    let token = Zeroizing::new(Uuid::new_v4().simple().to_string());
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(true)
+        .with_json_response(true)
+        .with_max_request_body_bytes(MAX_REPLY_BYTES)
+        .with_cancellation_token(cancellation.clone())
+        .with_allowed_hosts([authority])
+        .with_allowed_origins([origin.clone()])
+        .enforce_origin_validation();
+    let service = StreamableHttpService::new(
+        move || Ok(handler.clone()),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    let app = Router::new()
+        .nest_service("/mcp", service)
+        .layer(middleware::from_fn_with_state(
+            Arc::new(token.clone()),
+            authenticate,
+        ));
+    let shutdown = cancellation.clone();
+    let listener = tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown.cancelled_owned())
+            .await;
+    });
+    Ok(Bridge {
+        endpoint: NativeMcpEndpoint {
+            url: format!("{origin}/mcp"),
+            token,
+        },
+        cancellation,
+        listener,
+    })
+}
+
+impl Server {
+    pub(super) async fn run_acp(
+        self: &Arc<Self>,
+        run: &AssistantRun,
+        provider: NativeProvider,
+        revision: u64,
+        prompt: &str,
+        history: &[HistoryTurn],
+        answer: &mut Answer,
+        mut progress: progress::Reporter,
+    ) -> Result<(), String> {
+        let permit = self
+            .provider_exchanges
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| {
+                "Provider connections from earlier turns are still closing. Try again shortly."
+            })?;
+        let operations = Arc::new(Mutex::new(Vec::new()));
+        let bridge = open(Handler {
+            server: self.clone(),
+            run: run.clone(),
+            operations: operations.clone(),
+            progress: progress.clone(),
+        })
+        .await?;
+        let request = acp_prompt(prompt, history);
+        progress.round_started()?;
+        let mut text = String::new();
+        let result = managed_acp::ask_native(
+            provider,
+            revision,
+            &request,
+            run.cancellation(),
+            |chunk| {
+                text.push_str(chunk);
+                let _ = progress.text(&text, false);
+            },
+            Some(&bridge.endpoint),
+        )
+        .await;
+        drop(bridge);
+        drop(permit);
+        answer.operations =
+            std::mem::take(&mut *operations.lock().unwrap_or_else(|error| error.into_inner()));
+        if run.is_retired() {
+            return Err(STOPPED.into());
+        }
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => {
+                progress.flush_text()?;
+                return Err(error);
+            }
+        };
+        if let Some(reply) = result.answer {
+            answer.text = reply.text;
+        }
+        progress.text(&answer.text, true)?;
+        Ok(())
+    }
+}
+
+fn acp_prompt(prompt: &str, history: &[HistoryTurn]) -> String {
+    let mut remaining = managed_acp::MAX_PROMPT_BYTES
+        .saturating_sub(INSTRUCTIONS.len() + "User: ".len() + prompt.len());
+    let mut start = history.len();
+    for turn in history.iter().rev() {
+        let length = "User: \nAssistant: \n\n".len() + turn.prompt.len() + turn.text.len();
+        let Some(next) = remaining.checked_sub(length) else {
+            break;
+        };
+        remaining = next;
+        start -= 1;
+    }
+    let mut request = String::from(INSTRUCTIONS);
+    for turn in &history[start..] {
+        request.push_str("User: ");
+        request.push_str(&turn.prompt);
+        request.push_str("\nAssistant: ");
+        request.push_str(&turn.text);
+        request.push_str("\n\n");
+    }
+    request.push_str("User: ");
+    request.push_str(prompt);
+    request
+}
+
+#[cfg(test)]
+#[path = "acp_bridge_tests.rs"]
+mod tests;

@@ -482,9 +482,6 @@ impl Tools {
             "mcp_settings_get" => self.integration_status(),
             "desktop_autostart_get" => self.desktop_autostart_status(),
             "desktop_autostart_set" => self.desktop_autostart_set(args, authorize),
-            "assistant_ollama_models" | "assistant_ollama_probe" => self.ollama_diagnostic(name, args),
-            "assistant_ollama_settings_get" | "assistant_ollama_settings_save" => self.ollama_configuration(name, args, authorize),
-            "assistant_api_connection_get" | "assistant_api_connection_probe" => self.api_connection(name, args, authorize),
             "assistant_provider_get" | "assistant_provider_select" => self.assistant_provider_selection(name, args, authorize),
             "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
@@ -1121,8 +1118,6 @@ pub(crate) fn is_urgent(name: &str) -> bool {
             | "activation_cancel"
             | "profile_recover"
             | "operation_cancel"
-            | "assistant_turn_stop"
-            | "assistant_conversation_clear"
             | "companion_usb_flash_cancel"
             | "companion_pair_cancel"
             | "game_process_monitor_cancel"

@@ -14,11 +14,9 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
     assert_eq!(initial.provider, Provider::Off);
     assert_eq!(initial.selection_revision, 0);
     assert!(!initial.ready);
-    assert!(!initial.ollama_available);
-    assert!(!initial.api_available);
     let request = Uuid::new_v4();
     let run = server
-        .begin_ollama_generation(request, 0, RunProvider::Embedded)
+        .begin_assistant_generation(request, 0, RunProvider::Embedded)
         .unwrap();
     assert!(server.check_provider_run(&run).is_ok());
     assert!(server
@@ -60,7 +58,7 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
 #[test]
 fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
-    for (revision, provider) in [Provider::ChatCompletions, Provider::Ollama]
+    for (revision, provider) in [Provider::AcpClaude, Provider::AcpCodex]
         .into_iter()
         .enumerate()
     {
@@ -70,12 +68,18 @@ fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
             .unwrap();
         assert_eq!(selected.provider, provider);
         assert_eq!(selected.selection_revision, revision + 1);
-        assert!(!selected.ready);
-        assert_eq!(selected.connection_revision, 0);
-        assert!(server
-            .begin_desktop_assistant(Uuid::new_v4(), selected.selection_revision, 0)
-            .is_err());
-        assert!(server.ollama.lock().unwrap().is_none());
+        let error = server
+            .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 0, |acp| {
+                assert_eq!(Some(acp), provider.acp());
+                None
+            })
+            .err()
+            .unwrap();
+        assert_eq!(
+            error,
+            "Install and sign in to the selected ACP adapter first."
+        );
+        assert!(server.assistant_turn.lock().unwrap().is_none());
     }
     server.shutdown();
 }
@@ -83,8 +87,8 @@ fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
 #[test]
 fn saved_connection_requires_an_explicit_provider_choice() {
     let available = Available {
-        ollama: Some((3, "local".into())),
-        api: None,
+        claude: Some((8, "Claude ACP".into())),
+        codex: None,
     };
     let default = available.snapshot(0, None);
     assert_eq!(
@@ -92,17 +96,42 @@ fn saved_connection_requires_an_explicit_provider_choice() {
         (Provider::Off, 0)
     );
     assert!(!default.ready);
-    assert!(default.ollama_available);
     assert!(default.model.is_empty());
-    let ollama = available.snapshot(1, Some(Provider::Ollama));
-    assert_eq!((ollama.provider, ollama.connection_revision), (Provider::Ollama, 3));
-    assert!(ollama.ready);
-    assert_eq!(ollama.model, "local");
-    let selected = available.snapshot(4, Some(Provider::ChatCompletions));
-    assert_eq!(selected.provider, Provider::ChatCompletions);
-    assert_eq!(selected.connection_revision, 0);
-    assert!(selected.ollama_available);
-    assert!(!selected.ready);
+    assert!(available
+        .snapshot(5, Some(Provider::AcpClaude))
+        .ready_for(5, 8));
+    assert!(!available.snapshot(6, Some(Provider::AcpCodex)).ready);
+}
+
+#[test]
+fn acp_admission_pins_the_selected_agent_and_exact_installation_revision() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let selected = server
+        .select_desktop_assistant(0, Provider::AcpCodex, || Ok(()))
+        .unwrap();
+    let connection = |provider| {
+        assert_eq!(provider, NativeProvider::Codex);
+        Some((42, "Codex ACP".to_owned()))
+    };
+    assert!(server
+        .begin_desktop_assistant_with(Uuid::new_v4(), 0, 42, connection)
+        .is_err());
+    assert!(server
+        .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 41, connection)
+        .is_err());
+    let id = Uuid::new_v4();
+    let (run, provider) = server
+        .begin_desktop_assistant_with(id, selected.selection_revision, 42, connection)
+        .unwrap();
+    assert_eq!(provider, NativeProvider::Codex);
+    assert!(server.check_provider_run(&run).is_ok());
+    server.retire_desktop_provider(Some(RunProvider::Embedded));
+    assert!(server.check_provider_run(&run).is_ok());
+    server
+        .select_desktop_assistant(selected.selection_revision, Provider::AcpClaude, || Ok(()))
+        .unwrap();
+    assert!(server.check_provider_run(&run).is_err());
+    server.shutdown();
 }
 
 #[test]

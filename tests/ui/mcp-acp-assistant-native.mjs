@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import test from 'node:test';
+import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+
+const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR ?? '.tmp/acp-native');
+const records = provider => {
+  const file = join(fixtureRoot, `${provider}-agent-acp.jsonl`);
+  // The official Codex executable name is codex-acp, not codex-agent-acp.
+  const log = provider === 'codex' ? join(fixtureRoot, 'codex-acp.jsonl') : file;
+  return existsSync(log) ? readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)) : [];
+};
+const exited = pid => {
+  try { process.kill(pid, 0); return false; } catch (error) {
+    if (error.code === 'ESRCH') return true;
+    throw error;
+  }
+};
+
+test('both installed ACP paths use restricted native stdio and authenticated Cockpit tools', {
+  skip: process.env.OSG_MCP_ACP_ASSISTANT_NATIVE !== '1', timeout: 120000,
+}, async () => {
+  const page = await nativePage();
+  const invoke = (command, args = {}) => page.evaluate(
+    `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`,
+  );
+  let original;
+  let originalMcp, credentialId, directClient;
+  const markers = [];
+  try {
+    await until(() => page.evaluate(`Boolean(document.querySelector('.cockpit'))
+      && typeof window.__TAURI_INTERNALS__?.invoke === 'function'`), Boolean, 45000);
+    for (const executable of ['claude-agent-acp.exe', 'codex-acp.exe']) {
+      assert.ok(existsSync(join(fixtureRoot, executable)), 'Build the controlled Rust fixtures first.');
+    }
+    original = await invoke('mcp_assistant_settings_get');
+    const providers = await invoke('mcp_managed_acp_providers');
+    assert.deepEqual(providers.map(value => [value.provider, value.installed, value.requiredMode]), [
+      ['claude', true, 'plan'], ['codex', true, 'read-only'],
+    ]);
+    await until(() => page.evaluate(`(() => {
+      const settings = [...document.querySelectorAll('.sidebar-bottom button')]
+        .find(button => (button.title || button.textContent.trim()) === 'Settings');
+      if (!settings) return false; settings.click(); return true;
+    })()`));
+    await until(() => page.evaluate(`!!document.querySelector('[aria-label="Settings sections"]')`));
+    await page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]'))
+      .find(button => button.textContent.trim() === 'AI integration').click()`);
+    await until(() => page.evaluate(`!!document.querySelector('#assistant-provider:not(:disabled)')`));
+    const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
+    assert.deepEqual(options, ['off', 'acpClaude', 'acpCodex'], 'Assistant settings expose only ACP providers.');
+
+    for (const [provider, selection, executable, requiredMode] of [
+      ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
+      ['codex', 'acpCodex', 'codex-acp', 'read-only'],
+    ]) {
+      // This refuses a real provider before exercising any test-only behavior.
+      const probe = await invoke('mcp_managed_acp_probe', { provider });
+      assert.equal(probe.agentName, `SYNTHETIC ${executable}`,
+        'Launch the dev Cockpit with the controlled fixture directory first on PATH.');
+      assert.match(probe.answer.text, /SYNTHETIC/);
+      assert.equal(probe.answer.stopReason, 'end_turn');
+      await page.evaluate(`(() => {
+        const select = document.querySelector('#assistant-provider');
+        select.value = ${JSON.stringify(selection)}; select.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
+      if ((await invoke('mcp_assistant_settings_get')).provider !== selection) {
+        await until(() => page.evaluate(`!!document.querySelector('#assistant-provider-save:not(:disabled)')`));
+        await page.evaluate(`document.querySelector('#assistant-provider-save').click()`);
+      }
+      const selected = await until(() => invoke('mcp_assistant_settings_get'), value => value.provider === selection && value.ready);
+      assert.ok(selected.connectionRevision > 0);
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer-toggle')`));
+      await page.evaluate(`(() => {
+        const toggle = document.querySelector('#assistant-drawer-toggle');
+        if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+      })()`);
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer.open #assistant-draft')`));
+      if (await page.evaluate(`!!document.querySelector('#assistant-new-conversation:not(:disabled)')`)) {
+        await page.evaluate(`document.querySelector('#assistant-new-conversation').click()`);
+      }
+      const before = records(provider).length;
+      const fill = message => page.evaluate(`(() => {
+        const input = document.querySelector('#assistant-draft'); input.value = ${JSON.stringify(message)};
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+      })()`);
+      await fill('Check the controlled synthetic Cockpit transport.');
+      await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
+      await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
+      await until(() => page.evaluate(`Array.from(document.querySelectorAll('#assistant-drawer [data-turn-outcome="completed"] .answer'))
+        .some(answer => answer.textContent.includes(${JSON.stringify(`SYNTHETIC ${executable}: restricted transport and authenticated Cockpit MCP bridge verified.`)}))`));
+      const observed = records(provider).slice(before);
+      assert.ok(observed.some(record => record.event === 'restricted' && record.mode === requiredMode));
+      assert.ok(observed.some(record => record.event === 'effectsDenied'));
+      assert.ok(observed.some(record => record.event === 'bridgeVerified' && record.wrongTokenRejected && record.tool === 'profile_status'));
+      const started = observed.find(record => record.event === 'started');
+      assert.ok(started);
+      assert.notEqual(started.cwd.toLowerCase(), process.cwd().toLowerCase());
+      await until(() => exited(started.pid));
+      assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
+
+      const beforeWait = records(provider).length;
+      await fill('SYNTHETIC_WAIT: verify the native Stop control.');
+      await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
+      await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
+      await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
+      await page.evaluate(`document.querySelector('#local-assistant-stop').click()`);
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer [data-turn-outcome="stopped"]')`));
+      await until(() => records(provider).slice(beforeWait).some(record => record.event === 'cancelled'));
+      const stopped = records(provider).slice(beforeWait).find(record => record.event === 'started');
+      await until(() => exited(stopped.pid));
+      assert.equal(existsSync(stopped.cwd), false);
+
+      const marker = join(fixtureRoot, `${executable}.missing-mode`);
+      markers.push(marker);
+      writeFileSync(marker, 'controlled missing restricted mode');
+      await assert.rejects(invoke('mcp_managed_acp_probe', { provider }), /does not advertise the required restricted mode/);
+      rmSync(marker);
+    }
+
+    // An external Codex-equivalent client uses the public MCP transport
+    // directly while the built-in assistant is off. No ACP turn is involved.
+    const active = await invoke('mcp_assistant_settings_get');
+    await invoke('mcp_assistant_settings_select', { expectedRevision: active.selectionRevision, provider: 'off' });
+    assert.equal((await invoke('mcp_assistant_settings_get')).provider, 'off');
+    originalMcp = await invoke('mcp_settings_get');
+    const credential = await invoke('mcp_credential_create', {
+      name: 'Synthetic ACP acceptance external reader', scope: 'read',
+      expectedSettingsRevision: originalMcp.settingsRevision,
+    });
+    credentialId = credential.credential.id;
+    const reservation = createServer();
+    await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+    const port = reservation.address().port;
+    await new Promise(resolve => reservation.close(resolve));
+    const mcpCurrent = await invoke('mcp_settings_get');
+    const listening = await invoke('mcp_settings_update', { settings: {
+      enabled: true, port, expectedSettingsRevision: mcpCurrent.settingsRevision,
+    } });
+    await until(() => invoke('mcp_settings_get'), value => value.running);
+    const beforeDirect = [records('claude').length, records('codex').length];
+    const requests = [];
+    directClient = new Client({ name: 'Synthetic external MCP client', version: '1' }, { capabilities: {} });
+    await directClient.connect(new StreamableHTTPClientTransport(new URL(listening.endpoint), {
+      requestInit: { headers: { Authorization: `Bearer ${credential.token}` } },
+      reconnectionOptions: { maxRetries: 0 },
+      fetch: async (url, init) => {
+        if (typeof init?.body === 'string') {
+          const value = JSON.parse(init.body);
+          for (const message of Array.isArray(value) ? value : [value]) {
+            requests.push({ method: message.method, tool: message.params?.name });
+          }
+        }
+        return fetch(url, init);
+      },
+    }));
+    assert.ok((await directClient.listTools()).tools.some(tool => tool.name === 'profiles_list'));
+    const profiles = await directClient.callTool({ name: 'profiles_list', arguments: { limit: 1 } });
+    const result = profiles.structuredContent ?? JSON.parse(profiles.content.find(part => part.type === 'text').text);
+    assert.equal(profiles.isError ?? false, false);
+    assert.equal(result.ok, true);
+    assert.ok(requests.some(request => request.method === 'tools/call' && request.tool === 'profiles_list'));
+    assert.ok(requests.every(request => request.tool !== 'assistant_turn_start'));
+    assert.deepEqual([records('claude').length, records('codex').length], beforeDirect,
+      'Direct external MCP tools must not launch either ACP provider.');
+  } finally {
+    for (const marker of markers) rmSync(marker, { force: true });
+    if (directClient) await directClient.close();
+    if (credentialId) {
+      const current = await invoke('mcp_settings_get');
+      await invoke('mcp_credential_revoke', { id: credentialId, expectedSettingsRevision: current.settingsRevision });
+    }
+    if (originalMcp) {
+      const current = await invoke('mcp_settings_get');
+      await invoke('mcp_settings_update', { settings: {
+        enabled: originalMcp.enabled, port: originalMcp.port, expectedSettingsRevision: current.settingsRevision,
+      } });
+    }
+    if (original) {
+      const current = await invoke('mcp_assistant_settings_get');
+      await invoke('mcp_assistant_settings_select', { expectedRevision: current.selectionRevision, provider: original.provider });
+    }
+    page.close();
+  }
+});

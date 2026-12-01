@@ -75,10 +75,7 @@ impl Server {
         if let (true, Some(prompt)) = (window_bound, prompt) {
             drop(active);
             let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
-                && args["mode"] == "wifi" && args["keepWifiPassword"] != true
-                || matches!(action, ApprovalAction::Integration(
-                    IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft
-                ));
+                && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
             if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password) {
                 return error;
             }
@@ -112,7 +109,7 @@ impl Server {
         if !self.caller_authorized(&caller, true) {
             self.tools
                 .retire_proposal(&client, operation, proposal, false);
-            self.notify_ollama_approval_state();
+            self.notify_assistant_approval_state();
             return;
         }
         self.tools.decide_approval(
@@ -123,8 +120,8 @@ impl Server {
             proposal,
             approved,
             password,
-            || self.notify_ollama_approval_state(),
-            |change, target, revision, expires, secret| match change {
+            || self.notify_assistant_approval_state(),
+            |change, target, revision, expires, _secret| match change {
                 IntegrationChange::Listener { enabled, port } => self.configure_approved(
                     SettingsUpdate { enabled, port, expected_settings_revision: revision },
                     &caller,
@@ -139,74 +136,11 @@ impl Server {
                 IntegrationChange::Rotate => self.rotate_credential_approved(
                     target, revision, &caller, expires,
                 ),
-                IntegrationChange::ApiProviderRemove =>
-                    self.remove_api_provider_approved(revision, &caller, expires),
-                IntegrationChange::ApiProviderEnroll { endpoint, model } =>
-                    self.enroll_api_provider_approved(endpoint, model, revision, &caller, expires, secret),
-                IntegrationChange::ApiProviderProbeDraft { endpoint, model } => {
-                    let key = zeroize::Zeroizing::new(secret.ok_or("Enter an API key in the trusted Cockpit review.")?);
-                    self.probe_draft_chat_completions(revision, &endpoint, &model, &key, || {
-                        self.api_provider_authority(&caller, expires)
-                    }).map(|probe| json!(probe))
-                }
             },
         );
         // The dismissal event precedes the native commit. Reconcile again only
         // after its receipt has reached the ledger's actual result.
-        self.notify_ollama_approval_state();
+        self.notify_assistant_approval_state();
     }
 
-    fn remove_api_provider_approved(
-        &self,
-        revision: u64,
-        caller: &Caller,
-        expires: std::time::Instant,
-    ) -> Result<Value, String> {
-        self.remove_chat_completions_settings_before(revision, Some(expires), || {
-            self.api_provider_authority(caller, expires)
-        }).map(|snapshot| json!(snapshot))
-    }
-
-    fn api_provider_authority(
-        &self,
-        caller: &Caller,
-        expires: std::time::Instant,
-    ) -> Result<std::sync::MutexGuard<'_, State>, String> {
-        if !matches!(caller, Caller::Http(_)) {
-            return Err("Manage the API connection from Cockpit settings or an authenticated MCP client.".into());
-        }
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        self.refresh_credentials(&mut state)?;
-        self.check_admin_approval(&state, Some((caller, expires)))?;
-        Ok(state)
-    }
-
-    fn enroll_api_provider_approved(
-        &self,
-        endpoint: String,
-        model: String,
-        revision: u64,
-        caller: &Caller,
-        expires: std::time::Instant,
-        secret: Option<String>,
-    ) -> Result<Value, String> {
-        let mut key = zeroize::Zeroizing::new(secret.ok_or("Enter an API key in the trusted Cockpit review.")?);
-        let authorize = || self.api_provider_authority(caller, expires);
-        let update = chat_completions::settings::Update {
-            expected_revision: revision,
-            endpoint,
-            model,
-            api_key: std::mem::take(&mut *key),
-        };
-        self.save_chat_completions_settings_before(
-            update,
-            Some(expires),
-            || {
-                let _authority = authorize()?;
-                let _admission = self.manager.mcp_settings_admission()?;
-                Ok(())
-            },
-            authorize,
-        ).map(|snapshot| json!(snapshot))
-    }
 }
