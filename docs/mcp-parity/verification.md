@@ -1,4 +1,42 @@
-# Windows dev Cockpit parity audit, 28 November 2026
+# Windows dev Cockpit parity verification
+
+## Approval and MCP software parity, 2 December 2026
+
+Tested the Windows dev Cockpit at `87d87c17` with Vite, WebView2, disposable SQLite
+databases, and MCP SDK 1.32.1. The native executable SHA-256 was
+`25ebb69e9da0b2bc343d204791e8a1bd5d38ac71c4f2ed9e7c8d4fa63d8b6bb1`.
+
+| Running Cockpit scenario | Observed result |
+| --- | --- |
+| Direct MCP and UI parity | The SDK found 253 write-scope and 104 read-scope tools. Native UI and MCP agreed on resource and profile data, the saved profile graph, applied ownership, and preference revisions. Stale editor writes failed. A discarded save reply was recovered after reconnect without a duplicate commit. Credential rotation and revocation retired prior access. |
+| External MCP review | A profile deletion stayed pending until cancelled, and the saved revision stayed intact. The desktop-output settings test rejected caller-supplied confirmation and a stale revision. It verified cancellation, rejected reuse of the cancelled review, then approved a separate operation via the desktop button and read back its committed settings. |
+| Profile and runtime isolation | Prepared-draft discard preserved the saved library and active owner. Profile selection preserved applied ownership. Reset rejected a read-only caller, preserved the library after denial, rejected a review made stale by a concurrent edit, and committed an approved reset once. Urgent Stop remained available after the ordinary operation ledger filled. |
+| Restore fencing | An isolated restore retired a pending credential review, rejected its late approval, and let a new restart review be cancelled. |
+| ACP and direct MCP | Controlled fixtures exercised Claude, Codex, Gemini, OpenCode, and Pi. Auto saved a routine prepared profile before classifying a deletion. Its native review appeared and Stop left the saved profile intact. The fixture also exercised Yolo and verified that direct MCP profile reads with the Assistant disabled launched no ACP process. |
+
+The direct run used `tests/ui/mcp-native.mjs` with `OSG_MCP_UI_PREFERENCES_ACCEPTANCE=1`.
+The ACP and desktop-output runs used `mcp-acp-assistant-native.mjs` and
+`mcp-desktop-settings-approval-native.mjs` under `tests/ui/`, with
+`OSG_MCP_ACP_ASSISTANT_NATIVE=1` and `OSG_MCP_DESKTOP_SETTINGS_APPROVAL=1`.
+The focused follow-up enabled `OSG_MCP_PREPARED_PROFILE_DISCARD_NATIVE`,
+`OSG_MCP_PROFILE_SELECT_NATIVE`, `OSG_MCP_PROFILE_RESET_NATIVE`, and
+`OSG_MCP_URGENT_LEDGER` for their corresponding tests. Run
+`mcp-restore-fence-native.mjs` under `OSG_MCP_RESTORE_FENCE=1` on its own
+disposable Cockpit. Restore leaves the runtime stopped until restart.
+
+The initial shared run left the listener enabled before prepared-draft discard and ran
+urgent Stop after restore had stopped the runtime. In that run the restore receipt
+also returned `rejected` instead of `stale`. The focused approval group passed
+after a fresh start, and the restore test passed separately on a fresh database.
+
+The parity guard passed for 78 workflows, 1,318 action anchors, and 39 behavioral
+contracts. Its checker tests passed the coverage gate with 98.91% line, 82.44%
+branch, and 90.48% function coverage. This run covers representative workflows.
+Full behavioral parity, explicit approval and denial of a destructive action from
+the embedded ACP flow, live signed-in Claude, packaged desktop, and physical-device
+qualification remain open.
+
+## Windows dev Cockpit parity audit, 28 November 2026
 
 The source audit used committed `3f4dbe696efbd00129f0b4acef3d5fddce5af47f`. The live check used
 the workspace's built debug executable with its running Vite server on port 1420, WebView2 on loopback
