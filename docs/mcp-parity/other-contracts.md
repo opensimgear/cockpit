@@ -110,7 +110,7 @@ The UI calls native `set_autostart` from `DesktopPreferences.svelte` with the fi
 
 ## Assistant provider settings
 
-Use `assistant_provider_get` and `assistant_provider_select` for the desktop provider selection. Supported values are `off`, `acpClaude`, and `acpCodex`. An external Codex client operates Cockpit through native MCP tools and manages its own conversation.
+Use `assistant_provider_get` and `assistant_provider_select` for the desktop provider selection. Supported values are `off`, `acpClaude`, `acpCodex`, `acpGemini`, `acpOpenCode`, and `acpPi`. Desktop settings list all supported ACP agents and disable options whose adapters Cockpit cannot detect. An external Codex client operates Cockpit through native MCP tools and manages its own conversation.
 
 ## Availability, not absence
 

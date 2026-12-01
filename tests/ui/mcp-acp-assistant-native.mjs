@@ -82,8 +82,9 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       if (provider === 'claude') {
         await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.value === 'collapsed'`));
       }
-      const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
-      assert.deepEqual(options, ['off', ...agents.map(([, selection]) => selection)]);
+      const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options,
+        option => [option.value, option.disabled])`);
+      assert.deepEqual(options, ['off', ...agents.map(([, selection]) => selection)].map(value => [value, false]));
       await page.evaluate(`(() => {
         const select = document.querySelector('#assistant-provider');
         select.value = ${JSON.stringify(selection)}; select.dispatchEvent(new Event('change', {bubbles:true}));

@@ -40,7 +40,7 @@
   },
   {
     "workflow": "Select the active assistant provider",
-    "ui": "Assistant provider offers Off, Claude via ACP, and Codex via ACP.",
+    "ui": "Assistant provider lists Off, Claude, Codex, Gemini, OpenCode, and Pi. ACP adapters that Cockpit cannot detect remain visible as disabled options.",
     "native": "src-tauri/src/mcp/server/assistant_selection.rs persists the selection and retires its previous desktop run.",
     "mcp": "assistant_provider_get and assistant_provider_select inspect and change the exact selection.",
     "status": "supported",

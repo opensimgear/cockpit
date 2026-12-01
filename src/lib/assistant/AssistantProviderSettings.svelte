@@ -123,8 +123,9 @@
         <span class="field-label">Provider</span>
         <select id="assistant-provider" class="text-input" value={provider} onchange={edit} disabled={saving || testing || !connection || !agentsLoaded}>
           <option value="off">Off</option>
-          {#each availableProviders as item (item.value)}
-            <option value={item.value}>{item.label}</option>
+          {#each providers as item (item.value)}
+            {@const installed = availableProviders.includes(item)}
+            <option value={item.value} disabled={!installed}>{item.label}{agentsLoaded && !installed ? ' (Not detected)' : ''}</option>
           {/each}
         </select>
       </label>
