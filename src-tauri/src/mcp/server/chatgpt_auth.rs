@@ -7,6 +7,8 @@ mod host_id;
 mod loopback;
 #[path = "chatgpt_auth/oidc.rs"]
 mod oidc;
+#[path = "chatgpt_auth/vault.rs"]
+mod vault;
 
 use loopback::{Attempt, Outcome};
 use serde::Serialize;
@@ -47,6 +49,7 @@ impl Drop for FixtureLease {
 pub(crate) struct FixtureReady {
     authorization_uri: String,
     callback_uri: String,
+    stored_session: bool,
 }
 
 #[derive(Serialize)]
@@ -86,6 +89,18 @@ pub async fn mcp_chatgpt_callback_fixture(
         FixtureLease(request_id)
     };
     let host = host_id::load().await?;
+    #[cfg(debug_assertions)]
+    let (vault, revision) = tokio::task::spawn_blocking(move || {
+        let vault = vault::Vault::for_host(host)?;
+        let revision = vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)?;
+        Ok::<_, String>((vault, revision))
+    })
+    .await
+    .map_err(|_| "The ChatGPT account storage worker stopped.")??;
+    #[cfg(debug_assertions)]
+    let stored_session = revision.is_some();
+    #[cfg(not(debug_assertions))]
+    let stored_session = false;
     let attempt =
         Attempt::bind(FIXTURE_CLIENT, host, FIXTURE_TIMEOUT, cancellation.clone()).await?;
     let authorization_uri = attempt.authorize_uri.clone();
@@ -94,6 +109,7 @@ pub async fn mcp_chatgpt_callback_fixture(
         .send(FixtureReady {
             authorization_uri: authorization_uri.to_string(),
             callback_uri: attempt.callback_uri.to_string(),
+            stored_session,
         })
         .map_err(|_| "The ChatGPT callback fixture window closed.")?;
     let completed = attempt.wait().await?;
@@ -101,7 +117,23 @@ pub async fn mcp_chatgpt_callback_fixture(
         #[cfg(debug_assertions)]
         Outcome::Granted(_) => {
             match exchange::fixture::verify(completed, &authorization_uri, &cancellation).await {
-                Ok(()) => "exchange-verified",
+                Ok(session) => {
+                    let result = tokio::task::spawn_blocking(move || {
+                        let revision = vault.save(session, revision, &cancellation)?;
+                        if vault.revision(FIXTURE_CLIENT, oidc::fixture::SUBJECT)? != Some(revision)
+                        {
+                            return Err("Cockpit could not read back the stored ChatGPT session.");
+                        }
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|_| "The ChatGPT account storage worker stopped.")?;
+                    match result {
+                        Ok(()) => "session-stored",
+                        Err(exchange::CANCELLED) => "cancelled",
+                        Err(error) => return Err(error.into()),
+                    }
+                }
                 Err(error) if error == exchange::CANCELLED => "cancelled",
                 Err(error) => return Err(error),
             }

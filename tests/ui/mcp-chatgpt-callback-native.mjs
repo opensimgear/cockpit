@@ -49,11 +49,13 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
       return fetch(url);
     };
     const result = () => page.evaluate('window.__chatgptFixtureResult');
-    return {requestId, callback, state, host, reply, result};
+    assert.equal(typeof ready.storedSession, 'boolean');
+    return {requestId, callback, state, host, storedSession:ready.storedSession, reply, result};
   };
   try {
     await until(() => page.evaluate("!!document.querySelector('.cockpit') && typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
     const active = await start();
+    if (process.env.OSG_DEV_CHATGPT_EXPECT_HOST_ID) assert.equal(active.storedSession, true);
     assert.equal((await active.reply({code}, 'wrong-state')).status, 400);
     assert.equal((await active.reply({code, client_id:'oaiapp_other'})).status, 400);
     assert.equal(await stop(randomUUID()), false);
@@ -61,10 +63,11 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     assert.equal(successful.status, 200);
     assert.equal(successful.headers.get('cache-control'), 'no-store');
     assert.doesNotMatch(await successful.text(), /cockpit-synthetic-authorization-code/);
-    assert.deepEqual(await active.result(), {state:'exchange-verified'});
+    assert.deepEqual(await active.result(), {state:'session-stored'});
     await assert.rejects(() => fetch(active.callback));
 
     const wrongIdentity = await start();
+    assert.equal(wrongIdentity.storedSession, true);
     assert.equal((await wrongIdentity.reply({code:'cockpit-synthetic-wrong-nonce'})).status, 200);
     assert.deepEqual(await wrongIdentity.result(), {error:'ChatGPT returned an invalid sign-in identity.'});
 

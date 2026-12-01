@@ -64,6 +64,7 @@ def main():
                          'mcp/server/chatgpt_auth/exchange.rs',
                          'mcp/server/chatgpt_auth/host_id.rs', 'mcp/server/chatgpt_auth/loopback.rs',
                          'mcp/server/chatgpt_auth/oidc.rs',
+                         'mcp/server/chatgpt_auth/vault.rs',
                          'mcp/server/chat_completions/mod.rs', 'mcp/server/chat_completions/sse.rs',
                          'mcp/server/chat_completions/settings.rs',
                          'mcp/server/ollama/mod.rs', 'mcp/server/ollama/stream.rs',

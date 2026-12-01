@@ -58,7 +58,7 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     completed: Completed,
     authorization: &Url,
     cancellation: &CancellationToken,
-) -> Result<(), String> {
+) -> Result<Session, String> {
     let request: BTreeMap<_, _> = authorization.query_pairs().collect();
     let value = |key| {
         request
@@ -95,7 +95,7 @@ pub(in crate::mcp::chatgpt_auth) async fn verify(
     {
         return Err("The ChatGPT exchange fixture returned an unexpected session.".into());
     }
-    Ok(())
+    Ok(session)
 }
 
 async fn issue(

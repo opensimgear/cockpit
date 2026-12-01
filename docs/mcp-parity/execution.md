@@ -417,8 +417,12 @@ account subject. Native code exchange submits the original redirect and PKCE
 verifier and checks the grant scopes from the token endpoint. The OpenAI token
 and key URLs are fixed. Both requests are bounded and cancel together. The
 development callback exercises the exchange with a local synthetic issuer and
-never contacts the OpenAI endpoints. Client approval, live qualification,
-protected account storage, and signed-in inference remain open under #174.
+never contacts the OpenAI endpoints. Validated sessions are sealed using the
+native protection layer and stored per client and account outside managed
+backups. Writes require the observed record revision. Development replay
+exercises protected readback after restart and exposes only whether the fixture
+account is stored. Client approval, live qualification, account switching,
+refresh and sign-out, and signed-in inference remain open under #174.
 
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come
