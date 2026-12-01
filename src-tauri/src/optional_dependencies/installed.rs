@@ -213,15 +213,15 @@ fn file_version(_path: &Path) -> Result<String, String> {
     Err("Driver version inspection is only available on Windows.".into())
 }
 
-pub(super) const VJOY_FILE: &str = "vjoy.sys";
-pub(super) const HIDHIDE_FILE: &str = "HidHide.sys";
+pub(crate) const VJOY_FILE: &str = "vjoy.sys";
+pub(crate) const HIDHIDE_FILE: &str = "HidHide.sys";
 
-pub(super) fn directory() -> Option<PathBuf> {
+pub(crate) fn directory() -> Option<PathBuf> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) { return None; }
     std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32/drivers"))
 }
 
-pub(super) fn invalidate_versions(directory: &Path) {
+pub(crate) fn invalidate_versions(directory: &Path) {
     if let Some(cache) = VERSION_CACHE.get() {
         cache.remove(&directory.join(VJOY_FILE));
         cache.remove(&directory.join(HIDHIDE_FILE));

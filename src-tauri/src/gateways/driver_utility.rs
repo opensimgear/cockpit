@@ -1,6 +1,29 @@
 use super::*;
 
 impl GatewayManager {
+    pub(crate) fn optional_dependency_installer_review(
+        &self, authorization: Option<&McpAuthorization>,
+    ) -> Result<Value, String> {
+        self.installer_review_with(authorization, crate::optional_dependencies::installer_review)
+    }
+
+    fn installer_review_with(
+        &self, authorization: Option<&McpAuthorization>, inspect: impl FnOnce(bool) -> Value,
+    ) -> Result<Value, String> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err("Cockpit gateway manager has closed.".into());
+        }
+        self.check_mcp_authorization(authorization)?;
+        let mut review = inspect(self.profile_native);
+        let owner = self.profile_session.lock().unwrap_or_else(|p| p.into_inner()).status().owner.clone();
+        review["expectedActiveOwner"] = serde_json::to_value(owner).map_err(|error| error.to_string())?;
+        let _authorized = self.mcp_authorization_guard(authorization)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err("Cockpit gateway manager has closed.".into());
+        }
+        Ok(review)
+    }
+
     /// Passive inspection of the fixed installed binary and stopped native owner.
     pub(crate) fn driver_utility_preview(
         &self, id: &str, authorization: Option<&McpAuthorization>,
@@ -77,6 +100,40 @@ impl GatewayManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installer_review_is_read_only_and_rejects_extra_native_arguments() {
+        let manager = GatewayManager::mcp_test_manager();
+        let client = "native-driver-review-test-client";
+        manager.mcp_authorize_client(client, true);
+        let review = manager.mcp_request(json!({"command":"optional_dependencies_list","clientId":client}));
+        assert_eq!(review["ok"], true, "{review}");
+        let data = &review["state"]["optionalDependencies"];
+        assert_eq!(data["supported"], false);
+        assert_eq!(data["expectedActiveOwner"], Value::Null);
+        assert_eq!(data["dependencies"].as_array().unwrap().len(), 2);
+        let injected = manager.mcp_request(json!({
+            "command":"optional_dependencies_list","clientId":client,"path":"untrusted.exe"
+        }));
+        assert_eq!(injected["ok"], false, "{injected}");
+        manager.shutdown();
+    }
+
+    #[test]
+    fn installer_review_rechecks_revocation_after_inspection_without_holding_admission() {
+        let manager = GatewayManager::mcp_test_manager();
+        let client = "native-driver-review-revocation";
+        manager.mcp_authorize_client(client, true);
+        let authorization = manager.mcp_approval_authorization(client).unwrap();
+        let result = manager.installer_review_with(Some(&authorization), |_| {
+            assert!(manager.profile_admission.try_write().is_ok());
+            assert!(manager.mcp_clients.try_lock().is_ok());
+            manager.mcp_authorize_client(client, false);
+            json!({})
+        });
+        assert!(result.unwrap_err().contains("revoked"));
+        manager.shutdown();
+    }
 
     #[test]
     fn preview_is_passive_and_raw_launch_cannot_bypass_native_approval() {

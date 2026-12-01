@@ -1,6 +1,7 @@
 //! Supplemental system observation. No profile, acquisition or mutation is needed.
 use osg_virtual_controller::vjoy::{Slot, Status};
 use serde_json::{json, Value};
+use crate::optional_dependencies::installed;
 use std::{sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}, thread::{self, JoinHandle}, time::{SystemTime, UNIX_EPOCH}};
 
 const TOPIC: &str = "system.inventory";
@@ -9,8 +10,6 @@ pub(crate) const VJOY_DEMAND: &str = "system.inventory.vjoy";
 const VISIBILITY_TOPIC: &str = "controllers.visibility";
 #[path = "system_inventory_associations.rs"]
 mod associations;
-#[path = "optional_dependencies/installed.rs"]
-mod installed;
 #[path = "system_inventory/vjoy_status.rs"]
 mod vjoy_status;
 mod driver_watch;

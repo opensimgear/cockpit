@@ -54,6 +54,27 @@ test('running Cockpit reviews a fixed installed driver utility and fences its de
     const reader = await connect(endpoint,'read');
     const writer = await connect(endpoint,'write');
     const tools = (await reader.listTools()).tools;
+    assert.ok(tools.some(tool => tool.name === 'optional_dependencies_list'),
+      'Read credentials can discover the optional driver installer review');
+    const listing = await call(reader,'optional_dependencies_list',{});
+    assert.equal(listing.data?.supported,true,JSON.stringify(listing));
+    assert.match(listing.data.expectedSystemRevision,/^sha256:[a-f0-9]{64}$/);
+    assert.equal(listing.data.expectedActiveOwner,null);
+    const manual = await invoke('optional_dependencies');
+    assert.deepEqual(listing.data.dependencies.map(({id,name,version,size,sha256}) => ({id,name,version,size,sha256})),
+      manual.dependencies.map(({id,name,version,size,sha256}) => ({id,name,version,size,sha256})));
+    const inventory = await call(reader,'system_inventory',{refresh:true,limit:1});
+    assert.equal(inventory.ok,true,JSON.stringify(inventory));
+    for (const entry of listing.data.dependencies) {
+      assert.match(entry.expectedManifestHash,/^sha256:[a-f0-9]{64}$/);
+      const observed = inventory.data.drivers[entry.id];
+      assert.deepEqual([entry.installed,entry.installedVersion,entry.inspectionError],
+        [observed.installed,observed.version,observed.error]);
+      assert.ok(!('filename' in entry) && !('url' in entry));
+    }
+    assert.deepEqual((await call(reader,'optional_dependencies_list',{})).data,listing.data);
+    const invalid = await call(reader,'optional_dependencies_list',{path:'untrusted.exe'});
+    assert.equal(invalid.error.code,'invalid_arguments',JSON.stringify(invalid));
     assert.ok(tools.some(tool => tool.name === 'optional_driver_utility_preview'));
     assert.ok(!tools.some(tool => tool.name === 'optional_driver_utility_open'));
     const preview = async id => call(reader,'optional_driver_utility_preview',{id});
@@ -85,7 +106,8 @@ test('running Cockpit reviews a fixed installed driver utility and fences its de
     const denied = args(replacement.data);
     await approve(await call(writer,'optional_driver_utility_open',denied),false);
     assert.equal((await status(denied)).data.state,'rejected');
-    console.log(JSON.stringify({driverUtilityReviewVerified:true,writeScopeVerified:true,replacementFenced:true,denialVerified:true}));
+    console.log(JSON.stringify({installerReviewVerified:true,driverUtilityReviewVerified:true,
+      writeScopeVerified:true,replacementFenced:true,denialVerified:true}));
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     try {

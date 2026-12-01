@@ -1427,6 +1427,17 @@ impl GatewayManager {
         if command == "optional_driver_utility_launch" {
             return self.error("Driver configuration utility launch requires explicit native approval.", None);
         }
+        if command == "optional_dependencies_list" {
+            if request.as_object().is_none_or(|fields| fields.len() != 2)
+                || !request["clientId"].as_str().is_some_and(|client| crate::protocol::identifier(client, 16, 80))
+            {
+                return self.error("Invalid optional dependency review request.", None);
+            }
+            return match self.optional_dependency_installer_review(native_authorization.as_ref()) {
+                Ok(review) => json!({"ok":true,"state":{"optionalDependencies":review}}),
+                Err(error) => self.error(&error,None),
+            };
+        }
         if command == "optional_driver_utility_preview" {
             if request.as_object().is_none_or(|fields| fields.len() != 3 || fields.keys().any(|key| !["command", "clientId", "id"].contains(&key.as_str())))
                 || !request["clientId"].as_str().is_some_and(|client| crate::protocol::identifier(client, 16, 80))

@@ -6,7 +6,10 @@ use std::{fs::File, io::Read, path::Path, sync::Mutex};
 const MANIFEST: &str = include_str!("../resources/dependencies/manifest.json");
 static SETUP: Mutex<()> = Mutex::new(());
 mod driver_utility;
+pub(crate) mod installed;
+mod installer_review;
 pub(crate) use driver_utility::{configuration_evidence, launch_reviewed_configuration};
+pub(crate) use installer_review::installer_review;
 
 fn catalog() -> Vec<Value> {
     serde_json::from_str(MANIFEST).expect("valid bundled dependency manifest")

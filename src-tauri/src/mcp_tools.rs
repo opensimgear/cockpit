@@ -517,6 +517,7 @@ impl Tools {
             "profile_status" => forward("profile_status", &[], Some("profiles")),
             "profile_reset_preview" => forward("profile_reset_preview", &[], Some("profileLibraryReset")),
             "optional_driver_utility_preview" => forward("optional_driver_utility_preview", &["id"], Some("driverUtility")),
+            "optional_dependencies_list" => forward("optional_dependencies_list", &[], Some("optionalDependencies")),
             "profile_select" => self.guarded("profile_select",
                 json!({"id":args["id"],"expectedRevision":args["expectedRevision"],"selectionSource":"manual"}),
                 client, &args["expectedActiveOwner"], Some("profiles")),

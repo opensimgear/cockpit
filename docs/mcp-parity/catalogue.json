@@ -123,6 +123,7 @@
   "mcp_settings_update",
   "operation_cancel",
   "operation_status",
+  "optional_dependencies_list",
   "optional_driver_utility_open",
   "optional_driver_utility_preview",
   "processing_operations_list",
