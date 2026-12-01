@@ -89,6 +89,16 @@ impl GatewayManager {
         client: &str,
         authorization: Option<&McpAuthorization>,
     ) -> Result<Value, String> {
+        self.device_cleanup_review_with_revision(target, client, authorization, None)
+    }
+
+    pub(super) fn device_cleanup_review_with_revision(
+        &self,
+        target: &Value,
+        client: &str,
+        authorization: Option<&McpAuthorization>,
+        revision: Option<u64>,
+    ) -> Result<Value, String> {
         let kind = shape(target)?;
         if self.closed.load(Ordering::Acquire)
             || !crate::protocol::identifier(client, 16, 80)
@@ -115,7 +125,14 @@ impl GatewayManager {
             _ => self.remembered_cleanup_review(target, client, authorization),
         };
         match result {
-            Ok((references, evidence)) => reviewed(target, effect, references, evidence, None),
+            Ok((references, mut evidence)) => {
+                if kind == "remembered" {
+                    if let Some(revision) = revision {
+                        evidence["revision"] = json!(revision);
+                    }
+                }
+                reviewed(target, effect, references, evidence, None)
+            }
             Err(reason) => reviewed(
                 target,
                 effect,
@@ -126,7 +143,7 @@ impl GatewayManager {
         }
     }
 
-    fn cleanup_profile_references(
+    pub(super) fn cleanup_profile_references(
         &self,
         sources: impl IntoIterator<Item = String>,
     ) -> Result<Vec<String>, String> {
@@ -284,6 +301,11 @@ impl GatewayManager {
             .as_str()
             .ok_or("Companion host snapshot is unavailable.")?;
         let plan = self.companion_host.revocation_preview(id, token)?;
+        if !plan.is_offline() {
+            return Err(
+                "Disconnect and release the companion before cleaning up its installation.".into(),
+            );
+        }
         Ok((
             references,
             json!({"expectedHostToken":token,"revision":plan.revision()}),

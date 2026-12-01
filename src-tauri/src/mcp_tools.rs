@@ -73,6 +73,8 @@ mod standalone_actions;
 mod gateway_history;
 #[path = "mcp_tools/device_cleanup.rs"]
 mod device_cleanup;
+#[path = "mcp_tools/device_cleanup_approval.rs"]
+mod device_cleanup_approval;
 #[path = "mcp_tools/cleanup_previews.rs"]
 mod cleanup_previews;
 mod usb_configuration_approval;

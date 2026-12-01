@@ -36,6 +36,7 @@ pub(super) enum TargetEvidence {
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
     DeviceHistoryRemove { client: String },
     GatewayHistoryRemove { client: String },
+    DeviceCleanup(Arc<super::device_cleanup_approval::Batch>),
     GatewayModuleForget(Arc<crate::gateways::GatewayModuleForget>),
     GatewayControllerLifecycle { action: ApprovalAction, plan: Arc<crate::gateways::ControllerLifecyclePlan> },
     StandaloneDeviceAction(Arc<crate::gateways::StandaloneActionApproval>),
@@ -115,6 +116,9 @@ impl Tools {
         }
         if matches!(action, ApprovalAction::GatewayHistoryRemove) {
             return self.prepare_gateway_history_approval(manager, authorization, args, client, operation);
+        }
+        if matches!(action, ApprovalAction::DeviceCleanup) {
+            return self.prepare_device_cleanup_approval(args, client, operation);
         }
         if matches!(action, ApprovalAction::DeviceHistoryRemove) {
             let signature = digest(&json!([tool, args]));
@@ -210,7 +214,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),

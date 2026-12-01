@@ -85,6 +85,9 @@ impl Operation {
         if let State::Approval(Proposal { evidence: TargetEvidence::CompanionUsbProvision(plan), .. }) = &self.state {
             data["usbProvision"] = plan.preview();
         }
+        if let State::Executing(Proposal { evidence: TargetEvidence::DeviceCleanup(batch), .. }) = &self.state {
+            data["cleanup"] = batch.progress();
+        }
         json!({"ok":true,"data":data})
     }
 
@@ -135,7 +138,7 @@ impl Ledger {
                 Phase::Completed => (Completed, json!({"ok":true,"data":{"state":"completed","reconciliation":"Cockpit retained a successful tool receipt. Read the native target for its current state."}})),
                 Phase::Failed => (Failed, failure("operation_failed", "The original operation returned a failure. Inspect the native target.", false)),
                 Phase::Rejected => (Rejected, failure("approval_rejected", "The original approval was rejected.", false)),
-                Phase::Cancelled => (Cancelled, failure("approval_cancelled", "The original operation was cancelled before execution.", false)),
+                Phase::Cancelled => (Cancelled, failure("approval_cancelled", "The original operation was cancelled. Read the native target to reconcile any committed changes.", false)),
                 Phase::Expired => (Expired, failure("approval_expired", "The original approval expired.", false)),
             };
             let mut result = result;
@@ -299,7 +302,12 @@ impl Ledger {
                 "This operation was cancelled before approval.",
             );
             audit
-        } else { None };
+        } else {
+            if let State::Executing(Proposal { evidence: TargetEvidence::DeviceCleanup(batch), .. }) = &entry.state {
+                batch.cancel();
+            }
+            None
+        };
         let reply = entry.snapshot(id);
         self.audit.extend(audit);
         reply
@@ -409,6 +417,7 @@ impl Ledger {
                 Phase::Stale => (Stale, Stage::Stale),
                 Phase::Expired => (Expired, Stage::Expired),
                 Phase::Uncertain => (Uncertain, Stage::Uncertain),
+                Phase::Cancelled => (Cancelled, Stage::Cancelled),
                 _ => (Failed, Stage::Failed),
             };
             let audit = entry.audit(id, stage);
@@ -443,6 +452,7 @@ pub(super) fn approval_outcome(result: &Value) -> Phase {
         Some("access_denied" | "revision_conflict" | "ownership_conflict" | "not_found") => Phase::Stale,
         Some("expired") => Phase::Expired,
         Some("outcome_uncertain") => Phase::Uncertain,
+        Some("approval_cancelled") => Phase::Cancelled,
         _ => Phase::Failed,
     }
 }

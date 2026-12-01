@@ -13,12 +13,24 @@ impl GatewayManager {
     pub(crate) fn mcp_approved_gateway_history_remove(
         &self, id: &str, expected: u64, client: &str, authorization: McpAuthorization,
     ) -> Value {
+        self.mcp_approved_gateway_history_remove_with_owner(id, expected, client, authorization, None)
+    }
+
+    pub(super) fn mcp_approved_gateway_history_remove_with_owner(
+        &self, id: &str, expected: u64, client: &str, authorization: McpAuthorization,
+        expected_owner: Option<&Value>,
+    ) -> Value {
         let result = (|| {
             // Profile assignments take shared admission. Keep exact references
             // stable from the refreshed review through the storage CAS.
             let _admission = self.profile_admission.write().unwrap_or_else(|p| p.into_inner());
+            let _game = self.game_admission.read().unwrap_or_else(|p| p.into_inner());
             let _configuration = self.configuration_gate.lock().unwrap_or_else(|p| p.into_inner());
             let _commit = self.storage_commit.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(owner) = expected_owner {
+                self.cleanup_execution_owner(owner)?;
+                self.games.guard_request(&json!({"command":"claim"}))?;
+            }
             self.gateway_history_authority(client, Some(&authorization))?;
             let review = self.checked_gateway_history(id)?;
             if review["revision"] != expected || review["eligible"] != true {

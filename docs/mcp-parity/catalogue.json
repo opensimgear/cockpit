@@ -70,6 +70,7 @@
   "device_actions_state",
   "device_history_preview",
   "device_history_remove",
+  "devices_cleanup_apply",
   "devices_cleanup_preview",
   "game_add",
   "game_aircraft_resource",

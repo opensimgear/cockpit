@@ -213,7 +213,7 @@
 
 <style>
   .provision-approval { width: min(520px, 100%); }
-  .provision-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .provision-summary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
   .provision-requester { color: var(--muted); font-size: var(--ui-text-size); margin-top: 12px; }
   .provision-requester strong { color: var(--soft); font-weight: 550; }
   .provision-password { display: grid; gap: 7px; margin: 20px 0 0; color: var(--soft); font-size: var(--ui-text-size); }

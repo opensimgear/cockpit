@@ -106,6 +106,7 @@ fn revocation_preview_is_passive_exact_and_credential_free() {
     assert_eq!(plan.name(), "screen");
     assert_eq!(plan.assignment_count(), 1);
     assert!(plan.revision() > 0);
+    assert!(!plan.is_offline());
     let display = json!({"companionId":plan.companion_id(),"name":plan.name(),"assignmentCount":plan.assignment_count(),"revision":plan.revision()}).to_string();
     assert!(!display.contains(&token));
     assert!(!display.contains(&hash(token.as_bytes())));
@@ -118,6 +119,17 @@ fn revocation_preview_is_passive_exact_and_credential_free() {
         .companion_revocation_preview("missing", before["snapshotToken"].as_str().unwrap())
         .is_err());
     assert_eq!(sink.removals.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn offline_revocation_snapshot_rejects_a_reconnected_companion() {
+    let (hub, _, token, _, _) = setup(Arc::new(Memory::default()));
+    hub.disconnect_connection("screen-link", hub.now_ms());
+    let plan = preview(&hub);
+    assert!(plan.is_offline());
+    assert_eq!(wire(&hub, "reconnected", json!({"type":"auth","token":token}))["ok"], true);
+    assert!(!preview(&hub).is_offline());
+    assert!(hub.companion_revoke_admitted(&plan, || panic!("stale revocation was admitted")).is_err());
 }
 
 #[test]

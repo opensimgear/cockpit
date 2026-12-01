@@ -159,6 +159,10 @@ pub(super) fn details(
             "Remove this offline gateway from local history?", "Clean up history", "Keep history", "", "",
             "Cockpit will remove the gateway and its dependent local entries. Independent routes and saved settings are preserved.",
         ),
+        ApprovalAction::DeviceCleanup => (
+            "Clean up the selected offline devices?", "Clean up", "Keep devices", "", "",
+            "Cockpit checks each target again before removing it. Stopping cleanup keeps changes already committed.",
+        ),
         ApprovalAction::DeviceHistoryRemove => (
             "Remove this row from local device history?", "Remove history", "Keep history", "Record", "History revision",
             "Cockpit will remove this local history entry. A live sighting can restore the entry. Device settings and profile bindings are preserved.",
@@ -199,6 +203,8 @@ pub(super) fn details(
         )
     ) {
         name.to_owned()
+    } else if matches!(action, ApprovalAction::DeviceCleanup) {
+        name.lines().map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::GameIntegrationRemove | ApprovalAction::GameLaunch) {
         let line_count = if matches!(action, ApprovalAction::GameLaunch) { 5 } else { 2 };
         name.lines().take(line_count).map(|line| {

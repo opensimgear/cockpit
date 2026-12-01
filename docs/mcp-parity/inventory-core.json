@@ -305,11 +305,11 @@
     "workflow": "Forget offline controllers/modules and cleanup device inventory", "status": "partial",
     "ui": "src/lib/SystemDevices.svelte forget; HostControllers.svelte Forget offline controller; system-inventory-providers.ts forget",
     "native": "controller_forget; gateway forget; frontend remembered metadata removal; companion_revoke for companions",
-    "mcp": "controller_forget_preview and controller_forget cover offline host identities. gateway_module_forget_preview and gateway_module_forget cover one offline CAN module on a connected STM32 gateway. gateway_history_preview and gateway_history_remove cover an absent gateway and its local history graph. device_history_preview and device_history_remove cover single rows, and companion_revoke covers companion trust. devices_cleanup_preview reviews mixed targets. Batch execution remains pending.",
+    "mcp": "Typed single-device tools cover offline host controllers, connected STM32 gateway CAN rosters, absent gateway history, local metadata, and companion trust. devices_cleanup_preview and devices_cleanup_apply support approved mixed batches with per-target outcomes and cancellation. A prior removal can invalidate another target on the same live provider when the provider fingerprint changes.",
     "input": "Reviewed offline device identities and stored references", "output": "Per-device cleanup/revocation result and remaining inventory",
     "effect": "Remove eligible remembered identities; companion revoke also changes trust", "guard": "Offline, unowned, visible/eligible; profile reference checks; fresh cleanup review",
     "lifecycle": "Native identity forget differs from editing remembered cache; cancel stops remaining batch, not committed deletions",
-    "scenario": "Verify individual and aggregate cleanup approval. Confirm that returning gateways block removal and independent routes survive. Review mixed eligible and blocked targets together, then verify per-target outcomes when batch execution is available."
+    "scenario": "Verify scope and desktop approval, then check ordered per-target outcomes, replay, and cancellation between native commits. Confirm that returning gateways block removal and independent routes survive."
   },
   {
     "workflow": "Inspect/save/restore physical controller visibility", "status": "supported",

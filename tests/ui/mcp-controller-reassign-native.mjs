@@ -192,11 +192,52 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.deepEqual(batch.data.targets.map(item => item.target), cleanupTargets);
     assert.deepEqual(batch.data.targets.map(item => item.eligible), [true,true,false]);
     assert.equal((await call(reader, 'devices_cleanup_preview', {targets:[cleanupTargets[0],cleanupTargets[0]]})).error.code, 'invalid_arguments');
+    assert.ok(!readers.some(tool => tool.name === 'devices_cleanup_apply'));
+    assert.ok((await writer.listTools()).tools.some(tool => tool.name === 'devices_cleanup_apply'
+      && tool.annotations.destructiveHint), 'A write credential must discover approved mixed device cleanup');
+    const applyFrom = (preview, selectedIds) => ({
+      previewId:preview.data.previewId, previewHash:preview.data.previewHash,
+      selectedIds, expectedActiveOwner:null, operationId:randomUUID(),
+    });
+    const borrowed = applyFrom(batch, [batch.data.targets[1].id]);
+    await assert.rejects(() => call(reader, 'devices_cleanup_apply', borrowed), /does not permit changes/i);
+    assert.equal((await call(writer, 'devices_cleanup_apply', borrowed)).error.code, 'access_denied');
+    const writerBatch = await call(writer, 'devices_cleanup_preview', {targets:cleanupTargets});
+    assert.equal(writerBatch.ok, true, JSON.stringify(writerBatch.error));
+    const blocked = applyFrom(writerBatch, [writerBatch.data.targets[2].id]);
+    assert.equal((await call(writer, 'devices_cleanup_apply', blocked)).error.code, 'resource_changed');
+    const proposed = applyFrom(writerBatch, [writerBatch.data.targets[1].id]);
+    const pending = await call(writer, 'devices_cleanup_apply', proposed);
+    assert.equal(pending.data?.state, 'awaiting-approval', JSON.stringify(pending));
+    const cancelled = await call(writer, 'operation_cancel', {operationId:proposed.operationId});
+    assert.equal(cancelled.data?.state, 'cancelled', JSON.stringify(cancelled));
+    assert.equal((await call(reader, 'device_history_preview', {id:removeHistory.id})).ok, true);
+    const refreshedBatch = await call(writer, 'devices_cleanup_preview', {targets:cleanupTargets.slice(0, 2)});
+    assert.equal(refreshedBatch.ok, true, JSON.stringify(refreshedBatch.error));
+    const approvedBatch = applyFrom(refreshedBatch, refreshedBatch.data.targets.map(item => item.id).reverse());
+    const awaiting = await call(writer, 'devices_cleanup_apply', approvedBatch);
+    assert.equal(awaiting.data?.state, 'awaiting-approval', JSON.stringify(awaiting));
+    const review = await until(() => invoke('mcp_approval_review'),
+      current => current?.proposalId === awaiting.data.proposalId);
+    assert.ok(review.summary.includes(`remembered:${gatewayHistory.id}`));
+    assert.ok(review.summary.includes(`remembered:${removeHistory.id}`));
+    await invoke('mcp_approval_respond', {proposalId:review.proposalId,approved:true,password:null});
+    const finished = await until(
+      () => call(writer, 'operation_status', {operationId:approvedBatch.operationId}),
+      current => !['awaiting-approval','executing'].includes(current?.data?.state),
+    );
+    assert.equal(finished.data?.state, 'completed', JSON.stringify(finished));
+    assert.deepEqual(finished.data.result.data.receipts, refreshedBatch.data.targets.map(item => ({id:item.id,state:'removed'})));
+    assert.deepEqual(await call(writer, 'devices_cleanup_apply', approvedBatch), finished.data.result);
+    assert.equal((await call(reader, 'device_history_preview', {id:removeHistory.id})).ok, false);
+    assert.equal((await call(reader, 'gateway_history_preview', gatewayHistory)).ok, false);
+    assert.equal((await call(reader, 'device_history_preview', {id:retainedId})).ok, true);
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,
-      historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,mixedCleanupPreviewVerified:true,noPhysicalControllerRequired:true}));
+      historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,mixedCleanupPreviewVerified:true,
+      mixedCleanupApprovalVerified:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

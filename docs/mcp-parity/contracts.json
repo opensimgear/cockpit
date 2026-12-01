@@ -53,7 +53,7 @@
   },
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
-    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget", "gateway_history_preview", "gateway_history_remove", "devices_cleanup_preview"],
+    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget", "gateway_history_preview", "gateway_history_remove", "devices_cleanup_preview", "devices_cleanup_apply"],
     "actions": [
       {"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"},
       {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "pico"},
@@ -115,6 +115,22 @@
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
         "anchor": "A read credential must discover mixed device cleanup review"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/device_cleanup_approval.rs",
+        "anchor": "cleanup_cancellation_keeps_committed_receipts_and_stops_before_next_target"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/device_cleanup_approval.rs",
+        "anchor": "cleanup_approval_validates_selection_and_replays_distinct_removals"
+      },
+      {
+        "path": "src-tauri/src/gateways/device_cleanup_execution_tests.rs",
+        "anchor": "approved_batch_can_module_removal_skips_reconnected_targets"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A write credential must discover approved mixed device cleanup"
       }
     ]
   },

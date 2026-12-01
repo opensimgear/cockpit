@@ -102,6 +102,17 @@ impl Book {
         hash: &str,
         now: Instant,
     ) -> Result<Value, Value> {
+        self.lookup_with_expiry(client, id, hash, now)
+            .map(|(data, _)| data)
+    }
+
+    pub(crate) fn lookup_with_expiry(
+        &mut self,
+        client: &str,
+        id: &str,
+        hash: &str,
+        now: Instant,
+    ) -> Result<(Value, Instant), Value> {
         self.expire(now);
         let Some(preview) = self.previews.iter().find(|preview| preview.id == id) else {
             return Err(failure(
@@ -120,9 +131,12 @@ impl Book {
         if preview.hash != hash {
             return Err(failure("resource_changed", "The cleanup preview fingerprint does not match. Preview the current devices again.", false));
         }
-        Ok(
-            json!({"previewId":preview.id,"previewHash":preview.hash,"expiresInSeconds":PREVIEW_LIFETIME.saturating_sub(now.saturating_duration_since(preview.created)).as_secs(),"targets":preview.targets}),
-        )
+        let expires = preview.created + PREVIEW_LIFETIME;
+        Ok((
+            json!({"previewId":preview.id,"previewHash":preview.hash,
+            "expiresInSeconds":expires.saturating_duration_since(now).as_secs(),"targets":preview.targets}),
+            expires,
+        ))
     }
 
     fn expire(&mut self, now: Instant) {

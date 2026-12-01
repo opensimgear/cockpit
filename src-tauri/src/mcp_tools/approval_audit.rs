@@ -53,6 +53,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "gateway-module".into()
     } else if matches!(proposal.evidence, TargetEvidence::GatewayHistoryRemove { .. }) {
         "gateway-history".into()
+    } else if matches!(proposal.evidence, TargetEvidence::DeviceCleanup(_)) {
+        "device-cleanup".into()
     } else if matches!(proposal.evidence, TargetEvidence::DeviceHistoryRemove { .. }) {
         "device-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
@@ -138,6 +140,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::GatewayControllerLifecycle { action, .. } => (*action, "devices", "Gateway controller layout change"),
         TargetEvidence::GatewayModuleForget(_) => (ApprovalAction::GatewayModuleForget, "devices", "Offline gateway module removal"),
         TargetEvidence::GatewayHistoryRemove { .. } => (ApprovalAction::GatewayHistoryRemove, "devices", "Offline gateway history cleanup"),
+        TargetEvidence::DeviceCleanup(_) => (ApprovalAction::DeviceCleanup, "devices", "Device inventory cleanup"),
         TargetEvidence::DeviceHistoryRemove { .. } => (ApprovalAction::DeviceHistoryRemove, "devices", "Local device history removal"),
         TargetEvidence::UsbConfiguration { plan, .. } => (
             ApprovalAction::UsbConfiguration { reset: plan.reset() }, "devices",
@@ -152,7 +155,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Stage::Proposed => ("proposed", "info", "requested desktop approval"),
         Stage::Approved => ("approved", "info", "received desktop approval"),
         Stage::Declined => ("declined", "info", "was declined on the desktop"),
-        Stage::Cancelled => ("cancelled", "info", "was cancelled before approval"),
+        Stage::Cancelled => ("cancelled", "info", "was cancelled"),
         Stage::Expired => ("expired", "warning", "expired before native commit"),
         Stage::Stale => ("stale", "warning", "lost its original authority or target state"),
         Stage::Busy => ("busy", "warning", "could not open a second approval prompt"),
@@ -186,6 +189,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ApprovalAction::StandaloneDeviceAction => "Action catalogue revision",
         ApprovalAction::DesktopOutputSettings => "Native admission generation",
         ApprovalAction::ProcessMonitorEnable => "Monitor cancel generation",
+        ApprovalAction::DeviceCleanup => "Selected targets",
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());

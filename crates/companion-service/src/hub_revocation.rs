@@ -16,6 +16,7 @@ pub struct CompanionRevocation {
     credential_identity: String,
     assignment_identity: String,
     effect_identity: String,
+    offline: bool,
 }
 impl CompanionRevocation {
     pub fn companion_id(&self) -> &str {
@@ -29,6 +30,9 @@ impl CompanionRevocation {
     }
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+    pub fn is_offline(&self) -> bool {
+        self.offline
     }
 }
 
@@ -100,6 +104,7 @@ fn capture(
             ])
         })
         .collect::<Vec<_>>();
+    let offline = sessions.is_empty() && connections.is_empty();
     Ok(CompanionRevocation {
         companion_id: companion.into(),
         name: credential.name.clone(),
@@ -109,6 +114,7 @@ fn capture(
         credential_identity: identity(credential)?,
         assignment_identity: identity(&assignments)?,
         effect_identity: identity(&(sessions, connections, pending))?,
+        offline,
     })
 }
 

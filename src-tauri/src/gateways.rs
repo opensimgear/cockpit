@@ -30,6 +30,10 @@ mod controller_reassignment;
 mod device_history;
 mod gateway_history;
 mod device_cleanup_preview;
+mod device_cleanup_execution;
+pub(crate) use device_cleanup_execution::CleanupExecution;
+#[cfg(test)]
+mod device_cleanup_execution_tests;
 pub(crate) use gateway_history::gateway_history_identity;
 mod gateway_module_forget;
 pub(crate) use gateway_module_forget::GatewayModuleForget;
