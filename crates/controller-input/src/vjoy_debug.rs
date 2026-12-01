@@ -77,6 +77,9 @@ impl Service {
         state.stopped = true;
         state.session.take();
     }
+    pub(super) fn active(&self) -> bool {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).session.is_some()
+    }
     pub(super) fn release_client(&self, client: &str) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.session.as_ref().is_some_and(|s| s.owner == client) {

@@ -79,6 +79,7 @@ mod device_cleanup_approval;
 mod profile_reset;
 #[path = "mcp_tools/driver_utility.rs"]
 mod driver_utility;
+mod driver_installer;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
 mod cleanup_checkpoint;
 #[path = "mcp_tools/device_cleanup_batch.rs"]
@@ -518,6 +519,12 @@ impl Tools {
             "profile_reset_preview" => forward("profile_reset_preview", &[], Some("profileLibraryReset")),
             "optional_driver_utility_preview" => forward("optional_driver_utility_preview", &["id"], Some("driverUtility")),
             "optional_dependencies_list" => forward("optional_dependencies_list", &[], Some("optionalDependencies")),
+            "optional_dependency_job" => {
+                if !canonical_uuid(text(args, "jobId")?) {
+                    return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for jobId.", false));
+                }
+                forward("optional_dependency_job", &["jobId"], Some("optionalDependencyJob"))
+            }
             "profile_select" => self.guarded("profile_select",
                 json!({"id":args["id"],"expectedRevision":args["expectedRevision"],"selectionSource":"manual"}),
                 client, &args["expectedActiveOwner"], Some("profiles")),

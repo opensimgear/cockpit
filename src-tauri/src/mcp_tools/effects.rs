@@ -187,7 +187,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "controller_vjoy_debug_record_start"
         | "controller_vjoy_debug_record_stop" => LiveDevice,
 
-        "storage_create"
+        "optional_dependency_install"
+        | "storage_create"
         | "game_integration_setup"
         | "game_integration_recover"
         | "game_background_save" => Filesystem,

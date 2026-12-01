@@ -124,6 +124,8 @@
   "operation_cancel",
   "operation_status",
   "optional_dependencies_list",
+  "optional_dependency_install",
+  "optional_dependency_job",
   "optional_driver_utility_open",
   "optional_driver_utility_preview",
   "processing_operations_list",

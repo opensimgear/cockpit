@@ -31,6 +31,12 @@ impl Tools {
                     manager.mcp_approved_driver_utility(&proposal.target, &hash, &owner, authorization)
                 );
             }
+            TargetEvidence::DriverInstall(plan) => {
+                return match manager.mcp_approved_driver_install((*plan).clone(), authorization, native_client(client)) {
+                    Ok(receipt) => Self::driver_install_reply(receipt),
+                    Err(error) => Self::driver_install_error(&error),
+                };
+            }
             TargetEvidence::Profile { owner } => {
                 request["command"] = json!("profile_delete");
                 request["id"] = json!(proposal.target);

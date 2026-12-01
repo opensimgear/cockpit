@@ -457,6 +457,9 @@ impl ControllerService {
     pub fn visibility_active(&self) -> bool {
         self.visibility.active()
     }
+    pub fn vjoy_debug_active(&self) -> bool {
+        self.vjoy_debug.active()
+    }
     pub fn wait_game_visibility_phase(&self, owner: &str, restoring: bool, budget: std::time::Duration) -> Result<bool, String> {
         self.visibility.wait_game_phase(owner, restoring, budget)
     }

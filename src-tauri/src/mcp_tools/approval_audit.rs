@@ -19,7 +19,7 @@ pub(super) enum Stage {
 pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Option<NewActivityEvent> {
     let operation = Uuid::parse_str(operation).ok()?;
     let proposal_id = Uuid::parse_str(&proposal.id).ok()?;
-    let target = if matches!(proposal.evidence, TargetEvidence::DriverUtility { .. }) {
+    let target = if matches!(proposal.evidence, TargetEvidence::DriverUtility { .. } | TargetEvidence::DriverInstall(_)) {
         match proposal.target.as_str() {
             "vjoy" | "hidhide" => proposal.target.clone(),
             _ => return None,
@@ -83,6 +83,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::Profile { .. } => (ApprovalAction::ProfileDelete, "profiles", "Profile deletion"),
         TargetEvidence::ProfileReset { .. } => (ApprovalAction::ProfileReset, "profiles", "Profile library reset"),
         TargetEvidence::DriverUtility { .. } => (ApprovalAction::DriverUtility, "devices", "Driver configuration utility"),
+        TargetEvidence::DriverInstall(_) => (ApprovalAction::DriverInstall, "devices", "Optional driver setup"),
         TargetEvidence::RetiredOutput { .. } => (ApprovalAction::RetiredOutputAcknowledge, "profiles", "Retained output acknowledgement"),
         TargetEvidence::CompanionPairing(_) => (ApprovalAction::CompanionPairing, "companions", "Companion pairing"),
         TargetEvidence::CompanionRevocation(_) => (ApprovalAction::CompanionRevocation, "companions", "Companion credential revocation"),
@@ -180,6 +181,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         Stage::Completed if matches!(action, ApprovalAction::CompanionFirmwareFlash) => {
             ("completed", "info", "was accepted by the firmware worker")
         }
+        Stage::Completed if matches!(action, ApprovalAction::DriverInstall) => {
+            ("completed", "info", "was accepted as a native job")
+        }
         Stage::Completed => ("completed", "info", "completed"),
         Stage::Uncertain => ("uncertain", "warning", "stopped before its native outcome could be confirmed"),
         Stage::Failed => ("failed", "error", "did not complete"),
@@ -203,7 +207,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());
-    if !matches!(action, ApprovalAction::DriverUtility | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
+    if !matches!(action, ApprovalAction::DriverUtility | ApprovalAction::DriverInstall | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
         event.detail.push_str(&format!("\n{revision_label} {}", proposal.revision));
     }
     Some(event)

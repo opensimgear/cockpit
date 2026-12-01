@@ -1,10 +1,12 @@
 //! Explicit, interactive setup of repository-pinned Windows dependencies.
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, path::Path, sync::Mutex};
+use std::{fs::File, io::Read, path::Path};
 
 const MANIFEST: &str = include_str!("../resources/dependencies/manifest.json");
-static SETUP: Mutex<()> = Mutex::new(());
+mod installer_engine;
+pub(crate) mod installer_jobs;
+pub(crate) use installer_engine::{InstallOutcome, InstallPhase};
 mod driver_utility;
 pub(crate) mod installed;
 mod installer_review;
@@ -179,80 +181,57 @@ fn verify(mut file: File, entry: &Value) -> Result<File, String> {
     Ok(file)
 }
 
-fn outcome(code: Option<i32>) -> Result<&'static str, String> {
-    match code {
-        Some(0) => Ok("Setup finished. Complete any Windows restart requested by the installer, then inspect the dependency in Cockpit. Installation does not enable mapping or visibility controls."),
-        Some(3010) | Some(1641) => Ok("Setup requires a Windows restart. Restart Windows before inspecting the dependency in Cockpit."),
-        Some(1602) | Some(1223) => Err("Setup was cancelled. You can run it again when ready.".into()),
-        Some(code) => Err(format!("Setup did not complete (exit code {code}). Review the installer and retry if needed.")),
-        None => Err("Setup ended without an exit code.".into()),
-    }
-}
-
-pub(crate) fn install(resources: &Path, id: &str) -> Result<&'static str, String> {
-    let entry = dependency(id)?;
+pub(crate) fn install_tracked(
+    resources: &Path,
+    id: &str,
+    before_consent: impl FnOnce() -> Result<(), String>,
+    installing: impl FnOnce(),
+) -> InstallOutcome {
+    let entry = match dependency(id) {
+        Ok(entry) => entry,
+        Err(message) => return InstallOutcome::failed(message),
+    };
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        return Err("These installers require the Windows x64 desktop app.".into());
+        return InstallOutcome::failed("These installers require the Windows x64 desktop app.");
     }
-    let _guard = SETUP
-        .try_lock()
-        .map_err(|_| "Another dependency installer is already running.")?;
-    let path = resources.join("dependencies").join(
-        entry["filename"]
-            .as_str()
-            .ok_or("Missing installer filename.")?,
-    );
+    let _guard = match installer_engine::lock_setup() {
+        Ok(guard) => guard,
+        Err(message) => return InstallOutcome::failed(message),
+    };
+    let Some(filename) = entry["filename"].as_str() else {
+        return InstallOutcome::failed("Missing installer filename.");
+    };
+    let path = resources.join("dependencies").join(filename);
     #[cfg(windows)]
     {
-        use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
+        use std::os::windows::fs::OpenOptionsExt;
         // Deny replacement/write between hashing and the end of setup.
         let file = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(1)
             .open(&path)
-            .map_err(|e| format!("Bundled installer is unavailable. Reinstall Cockpit: {e}"))?;
-        let _verified = verify(file, &entry)?;
-        let system =
-            std::env::var_os("SystemRoot").ok_or("Windows system directory is unavailable.")?;
-        // Paths are passed as data. The upstream installer owns its interactive
-        // wizard, Windows authorization and restart flow; no silent switches.
-        let script = r#"$ErrorActionPreference = 'Stop'
-try {
-    $signature = Get-AuthenticodeSignature -LiteralPath $env:OSG_DEPENDENCY_INSTALLER
-    if ($signature.Status -ne 'Valid') { throw 'Installer publisher signature could not be verified.' }
-    $process = Start-Process -FilePath $env:OSG_DEPENDENCY_INSTALLER -Verb RunAs -Wait -PassThru
-    exit $process.ExitCode
-} catch {
-    if ($_.Exception.NativeErrorCode -eq 1223) { exit 1223 }
-    [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
-}"#;
-        let result = std::process::Command::new(
-            Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+            .map_err(|e| format!("Bundled installer is unavailable. Reinstall Cockpit: {e}"));
+        let file = match file {
+            Ok(file) => file,
+            Err(message) => return InstallOutcome::failed(message),
+        };
+        let _verified = match verify(file, &entry) {
+            Ok(file) => file,
+            Err(message) => return InstallOutcome::failed(message),
+        };
+        installer_engine::run_tracked(
+            &path,
+            installer_engine::windows::verify_authenticode,
+            installer_engine::windows::prepare,
+            before_consent,
+            installing,
+            installer_engine::windows::launch_and_wait,
         )
-        .args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            script,
-        ])
-        .env("OSG_DEPENDENCY_INSTALLER", &path)
-        .creation_flags(0x08000000)
-        .output()
-        .map_err(|e| format!("Could not start dependency setup: {e}"))?;
-        if !result.status.success() && !result.stderr.is_empty() {
-            return Err(format!(
-                "Setup could not complete: {}",
-                String::from_utf8_lossy(&result.stderr).trim()
-            ));
-        }
-        outcome(result.status.code())
     }
     #[cfg(not(windows))]
     {
         let _ = path;
-        Err("These installers require Windows.".into())
+        InstallOutcome::failed("These installers require Windows.")
     }
 }
 
@@ -284,17 +263,6 @@ mod tests {
         assert!(verify(File::open(path).unwrap(), &entry)
             .unwrap_err()
             .contains("size"));
-    }
-
-    #[test]
-    fn setup_exit_codes_do_not_claim_driver_readiness() {
-        assert!(outcome(Some(0)).unwrap().contains("inspect"));
-        assert!(outcome(Some(3010)).unwrap().contains("restart"));
-        assert!(outcome(Some(1641)).unwrap().contains("restart"));
-        assert!(outcome(Some(1223)).unwrap_err().contains("cancelled"));
-        assert!(outcome(Some(1602)).is_err());
-        assert!(outcome(Some(5)).is_err());
-        assert!(outcome(None).is_err());
     }
 
     #[test]

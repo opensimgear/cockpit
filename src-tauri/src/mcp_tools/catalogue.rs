@@ -276,6 +276,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("system_inventory","Read a committed system inventory snapshot. Use refresh:true on the first page for an explicit native inspection, and observedAt to page the captured snapshot.",vec![("offset",integer(0,4096)),("limit",integer(1,32)),("observedAt",integer(1,u64::MAX)),("refresh",json!({"type":"boolean"}))],&[]),
         tool("optional_driver_utility_preview","Review availability and the exact installed vJoy or HidHide configuration utility. Returns the current owner and a fingerprint for approval.",vec![("id",choice(&["vjoy","hidhide"]))],&["id"]),
         tool("optional_dependencies_list","Review the pinned vJoy and HidHide installers and inspect installed driver versions. Returns package fingerprints, driver-state revision and current owner without running setup.",vec![],&[]),
+        tool("optional_dependency_install","Request desktop approval to start a tracked installation of the reviewed bundled vJoy or HidHide driver. Windows asks the operator for elevation. Get the job ID from operation_status, then poll optional_dependency_job for the installer outcome.",vec![("id",choice(&["vjoy","hidhide"])),("expectedManifestHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$"})),("expectedSystemRevision",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())],&["id","expectedManifestHash","expectedSystemRevision","expectedActiveOwner"]),
+        tool("optional_dependency_job","Read a retained optional driver installer job and, after it ends, inspect current installed driver state.",vec![("jobId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["jobId"]),
         tool("optional_driver_utility_open","Request desktop approval to open the reviewed vJoy or HidHide configuration utility. Windows may ask the operator for elevation. Reinspect driver state after making changes in the utility.",vec![("id",choice(&["vjoy","hidhide"])),("expectedUtilityHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())],&["id","expectedUtilityHash","expectedActiveOwner"]),
         tool("gateways_list","Discover supported gateway identities and ports without opening endpoints. Use the exact gatewayId for every subsequent operation.",page(),&[]),
         tool("gateway_inspect","Read one connected/discovered gateway state and typed module capabilities.",vec![("gatewayId",string(100))],&["gatewayId"]),
@@ -365,6 +367,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_rename"
                 | "profile_reset"
                 | "optional_driver_utility_open"
+                | "optional_dependency_install"
                 | "profile_select"
                 | "profile_delete"
                 | "profile_import"

@@ -20,6 +20,10 @@ pub(super) fn details(
             "Open the driver configuration utility?", "Open utility", "Cancel", "", "",
             "Cockpit will ask Windows to open the reviewed installed utility. Windows may require elevation. Changes made in the utility can affect device configuration.",
         ),
+        ApprovalAction::DriverInstall => (
+            "Install the reviewed driver package?", "Continue to Windows", "Cancel", "", "",
+            "Windows will ask for administrator consent to run the bundled installer. Setup can change system drivers and require a Windows restart.",
+        ),
         ApprovalAction::RetiredOutputAcknowledge => (
             "Approve dismissing retained output recovery?", "Dismiss recovery record", "Keep recovery record", "Retained output", "Owner generation",
             "Cockpit will acknowledge this uncertain record and stop offering it for recovery. This action sends no output. Review the device state before dismissing the record.",

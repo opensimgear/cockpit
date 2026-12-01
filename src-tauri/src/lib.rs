@@ -292,15 +292,10 @@ async fn open_vjoy() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn optional_dependency_install(app: tauri::AppHandle, state: tauri::State<'_, NativeGateway>, id: String) -> Result<String, String> {
-    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        optional_dependencies::install(&resources, &id).map(str::to_owned)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    if result.is_ok() { state.0.system_inventory_changed(); }
-    result
+async fn optional_dependency_install(state: tauri::State<'_, NativeGateway>, id: String) -> Result<String, String> {
+    let gateway = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || gateway.driver_install_manual(&id))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -403,6 +398,11 @@ pub fn run() {
             let restart_handle=app.handle().clone();
             persistence::backup::bind_restart(Box::new(move||restart_handle.restart()));
             let gateway = Arc::new(gateways::GatewayManager::new());
+            if let Err(error) = app.path().resource_dir().map_err(|error| error.to_string())
+                .and_then(|resources| gateway.bind_driver_installer(resources, &config_paths::config_path()))
+            {
+                eprintln!("Could not initialize driver installer jobs: {error}");
+            }
             {
                 use tauri::Emitter;
                 let handle=app.handle().clone();

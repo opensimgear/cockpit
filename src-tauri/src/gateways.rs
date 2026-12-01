@@ -51,6 +51,8 @@ mod can_configuration_approval;
 mod companion_firmware_approval;
 mod desktop_settings_approval;
 mod driver_utility;
+mod driver_installer;
+pub(crate) use driver_installer::DriverInstallPlan;
 pub(crate) use desktop_settings_approval::DesktopSettingsApproval;
 
 /// A metadata write may carry one already-bounded discovery artwork preview
@@ -433,6 +435,7 @@ pub struct GatewayManager {
     sessions: Arc<Mutex<BTreeMap<String, Arc<dyn Adapter>>>>,
     inventory: Mutex<Vec<Value>>,
     system_inventory: Arc<crate::system_inventory::Runtime>,
+    driver_installer: std::sync::OnceLock<driver_installer::DriverInstaller>,
     pub(crate) ui_preferences:crate::persistence::ui::Preferences,
     configuration_gate: Arc<Mutex<()>>,
     profile_panels: Arc<ProfilePanelIo>,
@@ -792,6 +795,7 @@ impl GatewayManager {
             sessions,
             inventory: Mutex::new(Vec::new()),
             system_inventory,
+            driver_installer: std::sync::OnceLock::new(),
             ui_preferences,
             configuration_gate,
             profile_panels,
@@ -940,6 +944,10 @@ impl GatewayManager {
         Ok(())
     }
     fn guard_retired_recovery(&self)->Result<(),String>{
+        self.guard_driver_install_idle()?;
+        self.guard_output_recovery_clear()
+    }
+    fn guard_output_recovery_clear(&self)->Result<(),String>{
         self.retired_recovery.guard_clear()?;
         self.games.guard_profile_takeover()
     }
@@ -1017,9 +1025,13 @@ impl GatewayManager {
 
     fn invalidate_learning(&self)->u64{let epoch=self.advance_profile_admission();self.profile_activations.admission_changed();self.profile_learning.invalidate("A native control/output request cancelled input learning. Restart explicitly when outputs are idle.");epoch}
     fn guard_learning(&self)->Result<(),String>{
+        self.guard_driver_install_idle()?;
+        self.guard_learning_resources()
+    }
+    fn guard_learning_resources(&self)->Result<(),String>{
         if self.profile_pending.load(Ordering::Acquire)!=0||self.profile_automatic.pending(){return Err("Wait for pending profile activation or mode changes to finish before input learning.".into());}
         self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).guard_request("claim")?;
-        self.guard_retired_recovery()?;
+        self.guard_output_recovery_clear()?;
         let adapters=self.sessions.lock().unwrap_or_else(|p|p.into_inner()).values().cloned().collect::<Vec<_>>();
         let retired=self.retired_output_until.lock().unwrap_or_else(|p|p.into_inner()).is_some_and(|until|until>std::time::Instant::now());
         if retired||adapters.iter().any(|adapter|adapter.output_activity())||self.module_usb.output_activity(){return Err("Wait for independent device output leases and uncertain fallback recovery to finish before input learning.".into());}
@@ -1426,6 +1438,20 @@ impl GatewayManager {
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
         if command == "optional_driver_utility_launch" {
             return self.error("Driver configuration utility launch requires explicit native approval.", None);
+        }
+        if command == "optional_dependency_install" {
+            return self.error("MCP driver setup requires explicit native approval.", None);
+        }
+        if command == "optional_dependency_job" {
+            if request.as_object().is_none_or(|fields| fields.len() != 3)
+                || !request["clientId"].as_str().is_some_and(|client| crate::protocol::identifier(client, 16, 80))
+            {
+                return self.error("Invalid optional dependency job request.", None);
+            }
+            return match self.driver_install_read(request["jobId"].as_str().unwrap_or(""), native_authorization.as_ref()) {
+                Ok(receipt) => json!({"ok":true,"state":{"optionalDependencyJob":receipt}}),
+                Err(error) => self.error(&error,None),
+            };
         }
         if command == "optional_dependencies_list" {
             if request.as_object().is_none_or(|fields| fields.len() != 2)
@@ -1895,6 +1921,11 @@ impl GatewayManager {
         let _profile_read = (!profile_mutation&&!publication_transport).then(|| self.profile_admission.read().unwrap_or_else(|p| p.into_inner()));
         if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) {
             return self.error(&error, None);
+        }
+        if request["command"] == "controller_vjoy_debug_open" {
+            if let Err(error) = self.guard_driver_install_idle() {
+                return self.error(&error, None);
+            }
         }
         if let Some(expected) = expected_owner.as_ref() {
             if let Err(error) = self.profile_session.lock().unwrap_or_else(|p|p.into_inner()).check_expected_owner(expected) {

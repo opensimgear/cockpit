@@ -91,6 +91,7 @@ def main():
                          'gateways/driver_utility.rs', 'mcp_tools/driver_utility.rs',
                          'optional_dependencies/driver_utility.rs',
                          'optional_dependencies/installer_review.rs',
+                         'optional_dependencies/installer_jobs.rs',
                          'module_usb/standalone_actions.rs', 'module_usb_fleet/standalone_actions.rs'])
     module_names.extend(['games/artwork/installation_cache.rs', 'profile_session_journal.rs', 'profile_retired_recovery.rs', 'persistence/development.rs','persistence/backup/mod.rs','persistence/backup/model.rs','persistence/backup/assets.rs','persistence/backup/startup.rs','persistence/backup/gateway.rs','persistence/backup/trust.rs'])
     module_names.extend(['persistence/ui/mod.rs', 'persistence/ui/validation.rs', 'persistence/ui/window_writer.rs', 'persistence/ui/commands.rs', 'window_persistence.rs'])
@@ -147,7 +148,9 @@ def main():
                          'games/review/completion.rs', 'game_activation.rs', 'game_context.rs'])
     if os.name == 'nt':
         module_names.extend(['mcp/server/managed_acp/windows_child.rs',
-                             'mcp/server/managed_acp/windows_container.rs'])
+                             'mcp/server/managed_acp/windows_container.rs',
+                             'optional_dependencies/installer_engine.rs', 'gateways/driver_installer.rs',
+                             'mcp_tools/driver_installer.rs'])
         module_names.append('profile_session/desktop_foreground.rs')
         module_names.extend(['xplane/process_events.rs', 'xplane/process_events/native.rs',
                              'xplane/process_events/windows.rs', 'xplane/process_events/sink.rs',
