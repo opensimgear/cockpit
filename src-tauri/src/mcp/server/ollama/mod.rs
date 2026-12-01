@@ -268,26 +268,35 @@ impl Server {
         tool: &str,
         operation_id: Option<String>,
         reply: &Result<ProviderToolResult, ProviderToolError>,
-    ) {
-        let state = match reply {
-            Ok(reply) => Some(operation_state(&reply.result).into()),
+    ) -> Option<String> {
+        let (state, receipt_id) = match reply {
+            Ok(reply) => {
+                let receipt_id = reply.result["operationId"]
+                    .as_str()
+                    .or_else(|| reply.result["data"]["operationId"].as_str())
+                    .filter(|id| {
+                        Some(*id) == operation_id.as_deref()
+                            && reply.result["error"]["code"] != "operation_conflict"
+                            && self.ollama_receipt_state(run, Some(id)).is_some()
+                    });
+                (operation_state(&reply.result).into(), receipt_id.map(str::to_owned))
+            }
             // Retirement suppresses provider delivery. The native receipt can still survive it.
             Err(ProviderToolError::Retired)
                 if !operations
                     .iter()
                     .any(|operation| operation.operation_id == operation_id) =>
             {
-                self.ollama_receipt_state(run, operation_id.as_deref())
+                (self.ollama_receipt_state(run, operation_id.as_deref())?, operation_id)
             }
-            Err(_) => None,
+            Err(_) => return None,
         };
-        if let Some(state) = state {
-            operations.push(Operation {
-                tool: tool.into(),
-                operation_id,
-                state,
-            });
-        }
+        operations.push(Operation {
+            tool: tool.into(),
+            operation_id: receipt_id.clone(),
+            state,
+        });
+        receipt_id
     }
 
     fn offer_tool(

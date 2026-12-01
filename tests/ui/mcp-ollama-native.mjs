@@ -327,7 +327,10 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       if (fixtureError) throw fixtureError;
       return Boolean(finishingResponse);
     });
-    await until(() => page.evaluate("/profile_create.*completed/is.test(document.querySelector('#assistant-tool-progress')?.textContent ?? '')"));
+    await until(() => page.evaluate(`(() => {
+      const row = document.querySelector('#assistant-tool-progress [data-operation-id="${operationId}"][data-phase="completed"]');
+      return row?.querySelector('strong')?.textContent.trim() === 'profile_create';
+    })()`));
     finishingResponse.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     finishingResponse.write(JSON.stringify({
       message: { role: 'assistant', content: 'Profile ', thinking: 'Private fixture reasoning' }, done: false,

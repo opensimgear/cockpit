@@ -10,7 +10,8 @@
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Stop must return the committed receipt before Ollama replies."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must settle the Ask before the provider responds."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Another MCP client must not stop an owned turn."},
-      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"MCP must expose partial text before the provider finishes."},
+      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"MCP must expose partial text before the provider finishes."},
+      {"path":"tests/ui/mcp-assistant-conversation.mjs","anchor":"MCP progress identifies the owned receipt before the provider replies."},
       {"path":"src-tauri/src/mcp/server/ollama/progress_tests.rs","anchor":"mcp_retains_bounded_cursor_pages_and_stop_fences_late_progress"},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Declining an API tool proposal must preserve the native profile."}
     ],

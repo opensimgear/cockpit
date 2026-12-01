@@ -437,7 +437,9 @@ adapter accepts up to 12 prior text pairs, with an 8 KiB limit per message and
 a 64 KiB combined text limit. Historical messages carry no tool calls. New
 conversation clears local context and retires its previous run.
 The desktop shows the current round's response text and native tool progress
-while a turn is active. If the provider fails, the drawer retains the prompt,
+while a turn is active. Desktop and MCP progress identify finished mutations
+by their owned native operation ID as soon as the receipt is available.
+If the provider fails, the drawer retains the prompt,
 partial text, and native operation receipts in the failed turn. Only completed
 replies enter the next request's history. Stop
 retires the exact run immediately. An in-flight HTTP read can take until its

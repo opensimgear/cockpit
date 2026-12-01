@@ -404,7 +404,7 @@ async fn retired_provider_results_report_native_effects_that_committed() {
     let retired = Err(ProviderToolError::Retired);
     let mut effects = Vec::new();
     for id in [&operation, &operation, &Uuid::new_v4().to_string()] {
-        server.record_ollama_operation(
+        let _ = server.record_ollama_operation(
             &run,
             &mut effects,
             "profile_create",

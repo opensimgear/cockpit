@@ -3,6 +3,7 @@ use crate::{gateways::GatewayManager, mcp::chat_completions::Connection};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    sync::Mutex,
     thread,
 };
 
@@ -157,6 +158,7 @@ async fn chat_completions_discovers_and_executes_with_exact_wire_call_ids() {
     let request = Uuid::new_v4();
     let run = server.begin_ollama(request).unwrap();
     let connection = Arc::new(Connection::new(&endpoint, KEY.into()).unwrap());
+    let progress = Arc::new(Mutex::new(super::super::ProgressLog::default()));
     let answer = server
         .finish_assistant(
             run.clone(),
@@ -165,7 +167,7 @@ async fn chat_completions_discovers_and_executes_with_exact_wire_call_ids() {
             "fixture-model",
             "Create a profile",
             &[],
-            None,
+            Some(super::super::ProgressSink::Mcp(progress.clone())),
         )
         .await
         .unwrap();
@@ -179,6 +181,42 @@ async fn chat_completions_discovers_and_executes_with_exact_wire_call_ids() {
     assert!(server
         .assistant_operation_receipt(&run, operation)
         .is_some());
+    let progress = progress.lock().unwrap();
+    let mut after = 0;
+    let mut events = Vec::new();
+    loop {
+        let page = progress.page(after);
+        events.extend(page["events"].as_array().unwrap().iter().cloned());
+        if page["hasMore"] != true {
+            break;
+        }
+        after = page["nextSequence"].as_u64().unwrap() as usize;
+    }
+    let finished = events
+        .iter()
+        .find(|event| event["kind"] == "tool-finished" && event["tool"] == "profile_create")
+        .expect("live progress retains the finished native tool");
+    assert_eq!(finished["operationId"], json!(operation));
+    assert_eq!(finished["state"], "completed");
+    assert!(events.iter().any(|event| event["kind"] == "tool-finished"
+        && event["tool"] == DISCOVER && event.get("operationId").is_none()));
+    let conflict = Ok(super::super::ProviderToolResult {
+        run: run.identity(),
+        call_id: "conflicted".into(),
+        result: json!({"ok":false,"operationId":operation,"error":{"code":"operation_conflict"}}),
+    });
+    let mut conflicting_attempts = Vec::new();
+    assert!(server
+        .record_ollama_operation(
+            &run,
+            &mut conflicting_attempts,
+            "profile_create",
+            Some(operation.to_string()),
+            &conflict,
+        )
+        .is_none());
+    assert!(conflicting_attempts[0].operation_id.is_none());
+    assert_eq!(conflicting_attempts[0].state, "failed");
     fixture.join().unwrap();
     server.shutdown();
 }

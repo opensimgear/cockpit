@@ -35,6 +35,40 @@ export function handleOwnedAnswer({ body, response, completeTool, toolResult, mu
   return true;
 }
 
+export async function verifyOwnedProgress({writer, turnStatus, request, mutation, response}) {
+  const status = async after => (await turnStatus(writer, request, after)).structuredContent.data;
+  const running = await status();
+  assert.equal(running.state, 'running');
+  assert.deepEqual(running.progress.events.map(event => event.kind),
+    ['round-started', 'tool-started', 'tool-finished', 'round-started']);
+  assert.equal(running.progress.events[2].tool, 'cockpit_tools');
+  assert.equal(running.progress.events[2].state, 'completed');
+  assert.equal(running.progress.events[2].operationId, undefined);
+  let progress = running.progress;
+  const events = [...progress.events];
+  while (progress.hasMore) {
+    progress = (await status(progress.nextSequence)).progress;
+    events.push(...progress.events);
+  }
+  const finished = events.find(event => event.kind === 'tool-finished' && event.tool === 'profile_create');
+  assert.equal(finished?.operationId, mutation, 'MCP progress identifies the owned receipt before the provider replies.');
+  assert.equal(finished.state, 'completed');
+
+  response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+  const chunk = (content, finish = null) =>
+    'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] }) + '\r\n\r\n';
+  response.write(chunk('MCP owned '));
+  const live = await until(() => status(progress.nextSequence),
+    current => current.progress.events.some(event => event.text === 'MCP owned '));
+  assert.equal(live.state, 'running');
+  assert.deepEqual(live.progress.events.map(event => event.text), ['MCP owned ']);
+  assert.equal(response.writableEnded, false, 'MCP must expose partial text before the provider finishes.');
+  response.end(chunk('answer complete.', 'stop') + 'data: [DONE]\r\n\r\n');
+  const completed = await until(() => status(), current => current.state === 'completed');
+  assert.equal(completed.answer.text, 'MCP owned answer complete.');
+  return completed;
+}
+
 export async function verifyOwnedConversation({
   writer,
   otherWriter,

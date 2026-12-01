@@ -159,6 +159,7 @@ impl Server {
                 let arguments = call.arguments;
                 let call_id = call.id;
                 let selected = offered.contains(&name);
+                let mut finished_operation = None;
                 if selected {
                     progress.tool_started(&name, None)?;
                 }
@@ -184,7 +185,7 @@ impl Server {
                         )
                         .await;
                     if crate::mcp_tools::is_mutation(&name) {
-                        self.record_ollama_operation(
+                        finished_operation = self.record_ollama_operation(
                             run,
                             &mut answer.operations,
                             &name,
@@ -209,7 +210,7 @@ impl Server {
                         .result
                 };
                 if selected {
-                    progress.tool_finished(&name, operation_state(&result), None)?;
+                    progress.tool_finished(&name, operation_state(&result), finished_operation.as_deref())?;
                 }
                 let mut content = result.to_string();
                 if content.len() > MAX_TOOL_RESULT_BYTES {

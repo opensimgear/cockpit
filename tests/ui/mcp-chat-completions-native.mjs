@@ -7,13 +7,12 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
-import { checkConversationProviderInput, handleOwnedAnswer, verifyOwnedConversation } from './mcp-assistant-conversation.mjs';
+import { checkConversationProviderInput, handleOwnedAnswer, verifyOwnedConversation, verifyOwnedProgress } from './mcp-assistant-conversation.mjs';
 import { verifyApiDraftProbe } from './mcp-api-draft-probe.mjs';
 
 const tool = 'cockpit_connection_check';
 const panel = '.api-connection';
 const model = 'fixture-chat-model';
-
 function completeProbe(response) {
   const send = (delta, finish_reason = null) => response.write('data: ' + JSON.stringify({
     choices: [{ index: 0, delta, finish_reason }],
@@ -362,29 +361,11 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal(started.structuredContent.data.requestId, ownedArgs.operationId);
     assert.equal(started.structuredContent.data.conversationId, ownedArgs.operationId, 'The first accepted turn establishes an owned conversation.');
     await until(() => { if (fixtureError) throw fixtureError; return !!ownedResponse; });
-    const running = (await turnStatus(writer, ownedArgs.operationId)).structuredContent.data;
-    assert.equal(running.state, 'running');
-    assert.deepEqual(running.progress.events.map(event => event.kind), ['round-started', 'tool-started', 'tool-finished', 'round-started']);
-    assert.equal(running.progress.events[2].tool, 'cockpit_tools');
-    assert.equal(running.progress.events[2].state, 'completed');
     assert.equal((await turnStatus(otherWriter, ownedArgs.operationId, 0)).structuredContent.ok, false, 'Another MCP client must not inspect an owned turn.');
     assert.equal((await stopTurn(otherWriter, ownedArgs.operationId)).structuredContent.ok, false, 'Another MCP client must not stop an owned turn.');
     assert.equal((await startTurn(writer, ownedArgs)).structuredContent.data.requestId, ownedArgs.operationId);
     assert.equal(ownedRequests, 3, 'Replaying a running turn must not repeat inference.');
-    let progress = running.progress;
-    while (progress.hasMore) progress = (await turnStatus(writer, ownedArgs.operationId, progress.nextSequence)).structuredContent.data.progress;
-    ownedResponse.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-    const ownedChunk = (content, finish = null) =>
-      'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] }) + '\r\n\r\n';
-    ownedResponse.write(ownedChunk('MCP owned '));
-    const live = await until(() => turnStatus(writer, ownedArgs.operationId, progress.nextSequence),
-      result => result.structuredContent.data?.progress?.events.some(event => event.text === 'MCP owned '));
-    assert.equal(live.structuredContent.data.state, 'running');
-    assert.deepEqual(live.structuredContent.data.progress.events.map(event => event.text), ['MCP owned ']);
-    assert.equal(ownedResponse.writableEnded, false, 'MCP must expose partial text before the provider finishes.');
-    ownedResponse.end(ownedChunk('answer complete.', 'stop') + 'data: [DONE]\r\n\r\n');
-    const completed = await until(() => turnStatus(writer, ownedArgs.operationId), result => result.structuredContent.data.state === 'completed');
-    assert.equal(completed.structuredContent.data.answer.text, 'MCP owned answer complete.');
+    const completed = await verifyOwnedProgress({writer, turnStatus, request:ownedArgs.operationId, mutation, response:ownedResponse});
     assert.ok(!JSON.stringify(completed).includes(fixtureKey));
     await startTurn(writer, ownedArgs);
     assert.equal(ownedRequests, 3, 'Replaying a completed turn must not repeat inference.');
