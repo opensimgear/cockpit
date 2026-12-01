@@ -1,5 +1,5 @@
 //! Controlled ACP transport fixture. Never represents a real Claude/Codex turn.
-//! It performs only read-only requests to the exact supplied loopback bridge.
+//! It uses only the supplied loopback bridge in the isolated test Cockpit.
 use serde_json::{json, Value};
 use std::{
     fs::OpenOptions,
@@ -130,6 +130,22 @@ impl Bridge {
         );
         assert_ne!(called["result"]["isError"], true);
     }
+
+    fn create_profile(&mut self) -> Value {
+        let operation = "64b5b718-ecab-47ab-ac84-637929f1ca98";
+        let (status, response) = self.request(json!({
+            "jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+                "name":"profile_create","arguments":{"operationId":operation,"name":"ACP receipt fixture"}
+            }
+        }), true);
+        assert_eq!(status, 200);
+        let response = response.unwrap();
+        let result = &response["result"]["structuredContent"];
+        assert_eq!(result["ok"], true, "{response}");
+        let profile = &result["data"]["document"];
+        assert!(profile["id"].is_string());
+        json!({"event":"profileCreated","operationId":operation,"profile":{"id":profile["id"],"name":profile["name"]}})
+    }
 }
 
 fn main() {
@@ -230,6 +246,18 @@ fn main() {
                         &log_path,
                         json!({"event":"bridgeVerified","wrongTokenRejected":true,"tool":"profile_status"}),
                     );
+                    if message["params"]["prompt"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|part| {
+                            part["text"]
+                                .as_str()
+                                .is_some_and(|text| text.ends_with("SYNTHETIC_RECEIPT"))
+                        })
+                    {
+                        log(&log_path, bridge.create_profile());
+                    }
                 }
                 let text = format!(
                     "SYNTHETIC {provider}: restricted transport{} verified.",
@@ -248,9 +276,9 @@ fn main() {
                     .unwrap()
                     .iter()
                     .any(|part| {
-                        part["text"]
-                            .as_str()
-                            .is_some_and(|text| text.contains("SYNTHETIC_WAIT"))
+                        part["text"].as_str().is_some_and(|text| {
+                            text.ends_with("SYNTHETIC_WAIT") || text.ends_with("SYNTHETIC_RECEIPT")
+                        })
                     });
                 if wait {
                     let cancel = receive(&mut input);

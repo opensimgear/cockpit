@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import test from 'node:test';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { verifySavedProfileNavigation } from './mcp-assistant-profile-navigation.mjs';
 
 const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR ?? '.tmp/acp-native');
 const records = provider => {
@@ -104,7 +105,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
 
       const beforeWait = records(provider).length;
-      await fill('SYNTHETIC_WAIT: verify the native Stop control.');
+      await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT' : 'Verify Stop. SYNTHETIC_WAIT');
       await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
       await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
       await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
@@ -114,6 +115,10 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       const stopped = records(provider).slice(beforeWait).find(record => record.event === 'started');
       await until(() => exited(stopped.pid));
       assert.equal(existsSync(stopped.cwd), false);
+      if (provider === 'codex') {
+        const { profile, operationId } = records(provider).slice(beforeWait).find(record => record.event === 'profileCreated');
+        await verifySavedProfileNavigation({ page, profile, operationId });
+      }
 
       const marker = join(fixtureRoot, `${executable}.missing-mode`);
       markers.push(marker);
