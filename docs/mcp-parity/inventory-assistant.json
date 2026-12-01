@@ -106,7 +106,7 @@
   {
     "workflow": "Continue with ChatGPT and manage the linked account",
     "ui": "Continue with ChatGPT, account status, cancel, and sign-out are planned for Settings AI integration.",
-    "native": "A native browser flow with PKCE and OpenID Connect validation, protected account storage, and the eligible Responses API route is planned under #174.",
+    "native": "The development fixture verifies the native PKCE request and loopback listener. Registration, token exchange and OpenID Connect validation, protected account storage, and the eligible Responses API route remain open under #174.",
     "mcp": "The proposed subscription authentication contract in other-contracts.md covers start, status, cancel, and logout. Browser consent stays with the user.",
     "status": "missing",
     "input": "Observed provider configuration revision and exact authentication attempt for cancel.",

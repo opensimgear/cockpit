@@ -1,5 +1,34 @@
 [
   {
+    "workflow": "Continue with ChatGPT and manage the linked account",
+    "proposedTools": [
+      {
+        "name":"ai_auth_begin",
+        "input":"Exact configured ChatGPT provider and observed revision, plus an operation ID.",
+        "output":"Opaque attempt ID, awaiting-user state, and expiry.",
+        "effect":"Start a native public-client authorization attempt with system-browser consent.",
+        "guard":"Require the approved client registration and secure native storage. Keep PKCE material and returned credentials native.",
+        "lifecycle":"Accept one matching callback and retire the listener on completion, cancellation or expiry."
+      },
+      {
+        "name":"ai_auth_cancel",
+        "input":"Exact caller-owned authorization attempt ID.",
+        "output":"Cancelled or already settled attempt state.",
+        "effect":"Close a pending loopback listener and retire its authorization proof.",
+        "guard":"Require authorized ownership of the exact attempt.",
+        "lifecycle":"A late callback must not change the linked account."
+      }
+    ],
+    "tests": [
+      {"path":"tests/ui/mcp-chatgpt-callback-native.mjs","anchor":"dev Cockpit accepts only the matching ChatGPT loopback attempt"},
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth/loopback_tests.rs","anchor":"attempts_expire_cancel_and_reject_malformed_callbacks"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture"},
+      {"path":"src-tauri/src/mcp/server/chatgpt_auth.rs","kind":"native","anchor":"mcp_chatgpt_callback_fixture_stop"}
+    ]
+  },
+  {
     "workflow": "Start and stop a local assistant turn",
     "tools": ["assistant_turn_start", "assistant_turn_status", "assistant_turn_stop", "profile_get", "profile_editor_begin"],
     "tests": [

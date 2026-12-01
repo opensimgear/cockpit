@@ -403,6 +403,14 @@ dispatcher. See
 [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
 and [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+The development callback fixture binds the loopback listener before preparing
+an authorization request. It generates an independent state, nonce, and
+S256 verifier for each attempt, and checks the callback's host, path, state,
+and optional client ID before consuming the code. Completion, cancellation,
+and expiry close the listener. The fixture uses synthetic input and contacts
+no OpenAI endpoint. Client approval, token exchange and validation, protected
+account storage, and signed-in inference remain open under #174.
+
 A provider adapter can list the native tool index by name prefix in pages of 12
 and fetch the full schema for a selected tool by exact name. The schemas come
 from the same catalogue used by the loopback MCP transport. Assistant runs

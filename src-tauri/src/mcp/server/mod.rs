@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod caller;
 pub(crate) mod assistant_selection;
 pub(crate) mod chat_completions;
+pub(crate) mod chatgpt_auth;
 mod execution;
 mod external_turns;
 pub(crate) mod managed_acp;

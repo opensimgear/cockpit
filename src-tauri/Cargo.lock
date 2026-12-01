@@ -3584,6 +3584,7 @@ dependencies = [
  "serialport",
  "sha2",
  "socket2",
+ "subtle",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

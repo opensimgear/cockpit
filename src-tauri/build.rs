@@ -112,6 +112,8 @@ fn main() {
             "mcp_assistant_settings_select",
             "mcp_managed_acp_probe",
             "mcp_managed_acp_stop",
+            "mcp_chatgpt_callback_fixture",
+            "mcp_chatgpt_callback_fixture_stop",
             "mcp_ollama_stop",
             "mcp_ollama_approval_state",
             "mcp_chat_completions_probe",

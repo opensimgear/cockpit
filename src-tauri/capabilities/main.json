@@ -39,6 +39,8 @@
     "allow-mcp-assistant-settings-select",
     "allow-mcp-managed-acp-probe",
     "allow-mcp-managed-acp-stop",
+    "allow-mcp-chatgpt-callback-fixture",
+    "allow-mcp-chatgpt-callback-fixture-stop",
     "allow-mcp-ollama-stop",
     "allow-mcp-ollama-approval-state",
     "allow-mcp-chat-completions-probe",
