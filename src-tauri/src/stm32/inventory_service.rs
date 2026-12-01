@@ -33,7 +33,10 @@ impl Gateway {
 
     pub(super) fn maintenance_deadline(&self, seen: Instant) -> Option<Instant> {
         self.claims.values().filter_map(|claim| claim.seen.checked_add(self.timing.claim_timeout))
-            .chain(self.inactivity_deadline(seen)).chain(self.debug_watchdog).min()
+            .chain(self.inactivity_deadline(seen))
+            .chain(self.debug_watchdog)
+            .chain(self.debug_input_leases.values().map(|lease| lease.expires))
+            .min()
     }
 
     pub(super) fn maintain(&mut self, seen: Instant) -> bool {
@@ -44,6 +47,9 @@ impl Gateway {
         let claims = self.claims.len();
         self.expire_claims(None);
         let now = Instant::now();
+        if self.expire_debug_input_leases(now) {
+            return true;
+        }
         if self.debug_watchdog.is_some_and(|deadline| now >= deadline) {
             if self.renew_debug_watchdog(now).is_err() {
                 self.close();
@@ -52,6 +58,33 @@ impl Gateway {
             return true;
         }
         self.claims.len() != claims
+    }
+
+    fn expire_debug_input_leases(&mut self, now: Instant) -> bool {
+        let due: Vec<_> = self.debug_input_leases.iter()
+            .filter(|(_, lease)| lease.expires <= now)
+            .map(|(id, lease)| (id.clone(), lease.clone()))
+            .collect();
+        if due.is_empty() {
+            return false;
+        }
+        for (id, lease) in due {
+            if !lease.pins(&self.state, &id, lease.boot) {
+                self.debug_input_leases.remove(&id);
+                continue;
+            }
+            if self.connection.is_none()
+                || self.exchange(&format!("debug {id} {} neutral", lease.boot), self.timing.command).is_err()
+            {
+                // A failed neutral may have reached the device. Closing the
+                // transport lets firmware's disconnect watchdog neutralize it.
+                self.close();
+                self.publication_reconnect = self.automatic();
+                return true;
+            }
+            self.debug_input_leases.remove(&id);
+        }
+        true
     }
 
     fn renew_debug_watchdog(&mut self, now: Instant) -> Result<(), String> {

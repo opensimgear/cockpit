@@ -32,6 +32,7 @@ const CONFIG_ROUTE_CHANGED: &str =
 
 mod reconnect;
 mod layout_recovery;
+mod debug_input_ownership;
 
 #[path = "stm32_publication.rs"]
 mod publication;
@@ -613,6 +614,7 @@ struct Gateway {
     inventory_hid_fence: Option<PublicationFence>,
     inventory_attempted: Option<PublicationFence>,
     debug_watchdog: Option<Instant>,
+    debug_input_leases: HashMap<String, debug_input_ownership::Lease>,
 }
 impl Gateway {
     fn configuration_claims(&self) -> Vec<(Instant, crate::module_configuration_routes::WriterPin)> {
@@ -664,6 +666,7 @@ impl Gateway {
             reader_wake: None,
             publication_reconnect: false,
             debug_watchdog: None,
+            debug_input_leases: HashMap::new(),
             inventory_fence: None,
             inventory_hid_fence: None,
             inventory_attempted: None,
@@ -692,6 +695,7 @@ impl Gateway {
     }
     fn close(&mut self) {
         self.debug_watchdog = None;
+        self.debug_input_leases.clear();
         self.inventory_fence = None;
         self.inventory_hid_fence = None;
         self.inventory_attempted = None;
@@ -743,6 +747,14 @@ impl Gateway {
             module["buttons"] = json!([]);
             module["axes"] = module["neutral"].clone();
             module["hats"] = json!(vec![8; module["hatCount"].as_u64().unwrap_or(0) as usize]);
+        }
+    }
+    fn retire_debug_inputs(&mut self, client: &str, generation: u64) {
+        let now = Instant::now();
+        for lease in self.debug_input_leases.values_mut() {
+            if lease.owned_by(client, generation) {
+                lease.expires = now;
+            }
         }
     }
     fn accept(&mut self, wire: &Value) -> Result<(), String> {
@@ -954,6 +966,13 @@ impl Gateway {
                             return Err(error);
                         }
                     }
+                    // The firmware debug inventory is attached separately from
+                    // the normalized gateway snapshot. Prune leases only after
+                    // both halves of the accepted state are available.
+                    let current_state = &self.state;
+                    self.debug_input_leases.retain(|id, lease| {
+                        lease.pins(current_state, id, lease.boot)
+                    });
                 }
                 if command.starts_with("action ") && !value["targetAction"].is_null() {
                     self.action_reply = Some(value["targetAction"].clone());
@@ -1905,7 +1924,7 @@ impl Gateway {
                 && (second_min..=second_max).contains(&args[1])
         };
         let valid = match operation {
-            "describe" | "neutral" | "reboot" | "add" => args.is_empty(),
+            "describe" | "neutral" | "reboot" | "add" | "keepalive" => args.is_empty(),
             "contact" => bounded_pair(151, 0, 1),
             "axis" => bounded_pair(7, 0, 4095),
             "turn" => bounded_pair(7, -32, 32) && args[1] != 0,
@@ -1918,6 +1937,7 @@ impl Gateway {
         if !valid {
             return Err("Invalid Pico debug operation or arguments.".into());
         }
+        let generation = debug_input_ownership::generation(request)?;
         let (module, boot, suffix) = if operation == "add" {
             if !self.claims.is_empty() {
                 return Err("End setup sessions before adding a debug device.".into());
@@ -1952,6 +1972,9 @@ impl Gateway {
                 .as_array()
                 .and_then(|devices| devices.iter().find(|device| device["id"] == id))
                 .ok_or("Refresh the Pico debug inventory before using this device.")?;
+            if generation.is_some() && debug_input_ownership::is_input(operation) && device["online"] != true {
+                return Err("Bring the Pico debug device online before sending raw input.".into());
+            }
             let boot = device["boot"].as_u64().ok_or(INVALID)?;
             if request
                 .get("boot")
@@ -1968,6 +1991,53 @@ impl Gateway {
                 args.iter().map(|arg| format!(" {arg}")).collect::<String>(),
             )
         };
+        if operation == "keepalive" {
+            let generation = generation.ok_or("A keepalive requires MCP debug input ownership.")?;
+            let now = Instant::now();
+            let current = self.debug_input_leases.get(&module).is_some_and(|lease| {
+                lease.owned_by(client, generation)
+                    && lease.pins(&self.state, &module, boot)
+                    && lease.expires > now
+            });
+            if !current {
+                return Err("The MCP debug input lease expired or no longer owns this device.".into());
+            }
+            self.debug_input_leases.get_mut(&module).unwrap().renew(now);
+            return Ok(());
+        }
+
+        let has_input = debug_input_ownership::is_input(operation);
+        let existing = self.debug_input_leases.get(&module).cloned();
+        let mut renew_existing = false;
+        if operation != "describe" {
+            if let Some(lease) = existing {
+                let pinned = lease.pins(&self.state, &module, boot);
+                if !pinned {
+                    self.debug_input_leases.remove(&module);
+                } else {
+                    if generation.is_some_and(|generation| !lease.owned_by(client, generation)) {
+                        return Err("Another MCP client owns the Pico debug input lease.".into());
+                    }
+                    let expired = lease.expires <= Instant::now();
+                    if has_input && generation.is_some() && !expired {
+                        renew_existing = true;
+                    } else {
+                        // A desktop input action or a structural operation takes
+                        // ownership only after the previous MCP values are neutral.
+                        if operation != "neutral" {
+                            self.exchange(
+                                &format!("debug {module} {boot} neutral"),
+                                self.timing.command,
+                            )?;
+                            self.debug_input_leases.remove(&module);
+                            if !lease.pins(&self.state, &module, boot) {
+                                return Err("The Pico debug route changed during input cleanup. Refresh its state.".into());
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // A mutation is sent once. The shared exchange path validates epoch,
         // authoritative inventory and the bounded debug state in its reply.
         let connected = self.connection.is_some();
@@ -1980,7 +2050,24 @@ impl Gateway {
                 format!("{DEBUG_OUTCOME_UNCERTAIN}. Reconnect and refresh inventory before issuing another change. {error}")
             });
         }
-        result
+        result?;
+        if operation == "neutral" {
+            self.debug_input_leases.remove(&module);
+        } else if has_input {
+            if let Some(generation) = generation {
+                if renew_existing {
+                    if let Some(lease) = self.debug_input_leases.get_mut(&module) {
+                        lease.renew(Instant::now());
+                    }
+                } else {
+                    let lease = debug_input_ownership::Lease::new(
+                        &self.state, &module, boot, client, generation, Instant::now(),
+                    )?;
+                    self.debug_input_leases.insert(module, lease);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn handle(&mut self, request: &Value) -> Result<(), String> {
@@ -2283,6 +2370,7 @@ enum Message {
     PrepareConfiguration(String,String,bool,mpsc::Sender<Result<CanConfigurationApproval,String>>),
     ApplyConfiguration(CanConfigurationApproval,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
+    RetireDebugInputs(String, u64),
     Shutdown,
 }
 pub struct Stm32Service {
@@ -2435,6 +2523,9 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _ = response.try_send(result);
                         }
+                        Ok(Message::RetireDebugInputs(client, generation)) => {
+                            gateway.retire_debug_inputs(&client, generation);
+                        }
                         Ok(Message::SerialWake) => serial_wake_pending.store(false, Ordering::Release),
                         Ok(Message::OwnershipChanged) => {}
                         Ok(Message::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -2450,7 +2541,7 @@ impl Stm32Service {
                         Message::PrepareConfiguration(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::ApplyConfiguration(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
-                        Message::Shutdown | Message::SerialWake | Message::OwnershipChanged=>{}
+                        Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
                 }
             })
@@ -2487,6 +2578,11 @@ impl Stm32Service {
         let result=receiver.recv().unwrap_or_else(|_| error(CLOSED));
         if let Some(attempt)=attempt{let receipt=(result["ok"]==true).then(||&result["state"]["moduleActions"][&module_id]["lastLease"]);attempt.finish(&scope,&command,lease,receipt);}
         result
+    }
+    pub(crate) fn retire_debug_inputs(&self, client: &str, generation: u64) {
+        if generation > 0 && !self.closed.load(Ordering::Acquire) {
+            let _ = self.sender.try_send(Message::RetireDebugInputs(client.to_owned(), generation));
+        }
     }
     pub fn shutdown(&self) {
         self.closed.store(true, Ordering::Release);
@@ -3487,6 +3583,72 @@ mod tests {
             .writes
             .iter()
             .any(|line| line.contains(" stop")));
+    }
+
+    #[test]
+    fn pico_debug_mcp_lease_renews_blocks_competitors_and_neutralizes_on_retirement() {
+        let (mut gateway, context) = harness();
+        gateway.role = Role::PicoDebug;
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state = pico_state();
+            mock.ports[0].serial_number = Some("OSG-PICO-0123456789abcdef".into());
+            mock.ports[0].vendor_id = Some("cafe".into());
+            mock.ports[0].product_id = Some("4010".into());
+        }
+        let port = gateway.ports().unwrap().pop().unwrap();
+        gateway.connection = Some(GatewayConnection::RequestReply(
+            gateway.factory.open(&port, gateway.timing.poll).unwrap(),
+        ));
+        gateway.exchange("snapshot", gateway.timing.command).unwrap();
+
+        let mut input = json!({"moduleId":MODULE,"boot":100,"debugOperation":"axis","debugArgs":[0,2048],"_mcpDebugGeneration":7});
+        assert_eq!(request(&mut gateway, "debug_invoke", input.clone())["ok"], true);
+        assert!(gateway.debug_input_leases[MODULE].owned_by(CLIENT, 7));
+        let original_expiry = gateway.debug_input_leases[MODULE].expires;
+        let writes = context.lock().unwrap().writes.len();
+        input["debugOperation"] = json!("keepalive");
+        input["debugArgs"] = json!([]);
+        assert_eq!(request(&mut gateway, "debug_invoke", input.clone())["ok"], true);
+        assert_eq!(context.lock().unwrap().writes.len(), writes, "keepalive is local only");
+        assert!(gateway.debug_input_leases[MODULE].expires > original_expiry);
+        let kept_expiry = gateway.debug_input_leases[MODULE].expires;
+        assert_eq!(request(&mut gateway, "debug_describe", json!({"moduleId":MODULE}))["ok"], true);
+        assert_eq!(context.lock().unwrap().writes.len(), writes + 1);
+        assert_eq!(gateway.debug_input_leases[MODULE].expires, kept_expiry, "describe does not renew ownership");
+
+        input["clientId"] = json!("cockpit-client-competitor");
+        input["command"] = json!("debug_invoke");
+        input["debugOperation"] = json!("axis");
+        input["debugArgs"] = json!([0,1024]);
+        let competing = gateway.request(input.clone());
+        assert_eq!(competing["ok"], false);
+        assert!(competing["error"].as_str().unwrap().contains("Another MCP client"));
+        assert_eq!(context.lock().unwrap().writes.len(), writes + 1);
+        input["clientId"] = json!(CLIENT);
+        input["_mcpDebugGeneration"] = json!(8);
+        let stale_generation = gateway.request(input.clone());
+        assert_eq!(stale_generation["ok"], false);
+        assert!(stale_generation["error"].as_str().unwrap().contains("Another MCP client"));
+        assert_eq!(context.lock().unwrap().writes.len(), writes + 1);
+
+        gateway.retire_debug_inputs(CLIENT, 6);
+        assert!(gateway.debug_input_leases[MODULE].expires > Instant::now());
+        gateway.retire_debug_inputs(CLIENT, 7);
+        assert!(gateway.debug_input_leases[MODULE].expires <= Instant::now());
+        assert!(gateway.maintain(Instant::now()));
+        assert!(!gateway.debug_input_leases.contains_key(MODULE));
+        assert!(context.lock().unwrap().writes.iter().any(|line| {
+            line.contains(&format!("debug ")) && line.contains(&format!("{MODULE} 100 neutral"))
+        }));
+
+        input["clientId"] = json!(CLIENT);
+        input["debugOperation"] = json!("axis");
+        input["debugArgs"] = json!([0,1024]);
+        input["_mcpDebugGeneration"] = json!(8);
+        assert_eq!(gateway.request(input)["ok"], true);
+        gateway.retire_debug_inputs(CLIENT, 7);
+        assert!(gateway.debug_input_leases[MODULE].expires > Instant::now());
     }
 
     #[test]

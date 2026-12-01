@@ -49,7 +49,10 @@ test('running Cockpit scopes native Pico debug tools and refuses an absent gatew
     assert.deepEqual((await definitions(reader)).map(tool => tool.name), ['debug_devices_get']);
     const available = await definitions(writer);
     assert.equal(available.find(tool => tool.name === 'debug_devices_get').annotations.readOnlyHint, true);
-    assert.equal(available.find(tool => tool.name === 'debug_device_change').annotations.readOnlyHint, false);
+    const change = available.find(tool => tool.name === 'debug_device_change');
+    assert.equal(change.annotations.readOnlyHint, false);
+    const keepalive = change.inputSchema.properties.change.oneOf.find(entry => entry.properties.kind.const === 'keepalive');
+    assert.deepEqual(new Set(keepalive.required), new Set(['kind', 'moduleId', 'boot']));
 
     const described = await call(reader, 'debug_devices_get', { gatewayId });
     assert.equal(described.ok, false);

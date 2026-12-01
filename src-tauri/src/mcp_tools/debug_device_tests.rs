@@ -56,6 +56,7 @@ fn debug_device_tools_translate_typed_operations_and_replay_once() {
         (json!({"kind":"online","moduleId":MODULE,"boot":41,"enabled":false}), json!([0])),
         (json!({"kind":"direct","moduleId":MODULE,"boot":41,"enabled":true}), json!([1])),
         (json!({"kind":"reboot","moduleId":MODULE,"boot":41}), json!([])),
+        (json!({"kind":"keepalive","moduleId":MODULE,"boot":41}), json!([])),
         (json!({"kind":"contact","moduleId":MODULE,"boot":41,"index":151,"pressed":true}), json!([151,1])),
         (json!({"kind":"axis","moduleId":MODULE,"boot":41,"channel":7,"value":4095}), json!([7,4095])),
         (json!({"kind":"hat","moduleId":MODULE,"boot":41,"index":3,"direction":-1}), json!([3,-1])),
@@ -80,7 +81,7 @@ fn debug_device_tools_translate_typed_operations_and_replay_once() {
         assert_eq!(request["preset"], change["preset"]);
     }
     let requests = gateway.requests.lock().unwrap();
-    assert_eq!(requests.len(), 12);
+    assert_eq!(requests.len(), 13);
     assert_eq!(requests[0].0["command"], "debug_describe");
     assert!(requests[0].1.is_none());
 }

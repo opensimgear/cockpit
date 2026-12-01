@@ -70,6 +70,16 @@ impl Default for PicoService {
 }
 impl PicoService {
     pub(crate) fn output_activity(&self)->bool{self.endpoint_activity.active()}
+    pub(crate) fn retire_debug_inputs(&self, client: &str, generation: u64) {
+        let selected = match self.selected.try_lock() {
+            Ok(selected) => selected,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
+        if let Some(service) = selected.as_ref() {
+            service.retire_debug_inputs(client, generation);
+        }
+    }
     pub(crate) fn configuration_claims(&self) -> Vec<crate::module_configuration_routes::WriterPin> {
         match self.selected.lock().unwrap_or_else(|p|p.into_inner()).as_ref() {
             Some(service) => service.configuration_claims(),

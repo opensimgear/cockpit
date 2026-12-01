@@ -25,6 +25,7 @@ pub(super) fn change_schema() -> Value {
         variant("direct", &[("enabled",boolean.clone())]),
         variant("reboot", &[]),
         variant("neutral", &[]),
+        variant("keepalive", &[]),
         variant("contact", &[("index",integer(0,151)),("pressed",boolean.clone())]),
         variant("axis", &[("channel",integer(0,7)),("value",integer(0,4095))]),
         variant("hat", &[("index",integer(0,3)),("direction",integer(-1,7))]),
@@ -83,7 +84,7 @@ impl Tools {
             "turn" => json!([change["index"],change["steps"]]),
             "selector" => json!([change["index"],change["position"]]),
             "expansion" => json!([change["index"],bit("enabled")]),
-            "add" | "neutral" | "reboot" => json!([]),
+            "add" | "neutral" | "reboot" | "keepalive" => json!([]),
             _ => return Err(failure("invalid_arguments", "Choose a typed Pico debug operation.", false)),
         };
         let mut fields = select(change, &["moduleId", "boot", "preset"]);

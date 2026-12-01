@@ -400,8 +400,8 @@
     "output": "Advertised presets, simulator device roster with raw values, and available native module samples from the same boot",
     "effect": "Creates or reboots simulated modules, toggles routes, and feeds the normal calibration and event pipeline",
     "guard": "Connected Pico debug transport, write scope for mutations, native setup-claim and boot checks, and bounded arguments",
-    "lifecycle": "Wait for each input operation. Use neutral to reset inputs. Reboot requires a fresh boot. Reconcile state after an uncertain command. The portal sends a best-effort reset on exit; MCP clients explicitly request reset.",
-    "scenario": "The native transport fixture exercises every typed debug operation and stale-boot rejection. The desktop MCP fixture exercises discovery, scope, and missing-gateway rejection. Connected Pico SDK acceptance and automatic client-exit reset remain open."
+    "lifecycle": "Wait for each input operation. Neutral resets and releases input ownership. MCP raw input expires after five seconds without a successful input or keepalive. Keepalive requires a new operation identity. Native retirement also requests boot-pinned neutral for the retiring owner. Reboot requires a fresh boot. Reconcile uncertain results before sending a fresh change.",
+    "scenario": "The native Pico fixture exercises typed input dispatch, expiry and stale-boot rejection. The desktop MCP fixture verifies discovery, scope and missing-gateway rejection. Connected Pico SDK acceptance remains open."
   },
   {
     "workflow": "Reset entire profile library to defaults", "status": "missing",

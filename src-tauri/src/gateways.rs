@@ -87,6 +87,7 @@ trait Adapter: Send + Sync {
     fn workspace_snapshot(&self)->(Arc<Value>,BTreeMap<String,String>){(Arc::new(self.cached_state()),BTreeMap::new())}
     fn set_workspace_owned(&self,_owned:bool) {}
     fn renew_workspace_client(&self,_client:&str)->Result<Vec<String>,String>{Err("Workspace lease renewal is unsupported.".into())}
+    fn retire_debug_inputs(&self, _client: &str, _generation: u64) {}
     fn publication(&self,_request:crate::stm32::PublicationRequest)->Result<crate::stm32::PublicationReply,String>{Err("This transport does not support native controller publication overrides.".into())}
     fn output_activity(&self)->bool{false}
     fn request(&self, request: Value) -> Value;
@@ -106,6 +107,9 @@ impl Adapter for PicoService {
     fn workspace_snapshot(&self)->(Arc<Value>,BTreeMap<String,String>){self.workspace_snapshot()}
     fn set_workspace_owned(&self,owned:bool){self.set_workspace_owned(owned)}
     fn renew_workspace_client(&self,client:&str)->Result<Vec<String>,String>{self.renew_workspace_client(client)}
+    fn retire_debug_inputs(&self, client: &str, generation: u64) {
+        self.retire_debug_inputs(client, generation);
+    }
     fn output_activity(&self)->bool{self.output_activity()}
     fn configuration_claims(&self) -> Vec<crate::module_configuration_routes::WriterPin> { self.configuration_claims() }
     fn cached_state(&self) -> Value { self.cached_state() }
@@ -250,6 +254,7 @@ fn profile_guard_operation(command: &str) -> Option<&str> {
 fn learning_interrupt(request:&Value)->bool{
     let command=request["command"].as_str().unwrap_or("");
     if command.starts_with("controller_hid_") || command.starts_with("controller_vjoy_debug_") { return false; }
+    if command == "debug_invoke" && request["debugOperation"] == "keepalive" { return false; }
     if command.starts_with("profile_desktop_"){return !matches!(command,"profile_desktop_status"|"profile_desktop_preview"|"profile_desktop_audit_checkpoint"|"profile_desktop_audit_marker"|"profile_desktop_capture_application");}
     if command.starts_with("profile_"){return matches!(command,"profile_apply"|"profile_game_launch"|"profile_stop"|"profile_recover"|"profile_reset"|"profile_select"|"profile_selection_mode"|"profile_game_rule_save"|"profile_game_rule_remove"|"profile_game_preference_save"|"profile_game_preference_remove"|"profile_retired_recovery_recover"|"profile_retired_recovery_acknowledge"|"profile_retired_recovery_provision_recover"|"profile_retired_recovery_provision_cancel");}
     if command.starts_with("mapping_") || command=="companion_feedback_routes" { return false; }
@@ -1149,6 +1154,8 @@ impl GatewayManager {
     // registry update separate also permits deterministic queued-writer tests.
     fn set_mcp_authorization_admitted(&self, client: &str, authorized: bool) {
         let mut clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
+        let retired = clients.get(client).filter(|current| !authorized && current.enabled)
+            .map(|current| current.epoch);
         match clients.get_mut(client) {
             Some(current) if current.enabled != authorized => {
                 if let Some(epoch) = current.epoch.checked_add(1) {
@@ -1165,17 +1172,29 @@ impl GatewayManager {
         if !authorized {
             for (id, current) in clients.iter_mut() {
                 if current.parent.as_ref().is_some_and(|(parent, _)| parent == client) {
+                    children.push((id.clone(), current.epoch));
                     current.enabled = false;
                     current.epoch = current.epoch.saturating_add(1);
-                    children.push(id.clone());
                 }
             }
         }
         drop(clients);
         if !authorized {
+            if retired.is_some() || !children.is_empty() {
+                let adapters = self.sessions.lock().unwrap_or_else(|p| p.into_inner())
+                    .values().cloned().collect::<Vec<_>>();
+                for adapter in adapters {
+                    if let Some(generation) = retired {
+                        adapter.retire_debug_inputs(client, generation);
+                    }
+                    for (child, generation) in &children {
+                        adapter.retire_debug_inputs(child, *generation);
+                    }
+                }
+            }
             self.companion_host.retire_pairing_intent(Some(client));
             crate::xplane::permissions::cancel_approval_client(client);
-            for child in children {
+            for (child, _) in children {
                 self.controllers.release_hid_client(&child);
                 self.companion_host.retire_pairing_intent(Some(&child));
                 crate::xplane::permissions::cancel_approval_client(&child);
@@ -1764,6 +1783,13 @@ impl GatewayManager {
         let Some(command) = request["command"].as_str().map(str::to_owned) else {
             return self.error("Missing gateway command.", None);
         };
+        request.as_object_mut().unwrap().remove("_mcpDebugGeneration");
+        if command == "debug_invoke" && (passive_profile_reads || native_authorization.is_some()) {
+            let Some(generation) = native_authorization.and_then(|authorization| authorization.epoch) else {
+                return self.error("Pico debug changes require a current native MCP authorization generation.", None);
+            };
+            request["_mcpDebugGeneration"] = json!(generation);
+        }
         if matches!(command.as_str(),"connect"|"start") {
             request.as_object_mut().unwrap().remove("background");
         }
@@ -2557,6 +2583,7 @@ mod tests {
         panels: crate::stm32_panel_capture::Hub,
         state: Mutex<Value>,
         calls: Mutex<Vec<Value>>,
+        retired_debug_inputs: Mutex<Vec<(String, u64)>>,
         closed: AtomicBool,
         entered: AtomicBool,
         blocked: AtomicBool,
@@ -2565,6 +2592,9 @@ mod tests {
         endpoint_activity:crate::output_leases::LeaseActivity,
     }
     impl Adapter for MockAdapter {
+        fn retire_debug_inputs(&self, client: &str, generation: u64) {
+            self.retired_debug_inputs.lock().unwrap().push((client.into(), generation));
+        }
         fn panel_capture(&self, module: &str) -> Result<Arc<crate::stm32_panel_capture::Capture>, String> {
             self.panels.capture(module)
         }
@@ -2642,6 +2672,31 @@ mod tests {
         }
     }
     pub(super) fn manager_fixture() -> Arc<GatewayManager> { setup().0 }
+    #[test]
+    fn pico_debug_input_ownership_passes_only_the_current_mcp_generation() {
+        assert!(!learning_interrupt(&json!({"command":"debug_invoke","debugOperation":"keepalive"})));
+        assert!(learning_interrupt(&json!({"command":"debug_invoke","debugOperation":"axis"})));
+        let (manager, provider) = setup();
+        assert_eq!(request(&manager, "connect", Some(PICO), json!({}))["ok"], true);
+        let adapter = provider.adapters.lock().unwrap()[0].clone();
+        let fields = json!({"command":"debug_invoke","clientId":CLIENT,"gatewayId":PICO,
+            "debugOperation":"neutral","moduleId":"00112233445566778899aabbccddeeff","boot":1,
+            "_mcpDebugGeneration":777});
+        assert_eq!(manager.request(fields.clone())["ok"], true);
+        assert!(adapter.calls.lock().unwrap().last().unwrap().get("_mcpDebugGeneration").is_none());
+        assert_eq!(manager.mcp_guarded_request(fields.clone(), Value::Null)["ok"], false);
+        assert_eq!(adapter.calls.lock().unwrap().len(), 2);
+        manager.mcp_authorize_client(CLIENT, true);
+        assert_eq!(manager.mcp_guarded_request(fields.clone(), Value::Null)["ok"], true);
+        assert_eq!(adapter.calls.lock().unwrap().last().unwrap()["_mcpDebugGeneration"], 1);
+        manager.mcp_authorize_client(CLIENT, false);
+        assert_eq!(*adapter.retired_debug_inputs.lock().unwrap(), vec![(CLIENT.to_owned(), 1)]);
+        assert_eq!(manager.mcp_guarded_request(fields.clone(), Value::Null)["ok"], false);
+        manager.mcp_authorize_client(CLIENT, true);
+        assert_eq!(manager.mcp_guarded_request(fields, Value::Null)["ok"], true);
+        assert_eq!(adapter.calls.lock().unwrap().last().unwrap()["_mcpDebugGeneration"], 3);
+    }
+
     #[test]
     fn advancing_profile_admission_wakes_both_waiters() {
         let (manager, _) = setup();
