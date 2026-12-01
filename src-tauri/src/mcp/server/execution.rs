@@ -4,6 +4,7 @@ use serde_json::Map;
 pub(super) struct Invocation {
     name: String,
     arguments: Value,
+    automatic_approval: bool,
 }
 
 impl Invocation {
@@ -11,6 +12,7 @@ impl Invocation {
         Self {
             name,
             arguments: Value::Object(arguments),
+            automatic_approval: false,
         }
     }
 
@@ -20,6 +22,11 @@ impl Invocation {
 
     pub(super) fn is_urgent(&self) -> bool {
         mcp_tools::is_urgent(&self.name)
+    }
+
+    pub(super) fn with_automatic_approval(mut self, enabled: bool) -> Self {
+        self.automatic_approval = enabled;
+        self
     }
 }
 
@@ -58,7 +65,7 @@ impl Server {
                 false,
             );
         }
-        let Invocation { name, arguments } = invocation;
+        let Invocation { name, arguments, automatic_approval } = invocation;
         if !self.manager.mcp_runtime_open()
             && mcp_tools::is_mutation(&name)
             && !matches!(
@@ -69,7 +76,10 @@ impl Server {
             return mcp_tools::runtime_stopped();
         }
         if let Some(action) = mcp_tools::ApprovalAction::for_call(&name, &arguments) {
-            return self.request_approval(caller, action, arguments);
+            let automatic_approval = automatic_approval
+                && matches!(&caller, Caller::Assistant(run)
+                    if run.provider() == super::RunProvider::ManagedAcp && run.owner().is_none());
+            return self.request_approval_with_policy(caller, action, arguments, automatic_approval);
         }
         let cancelled_operation = (name == "operation_cancel")
             .then(|| arguments["operationId"].as_str().map(str::to_owned))

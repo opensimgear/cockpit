@@ -10,6 +10,96 @@ fn call(id: &str, name: &str, arguments: Value) -> ProviderToolCall {
     }
 }
 
+#[tokio::test]
+async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisions() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server
+        .start_assistant_run(RunProvider::ManagedAcp, 1)
+        .unwrap();
+    let created = server
+        .call_assistant_provider(
+            &run,
+            call(
+                "create",
+                "profile_create",
+                json!({
+                    "operationId":uuid::Uuid::new_v4(),"name":"Yolo protected target"
+                }),
+            ),
+        )
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(created["ok"], true, "{created}");
+    let document = &created["data"]["document"];
+    let args = json!({"operationId":uuid::Uuid::new_v4(),"id":document["id"],"expectedRevision":document["revision"]});
+    let mut stale = args.clone();
+    stale["operationId"] = json!(uuid::Uuid::new_v4());
+    stale["expectedRevision"] = json!(document["revision"].as_u64().unwrap() + 1);
+    let rejected = server
+        .call_assistant_provider_with_approval(&run, call("stale", "profile_delete", stale), true)
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(rejected["error"]["code"], "revision_conflict", "{rejected}");
+    let deleted = server
+        .call_assistant_provider_with_approval(
+            &run,
+            call("delete", "profile_delete", args.clone()),
+            true,
+        )
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(deleted["ok"], true, "{deleted}");
+    assert!(server.approval_review.lock().unwrap().is_none());
+    let replayed = server
+        .call_assistant_provider_with_approval(
+            &run,
+            call("replay", "profile_delete", args.clone()),
+            true,
+        )
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(deleted, replayed);
+    let receipt = server
+        .call_assistant_provider(
+            &run,
+            call(
+                "receipt",
+                "operation_status",
+                json!({"operationId":args["operationId"]}),
+            ),
+        )
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(receipt["data"]["state"], "completed", "{receipt}");
+    let missing = server
+        .call_assistant_provider(
+            &run,
+            call("readback", "profile_get", json!({"id":document["id"]})),
+        )
+        .await
+        .unwrap()
+        .result;
+    assert_eq!(missing["ok"], false, "{missing}");
+    server.retire_assistant_run(&run);
+    assert_eq!(
+        server
+            .call_assistant_provider_with_approval(
+                &run,
+                call("retired", "profile_delete", args),
+                true
+            )
+            .await
+            .unwrap_err(),
+        ProviderToolError::Retired
+    );
+    server.shutdown();
+}
+
 #[test]
 fn assistant_catalogue_pages_reach_every_callable_native_schema() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);

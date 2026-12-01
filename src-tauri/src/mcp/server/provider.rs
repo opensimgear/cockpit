@@ -164,6 +164,15 @@ impl Server {
         run: &AssistantRun,
         request: ProviderToolCall,
     ) -> Result<ProviderToolResult, ProviderToolError> {
+        self.call_assistant_provider_with_approval(run, request, false).await
+    }
+
+    pub(super) async fn call_assistant_provider_with_approval(
+        self: &Arc<Self>,
+        run: &AssistantRun,
+        request: ProviderToolCall,
+        automatic_approval: bool,
+    ) -> Result<ProviderToolResult, ProviderToolError> {
         self.check_provider_run(run)?;
         if request.call_id.is_empty()
             || request.call_id.len() > MAX_IDENTIFIER_BYTES
@@ -173,7 +182,8 @@ impl Server {
         {
             return Err(ProviderToolError::InvalidCall);
         }
-        let invocation = Invocation::new(request.name, request.arguments);
+        let invocation = Invocation::new(request.name, request.arguments)
+            .with_automatic_approval(automatic_approval);
         run.provider_calls
             .reserve(&request.call_id, invocation.is_urgent())?;
         let result = self.execute_tool(run.clone().into(), invocation).await;

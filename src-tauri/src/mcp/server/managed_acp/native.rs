@@ -95,6 +95,45 @@ pub(crate) async fn ask_native(
     on_text: impl FnMut(&str),
     mcp: Option<&NativeMcpEndpoint>,
 ) -> Result<Probe, String> {
+    talk_native(
+        provider,
+        expected_revision,
+        prompt,
+        cancellation,
+        on_text,
+        mcp,
+        false,
+    )
+    .await
+}
+
+pub(crate) async fn ask_validation_native(
+    provider: NativeProvider,
+    expected_revision: u64,
+    prompt: &str,
+    cancellation: &CancellationToken,
+) -> Result<Probe, String> {
+    talk_native(
+        provider,
+        expected_revision,
+        prompt,
+        cancellation,
+        |_| {},
+        None,
+        true,
+    )
+    .await
+}
+
+async fn talk_native(
+    provider: NativeProvider,
+    expected_revision: u64,
+    prompt: &str,
+    cancellation: &CancellationToken,
+    on_text: impl FnMut(&str),
+    mcp: Option<&NativeMcpEndpoint>,
+    validate: bool,
+) -> Result<Probe, String> {
     validate_native_prompt(prompt)?;
     let launch = discovery::installed(provider).ok_or_else(|| format!(
         "Install the official @agentclientprotocol/{} adapter and sign in first. Cockpit accepts {} on PATH or the official npm package with node.exe; shell wrappers are never executed.",
@@ -123,8 +162,8 @@ pub(crate) async fn ask_native(
     let mut child = spawn_native(&launch.executable, &arguments, workspace.path())?;
     let result = match (child.stdout.take(), child.stdin.take()) {
         (Some(reader), Some(writer)) => time::timeout(
-            Duration::from_secs(120),
-            wire::check_restricted(
+            Duration::from_secs(if validate { 25 } else { 120 }),
+            wire::check_session(
                 BufReader::new(reader),
                 writer,
                 workspace.path(),
@@ -133,6 +172,7 @@ pub(crate) async fn ask_native(
                 on_text,
                 Some(provider.mode()),
                 mcp,
+                validate.then_some(provider),
             ),
         )
         .await

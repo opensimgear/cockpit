@@ -8,9 +8,22 @@
     "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Exact desktop request and configured adapter revision. Ask confirms ordinary writes, Auto runs routine configuration and confirms other ordinary writes, and Yolo runs ordinary writes automatically. Protected operations keep their native review. Page context carries no authority.",
+    "guard": "Exact desktop request and configured adapter revision. Ask keeps native confirmations. Auto validates with an advertised lightweight ACP model in a tool-free session before allowing routine configuration. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
     "lifecycle": "Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
+  },
+  {
+    "workflow": "Show Assistant tool activity",
+    "ui": "Settings → AI integration → Show tool calls.",
+    "native": "The revisioned local assistant-tool-calls UI preference.",
+    "mcp": "ui_preferences_get and ui_preferences_save read and change the typed preference.",
+    "status": "supported",
+    "input": "Boolean preference and exact revision for writes.",
+    "output": "Saved value and revision.",
+    "effect": "Shows compact tool activity while retaining pending approvals and actionable receipts in the conversation.",
+    "guard": "Native preference validation and revision checks.",
+    "lifecycle": "Defaults to off. Saved changes propagate to the open Assistant.",
+    "scenario": "The live fixture verifies default-hidden activity and enables it through Settings."
   },
   {
     "workflow": "Select the active assistant provider",

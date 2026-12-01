@@ -25,11 +25,12 @@ impl Server {
             .unwrap_or_else(|p| p.into_inner()) = Some(app);
     }
 
-    pub(super) fn request_approval(
+    pub(super) fn request_approval_with_policy(
         self: &Arc<Self>,
         caller: Caller,
         action: ApprovalAction,
         args: Value,
+        automatic_approval: bool,
     ) -> Value {
         let active = self.approval_lifecycle.read().unwrap_or_else(|p| p.into_inner());
         let client = caller.client_key().into_owned();
@@ -66,6 +67,32 @@ impl Server {
             {
                 return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
             }
+        }
+        if automatic_approval {
+            if let Some(prompt) = prompt {
+                let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
+                    && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
+                if needs_password {
+                    self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
+                    return mcp_tools::failure(
+                        "input_required",
+                        "Provide the Wi-Fi password through Cockpit before provisioning.",
+                        false,
+                    );
+                }
+                drop(active);
+                self.resolve_approval_with_password(
+                    caller.clone(), authorization, &prompt.operation, &prompt.proposal, true, None,
+                );
+                if !self.caller_authorized(&caller, false) {
+                    return mcp_tools::failure("access_denied", "The Assistant turn was retired.", false);
+                }
+                let status = self.tools.call("operation_status", json!({"operationId":prompt.operation}), &client);
+                return status["data"]["result"].as_object()
+                    .map(|_| status["data"]["result"].clone())
+                    .unwrap_or(status);
+            }
+            return reply;
         }
         let window_bound = self
             .approval_window

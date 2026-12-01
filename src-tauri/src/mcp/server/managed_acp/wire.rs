@@ -34,6 +34,34 @@ where
 }
 
 pub(super) async fn check_restricted<R, W>(
+    read: R,
+    write: W,
+    cwd: &Path,
+    prompt: Option<&str>,
+    cancellation: &CancellationToken,
+    on_text: impl FnMut(&str),
+    required_mode: Option<&str>,
+    mcp: Option<&super::NativeMcpEndpoint>,
+) -> Result<super::Probe, String>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    check_session(
+        read,
+        write,
+        cwd,
+        prompt,
+        cancellation,
+        on_text,
+        required_mode,
+        mcp,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn check_session<R, W>(
     mut read: R,
     mut write: W,
     cwd: &Path,
@@ -42,6 +70,7 @@ pub(super) async fn check_restricted<R, W>(
     mut on_text: impl FnMut(&str),
     required_mode: Option<&str>,
     mcp: Option<&super::NativeMcpEndpoint>,
+    validator: Option<super::NativeProvider>,
 ) -> Result<super::Probe, String>
 where
     R: AsyncBufRead + Unpin,
@@ -171,6 +200,23 @@ where
             result = response(&mut read, &mut write, 4, None, &mut ignored_answer,
                 &mut on_text, &mut line, cancellation, None) => result?,
         };
+    }
+    if let Some(provider) = validator {
+        if let Some(change) = super::model::select(&session, session_id, provider)? {
+            let request =
+                json!({"jsonrpc":"2.0","id":5,"method":change.method,"params":change.params});
+            let configured = tokio::select! {
+                _ = cancellation.cancelled() => return Err(CANCELLED.into()),
+                result = async {
+                    send(&mut write, request).await?;
+                    response(&mut read, &mut write, 5, None, &mut ignored_answer,
+                        &mut on_text, &mut line, cancellation, None).await
+                } => result?,
+            };
+            if !change.confirmed(&configured) {
+                return Err(super::model::UNAVAILABLE.into());
+            }
+        }
     }
     let answer = if let Some(prompt) = prompt {
         if cancellation.is_cancelled() {

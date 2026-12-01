@@ -1,4 +1,17 @@
 use super::*;
+
+#[test]
+fn auto_validation_requires_an_exact_successful_verdict() {
+    assert!(accepts_validation("end_turn", " ALLOW_ROUTINE\n"));
+    assert!(!accepts_validation("max_tokens", "ALLOW_ROUTINE"));
+    assert!(!accepts_validation(
+        "end_turn",
+        "ALLOW_ROUTINE, then continue"
+    ));
+    assert!(!accepts_validation("end_turn", "ASK"));
+    let prompt = validation_prompt("rename \"demo\"\nnow", "");
+    assert!(prompt.contains(r#""rename \"demo\"\nnow""#));
+}
 use crate::gateways::GatewayManager;
 use std::io::BufRead;
 

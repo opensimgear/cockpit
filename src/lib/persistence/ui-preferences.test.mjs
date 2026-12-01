@@ -64,6 +64,14 @@ test('game process event opt-in defaults off and persists through the shared rev
  const restarted=new UiPreferences(disk);await restarted.hydrate();assert.equal(restarted.get('game-process-events').value,true);assert.equal(restarted.get('game-process-events').revision,1);
 });
 
+test('Assistant tool activity defaults off and follows persisted and observed revisions',async()=>{
+ const disk=native(),store=new UiPreferences(disk);assert.equal(store.get('assistant-tool-calls').value,false);await store.hydrate();
+ await store.save('assistant-tool-calls',true);assert.deepEqual(disk.writes,[{key:'assistant-tool-calls',expected:0,value:true}]);
+ const restarted=new UiPreferences(disk);await restarted.hydrate();assert.equal(restarted.get('assistant-tool-calls').value,true);
+ restarted.applyObservation('assistant-tool-calls',{ready:true,revision:'2',value:false});assert.equal(restarted.get('assistant-tool-calls').value,false);
+ assert.throws(()=>validateUiValue('assistant-tool-calls','true'),/invalid/);
+});
+
 test('observations validate canonical safe revisions and isolate unavailable owners without querying',async()=>{
  const disk=native(),store=new UiPreferences(disk);await store.hydrate();let reads=0;disk.read=async()=>{reads++;throw Error('must not query');};
  store.applyObservation('theme',{ready:true,revision:'3',value:true});assert.equal(store.get('theme').revision,3);assert.equal(store.get('theme').value,true);

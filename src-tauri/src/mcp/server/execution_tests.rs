@@ -148,6 +148,56 @@ fn native_calls_classify_approval_and_urgent_work_independently() {
 }
 
 #[tokio::test]
+async fn automatic_approval_is_restricted_to_the_native_managed_assistant() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let credential = server
+        .create_credential("External approval boundary".into(), "write".into(), 0)
+        .unwrap();
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    drop(socket);
+    server
+        .configure(SettingsUpdate {
+            expected_settings_revision: 1,
+            enabled: true,
+            port,
+        })
+        .unwrap();
+    let generation = server.state.lock().unwrap().generation;
+    let principal = server
+        .authenticate(credential["token"].as_str().unwrap(), generation)
+        .unwrap();
+    let run = server
+        .start_assistant_run(RunProvider::ManagedAcp, 1)
+        .unwrap();
+    let created = server
+        .execute_assistant_tool(
+            &run,
+            "profile_create".into(),
+            arguments(json!({
+                "operationId":uuid::Uuid::new_v4(),"name":"External approval target"
+            })),
+        )
+        .await;
+    let document = &created["data"]["document"];
+    let delete = |automatic| {
+        Invocation::new("profile_delete".into(), arguments(json!({
+        "operationId":uuid::Uuid::new_v4(),"id":document["id"],"expectedRevision":document["revision"]
+    }))).with_automatic_approval(automatic)
+    };
+    let external = server.execute_tool(principal.into(), delete(true)).await;
+    assert_eq!(external["data"]["state"], "awaiting-approval", "{external}");
+    let ordinary = server.execute_tool(run.clone().into(), delete(false)).await;
+    assert_eq!(ordinary["data"]["state"], "awaiting-approval", "{ordinary}");
+    let legacy = server
+        .start_assistant_run(RunProvider::Embedded, 2)
+        .unwrap();
+    let embedded = server.execute_tool(legacy.into(), delete(true)).await;
+    assert_eq!(embedded["data"]["state"], "awaiting-approval", "{embedded}");
+    server.shutdown();
+}
+
+#[tokio::test]
 async fn native_dispatch_rechecks_revoked_callers_before_invoking_tools() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
     let credential = server

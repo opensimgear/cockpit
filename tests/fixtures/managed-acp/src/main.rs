@@ -131,20 +131,45 @@ impl Bridge {
         assert_ne!(called["result"]["isError"], true);
     }
 
-    fn create_profile(&mut self) -> Value {
-        let operation = "64b5b718-ecab-47ab-ac84-637929f1ca98";
+    fn call(&mut self, id: u32, name: &str, arguments: Value) -> Value {
         let (status, response) = self.request(json!({
-            "jsonrpc":"2.0","id":4,"method":"tools/call","params":{
-                "name":"profile_create","arguments":{"operationId":operation,"name":"ACP receipt fixture"}
-            }
+            "jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}
         }), true);
         assert_eq!(status, 200);
-        let response = response.unwrap();
-        let result = &response["result"]["structuredContent"];
-        assert_eq!(result["ok"], true, "{response}");
+        response.unwrap()["result"]["structuredContent"].clone()
+    }
+
+    fn create_profile(&mut self) -> Value {
+        let operation = "64b5b718-ecab-47ab-ac84-637929f1ca98";
+        let result = self.call(
+            4,
+            "profile_create",
+            json!({"operationId":operation,"name":"ACP receipt fixture"}),
+        );
+        assert_eq!(result["ok"], true, "{result}");
         let profile = &result["data"]["document"];
         assert!(profile["id"].is_string());
         json!({"event":"profileCreated","operationId":operation,"profile":{"id":profile["id"],"name":profile["name"]}})
+    }
+
+    fn verify_yolo_delete(&mut self) {
+        let created = self.call(5, "profile_create", json!({
+            "operationId":"ad38eef4-fd4c-4868-b16c-d1855b2e4610","name":"Disposable ACP Yolo fixture"
+        }));
+        assert_eq!(created["ok"], true, "{created}");
+        let profile = &created["data"]["document"];
+        let operation = "de6f629b-fa20-4bdb-b4c6-dde33364442a";
+        self.call(
+            6,
+            "profile_delete",
+            json!({
+                "operationId":operation,"id":profile["id"],"expectedRevision":profile["revision"]
+            }),
+        );
+        let receipt = self.call(7, "operation_status", json!({"operationId":operation}));
+        assert_eq!(receipt["data"]["state"], "completed", "{receipt}");
+        let readback = self.call(8, "profile_get", json!({"id":profile["id"]}));
+        assert_eq!(readback["ok"], false, "{readback}");
     }
 }
 
@@ -170,6 +195,12 @@ fn main() {
     let stdin = io::stdin();
     let mut input = stdin.lock().lines();
     let mut restricted = false;
+    let lightweight = if provider == "claude-agent-acp" {
+        "haiku"
+    } else {
+        "gpt-5.4-mini"
+    };
+    let mut lightweight_selected = false;
     let mut bridge = None;
     while let Some(line) = input.next() {
         let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -207,8 +238,22 @@ fn main() {
                 };
                 send(
                     json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":session,
+                    "configOptions":[{"type":"select","id":"model","category":"model","currentValue":"full",
+                        "options":[{"value":"full"},{"value":lightweight}]}],
                     "modes":{"currentModeId":"default","availableModes":available}}}),
                 );
+            }
+            "session/set_config_option" => {
+                assert!(
+                    bridge.is_none(),
+                    "Only a tool-free validation session selects a lightweight model."
+                );
+                assert_eq!(message["params"]["configId"], "model");
+                assert_eq!(message["params"]["value"], lightweight);
+                lightweight_selected = true;
+                send(json!({"jsonrpc":"2.0","id":id,"result":{"configOptions":[
+                    {"type":"select","id":"model","category":"model","currentValue":lightweight}
+                ]}}));
             }
             "session/set_mode" => {
                 assert_eq!(message["params"]["modeId"], required);
@@ -222,6 +267,19 @@ fn main() {
                     restricted,
                     "Cockpit must select the restricted mode before prompting"
                 );
+                if prompt.starts_with("Classify the following Cockpit user request only.") {
+                    assert!(lightweight_selected && bridge.is_none());
+                    log(
+                        &log_path,
+                        json!({"event":"preflight","model":lightweight,"bridgePresent":false}),
+                    );
+                    send(
+                        json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
+                        "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ALLOW_ROUTINE"}}}}),
+                    );
+                    send(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
+                    continue;
+                }
                 for method in [
                     "session/request_permission",
                     "fs/read_text_file",
@@ -271,10 +329,19 @@ fn main() {
                     }
                     if prompt.ends_with("SYNTHETIC_RECEIPT") {
                         log(&log_path, bridge.create_profile());
+                        bridge.verify_yolo_delete();
+                        log(&log_path, json!({"event":"yoloProtectedComplete"}));
+                    }
+                    if prompt.ends_with("SYNTHETIC_AUTO") {
+                        let created = bridge.call(4, "profile_create", json!({
+                            "operationId":"a6d0f0b2-68b4-4b13-9862-5c7237b6476e","name":"ACP Auto fixture"
+                        }));
+                        assert_eq!(created["ok"], true, "{created}");
+                        log(&log_path, json!({"event":"autoRoutineComplete"}));
                     }
                 }
                 let text = format!(
-                    "SYNTHETIC {provider}: restricted transport{} verified.",
+                    "**SYNTHETIC {provider}:** restricted transport{} verified.",
                     if bridge.is_some() {
                         " and authenticated Cockpit MCP bridge"
                     } else {
@@ -286,7 +353,7 @@ fn main() {
                     "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}}),
                 );
                 let wait =
-                    prompt.ends_with("SYNTHETIC_WAIT") || prompt.ends_with("SYNTHETIC_RECEIPT");
+                    prompt.ends_with("SYNTHETIC_AUTO") || prompt.ends_with("SYNTHETIC_RECEIPT");
                 if wait {
                     let cancel = receive(&mut input);
                     assert_eq!(cancel["method"], "session/cancel");

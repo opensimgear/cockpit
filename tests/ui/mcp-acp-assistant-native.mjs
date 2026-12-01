@@ -61,6 +61,10 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       await page.call('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
     };
     const toggleDrawer = () => page.evaluate(`document.querySelector('#assistant-drawer-toggle').click()`);
+    const ensureDrawer = async () => {
+      if (await page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded === 'false'`)) await toggleDrawer();
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer.open #assistant-draft')`));
+    };
 
     for (const [provider, selection, executable, requiredMode] of [
       ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
@@ -73,6 +77,9 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       assert.match(probe.answer.text, /SYNTHETIC/);
       assert.equal(probe.answer.stopReason, 'end_turn');
       await openAiSettings();
+      if (provider === 'claude') {
+        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.ariaChecked === 'false'`));
+      }
       const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
       assert.deepEqual(options, ['off', 'acpClaude', 'acpCodex'], 'Assistant settings expose only ACP providers.');
       await page.evaluate(`(() => {
@@ -112,6 +119,7 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       }
       const view = provider === 'claude' ? 'Profiles' : 'Activity';
       await page.evaluate(`document.querySelector('nav[aria-label="Main navigation"] button[title="${view}"]').click()`);
+      await ensureDrawer();
       await until(() => page.evaluate(`!!document.querySelector('[title="Current page: ${view}"]')`));
       const before = records(provider).length;
       const fill = message => page.evaluate(`(() => {
@@ -134,6 +142,22 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       })()`));
       assert.equal(result.outcome, 'completed', result.text);
       assert.ok(result.text.includes(`SYNTHETIC ${executable}: restricted transport and authenticated Cockpit MCP bridge verified.`));
+      assert.equal(await page.evaluate(`document.querySelector('#assistant-drawer .answer strong')?.textContent`), `SYNTHETIC ${executable}:`);
+      if (provider === 'claude') {
+        assert.equal(await page.evaluate(`document.querySelectorAll('#assistant-drawer ul[aria-label="Native operations"]').length`), 0,
+          'Ordinary tool activity is hidden by default.');
+        await page.evaluate(`(() => {
+          const target = document.querySelector('.topbar');
+          target.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true,button:0}));
+          target.click();
+        })()`);
+        await until(() => page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded === 'false'`));
+        await openAiSettings();
+        await page.evaluate(`document.querySelector('#assistant-tool-calls').click()`);
+        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.ariaChecked === 'true'`));
+        await ensureDrawer();
+        await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer ul[aria-label="Native operations"] li')`));
+      }
       const observed = records(provider).slice(before);
       assert.ok(observed.some(record => record.event === 'restricted' && record.mode === requiredMode));
       assert.ok(observed.some(record => record.event === 'effectsDenied'));
@@ -153,7 +177,8 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
         select.value = ${JSON.stringify(provider === 'codex' ? 'yolo' : 'auto')};
         select.dispatchEvent(new Event('change', {bubbles:true}));
       })()`);
-      await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT' : 'Verify Stop. SYNTHETIC_WAIT');
+      await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT'
+        : 'Create the disposable ACP Auto fixture profile. SYNTHETIC_AUTO');
       await until(() => page.evaluate(`document.querySelector('#assistant-submit:not(:disabled)')?.textContent.trim() === 'Send'`));
       await page.evaluate(`document.querySelector('#assistant-submit').click()`);
       await until(() => page.evaluate(`document.querySelector('#assistant-streaming-text')?.textContent.includes('SYNTHETIC')`));
@@ -162,10 +187,19 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       await page.evaluate(`document.querySelector('#assistant-submit').click()`);
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer [data-turn-outcome="stopped"]')`));
       await until(() => records(provider).slice(beforeWait).some(record => record.event === 'cancelled'));
-      const stopped = records(provider).slice(beforeWait).find(record => record.event === 'started');
+      const waitRecords = records(provider).slice(beforeWait);
+      if (provider === 'claude') {
+        const preflight = waitRecords.findIndex(record => record.event === 'preflight' && record.model === 'haiku' && !record.bridgePresent);
+        assert.ok(preflight >= 0 && preflight < waitRecords.findIndex(record => record.event === 'bridgeVerified'),
+          'Auto validates with a lightweight tool-free session before the main Assistant turn.');
+        assert.ok(waitRecords.some(record => record.event === 'autoRoutineComplete'));
+      }
+      const stopped = waitRecords.findLast(record => record.event === 'started');
       await until(() => exited(stopped.pid));
       assert.equal(existsSync(stopped.cwd), false);
       if (provider === 'codex') {
+        assert.ok(waitRecords.some(record => record.event === 'yoloProtectedComplete'),
+          'Yolo completes a protected action with no confirmation in the isolated Cockpit.');
         const { profile, operationId } = records(provider).slice(beforeWait).find(record => record.event === 'profileCreated');
         await verifySavedProfileNavigation({ page, profile, operationId });
         await until(() => page.evaluate(`!!document.querySelector('[title="Current page: Profiles · ACP receipt fixture"]')`));

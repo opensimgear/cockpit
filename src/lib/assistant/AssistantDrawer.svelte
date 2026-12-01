@@ -4,9 +4,12 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import Icon from '../Icon.svelte';
   import AssistantComposer from './AssistantComposer.svelte';
+  import AssistantMarkdown from './AssistantMarkdown.svelte';
+  import AssistantToolCalls from './AssistantToolCalls.svelte';
+  import { uiPreference } from '../persistence/ui-preferences';
   import type { AssistantPageContext } from './page-context';
   import { observeAssistantConnection, type AssistantConnection } from './connection';
-  import { operationLabel, receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
+  import { receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
 
   let { openProfile, pageContext, getPageContext }: {
     openProfile?: (profileId: string) => Promise<'opened' | 'cancelled' | 'unavailable'>;
@@ -31,6 +34,7 @@
   const nativeStop = 'The local assistant turn stopped.';
   let connection = $state<AssistantConnection | null>(null);
   const native = isTauri();
+  const toolCalls = uiPreference('assistant-tool-calls');
   const encoder = new TextEncoder();
   let open = $state(false);
   let draft = $state('');
@@ -81,10 +85,6 @@
     : turns.length ? 'Ready for your next message.' : 'Ready.');
   const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
-  function operationPhase(id: string, operation: Operation) {
-    return receiptPhase(id, operation.operationId, approvalReceipts);
-  }
-
   async function showProfile(profileId: string) {
     if (!openProfile || openingProfile) return;
     openingProfile = true;
@@ -106,6 +106,15 @@
       .map(operation => ({ tool: operation.tool, operationId: operation.operationId,
         state: pendingApproval?.requestId === id && pendingApproval.operationId === operation.operationId
           ? 'awaiting_approval' : 'Status unavailable' }))].slice(-128);
+  }
+
+  function operationRows(id: string, operations: Operation[]) {
+    return visibleOperations(id, operations).map(operation => {
+      const state = receiptPhase(id, operation.operationId, approvalReceipts) ?? operation.state;
+      const receipt = state === 'completed' ? approvalReceipts.find(receipt =>
+        receipt.requestId === id && receipt.operationId === operation.operationId) : undefined;
+      return { ...operation, state, profileId: receipt?.profileId ?? undefined };
+    });
   }
 
   async function refreshApproval() {
@@ -196,14 +205,24 @@
     }
   });
 
-  async function setOpen(value: boolean) {
+  async function setOpen(value: boolean, restoreFocus = true) {
     open = value;
     await tick();
     if (disposed || open !== value) return;
     if (value) {
       (composer ?? transcript)?.focus({ preventScroll: true });
     }
-    else toggleButton?.focus();
+    else if (restoreFocus) toggleButton?.focus();
+  }
+
+  function dismissOutside(event: PointerEvent) {
+    if (!open || !(event.target instanceof Node)) return;
+    if (drawer?.contains(event.target) || toggleButton?.contains(event.target)) return;
+    void setOpen(false, false);
+  }
+
+  function dismissOnBlur() {
+    if (open) void setOpen(false, false);
   }
 
   function keydown(event: KeyboardEvent) {
@@ -234,6 +253,21 @@
   function settleTurn(turn: Turn) {
     turns = [...turns, turn].slice(-12);
     pendingPrompt = '';
+  }
+
+  function completedOperations(operations: Operation[]) {
+    const authoritative = new Map(operations.flatMap(operation =>
+      operation.operationId ? [[operation.operationId, operation] as const] : []));
+    const activity = toolProgress.map(operation => {
+      if (!operation.operationId) return operation;
+      const saved = authoritative.get(operation.operationId);
+      if (!saved) return operation;
+      authoritative.delete(operation.operationId);
+      return saved;
+    });
+    const untracked = operations.filter(operation => !operation.operationId
+      && !activity.some(item => item.tool === operation.tool && !item.operationId));
+    return [...activity, ...authoritative.values(), ...untracked].slice(-64);
   }
 
   async function ask() {
@@ -288,7 +322,7 @@
       if (disposed || runGeneration !== generation || requestId !== id) return;
       const outcome = result.error === nativeStop ? 'stopped' : result.error ? 'failed' : 'completed';
       const text = outcome === 'completed' ? boundedText(result.text) : streamingText;
-      settleTurn({ requestId: id, prompt, text, operations: result.operations.slice(-64),
+      settleTurn({ requestId: id, prompt, text, operations: completedOperations(result.operations),
         shortened: outcome === 'completed' && text !== result.text, outcome, failure: result.error });
     } catch (cause) {
       if (!disposed && runGeneration === generation && requestId === id) {
@@ -367,20 +401,7 @@
   });
 </script>
 
-<svelte:window onkeydown={keydown} />
-
-{#snippet receiptRow(id: string, operation: Operation)}
-  {@const phase = operationPhase(id, operation)}
-  {@const profileId = phase === 'completed' && approvalReceipts.find(receipt =>
-    receipt.requestId === id && receipt.operationId === operation.operationId)?.profileId}
-  <li data-operation-id={operation.operationId} data-phase={phase}>
-    <strong>{operation.tool}</strong><span>{operationLabel(phase, operation.state)}</span>
-    {#if operation.operationId}<code>{operation.operationId}</code>{/if}
-    {#if profileId && openProfile}
-      <button class="text-button" type="button" disabled={openingProfile} onclick={() => { void showProfile(profileId); }}><Icon name="folder" size={14} />Open profile</button>
-    {/if}
-  </li>
-{/snippet}
+<svelte:window onkeydown={keydown} onpointerdown={dismissOutside} onblur={dismissOnBlur} />
 
 {#if connection && connection.provider !== 'off'}
   <div class="assistant-dock">
@@ -404,22 +425,22 @@
           <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
           <div aria-label="Assistant response">
             <h3>Assistant</h3>
-            {#if turn.text}<p class="answer">{turn.text}</p>{/if}
+            {#if turn.text}<AssistantMarkdown text={turn.text} />{/if}
             {#if turn.outcome === 'stopped'}<p class="shortened">Stopped. Any completed native actions are listed below.</p>{/if}
             {#if turn.outcome === 'failed'}<p class="error" role="alert">Turn failed. {turn.failure}</p>{/if}
             {#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}
           </div>
-          {#if visibleOperations(turn.requestId, turn.operations).length}
-            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each visibleOperations(turn.requestId, turn.operations) as operation}{@render receiptRow(turn.requestId, operation)}{/each}</ul></div>
-          {/if}
+          <AssistantToolCalls operations={operationRows(turn.requestId, turn.operations)}
+            showCalls={$toolCalls.value} openProfile={openProfile ? profileId => { void showProfile(profileId); } : undefined} {openingProfile} />
         </article>
       {/each}
       {#if pendingPrompt}<div class="user-message pending"><h3>You</h3><p>{pendingPrompt}</p></div>{/if}
       {#if requestId}
         <section class="turn" aria-label="Assistant progress" aria-live="off">
-          <div><h3>Assistant</h3><p id="assistant-streaming-text" class="answer">{streamingText}</p></div>
-          <div id="assistant-tool-progress" class:receipts={visibleOperations(requestId, toolProgress).length > 0}>
-            {#if visibleOperations(requestId, toolProgress).length}<h3>Native actions</h3><ul>{#each visibleOperations(requestId, toolProgress) as operation}{@render receiptRow(requestId, operation)}{/each}</ul>{/if}
+          <div><h3>Assistant</h3><AssistantMarkdown id="assistant-streaming-text" text={streamingText} /></div>
+          <div id="assistant-tool-progress">
+            <AssistantToolCalls operations={operationRows(requestId, toolProgress)}
+              showCalls={$toolCalls.value} openProfile={openProfile ? profileId => { void showProfile(profileId); } : undefined} {openingProfile} />
           </div>
         </section>
       {/if}
@@ -462,14 +483,11 @@
   .turn { display: grid; gap: 14px; }
   h3 { margin: 0 0 6px; font-size: var(--ui-text-size); }
   p { margin: 0; font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
-  .answer,.user-message p { white-space: pre-wrap; }
-  .user-message { padding: 12px; background: var(--subtle); border-radius: 6px; }
+  .user-message p { white-space: pre-wrap; }
+  .user-message { justify-self: end; align-self: flex-end; width: fit-content; max-width: 66%; padding: 10px 12px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 9px 9px 2px 9px; }
+  .user-message h3 { color: var(--muted); font-weight: 500; }
   .receipts { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
   .pending-approval { display: grid; gap: 8px; white-space: pre-wrap; }
-  ul { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
-  li { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--ui-text-size); }
-  li span,code { color: var(--muted); }
-  code { overflow-wrap: anywhere; }
   .error { color: var(--danger, #e5b19b); }
   @media (max-width: 520px) { .assistant-drawer { right: 0; width: 100%; height: calc(100% - var(--assistant-dock-height)); border-radius: 0; } header, .conversation { padding: 12px; } }
   @media (prefers-reduced-motion: reduce) { .assistant-drawer { transition: none; transform: none; } }

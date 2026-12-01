@@ -9,6 +9,18 @@ fn preferences_use_single_sqlite_authority_and_defaults_never_write_records(){
     let memory=json!({"components":[],"forgotten":{"offline":{"signature":"known","sawAbsent":false,"type":"controller","provider":"controllers"}}});service.write("remembered",0,memory.clone()).unwrap();assert_eq!(db.read("inventory","remembered").unwrap().unwrap().payload,serde_json::to_vec(&memory).unwrap());assert_eq!(reopened.read("remembered").unwrap().value,memory);
 }
 #[test]
+fn assistant_tool_activity_defaults_off_and_roundtrips_through_the_typed_api(){
+    let(_root,db,service)=setup();
+    assert_eq!(service.read("assistant-tool-calls").unwrap().value,false);
+    assert_eq!(db.revision("ui","assistant-tool-calls").unwrap(),0);
+    let saved=service.request(&json!({"command":"ui_preferences_save","key":"assistant-tool-calls","expectedRevision":0,"value":true})).unwrap();
+    assert_eq!(saved["revision"],1);
+    let reopened=Preferences::from_database(Ok(db));
+    assert_eq!(reopened.read("assistant-tool-calls").unwrap().value,true);
+    assert!(reopened.write("assistant-tool-calls",1,json!("true")).is_err());
+    assert!(reopened.write("assistant-tool-calls",0,json!(false)).is_err());
+}
+#[test]
 fn invalid_busy_and_corrupt_records_preserve_authority_and_do_not_publish_success(){
     let(_root,db,service)=setup();let observed=Arc::new(Mutex::new(vec![]));service.observe({let observed=observed.clone();Arc::new(move|key,revision|observed.lock().unwrap().push((key.to_owned(),revision)))});
     service.write("theme",0,json!(true)).unwrap();assert_eq!(observed.lock().unwrap().len(),1);

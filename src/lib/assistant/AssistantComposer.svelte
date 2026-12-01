@@ -21,8 +21,8 @@
 
   const permissions = {
     ask: 'Ask before making changes.',
-    auto: 'Run routine changes and ask about other changes.',
-    yolo: 'Run ordinary changes automatically. Protected actions still require approval.',
+    auto: 'Check the request with a lightweight model before allowing routine changes.',
+    yolo: 'Run Cockpit actions without confirmation, including protected changes.',
   };
 
   function submit(event: SubmitEvent) {

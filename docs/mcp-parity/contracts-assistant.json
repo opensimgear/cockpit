@@ -31,9 +31,9 @@
         "anchor": "onkeydown={handleEnter}"
       },
       {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "path": "src/lib/assistant/AssistantToolCalls.svelte",
         "kind": "ui",
-        "anchor": "onclick={() => { void showProfile(profileId); }}"
+        "anchor": "onclick={() => openProfile?.(operation.profileId!)}"
       },
       {
         "path": "src-tauri/src/mcp/server/assistant/commands.rs",
@@ -47,6 +47,32 @@
       }
     ],
     "desktopOnly": "The desktop owns its ACP turn; external MCP clients call Cockpit tools directly."
+  },
+  {
+    "workflow": "Show Assistant tool activity",
+    "tools": ["ui_preferences_get", "ui_preferences_save"],
+    "tests": [
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "Ordinary tool activity is hidden by default."
+      },
+      {
+        "path": "src-tauri/src/persistence/ui/tests.rs",
+        "anchor": "assistant_tool_activity_defaults_off_and_roundtrips_through_the_typed_api"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void setToolCalls(); }}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantProviderSettings.svelte",
+        "kind": "ui",
+        "anchor": "onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}"
+      }
+    ]
   },
   {
     "workflow": "Select the active assistant provider",
@@ -131,6 +157,16 @@
         "path": "src/lib/assistant/AssistantDrawer.svelte",
         "kind": "ui",
         "anchor": "onkeydown={keydown}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onpointerdown={dismissOutside}"
+      },
+      {
+        "path": "src/lib/assistant/AssistantDrawer.svelte",
+        "kind": "ui",
+        "anchor": "onblur={dismissOnBlur}"
       }
     ],
     "desktopOnly": "The built-in conversation belongs to the desktop; external clients manage their own conversation."

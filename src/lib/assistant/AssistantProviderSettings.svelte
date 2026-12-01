@@ -3,11 +3,13 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import Icon from '../Icon.svelte';
   import { observeAssistantConnection, type AssistantConnection, type AssistantProvider } from './connection';
+  import { uiPreference, uiPreferences } from '../persistence/ui-preferences';
 
   type Agent = 'claude' | 'codex';
   type AgentStatus = { provider: Agent; installed: boolean; executable: string };
 
   const native = isTauri();
+  const toolCalls = uiPreference('assistant-tool-calls');
   let connection = $state<AssistantConnection | null>(null);
   let provider = $state<AssistantProvider>('off');
   let agents = $state<AgentStatus[]>([]);
@@ -82,6 +84,11 @@
     }
   }
 
+  async function setToolCalls() {
+    try { await toolCalls.save(!$toolCalls.value); }
+    catch { /* The preference store exposes save and refresh errors. */ }
+  }
+
   onMount(() => {
     const stop = observeAssistantConnection(applyConnection);
     if (native) void loadAgents();
@@ -116,6 +123,16 @@
           <button type="button" class="secondary-button" onclick={loadAgents}><Icon name="refresh" size={14} />Check again</button>
         {/if}
       </div>
+      <div class="preference-row tool-call-setting">
+        <div><strong>Show tool calls</strong><p id="assistant-tool-calls-help">Show compact activity while the Assistant uses Cockpit tools.</p></div>
+        <button id="assistant-tool-calls" class="toggle" class:on={$toolCalls.value} role="switch"
+          aria-label="Show tool calls" aria-describedby="assistant-tool-calls-help" aria-checked={$toolCalls.value}
+          disabled={!$toolCalls.ready || $toolCalls.busy} onclick={() => { void setToolCalls(); }}><span></span></button>
+      </div>
+      {#if !$toolCalls.ready}
+        <p class="field-error" role="alert">{$toolCalls.error || 'Assistant display settings are unavailable.'}</p>
+        <button class="secondary-button" type="button" onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}><Icon name="refresh" size={14} />Retry</button>
+      {/if}
       {#if message}<p class="diagnostic-message" role="status">{message}</p>{/if}
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     </div>
@@ -131,4 +148,5 @@
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .diagnostic-message { margin: 0; color: var(--muted); font-size: var(--ui-text-size); }
   .field-error { margin: 0; color: var(--danger, #e5b19b); }
+  .tool-call-setting { padding: 10px 0 0; border-top: 1px solid var(--line); }
 </style>

@@ -10,6 +10,7 @@ use tokio::{io::BufReader, time};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod model;
 mod native;
 #[cfg(windows)]
 mod windows_child;
@@ -21,7 +22,7 @@ pub(crate) use native::{
     __cmd__mcp_managed_acp_providers, __tauri_command_name_mcp_managed_acp_providers,
     mcp_managed_acp_providers,
 };
-pub(crate) use native::{ask_native, native_connection, NativeMcpEndpoint, NativeProvider};
+pub(crate) use native::{ask_native, ask_validation_native, native_connection, NativeMcpEndpoint, NativeProvider};
 
 #[cfg(windows)]
 struct AgentChild {
