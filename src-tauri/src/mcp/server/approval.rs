@@ -1,6 +1,6 @@
 use super::*;
 use crate::gateways::McpAuthorization;
-use crate::mcp_tools::{ApprovalAction, IntegrationChange};
+use crate::mcp_tools::{ApprovalAction, IntegrationAction, IntegrationChange};
 
 impl Server {
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
@@ -60,7 +60,8 @@ impl Server {
         if let (true, Some(prompt)) = (window_bound, prompt) {
             drop(active);
             let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
-                && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
+                && args["mode"] == "wifi" && args["keepWifiPassword"] != true
+                || matches!(action, ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll));
             if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password) {
                 return error;
             }
@@ -106,7 +107,7 @@ impl Server {
             approved,
             password,
             || self.notify_ollama_approval_state(),
-            |change, target, revision, expires| match change {
+            |change, target, revision, expires, secret| match change {
                 IntegrationChange::Listener { enabled, port } => self.configure_approved(
                     SettingsUpdate { enabled, port, expected_settings_revision: revision },
                     &caller,
@@ -123,6 +124,8 @@ impl Server {
                 ),
                 IntegrationChange::ApiProviderRemove =>
                     self.remove_api_provider_approved(revision, &caller, expires),
+                IntegrationChange::ApiProviderEnroll { endpoint, model } =>
+                    self.enroll_api_provider_approved(endpoint, model, revision, &caller, expires, secret),
             },
         );
         // The dismissal event precedes the native commit. Reconcile again only
@@ -145,5 +148,42 @@ impl Server {
             self.check_admin_approval(&state, Some((caller, expires)))?;
             Ok(state)
         }).map(|snapshot| json!(snapshot))
+    }
+
+    fn enroll_api_provider_approved(
+        &self,
+        endpoint: String,
+        model: String,
+        revision: u64,
+        caller: &Caller,
+        expires: std::time::Instant,
+        secret: Option<String>,
+    ) -> Result<Value, String> {
+        let mut key = zeroize::Zeroizing::new(secret.ok_or("Enter an API key in the trusted Cockpit review.")?);
+        if !matches!(caller, Caller::Http(_)) {
+            return Err("Manage the API connection from Cockpit settings or an authenticated MCP client.".into());
+        }
+        let authorize = || {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            self.refresh_credentials(&mut state)?;
+            self.check_admin_approval(&state, Some((caller, expires)))?;
+            Ok(state)
+        };
+        let update = chat_completions::settings::Update {
+            expected_revision: revision,
+            endpoint,
+            model,
+            api_key: std::mem::take(&mut *key),
+        };
+        self.save_chat_completions_settings_before(
+            update,
+            Some(expires),
+            || {
+                let _authority = authorize()?;
+                let _admission = self.manager.mcp_settings_admission()?;
+                Ok(())
+            },
+            authorize,
+        ).map(|snapshot| json!(snapshot))
     }
 }

@@ -162,7 +162,7 @@ async fn approval_execution_notification_can_read_the_executing_receipt() {
             assert!(state.pending.is_none());
             assert_eq!(state.receipts[0].phase, "executing");
         },
-        |_, _, _, _| unreachable!("profile deletion is not an integration change"),
+        |_, _, _, _, _| unreachable!("profile deletion is not an integration change"),
     );
     let state = server
         .ollama_approval_state(&[request], &operations)

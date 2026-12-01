@@ -52,16 +52,30 @@ fn completion_url(endpoint: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+pub(crate) fn validate_provider_binding(endpoint: &str, model: &str) -> Result<Url, String> {
+    let destination = completion_url(endpoint)?;
+    if endpoint.trim() != endpoint
+        || model.trim() != model
+        || model.is_empty()
+        || model.len() > 128
+        || model.chars().any(char::is_control)
+    {
+        return Err("Provide an exact endpoint and a model name of up to 128 bytes.".into());
+    }
+    Ok(destination)
+}
+
+pub(super) fn valid_provider_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 4096 && key.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 fn probe(endpoint: &str, model: &str, api_key: &str) -> Result<Probe, String> {
     let url = completion_url(endpoint)?;
     let model = model.trim();
     if model.is_empty() || model.len() > 128 || model.chars().any(char::is_control) {
         return Err("Enter a model name of up to 128 bytes.".into());
     }
-    if api_key.is_empty()
-        || api_key.len() > 4096
-        || !api_key.bytes().all(|byte| byte.is_ascii_graphic())
-    {
+    if !valid_provider_key(api_key) {
         return Err("Enter an API key without spaces or control characters.".into());
     }
     let response = turn::chat(

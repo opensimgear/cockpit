@@ -196,7 +196,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "controller_hid_record_discard" => Destructive,
         "assistant_api_connection_remove" => Destructive,
 
-        "mcp_settings_update"
+        "assistant_api_connection_enroll"
+        | "mcp_settings_update"
         | "mcp_credential_create"
         | "mcp_credential_rotate"
         | "mcp_credential_revoke"

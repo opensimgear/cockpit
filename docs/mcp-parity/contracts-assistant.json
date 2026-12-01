@@ -140,20 +140,12 @@
   },
   {
     "workflow": "Manage the saved API-key provider",
-    "tools": ["assistant_api_connection_get", "assistant_api_connection_remove"],
-    "proposedTools": [
-      {
-        "name": "assistant_api_connection_enroll",
-        "input": "Expected provider revision, endpoint, model, and operation identity.",
-        "output": "Native enrollment review status and safe provider metadata after commit.",
-        "effect": "Open a trusted desktop prompt for a fresh key, test the exact binding, and seal the provider.",
-        "guard": "Require write scope, a trusted local key entry, and the same expected revision at commit.",
-        "lifecycle": "A denied, expired, failed, or stale enrollment preserves the previous binding."
-      }
-    ],
+    "tools": ["assistant_api_connection_get", "assistant_api_connection_remove", "assistant_api_connection_enroll"],
     "tests": [
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Removed credentials must not reach the provider."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying approved removal must preserve a replacement provider."},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Enrollment must commit only after the provider probe succeeds."},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"enrollment_requires_local_key_and_stale_review_sends_no_request"},
       {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"approved_removal_cannot_delete_a_replacement_or_pass_its_deadline"},
       {"path":"src-tauri/src/persistence/backup/tests.rs","anchor":"backup_omits_assistant_provider_keys_and_erases_their_payload_bytes"}
     ],

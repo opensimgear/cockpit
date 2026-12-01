@@ -1,5 +1,5 @@
 //! A provider's destination and key share one native protected SQLite record.
-use super::{completion_url, probe, Probe};
+use super::{probe, valid_provider_key, validate_provider_binding, Probe};
 use crate::mcp::Server;
 use osg_companion_service::persistence::{self, NativeSealer};
 use osg_persistence::{Change, Database};
@@ -66,16 +66,8 @@ impl Protected {
     }
 
     fn validate(&self) -> Result<(), String> {
-        completion_url(&self.endpoint)?;
-        if self.endpoint.trim() != self.endpoint
-            || self.model.trim() != self.model
-            || self.model.is_empty()
-            || self.model.len() > 128
-            || self.model.chars().any(char::is_control)
-            || self.api_key.is_empty()
-            || self.api_key.len() > 4096
-            || !self.api_key.bytes().all(|byte| byte.is_ascii_graphic())
-        {
+        validate_provider_binding(&self.endpoint, &self.model)?;
+        if !valid_provider_key(&self.api_key) {
             return Err("Enter a valid endpoint, model, and API key.".into());
         }
         Ok(())
@@ -154,7 +146,17 @@ impl Store {
         }
     }
 
+    #[cfg(test)]
     fn save(&self, expected_revision: u64, record: &Protected) -> Result<Snapshot, String> {
+        self.save_admitted(expected_revision, record, || Ok(()))
+    }
+
+    fn save_admitted(
+        &self,
+        expected_revision: u64,
+        record: &Protected,
+        admit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Snapshot, String> {
         let (revision, _old) = self.load()?;
         if revision != expected_revision {
             return Err(CONFLICT.into());
@@ -166,12 +168,17 @@ impl Store {
         if encrypted.len() > MAX_RECORD_BYTES {
             return Err(UNAVAILABLE.into());
         }
-        let revision = self.database()?.commit(&[Change {
-            domain: DOMAIN,
-            key: KEY,
-            expected_revision,
-            payload: Some(&encrypted),
-        }])?[0];
+        let revision = self.database()?.commit_admitted(
+            &[Change {
+                domain: DOMAIN,
+                key: KEY,
+                expected_revision,
+                payload: Some(&encrypted),
+            }],
+            &[],
+            &[],
+            admit,
+        )?[0];
         Ok(Snapshot {
             revision,
             provider: Some(record.provider()),
@@ -251,12 +258,25 @@ impl Server {
         update: Update,
         authorize: impl FnOnce() -> Result<Guard, String>,
     ) -> Result<Snapshot, String> {
+        self.save_chat_completions_settings_before(update, None, || Ok(()), authorize)
+    }
+
+    pub(in crate::mcp) fn save_chat_completions_settings_before<Guard>(
+        &self,
+        update: Update,
+        expires: Option<std::time::Instant>,
+        before_probe: impl FnOnce() -> Result<(), String>,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Snapshot, String> {
         let candidate = Protected {
             endpoint: update.endpoint.trim().into(),
             model: update.model.trim().into(),
             api_key: update.api_key,
         };
         candidate.validate()?;
+        let _probe = super::PROBE_SLOT
+            .try_acquire()
+            .map_err(|_| "An API connection test is already running.")?;
         let current = self.chat_completions_settings()?;
         if current.unavailable {
             return Err(UNAVAILABLE.into());
@@ -264,9 +284,7 @@ impl Server {
         if current.revision != update.expected_revision {
             return Err(CONFLICT.into());
         }
-        let _probe = super::PROBE_SLOT
-            .try_acquire()
-            .map_err(|_| "An API connection test is already running.")?;
+        before_probe()?;
         probe(&candidate.endpoint, &candidate.model, &candidate.api_key)?;
         let _selection = self.lock_assistant_selection()?;
         let store = self
@@ -276,7 +294,9 @@ impl Server {
         let saved = {
             let _authority = authorize()?;
             let _admission = self.manager.mcp_settings_admission()?;
-            store.save(update.expected_revision, &candidate)?
+            store.save_admitted(update.expected_revision, &candidate, || {
+                Self::check_admin_deadline(expires)
+            })?
         };
         self.retire_desktop_provider(Some(super::super::RunProvider::ApiKey));
         self.api_connection_changed(saved.revision);

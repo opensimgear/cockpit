@@ -76,6 +76,7 @@ impl ApprovalAction {
             "mcp_credential_create" => Some(Self::Integration(IntegrationAction::Create)),
             "mcp_credential_rotate" => Some(Self::Integration(IntegrationAction::Rotate)),
             "assistant_api_connection_remove" => Some(Self::Integration(IntegrationAction::ApiProviderRemove)),
+            "assistant_api_connection_enroll" => Some(Self::Integration(IntegrationAction::ApiProviderEnroll)),
             "storage_remove" => Some(Self::Backup(BackupAction::Remove)),
             "storage_restore" => Some(Self::Backup(BackupAction::Restore)),
             "storage_restart" => Some(Self::StorageRestart),

@@ -101,6 +101,11 @@ pub(super) fn details(
             "API connection", "Saved revision",
             "Cockpit will remove the saved connection and its protected key. If this provider is active, its current assistant turn stops and the drawer requires setup.",
         ),
+        ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll) => (
+            "Approve saving the API connection?", "Test and save", "Decline", "API connection",
+            "Saved revision",
+            "Cockpit will send a test request to the displayed endpoint using the key you enter. On success, Cockpit will save this connection and its protected key.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",
@@ -146,7 +151,9 @@ pub(super) fn details(
             "Cockpit will save the connection settings on this USB device.",
         ),
     };
-    let summary = if matches!(action, ApprovalAction::GameIntegrationRemove) {
+    let summary = if matches!(action, ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll)) {
+        name.to_owned()
+    } else if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")

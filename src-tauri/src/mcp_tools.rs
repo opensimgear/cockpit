@@ -195,7 +195,7 @@ impl Tools {
                 false,
             ));
         }
-        if matches!(name, "assistant_api_connection_get" | "assistant_api_connection_probe" | "assistant_api_connection_remove" | "assistant_provider_select")
+        if matches!(name, "assistant_api_connection_get" | "assistant_api_connection_probe" | "assistant_api_connection_remove" | "assistant_api_connection_enroll" | "assistant_provider_select")
             && client.starts_with(ASSISTANT_RUN_PREFIX)
         {
             return Err(failure(

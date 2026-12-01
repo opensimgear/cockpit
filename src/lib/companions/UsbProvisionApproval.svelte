@@ -12,6 +12,7 @@
     approveLabel: string;
     declineLabel: string;
     needsPassword: boolean;
+    secretKind?: 'api-key';
     expiresAtMs: number;
   };
 
@@ -19,6 +20,7 @@
   let password = $state('');
   let error = $state('');
   let submitting = $state(false);
+  const validApiKey = $derived(password.length <= 4096 && /^[\x21-\x7e]+$/.test(password));
   let disposed = false;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn | undefined;
@@ -63,6 +65,10 @@
   async function decide(approved: boolean) {
     const target = review;
     if (!target || submitting) return;
+    if (approved && target.secretKind === 'api-key' && !validApiKey) {
+      error = 'Enter an API key without spaces.';
+      return;
+    }
     const sequence = ++requestSequence;
     const stillCurrent = Date.now() < target.expiresAtMs;
     const accepted = approved && stillCurrent;
@@ -83,7 +89,9 @@
       submitting = false;
       if (sent || !accepted || Date.now() >= target.expiresAtMs) review = null;
       else {
-        error = target.needsPassword
+        error = target.secretKind === 'api-key'
+          ? 'Cockpit could not send the approval. Enter the API key again.'
+          : target.needsPassword
           ? 'Cockpit could not send the approval. Enter the password again and retry.'
           : 'Cockpit could not send the approval. Please retry.';
         scheduleExpiry(target);
@@ -126,6 +134,7 @@
       approveLabel: candidate.approveLabel.slice(0, 80),
       declineLabel: candidate.declineLabel.slice(0, 80),
       needsPassword: candidate.needsPassword,
+      secretKind: candidate.secretKind === 'api-key' ? 'api-key' : undefined,
       expiresAtMs: candidate.expiresAtMs,
     };
     review = next;
@@ -183,15 +192,20 @@
       <p class="provision-requester">Requested by <strong>{review.requester}</strong></p>
       {#if review.needsPassword}
         <label class="provision-password">
-          <span>Wi-Fi password</span>
-          <input class="text-input" type="password" bind:value={password} autocomplete="new-password" spellcheck="false" aria-label="Wi-Fi password" />
-          <small>Leave blank for an open network. Cockpit sends the password only to the connected companion.</small>
+          {#if review.secretKind === 'api-key'}
+            <span>API key</span>
+            <input class="text-input" type="password" bind:value={password} autocomplete="off" maxlength="4096" spellcheck="false" aria-label="API key" />
+          {:else}
+            <span>Wi-Fi password</span>
+            <input class="text-input" type="password" bind:value={password} autocomplete="new-password" spellcheck="false" aria-label="Wi-Fi password" />
+            <small>Leave blank for an open network. Cockpit sends the password only to the connected companion.</small>
+          {/if}
         </label>
       {/if}
       {#if error}<p class="provision-error" role="alert">{error}</p>{/if}
       <div class="modal-actions">
         <button class="secondary-button" value="decline" disabled={submitting} onclick={() => decide(false)}><Icon name="close" size={14} />{review.declineLabel}</button>
-        <button class="primary-button" value="approve" disabled={submitting} onclick={() => decide(true)}><Icon name="check" size={14} />{review.approveLabel}</button>
+        <button class="primary-button" value="approve" disabled={submitting || (review.secretKind === 'api-key' && !validApiKey)} onclick={() => decide(true)}><Icon name="check" size={14} />{review.approveLabel}</button>
       </div>
     </dialog>
   </div>

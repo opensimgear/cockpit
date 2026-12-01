@@ -1,4 +1,4 @@
-use super::{completion_url, sse};
+use super::{completion_url, sse, valid_provider_key};
 use serde_json::Value;
 use std::{io::BufReader, time::Duration};
 use tauri::Url;
@@ -12,10 +12,7 @@ pub(in crate::mcp) struct Connection {
 impl Connection {
     pub(in crate::mcp) fn new(endpoint: &str, api_key: String) -> Result<Self, String> {
         let api_key = Zeroizing::new(api_key);
-        if api_key.is_empty()
-            || api_key.len() > 4096
-            || !api_key.bytes().all(|byte| byte.is_ascii_graphic())
-        {
+        if !valid_provider_key(&api_key) {
             return Err("Enter an API key without spaces or control characters.".into());
         }
         Ok(Self {

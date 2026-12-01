@@ -8,7 +8,7 @@ impl Tools {
         client: &str,
         proposal: Proposal,
         local_password: Option<String>,
-        execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
+        execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant, Option<String>) -> Result<Value, String>,
     ) -> Value {
         if !manager.mcp_runtime_open() && !matches!(&proposal.evidence, TargetEvidence::StorageRestart(_)) {
             return failure("access_denied", "Cockpit stopped for restore before approval could execute.", false);
@@ -145,6 +145,7 @@ impl Tools {
                     &proposal.target,
                     proposal.revision,
                     proposal.expires,
+                    local_password,
                 ) {
                     Ok(data) => json!({"ok":true,"data":data}),
                     Err(error) => super::native_error(&error),

@@ -2,6 +2,7 @@ use super::*;
 use crate::{gateways::McpAuthorization, mcp_tools::ApprovalPrompt};
 use std::time::Instant;
 use tauri::{Emitter, Manager};
+use zeroize::Zeroizing;
 
 const REVIEW_EVENT: &str = "mcp-approval-review";
 const OLLAMA_APPROVAL_EVENT: &str = "assistant-ollama-approval-changed";
@@ -36,11 +37,14 @@ impl Server {
             .unwrap_or_default()
             .saturating_add(remaining)
             .as_millis() as u64;
-        let display = json!({
+        let mut display = json!({
             "proposalId":proposal, "title":title, "summary":summary,
             "requester":caller.requester(), "approveLabel":approve, "declineLabel":decline,
             "needsPassword":needs_password, "expiresAtMs":expires_at
         });
+        if matches!(prompt.action, mcp_tools::ApprovalAction::Integration(mcp_tools::IntegrationAction::ApiProviderEnroll)) {
+            display["secretKind"] = json!("api-key");
+        }
         let expiry = CancellationToken::new();
         let review = Review {
             caller, authorization, prompt, needs_password, display,
@@ -149,6 +153,7 @@ impl Server {
         approved: bool,
         password: Option<String>,
     ) -> Result<(), String> {
+        let mut password = password.map(Zeroizing::new);
         let review = {
             let mut slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
             let review = slot.as_ref()
@@ -160,9 +165,14 @@ impl Server {
                 self.notify_approval_review(false);
                 return Err(NOT_PENDING.into());
             }
-            if password.is_some() != (approved && review.needs_password)
-                || password.as_ref().is_some_and(|secret| secret.len() > 64)
-            {
+            if review.display["secretKind"] == "api-key" {
+                if password.is_some() != approved || password.as_ref().is_some_and(|secret| {
+                    !chat_completions::valid_provider_key(secret)
+                }) {
+                    return Err("Supply a local API key only when approving this connection.".into());
+                }
+            } else if password.is_some() != (approved && review.needs_password)
+                || password.as_ref().is_some_and(|secret| secret.len() > 64) {
                 return Err("Supply a local Wi-Fi password of at most 64 bytes only when requested.".into());
             }
             slot.take().expect("checked review")
@@ -170,7 +180,8 @@ impl Server {
         let Review { caller, authorization, prompt, .. } = review;
         self.notify_approval_review(false);
         self.resolve_approval_with_password(
-            caller, authorization, &prompt.operation, proposal, approved, password,
+            caller, authorization, &prompt.operation, proposal, approved,
+            password.as_mut().map(|secret| std::mem::take(&mut **secret)),
         );
         Ok(())
     }

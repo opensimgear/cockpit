@@ -59,7 +59,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   const operationId = randomUUID(), lateId = randomUUID(), approvalId = randomUUID();
   const profileName = 'API assistant acceptance ' + operationId.slice(0, 8);
   const lateName = 'Fenced API assistant ' + lateId.slice(0, 8);
-  let page, received, fixtureError, attempts = 0;
+  let page, received, enrollmentResponse, fixtureError, attempts = 0;
   let chatRequests = 0, finishingResponse, lateResponse, savedProfile;
   const clients = [];
   const fixture = createServer(async (request, response) => {
@@ -138,6 +138,8 @@ test('running Cockpit tests an API connection using a transient key and a fragme
       } else if (attempts === 2) {
         response.writeHead(401, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify({ error: `sensitive fixture error ${fixtureKey}` }));
+      } else if (attempts === 6) {
+        enrollmentResponse = response;
       } else {
         completeProbe(response);
       }
@@ -343,11 +345,48 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal(stale.structuredContent.ok, false);
     assert.equal(attempts, 5, 'Removed credentials must not reach the provider.');
 
-    await fill('#api-connection-endpoint', endpoint);
-    await fill('#api-connection-model', model);
-    await fill('#api-connection-key', fixtureKey);
-    await click('#api-connection-save');
+    const enroll = (client, args) => client.callTool({ name: 'assistant_api_connection_enroll', arguments: args });
+    const enrollArgs = { expectedRevision: 2, endpoint, model, operationId: randomUUID() };
+    await assert.rejects(() => enroll(reader, enrollArgs), /does not permit changes/i);
+    const injected = await enroll(writer, { ...enrollArgs, apiKey: fixtureKey });
+    assert.equal(injected.structuredContent.ok, false, 'MCP enrollment must reject an API key in tool arguments.');
+    assert.equal(attempts, 5);
+    assert.equal(await page.evaluate("Boolean(document.querySelector('dialog.approval-review[open]'))"), false);
+    const declinedEnrollment = await enroll(writer, enrollArgs);
+    assert.equal(declinedEnrollment.structuredContent.data.state, 'awaiting-approval');
+    const enrollmentSummary = await until(() => page.evaluate("document.querySelector('dialog.approval-review[open]')?.textContent"));
+    assert.ok(enrollmentSummary.includes(endpoint), 'Enrollment must display the exact provider endpoint.');
+    assert.ok(enrollmentSummary.includes(model));
+    assert.ok(!enrollmentSummary.includes(fixtureKey));
+    assert.equal(attempts, 5, 'Enrollment must wait for trusted local key entry before contacting the provider.');
+    await click('dialog.approval-review button[value="decline"]');
+    await until(() => operationState(enrollArgs.operationId), result => result.structuredContent.data.state === 'rejected');
+    assert.deepEqual(await settings(), { revision: 2, provider: null }, 'Declining enrollment must preserve the previous provider revision.');
+
+    const approvedEnrollmentArgs = { ...enrollArgs, operationId: randomUUID() };
+    const approvedEnrollment = await enroll(writer, approvedEnrollmentArgs);
+    assert.equal(approvedEnrollment.structuredContent.data.state, 'awaiting-approval');
+    assert.deepEqual((await enroll(writer, approvedEnrollmentArgs)).structuredContent, approvedEnrollment.structuredContent);
+    await until(() => page.evaluate("Boolean(document.querySelector('dialog.approval-review[open] input[type=password]'))"));
+    assert.equal(await page.evaluate("document.querySelector('dialog.approval-review button[value=approve]').disabled"), true);
+    await fill('dialog.approval-review input[type=password]', fixtureKey);
+    await click('dialog.approval-review button[value="approve"]');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(enrollmentResponse);
+    });
+    assert.equal(await page.evaluate("document.querySelector('dialog.approval-review input[type=password]')?.value ?? ''"), '');
+    assert.deepEqual(await settings(), { revision: 2, provider: null }, 'Enrollment must commit only after the provider probe succeeds.');
+    assert.equal((await operationState(approvedEnrollmentArgs.operationId)).structuredContent.data.state, 'executing');
+    completeProbe(enrollmentResponse);
+    const enrolledReceipt = await until(() => operationState(approvedEnrollmentArgs.operationId), result => result.structuredContent.data.state === 'completed');
+    assert.ok(!JSON.stringify(enrolledReceipt).includes(fixtureKey), 'Enrollment receipts must exclude the trusted local API key.');
     const replacement = await until(settings, value => value.revision === 3);
+    assert.deepEqual(replacement, { revision: 3, provider: { endpoint, model } });
+    const replayedEnrollment = await enroll(writer, approvedEnrollmentArgs);
+    assert.equal(replayedEnrollment.structuredContent.ok, true);
+    assert.ok(!JSON.stringify(replayedEnrollment).includes(fixtureKey));
+    assert.equal(attempts, 6, 'Replaying approved enrollment must not repeat provider usage.');
     const replayedRemoval = await remove(writer, approvedRemovalArgs);
     assert.equal(replayedRemoval.structuredContent.ok, true);
     assert.equal((await operationState(approvedRemovalArgs.operationId)).structuredContent.data.state, 'completed');
@@ -372,6 +411,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     received?.end();
+    enrollmentResponse?.end();
     finishingResponse?.end();
     lateResponse?.end();
     fixture.closeAllConnections();

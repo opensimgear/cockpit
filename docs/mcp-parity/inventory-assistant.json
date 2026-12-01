@@ -94,13 +94,13 @@
     "workflow": "Manage the saved API-key provider",
     "ui": "src/lib/assistant/ApiConnectionProbe.svelte save, inspect and remove",
     "native": "src-tauri/src/mcp/server/chat_completions/settings.rs verifies and seals the endpoint, model, and key as one record.",
-    "mcp": "assistant_api_connection_get reads safe metadata. assistant_api_connection_remove requests native approval for the exact saved revision. Native enrollment remains pending.",
-    "status": "partial",
+    "mcp": "assistant_api_connection_get reads safe metadata. assistant_api_connection_enroll and assistant_api_connection_remove request native approval for the exact saved revision.",
+    "status": "supported",
     "input": "Exact saved revision. Saving requires an endpoint, model, and fresh key entered in the trusted desktop.",
     "output": "Saved revision, endpoint, and model, or a revision with no configured provider. An unreadable record exposes only its revision and unavailable status.",
     "effect": "Replace the saved native provider after verifying the exact connection, or remove it at its current revision.",
     "guard": "Use native protected storage, keep key and destination in the same record, and require the expected revision at commit.",
     "lifecycle": "Provider credentials are omitted from portable backups and restore does not revive historical authority.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies declined and approved MCP removal, replay preserving a replacement, and desktop recovery of a damaged key record."
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies trusted key entry, verified enrollment, declined and approved MCP removal, replay, and desktop recovery of a damaged key record."
   }
 ]
