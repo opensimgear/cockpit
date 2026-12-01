@@ -21,6 +21,7 @@
     ],
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"}
     ],
     "actions": [

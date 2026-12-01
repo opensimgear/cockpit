@@ -393,3 +393,76 @@ async fn retired_provider_results_report_native_effects_that_committed() {
     assert_eq!(effects[0].state, "completed");
     server.shutdown();
 }
+
+#[tokio::test]
+async fn selected_tool_progress_preserves_native_answer_and_hides_unoffered_calls() {
+    use std::sync::mpsc;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let fixture = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        receive(&mut socket);
+        respond(
+            &mut socket,
+            &[calls(&[
+                ("not_offered", json!({})),
+                ("profile_status", json!({})),
+            ])],
+        );
+        let (mut socket, _) = listener.accept().unwrap();
+        let request = receive(&mut socket);
+        assert_eq!(tool_results(&request).len(), 2);
+        respond(
+            &mut socket,
+            &[json!({"message":{"content":"complete"},"done":true})],
+        );
+    });
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let request = Uuid::new_v4();
+    let run = server.begin_ollama(request).unwrap();
+    let (send, received) = mpsc::channel();
+    let channel = tauri::ipc::Channel::new(move |body| {
+        send.send(body.deserialize::<Value>()?).unwrap();
+        Ok(())
+    });
+    let answer = server
+        .finish_ollama(run, request, port, "fixture", "status", &[], Some(channel))
+        .await
+        .unwrap();
+    assert_eq!(answer.text, "complete");
+    let events: Vec<_> = received.try_iter().collect();
+    let tools: Vec<_> = events
+        .iter()
+        .filter(|event| event.get("tool").is_some())
+        .collect();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["tool"], "profile_status");
+    assert_eq!(tools[0]["kind"], "tool-started");
+    assert_eq!(tools[1]["kind"], "tool-finished");
+    assert_eq!(tools[1]["state"], "completed");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["kind"] == "round-started")
+            .count(),
+        2
+    );
+    fixture.join().unwrap();
+    server.shutdown();
+}
+#[test]
+fn ollama_progress_distinguishes_native_approval_and_unconfirmed_outcomes() {
+    let approval = json!({"ok":true,"data":{"state":"awaiting-approval"}});
+    assert_eq!(operation_state(&approval), "awaiting-approval");
+
+    for (code, state) in [
+        ("outcome_pending", "pending"),
+        ("outcome_uncertain", "uncertain"),
+        ("native_failure", "uncertain"),
+        ("response_limit", "uncertain"),
+        ("invalid_arguments", "failed"),
+    ] {
+        let result = json!({"ok":false,"error":{"code":code}});
+        assert_eq!(operation_state(&result), state);
+    }
+}

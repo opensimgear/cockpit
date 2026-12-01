@@ -1,0 +1,203 @@
+use super::{Arc, AssistantRun, Server, STOPPED};
+use serde::Serialize;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+const MAX_TEXT_BYTES: usize = 32 * 1024;
+const MAX_EVENTS: usize = 2304;
+const MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TEXT_BUDGET: usize = 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Progress {
+    request_id: String,
+    sequence: usize,
+    #[serde(flatten)]
+    update: Update,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+enum Update {
+    RoundStarted,
+    Text {
+        text: String,
+    },
+    ToolStarted {
+        tool: String,
+        #[serde(rename = "operationId", skip_serializing_if = "Option::is_none")]
+        operation_id: Option<String>,
+    },
+    ToolFinished {
+        tool: String,
+        state: String,
+        #[serde(rename = "operationId", skip_serializing_if = "Option::is_none")]
+        operation_id: Option<String>,
+    },
+}
+
+#[derive(Default)]
+struct Delivery {
+    channel: Option<tauri::ipc::Channel<Progress>>,
+    sequence: usize,
+    bytes: usize,
+    text_bytes: usize,
+    last_text: String,
+    last_sent: Option<Instant>,
+}
+
+#[derive(Clone)]
+pub(super) struct Reporter {
+    server: Arc<Server>,
+    run: AssistantRun,
+    request: Uuid,
+    delivery: Arc<Mutex<Delivery>>,
+}
+
+impl Reporter {
+    pub(super) fn new(
+        server: Arc<Server>,
+        run: AssistantRun,
+        request: Uuid,
+        channel: Option<tauri::ipc::Channel<Progress>>,
+    ) -> Self {
+        Self {
+            server,
+            run,
+            request,
+            delivery: Arc::new(Mutex::new(Delivery {
+                channel,
+                ..Default::default()
+            })),
+        }
+    }
+
+    // Keep the active-run lock through the bounded send: retirement cannot
+    // acknowledge completion while a stale progress message is being queued.
+    fn with_active(&self, action: impl FnOnce(&mut Delivery)) -> Result<(), String> {
+        let current = self.server.ollama.lock().unwrap_or_else(|p| p.into_inner());
+        let state = self.server.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !current
+            .as_ref()
+            .is_some_and(|turn| turn.request == self.request && turn.run == self.run)
+            || !state.permits(&self.run.clone().into(), false)
+            || !self.server.manager.mcp_runtime_open()
+        {
+            return Err(STOPPED.into());
+        }
+        action(&mut self.delivery.lock().unwrap_or_else(|p| p.into_inner()));
+        Ok(())
+    }
+
+    pub(super) fn round_started(&mut self) -> Result<(), String> {
+        self.with_active(|delivery| {
+            delivery.last_text.clear();
+            delivery.last_sent = None;
+            delivery.send(self.request, Update::RoundStarted);
+        })
+    }
+
+    pub(super) fn text(&mut self, text: &str, done: bool) -> Result<(), String> {
+        self.with_active(|delivery| {
+            let text = prefix(text, MAX_TEXT_BYTES);
+            if text == delivery.last_text
+                || (!done
+                    && delivery
+                        .last_sent
+                        .is_some_and(|sent| sent.elapsed() < Duration::from_millis(40)))
+            {
+                return;
+            }
+            delivery.last_text = text.into();
+            delivery.last_sent = Some(Instant::now());
+            delivery.send(self.request, Update::Text { text: text.into() });
+        })
+    }
+
+    pub(super) fn tool_started(
+        &mut self,
+        tool: &str,
+        operation_id: Option<&str>,
+    ) -> Result<(), String> {
+        self.with_active(|delivery| {
+            delivery.send(
+                self.request,
+                Update::ToolStarted {
+                    tool: prefix(tool, 512).into(),
+                    operation_id: operation_id.map(|id| prefix(id, 128).into()),
+                },
+            )
+        })
+    }
+
+    pub(super) fn tool_finished(
+        &mut self,
+        tool: &str,
+        state: &str,
+        operation_id: Option<&str>,
+    ) -> Result<(), String> {
+        self.with_active(|delivery| {
+            delivery.send(
+                self.request,
+                Update::ToolFinished {
+                    tool: prefix(tool, 512).into(),
+                    state: prefix(state, 128).into(),
+                    operation_id: operation_id.map(|id| prefix(id, 128).into()),
+                },
+            )
+        })
+    }
+}
+
+fn prefix(text: &str, limit: usize) -> &str {
+    let mut end = text.len().min(limit);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+impl Delivery {
+    fn send(&mut self, request: Uuid, update: Update) {
+        if self.channel.is_none() {
+            return;
+        }
+        let is_text = matches!(update, Update::Text { .. });
+        let event = Progress {
+            request_id: request.to_string(),
+            sequence: self.sequence + 1,
+            update,
+        };
+        let Ok(bytes) = serde_json::to_vec(&event) else {
+            return;
+        };
+        if self.sequence >= MAX_EVENTS
+            || self.bytes + bytes.len() > MAX_BYTES
+            || (is_text && self.text_bytes + bytes.len() > MAX_TEXT_BUDGET)
+        {
+            return;
+        }
+        self.sequence += 1;
+        self.bytes += bytes.len();
+        if is_text {
+            self.text_bytes += bytes.len();
+        }
+        // Renderer delivery is advisory. A disconnected renderer must never
+        // turn a native operation into a failure or erase its receipt.
+        if self
+            .channel
+            .as_ref()
+            .is_some_and(|channel| channel.send(event).is_err())
+        {
+            self.channel = None;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "progress_tests.rs"]
+mod tests;

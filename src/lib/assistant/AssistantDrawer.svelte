@@ -1,12 +1,18 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
   import Icon from '../Icon.svelte';
   import { observeAssistantConnection, type AssistantConnection } from './connection';
 
   type Operation = { tool: string; operationId: string | null; state: string };
   type Answer = { text: string; operations: Operation[] };
   type Turn = Answer & { prompt: string; shortened: boolean; stopped: boolean };
+  type Progress = {
+    requestId: string;
+    sequence: number;
+  } & ({ kind: 'round-started' } | { kind: 'text'; text: string }
+    | { kind: 'tool-started'; tool: string }
+    | { kind: 'tool-finished'; tool: string; state: string; operationId?: string });
   let connection = $state<AssistantConnection | null>(null);
   const native = isTauri();
   const encoder = new TextEncoder();
@@ -19,6 +25,9 @@
   let stopping = $state(false);
   let resetting = $state(false);
   let stopped = $state(false);
+  let streamingText = $state('');
+  let toolProgress = $state<Operation[]>([]);
+  let progressStopped = false;
   let error = $state('');
   let toggleButton: HTMLButtonElement | undefined = $state();
   let composer: HTMLTextAreaElement | undefined = $state();
@@ -67,6 +76,9 @@
     stopping = false;
     resetting = false;
     stopped = false;
+    streamingText = '';
+    toolProgress = [];
+    progressStopped = false;
     error = '';
   }
 
@@ -117,10 +129,33 @@
     pendingPrompt = prompt;
     draft = '';
     stopped = false;
+    streamingText = '';
+    toolProgress = [];
+    progressStopped = false;
     error = '';
     void tick().then(scrollToLatest);
     try {
-      const result = await invoke<Answer>('mcp_ollama_ask', { requestId: id, expectedRevision: connection.revision, prompt, history });
+      let lastSequence = -1;
+      const progress = new Channel<Progress>(event => {
+        if (disposed || runGeneration !== generation || requestId !== id || progressStopped
+            || event.requestId !== id || !Number.isSafeInteger(event.sequence)
+            || event.sequence <= lastSequence || event.sequence < 0) return;
+        lastSequence = event.sequence;
+        if (event.kind === 'round-started') streamingText = '';
+        else if (event.kind === 'text') streamingText = boundedText(event.text);
+        else if (event.kind === 'tool-started') {
+          toolProgress = [...toolProgress, { tool: event.tool.slice(0, 256), state: 'running', operationId: null }].slice(-64);
+        } else if (event.kind === 'tool-finished') {
+          const tool = event.tool.slice(0, 256);
+          const operation = { tool, state: event.state.slice(0, 256), operationId: event.operationId?.slice(0, 256) ?? null };
+          let index = toolProgress.length - 1;
+          while (index >= 0 && (toolProgress[index].tool !== tool || toolProgress[index].state !== 'running')) index -= 1;
+          toolProgress = index < 0 ? [...toolProgress, operation].slice(-64)
+            : toolProgress.map((item, position) => position === index ? operation : item);
+        }
+        void tick().then(scrollToLatest);
+      });
+      const result = await invoke<Answer>('mcp_ollama_ask', { requestId: id, expectedRevision: connection.revision, prompt, history, progress });
       if (disposed || runGeneration !== generation || requestId !== id) return;
       const text = boundedText(result.text);
       turns = [...turns, { prompt, text, operations: result.operations, shortened: text !== result.text, stopped }].slice(-12);
@@ -131,6 +166,8 @@
     } finally {
       if (!disposed && runGeneration === generation && requestId === id) {
         requestId = null;
+        streamingText = '';
+        toolProgress = [];
       }
     }
   }
@@ -141,15 +178,18 @@
     if (!id || stopping) return;
     stopping = true;
     stopped = true;
+    progressStopped = true;
     error = '';
     try {
       const cancelled = await invoke<boolean>('mcp_ollama_stop', { requestId: id });
       if (disposed || runGeneration !== generation || lastRunId !== id) return;
       // Let the ask settle: a stopped request can still return committed receipts.
       stopped = cancelled;
+      if (requestId === id && !cancelled) progressStopped = false;
     } catch (cause) {
       if (!disposed && runGeneration === generation && lastRunId === id) {
         stopped = false;
+        if (requestId === id) progressStopped = false;
         error = errorMessage(cause);
       }
     } finally {
@@ -212,6 +252,14 @@
         </article>
       {/each}
       {#if pendingPrompt}<div class="user-message pending"><h3>You</h3><p>{pendingPrompt}</p></div>{/if}
+      {#if requestId}
+        <section class="turn" aria-label="Assistant progress" aria-live="off">
+          <div><h3>Assistant</h3><p id="assistant-streaming-text" class="answer">{streamingText}</p></div>
+          <div id="assistant-tool-progress" class:receipts={toolProgress.length > 0}>
+            {#if toolProgress.length}<h3>Native actions</h3><ul>{#each toolProgress as operation}<li><strong>{operation.tool}</strong><span>{operation.state === 'running' ? 'Running…' : operation.state.replaceAll('_', ' ')}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul>{/if}
+          </div>
+        </section>
+      {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
     <form onsubmit={event => { event.preventDefault(); void ask(); }}>

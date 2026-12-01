@@ -6,7 +6,7 @@
     "mcp": "Profile tools use the existing shared catalogue. Starting and stopping inference from MCP requires a provider-turn contract.",
     "status": "partial",
     "input": "Enabled saved connection revision, prompt, optional bounded plain-text history, and exact request UUID",
-    "output": "Assistant response and native operation summaries",
+    "output": "Live response text, native tool progress, final response and native operation summaries",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Trusted desktop command, loopback transport, per-round tool advertisement, native receipts and approval policy",
     "lifecycle": "Each Ask starts a fresh native run. Stop retires only the matched request. Delayed responses cannot dispatch tools.",

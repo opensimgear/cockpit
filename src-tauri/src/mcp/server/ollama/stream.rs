@@ -48,9 +48,18 @@ struct Delta {
     tool_calls: Vec<ToolCall>,
 }
 
+#[cfg(test)]
 pub(super) fn exchange(port: u16, body: Value) -> Result<Message, String> {
+    exchange_observed(port, body, |_, _| Ok(()))
+}
+
+pub(super) fn exchange_observed(
+    port: u16,
+    body: Value,
+    observer: impl FnMut(&str, bool) -> Result<(), String>,
+) -> Result<Message, String> {
     let response = chat(port, body, Duration::from_secs(180))?;
-    read_stream(response.into_reader())
+    read_stream_observed(response.into_reader(), observer)
 }
 
 pub(super) fn probe_exchange(port: u16, body: Value) -> Result<Message, String> {
@@ -97,6 +106,13 @@ fn chat(port: u16, mut body: Value, timeout: Duration) -> Result<ureq::Response,
 }
 
 fn read_stream(reader: impl Read) -> Result<Message, String> {
+    read_stream_observed(reader, |_, _| Ok(()))
+}
+
+fn read_stream_observed(
+    reader: impl Read,
+    mut observer: impl FnMut(&str, bool) -> Result<(), String>,
+) -> Result<Message, String> {
     let mut reader = BufReader::new(reader);
     let mut total = 0;
     let mut result = Message {
@@ -181,6 +197,7 @@ fn read_stream(reader: impl Read) -> Result<Message, String> {
                 result.tool_calls.push(call);
             }
         }
+        observer(&result.content, frame.done)?;
         if frame.done {
             return Ok(result);
         }
@@ -199,6 +216,38 @@ mod tests {
             .map(|value| format!("{value}\n"))
             .collect::<String>();
         read_stream(Cursor::new(body))
+    }
+
+    #[test]
+    fn observes_cumulative_visible_text_before_terminal_and_ignores_thinking() {
+        let input = concat!(
+            "{\"message\":{\"content\":\"hello\",\"thinking\":\"private\"},\"done\":false}\n",
+            "{\"message\":{\"content\":\" world\"},\"done\":false}\n",
+            "{\"done\":true}\n"
+        );
+        let mut observed = Vec::new();
+        let reply = read_stream_observed(Cursor::new(input), |text, done| {
+            observed.push((text.to_owned(), done));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(reply.content, "hello world");
+        assert_eq!(
+            observed,
+            vec![
+                ("hello".into(), false),
+                ("hello world".into(), false),
+                ("hello world".into(), true)
+            ]
+        );
+        let mut observed = Vec::new();
+        let error = read_stream_observed(Cursor::new(input), |text, _| {
+            observed.push(text.to_owned());
+            Err("retired".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, "retired");
+        assert_eq!(observed, vec!["hello"]);
     }
 
     #[test]

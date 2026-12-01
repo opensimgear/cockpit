@@ -59,6 +59,7 @@ def main():
     module_names.extend(['mcp/server/execution.rs', 'mcp/server/caller.rs',
                          'mcp/server/approval_review.rs', 'mcp/server/provider.rs',
                          'mcp/server/ollama/mod.rs', 'mcp/server/ollama/stream.rs',
+                         'mcp/server/ollama/progress.rs', 'mcp/server/ollama/turn.rs',
                          'mcp/server/ollama/readiness.rs',
                          'mcp/server/ollama/settings.rs',
                          'mcp_tools/operation_ledger.rs', 'mcp_tools/operation_ledger/assistant.rs',

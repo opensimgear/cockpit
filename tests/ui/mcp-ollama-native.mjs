@@ -215,11 +215,18 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       if (fixtureError) throw fixtureError;
       return Boolean(finishingResponse);
     });
+    await until(() => page.evaluate("/profile_create.*completed/is.test(document.querySelector('#assistant-tool-progress')?.textContent ?? '')"));
+    finishingResponse.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    finishingResponse.write(JSON.stringify({
+      message: { role: 'assistant', content: 'Profile ', thinking: 'Private fixture reasoning' }, done: false,
+    }) + '\n');
+    await until(() => page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"));
+    assert.equal(await page.evaluate("document.querySelector('#assistant-drawer').textContent.includes('Private fixture reasoning')"), false);
+    assert.equal(await page.evaluate("!!document.querySelector('[aria-label=\"Assistant response\"] .answer')"), false);
     await click('#assistant-drawer-toggle');
-    send(finishingResponse,
-      { message: { role: 'assistant', content: 'Profile ' }, done: false },
-      { message: { role: 'assistant', content: 'created.' }, done: true });
     await click('#assistant-drawer-toggle');
+    assert.equal(await page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent"), 'Profile ');
+    finishingResponse.end(JSON.stringify({ message: { role: 'assistant', content: 'created.' }, done: true }) + '\n');
     await until(async () => {
       if (fixtureError) throw fixtureError;
       return page.evaluate("document.querySelector('[aria-label=\"Assistant response\"] .answer')?.textContent === 'Profile created.'");
@@ -238,8 +245,11 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     });
     await click('#local-assistant-stop');
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
-    send(pending, tool('profile_create', { operationId: lateId, name: lateName }));
+    send(pending,
+      { message: { role: 'assistant', content: 'Late text after cancellation' }, done: false },
+      tool('profile_create', { operationId: lateId, name: lateName }));
     await until(() => page.evaluate("document.querySelector('#assistant-new-conversation')?.disabled === false"));
+    assert.equal(await page.evaluate("document.querySelector('#assistant-drawer').textContent.includes('Late text after cancellation')"), false);
     assert.equal((await profiles()).some(profile => profile.name === lateName), false);
     assert.equal(requests, 5);
     assert.ifError(fixtureError);

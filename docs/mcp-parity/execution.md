@@ -415,7 +415,9 @@ drafts, conversation and any active turn for the current desktop session. The
 adapter accepts up to 12 prior text pairs, with an 8 KiB limit per message and
 a 64 KiB combined text limit. Historical messages carry no tool calls. New
 conversation clears local context and retires its previous run.
-The desktop shows the final response and native operation summaries. Stop
+The desktop shows the current round's response text and native tool progress
+while a turn is active. The final response and native operation summaries
+remain authoritative for the completed turn. Stop
 retires the exact run immediately. An in-flight HTTP read can take until its
 timeout to exit, and its response cannot dispatch more tools.
 To recover a mutation outcome, use the native operation ID with
