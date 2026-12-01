@@ -287,8 +287,9 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await click('#assistant-provider-save');
     await until(() => invoke('mcp_assistant_settings_get'), value => value.provider === 'off');
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
+    await until(() => page.evaluate('window.__apiFenceDone'), Boolean, 5000);
+    assert.equal(lateResponse.writableEnded, false, 'Switching Off must settle the Ask before the provider responds.');
     completeTool(lateResponse, 'api_late_create', 'profile_create', { operationId: lateId, name: lateName });
-    await until(() => page.evaluate('window.__apiFenceDone'));
     assert.equal((await profiles()).some(profile => profile.name === lateName), false, 'Switching Off must fence late API tool calls.');
     const activeProvider = () => reader.callTool({ name: 'assistant_provider_get', arguments: {} });
     const selection = (await activeProvider()).structuredContent.data;

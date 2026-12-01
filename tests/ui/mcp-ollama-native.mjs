@@ -266,6 +266,9 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     });
     await click('#local-assistant-stop');
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
+    await input(`${drawer} textarea`, 'Ready after Stop');
+    await until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"), Boolean, 5000);
+    assert.equal(pending.writableEnded, false, 'Stop must settle the Ask while Ollama still withholds its reply.');
     send(pending,
       { message: { role: 'assistant', content: 'Late text after cancellation' }, done: false },
       tool('profile_create', { operationId: lateId, name: lateName }));
@@ -289,8 +292,9 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     });
     await click('#local-assistant-stop');
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
+    await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`), Boolean, 5000);
+    assert.equal(committedResponse.writableEnded, false, 'Stop must return the committed receipt before Ollama replies.');
     send(committedResponse, { message: { role: 'assistant', content: 'Completed.' }, done: true });
-    await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`));
     assert.ok((await profiles()).some(profile => profile.name === committedName));
     const savedProfile = (await profiles()).find(profile => profile.name === savedName);
     const reviewDocument = await invoke('gateway_request', {

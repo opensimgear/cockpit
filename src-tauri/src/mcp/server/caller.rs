@@ -4,6 +4,7 @@ use super::{
     Principal, Server, State, Value,
 };
 use std::{borrow::Cow, sync::Arc};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub(crate) struct AssistantRun {
     key: String,
     provider: RunProvider,
     identity: RunIdentity,
+    cancelled: CancellationToken,
     pub(super) provider_calls: Arc<ProviderCallIds>,
 }
 
@@ -29,6 +31,10 @@ impl AssistantRun {
 
     pub(super) fn provider(&self) -> RunProvider {
         self.provider
+    }
+
+    pub(super) async fn cancelled(&self) {
+        self.cancelled.cancelled().await;
     }
 }
 
@@ -127,6 +133,7 @@ impl Server {
                 run_id,
                 provider_generation,
             },
+            cancelled: CancellationToken::new(),
             provider_calls: Arc::default(),
         };
         let client = mcp_tools::native_client(&run.key);
@@ -160,6 +167,7 @@ impl Server {
         self.manager.observations.close_client(&client);
         self.tools.retire_assistant_run(&run.key, cancelled);
         self.dismiss_approval_review(&run.key, None);
+        run.cancelled.cancel();
     }
 
     pub(crate) fn runtime_stopped_for_restore(&self) {

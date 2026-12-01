@@ -9,8 +9,8 @@
     "output": "Live response text, native tool progress, final response and native operation summaries",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Trusted desktop command, configured transport and destination, per-round tool advertisement, native receipts and approval policy",
-    "lifecycle": "Each Ask starts a fresh native run. Stop retires only the matched request. Delayed responses cannot dispatch tools.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs exercise both transports, shared profile creation, readback and late callback fencing."
+    "lifecycle": "Each Ask starts a fresh native run. Stop retires the matched request and settles the wait for provider bytes. Native receipts can still report committed effects. Delayed responses cannot dispatch tools.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs verify both transports settle cancellation while the provider still withholds its reply."
   },
   {
     "workflow": "Select the active assistant provider",

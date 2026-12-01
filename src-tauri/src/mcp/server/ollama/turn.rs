@@ -128,12 +128,24 @@ impl Server {
             let exchange = transport.clone();
             let server = self.clone();
             let active = run.clone();
-            let reply = tauri::async_runtime::spawn_blocking(move || {
+            let permit = self
+                .provider_exchanges
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| {
+                    "Provider connections from earlier turns are still closing. Try again shortly."
+                })?;
+            let work = tauri::async_runtime::spawn_blocking(move || {
+                // A stopped blocking exchange keeps its slot until the transport returns.
+                let _permit = permit;
                 server.check_provider_run(&active).map_err(|_| STOPPED)?;
                 exchange.exchange(body, |text, done| observer.text(text, done))
-            })
-            .await
-            .map_err(|_| "The local assistant worker stopped.")??;
+            });
+            let reply = tokio::select! {
+                biased;
+                _ = run.cancelled() => return Err(STOPPED.into()),
+                reply = work => reply.map_err(|_| "The local assistant worker stopped.")??,
+            };
             self.check_provider_run(run).map_err(|_| STOPPED)?;
             if reply.tool_calls.is_empty() {
                 answer.text = reply.content;

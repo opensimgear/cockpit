@@ -43,6 +43,7 @@ pub(crate) use caller::{AssistantRun, RunProvider};
 const BODY_LIMIT: usize = 2_097_152;
 // SDK structured results also include a text representation for older clients.
 const RESPONSE_LIMIT: usize = 4_194_304;
+const MAX_PROVIDER_EXCHANGES: usize = 4;
 pub const VERSIONS: [&str; 2] = ["2025-11-25", "2026-07-28"];
 
 #[derive(Clone)]
@@ -87,6 +88,7 @@ pub struct Server {
     tools: Arc<Tools>,
     calls: Arc<Semaphore>,
     urgent: Arc<Semaphore>,
+    provider_exchanges: Arc<Semaphore>,
     subscriptions: Semaphore,
     approval_window: Mutex<Option<tauri::AppHandle>>,
     approval_review: Mutex<Option<approval_review::Review>>,
@@ -145,6 +147,7 @@ impl Server {
             manager,
             calls: Arc::new(Semaphore::new(12)),
             urgent: Arc::new(Semaphore::new(4)),
+            provider_exchanges: Arc::new(Semaphore::new(MAX_PROVIDER_EXCHANGES)),
             subscriptions: Semaphore::new(8),
             approval_window: Mutex::new(None),
             approval_review: Mutex::new(None),

@@ -24,6 +24,8 @@
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
       {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Tool results must retain the exact provider call ID."},
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Stop must return the committed receipt before Ollama replies."},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must settle the Ask before the provider responds."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Declining an API tool proposal must preserve the native profile."}
     ],
     "actions": [

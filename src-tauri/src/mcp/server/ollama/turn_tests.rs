@@ -8,6 +8,37 @@ use std::{
 
 const KEY: &str = "fixture-native-api-key";
 
+#[tokio::test]
+async fn exhausted_provider_workers_do_not_start_another_exchange() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let permits = server
+        .provider_exchanges
+        .clone()
+        .try_acquire_many_owned(crate::mcp::MAX_PROVIDER_EXCHANGES as u32)
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let result = server
+        .ask_ollama(
+            Uuid::new_v4(),
+            listener.local_addr().unwrap().port(),
+            "fixture",
+            "prompt",
+        )
+        .await;
+    assert!(result.err().unwrap().contains("earlier turns"));
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    drop(permits);
+    assert_eq!(
+        server.provider_exchanges.available_permits(),
+        crate::mcp::MAX_PROVIDER_EXCHANGES
+    );
+    server.shutdown();
+}
+
 fn receive(socket: &mut TcpStream) -> Value {
     socket
         .set_read_timeout(Some(std::time::Duration::from_secs(5)))

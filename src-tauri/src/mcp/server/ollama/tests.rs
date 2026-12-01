@@ -348,11 +348,33 @@ async fn late_cleanup_cannot_retire_a_new_run_and_retained_ids_cannot_be_reused(
     assert!(server.begin_ollama(request).is_err());
     let replacement_request = Uuid::new_v4();
     let replacement = server.begin_ollama(replacement_request).unwrap();
+    let settled = tokio::time::timeout(Duration::from_secs(2), turn).await;
+    assert_eq!(
+        server.provider_exchanges.available_permits(),
+        super::super::MAX_PROVIDER_EXCHANGES - 1,
+        "A worker waiting for provider bytes must retain its capacity slot",
+    );
     finish.send(()).unwrap();
-    assert!(turn.await.unwrap().is_err());
+    assert_eq!(
+        settled
+            .expect("Stop must settle before the fixture sends its reply")
+            .unwrap()
+            .err()
+            .as_deref(),
+        Some(STOPPED),
+    );
     assert!(server.check_provider_run(&replacement).is_ok());
     assert!(server.stop_ollama(replacement_request, None));
     fixture.join().unwrap();
+    let _all_workers = tokio::time::timeout(
+        Duration::from_secs(5),
+        server
+            .provider_exchanges
+            .acquire_many(super::super::MAX_PROVIDER_EXCHANGES as u32),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     server.shutdown();
 }
 
