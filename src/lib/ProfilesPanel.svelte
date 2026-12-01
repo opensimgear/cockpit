@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { observeProfileLibrary, observeProfileRuntime } from './profile-read-models/shared';
   import { observeProfileResources } from './profile-resources-shared';
   import PageHeader from './PageHeader.svelte';
@@ -17,6 +19,7 @@
   import { DEFAULT_PROFILE_ID, ProfilesClient, profileDocumentError, type ProfileDocument, type ProfileLocalAssignment } from './profiles';
   import { ProfileInventoryClient, type ResourceSummary } from './profile-inventory';
   import { ProfileEditorStore, ProfileNavigationGuard, addProfileResources, profileEditorDirty } from './profile-editor';
+  import { ProfileEditorSnapshotTracker } from './profile-editor-snapshot';
   import {profileBrokenResourceError} from './profile-resource-state';
   import {ProfileEditorUndo}from'./profile-graph-history';
   import {profilePaletteCanAdd,profilePalettePanelReason,profilePlaceComponent,type ProfilePaletteComponent,type ProfilePaletteDrag}from'./profile-palette';
@@ -49,6 +52,7 @@
   let navigationCancelled:(()=>void)|undefined;
   let workspace = $state.raw(store.state);
   const history=new ProfileEditorUndo(store);
+  const snapshotTracker=new ProfileEditorSnapshotTracker();
   let notice = $state(''), leaveDialog = $state(false);
   const profileWaitNotice='Wait for the current profile operation to finish before leaving.';
   const libraryWaitNotice='Wait for the current library operation before leaving.';
@@ -91,8 +95,39 @@
     ? JSON.stringify([dcsSourceScope,vehicleTabs.map(tab=>[tab.id,tab.vehicleId])])
     : '');
   const historyStatus=$derived.by(()=>{void workspace;return history.status;});
-  onMount(() => { const stop=store.subscribe(next=>workspace=next),stopSaved=store.subscribeSaveNotifications(({message,kind})=>notify(message,kind));const stopLibrary=observeProfileLibrary(state=>store.observeLibrary(state)),stopRuntime=observeProfileRuntime(state=>store.observeRuntime(state)),stopGames=observeGamesState(state=>gameState=state);return()=>{stopRuntime();stopLibrary();stopGames();stop();stopSaved();}; });
+  onMount(() => {
+    const native=isTauri();
+    const stop=store.subscribe(next=>{
+      workspace=next;
+      if(native)snapshotTracker.observe(next.view==='editor'?next.editor:null,store.editorMount);
+    });
+    const stopSaved=store.subscribeSaveNotifications(({message,kind})=>notify(message,kind));
+    const stopLibrary=observeProfileLibrary(state=>store.observeLibrary(state));
+    const stopRuntime=observeProfileRuntime(state=>store.observeRuntime(state));
+    const stopGames=observeGamesState(state=>gameState=state);
+    return()=>{stopRuntime();stopLibrary();stopGames();stop();stopSaved();};
+  });
   onDestroy(() => { dcsCatalogueEpoch++;companionCatalogueEpoch++;companionDropEpoch++;navigationCancelled?.();runtime.dispose();if(!supplied)store.dispose(); });
+  $effect(()=>{
+    if(!isTauri())return;
+    let disposed=false;
+    const listening=getCurrentWebviewWindow().listen<{requestId:string;editorId:string|null;includeDraft:boolean}>('profile-editor-snapshot',({payload})=>{
+      if(disposed||typeof payload?.requestId!=='string')return;
+      const current=store.state, currentEditor=current.view==='editor'?current.editor:null;
+      const summary=currentEditor?current.profiles.find(row=>row.id===currentEditor.document.id):undefined;
+      const snapshot=active?snapshotTracker.snapshot({
+        dirty:currentEditor?profileEditorDirty(currentEditor)||editingName&&nameDraft.trim()!==currentEditor.document.name:false,
+        busy:current.busy||libraryBusy||leaveDialog||companionDropBusy||integrationDropBusy||editingName,
+        readOnly:current.readOnly,
+        conflict:!!currentEditor&&currentEditor.baseRevision!==null&&current.profiles.length>0&&summary?.revision!==currentEditor.baseRevision,
+        canUndo:history.status.canUndo,
+        canRedo:history.status.canRedo,
+      },payload.editorId,payload.includeDraft):null;
+      void invoke('profile_editor_snapshot',{requestId:payload.requestId,snapshot}).catch(()=>{});
+    });
+    void listening.catch(()=>{});
+    return()=>{disposed=true;void listening.then(stop=>stop()).catch(()=>{});};
+  });
   $effect(()=>{
     if(notice===profileWaitNotice&&!workspace.busy||notice===libraryWaitNotice&&!libraryBusy)notice='';
   });

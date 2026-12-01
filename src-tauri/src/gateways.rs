@@ -441,6 +441,7 @@ pub struct GatewayManager {
     system_inventory: Arc<crate::system_inventory::Runtime>,
     pub(crate) designer_compiler: Arc<crate::designer_compiler::Compiler>,
     pub(crate) designer_editor: crate::designer_editor::EditorBridge,
+    pub(crate) profile_editor: crate::profile_editor::EditorBridge,
     driver_installer: std::sync::OnceLock<driver_installer::DriverInstaller>,
     pub(crate) ui_preferences:crate::persistence::ui::Preferences,
     configuration_gate: Arc<Mutex<()>>,
@@ -803,6 +804,7 @@ impl GatewayManager {
             system_inventory,
             designer_compiler: Arc::default(),
             designer_editor: Default::default(),
+            profile_editor: Default::default(),
             driver_installer: std::sync::OnceLock::new(),
             ui_preferences,
             configuration_gate,
@@ -1288,11 +1290,13 @@ impl GatewayManager {
             self.companion_host.retire_pairing_intent(Some(client));
             self.designer_compiler.retire_owner(client);
             self.designer_editor.retire_owner(client);
+            self.profile_editor.retire_owner(client);
             crate::xplane::permissions::cancel_approval_client(client);
             for (child, _) in children {
                 self.controllers.release_hid_client(&child);
                 self.designer_compiler.retire_owner(&child);
                 self.designer_editor.retire_owner(&child);
+                self.profile_editor.retire_owner(&child);
                 self.companion_host.retire_pairing_intent(Some(&child));
                 crate::xplane::permissions::cancel_approval_client(&child);
             }
@@ -1538,6 +1542,20 @@ impl GatewayManager {
         }
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if crate::profile_editor::EditorBridge::handles(command) {
+            let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
+                return self.error("Profiles editor tools require an authenticated MCP requester.", None);
+            };
+            let result = self.profile_editor.request(command, &authorization.client, &request,
+                || self.mcp_authorization_guard(Some(authorization)));
+            if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
+                return self.error(&error, None);
+            }
+            return match result {
+                Ok(data) => json!({"ok":true,"state":{"profileEditor":data}}),
+                Err(error) => self.error(&error, None),
+            };
+        }
         if crate::designer_editor::EditorBridge::handles(command) {
             let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
                 return self.error("Designer editor tools require an authenticated MCP requester.", None);
@@ -2647,6 +2665,7 @@ impl GatewayManager {
         }
         self.designer_compiler.shutdown();
         self.designer_editor.shutdown();
+        self.profile_editor.shutdown();
         let clients = self.mcp_clients.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect::<Vec<_>>();
         for client in clients {
             crate::xplane::permissions::cancel_approval_client(&client);

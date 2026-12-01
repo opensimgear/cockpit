@@ -302,6 +302,7 @@ pub fn catalogue() -> Vec<Value> {
     tools.extend(vjoy_debug_catalogue::catalogue());
     tools.extend(super::designer_compiler::catalogue());
     tools.extend(super::designer_editor::catalogue());
+    tools.extend(super::profile_editor::catalogue());
     tools.extend(super::designer_try::catalogue());
     tools.extend(super::hid_query::catalogue());
     for tool in &mut tools {
@@ -392,6 +393,8 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_virtual_slot_set"
                 | "profile_save_prepared"
                 | "profile_prepared_discard"
+                | "profile_editor_attach"
+                | "profile_editor_release"
                 | "profile_apply"
                 | "game_launch"
                 | "activation_cancel"

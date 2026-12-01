@@ -481,7 +481,11 @@
       "profile_prepare_changes",
       "compilation_inspect",
       "profile_save_prepared",
-      "profile_prepared_discard"
+      "profile_prepared_discard",
+      "profile_editor_status",
+      "profile_editor_attach",
+      "profile_editor_read",
+      "profile_editor_release"
     ],
     "tests": [
       {
@@ -489,6 +493,7 @@
         "anchor": "export async function softwareScenarios"
       },
       {"path":"tests/ui/mcp-prepared-profile-discard-native.mjs","anchor":"native MCP discards only the caller"},
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can observe the open Profiles editor"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"axis range and neutral edits are bounded and keep the same logical input"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"count growth uses the existing graph layout mutation and protects connected inputs on shrink"},
       {"path":"src/lib/profile-signal-lanes-ui.test.mjs","anchor":"transform chips delete only with middle-click and never expose a hover delete button"},
@@ -498,6 +503,7 @@
       {"path":"src-tauri/src/mcp_tools/authoring.rs","anchor":"typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics"}
     ],
     "actions": [
+      {"path":"src-tauri/src/profile_editor.rs","kind":"native","anchor":"profile_editor_snapshot"},
       {
         "path": "src/lib/ProfileProcessingEditor.svelte",
         "kind": "ui",

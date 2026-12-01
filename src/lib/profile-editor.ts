@@ -167,6 +167,7 @@ export class ProfileEditorStore {
     private listeners = new Set<(state: DeepReadonly<ProfileWorkspaceState>) => void>();
     private saveListeners = new Set<(notification: ProfileSaveNotification) => void>();
     private epoch = 0;
+    private mount = 0;
     private inventoryEpoch = 0;
     private inventoryVersion = 0;
     private inventorySignature = '';
@@ -215,11 +216,12 @@ export class ProfileEditorStore {
     constructor(private api: ProfileEditorApi, private inventory: Pick<ProfileInventoryClient, 'listAll'>, private newId: () => string = () => globalThis.crypto.randomUUID()) { }
     get state(): DeepReadonly<ProfileWorkspaceState> { return freeze(this.value); }
     get editorEpoch(): number { return this.epoch; }
+    get editorMount(): number { return this.mount; }
     get inventoryRevision(): number { return this.inventoryVersion; }
     subscribe(listener: (state: DeepReadonly<ProfileWorkspaceState>) => void): () => void { this.listeners.add(listener); listener(this.state); return () => { this.listeners.delete(listener); }; }
     /** Save completions are events: inventory polling and remounting must never replay one. */
     subscribeSaveNotifications(listener: (notification: ProfileSaveNotification) => void): () => void { this.saveListeners.add(listener); return () => { this.saveListeners.delete(listener); }; }
-    private set(patch: Partial<ProfileWorkspaceState>) { this.value = { ...this.value, ...patch }; for (const listener of this.listeners)
+    private set(patch: Partial<ProfileWorkspaceState>) { if (patch.view === 'editor' && patch.editor) this.mount++; this.value = { ...this.value, ...patch }; for (const listener of this.listeners)
         listener(this.state); if (!this.value.busy) void this.refreshObserved(); }
     private session(result: ProfileResult) { return result.session ? captureProfileSession(result.session) : this.value.session; }
     async refresh(): Promise<void> { const epoch = ++this.epoch; this.set({ busy: true, error: '' }); try {

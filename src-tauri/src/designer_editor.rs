@@ -1,8 +1,10 @@
 use crate::designer_compiler::uploads::Uploads;
+use crate::mounted_editor::{self, canonical_id, require_main, Lease, PendingSnapshots};
+#[cfg(test)]
+use crate::mounted_editor::LEASE_IDLE;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::sync::{mpsc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, WebviewWindow};
@@ -15,10 +17,8 @@ pub(crate) mod save;
 mod save_publish;
 
 const EVENT: &str = "designer-editor-snapshot";
-const LEASE_IDLE: Duration = Duration::from_secs(120);
 const MAX_DRAFT_BYTES: usize = 8 * 1024 * 1024;
 const CHUNK_BYTES: usize = 32 * 1024;
-const MAX_PENDING: usize = 8;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,16 +66,9 @@ impl Snapshot {
     }
 }
 
-struct Lease {
-    owner: String,
-    session_id: Uuid,
-    editor_id: Uuid,
-    touched: Instant,
-}
-
 #[derive(Default)]
 struct State {
-    pending: HashMap<Uuid, mpsc::SyncSender<Option<Snapshot>>>,
+    pending: PendingSnapshots<Snapshot>,
     lease: Option<Lease>,
     edit: Option<edit::PendingEdit>,
     open: Option<open::PendingOpen>,
@@ -86,14 +79,7 @@ struct State {
 
 impl State {
     fn lease(&mut self, now: Instant) -> Option<&mut Lease> {
-        if self
-            .lease
-            .as_ref()
-            .is_some_and(|lease| now.duration_since(lease.touched) >= LEASE_IDLE)
-        {
-            self.lease = None;
-        }
-        self.lease.as_mut()
+        Lease::current(&mut self.lease, now)
     }
 
     fn attach(
@@ -103,34 +89,11 @@ impl State {
         previous: Option<Uuid>,
         now: Instant,
     ) -> Result<Uuid, String> {
-        if let Some(lease) = self.lease(now) {
-            if lease.editor_id == editor {
-                if lease.owner != owner {
-                    return Err("The mounted designer belongs to a different MCP client.".into());
-                }
-                lease.touched = now;
-                return Ok(lease.session_id);
-            }
-            if Some(lease.session_id) != previous {
-                return Err(
-                    "The designer attachment changed while the editor was being inspected.".into(),
-                );
-            }
-        }
-        let session_id = Uuid::new_v4();
-        self.lease = Some(Lease {
-            owner: owner.to_owned(),
-            session_id,
-            editor_id: editor,
-            touched: now,
-        });
-        Ok(session_id)
+        Lease::attach(&mut self.lease, owner, editor, previous, now)
     }
 
     fn owned(&mut self, owner: &str, session: Uuid, now: Instant) -> Result<&mut Lease, String> {
-        self.lease(now)
-            .filter(|lease| lease.owner == owner && lease.session_id == session)
-            .ok_or_else(|| "Unknown, expired, or unowned designer editor session.".into())
+        Lease::owned(&mut self.lease, owner, session, now)
     }
 }
 
@@ -208,37 +171,17 @@ impl EditorBridge {
     }
 
     fn answer(&self, id: Uuid, snapshot: Option<Snapshot>) -> bool {
-        self.lock()
-            .pending
-            .remove(&id)
-            .is_some_and(|sender| sender.try_send(snapshot).is_ok())
+        mounted_editor::answer_snapshot(&mut self.lock().pending, id, snapshot)
     }
 
     fn sample(&self, editor: Option<Uuid>, include_draft: bool) -> Result<(u64, Snapshot), String> {
-        let app = self
-            .desktop
-            .get()
-            .ok_or("The local designer window is unavailable.")?;
-        let id = Uuid::new_v4();
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let page = {
+        let app = self.desktop.get().ok_or("The local designer window is unavailable.")?;
+        let (page, snapshot): (u64, Snapshot) = mounted_editor::sample(app, EVENT, editor, include_draft, |id, sender| {
             let mut state = self.lock();
-            if state.stopped || state.pending.len() >= MAX_PENDING {
-                return Err("The mounted designer is unavailable or busy.".into());
-            }
-            state.pending.insert(id, sender);
-            state.page
-        };
-        let payload = json!({"requestId":id,"editorId":editor,"includeDraft":include_draft});
-        let received = app
-            .emit_to(tauri::EventTarget::webview_window("main"), EVENT, payload)
-            .map(|()| receiver.recv_timeout(Duration::from_secs(2)));
-        self.lock().pending.remove(&id);
-        let snapshot = received
-            .ok()
-            .and_then(Result::ok)
-            .flatten()
-            .ok_or("The requested designer is no longer visible in Cockpit.")?;
+            let stopped = state.stopped;
+            mounted_editor::queue_snapshot(&mut state.pending, id, sender, stopped)?;
+            Ok(state.page)
+        }, |id| { self.lock().pending.remove(&id); })?;
         if editor.is_some_and(|id| id != snapshot.editor_id) {
             return Err("The visible designer changed.".into());
         }
@@ -387,29 +330,6 @@ impl EditorBridge {
         }
         Ok(result)
     }
-}
-
-fn canonical_id(request: &Value, field: &str) -> Result<Uuid, String> {
-    request[field]
-        .as_str()
-        .and_then(|value| {
-            Uuid::parse_str(value)
-                .ok()
-                .filter(|id| id.to_string() == value)
-        })
-        .ok_or_else(|| format!("Provide an exact canonical {field}."))
-}
-
-fn require_main(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() != "main"
-        || !crate::local_document(
-            &window.url().map_err(|error| error.to_string())?,
-            window.app_handle().config().build.dev_url.as_ref(),
-        )
-    {
-        return Err("Only the local Cockpit window can answer designer editor requests.".into());
-    }
-    Ok(())
 }
 
 #[tauri::command]

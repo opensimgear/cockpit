@@ -1,0 +1,17 @@
+use super::{definitions::tool, json, Value};
+
+pub(super) fn catalogue() -> Vec<Value> {
+    let uuid = || json!({"type":"string","format":"uuid","minLength":36,"maxLength":36});
+    let revision = || json!({"type":"integer","minimum":0,"maximum":9_007_199_254_740_991u64});
+    vec![
+        tool("profile_editor_status", "Observe the mounted Profiles editor identity, base revision, dirty and busy state. A private attachment is required to read the unsaved draft.", vec![], &[]),
+        tool("profile_editor_attach", "Attach to the exact visible Profiles editor and revision. This grants your MCP client private inspection of the current draft. It does not change the draft.",
+            vec![("editorId",uuid()),("expectedEditorRevision",revision())], &["editorId","expectedEditorRevision"]),
+        tool("profile_editor_read", "Read the attached unsaved profile document and its local assignments as UTF-8 JSON in base64 chunks. For every later offset pass the first chunk's editor revision and draft hash.",
+            vec![("sessionId",uuid()),("offset",json!({"type":"integer","minimum":0,"maximum":osg_profiles::MAX_EDITOR_REQUEST_BYTES})),
+                ("expectedEditorRevision",revision()),("expectedDraftHash",json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"}))],
+            &["sessionId"]),
+        tool("profile_editor_release", "Release your Profiles editor attachment. The unsaved draft remains in the Profiles editor.",
+            vec![("sessionId",uuid())], &["sessionId"]),
+    ]
+}

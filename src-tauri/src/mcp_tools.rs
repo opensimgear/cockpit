@@ -83,6 +83,7 @@ mod driver_utility;
 mod driver_installer;
 mod designer_compiler;
 mod designer_editor;
+mod profile_editor;
 mod designer_try;
 pub(crate) use designer_compiler::validate_input as validate_designer_compile_input;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
@@ -431,6 +432,10 @@ impl Tools {
             "designer_editor_save" => forward(name, &["sessionId","expectedEditorRevision","expectedWorkspaceRevision","expectedLibraryRevision","expectedBuild"], Some("designerEditor")),
             "designer_editor_upload_begin" => forward(name, &["byteLength","expectedHash"], Some("designerEditor")),
             "designer_editor_upload_chunk" => forward(name, &["uploadId","offset","base64"], Some("designerEditor")),
+            "profile_editor_status" => forward(name, &[], Some("profileEditor")),
+            "profile_editor_attach" => forward(name, &["editorId","expectedEditorRevision"], Some("profileEditor")),
+            "profile_editor_read" => forward(name, &["sessionId","offset","expectedEditorRevision","expectedDraftHash"], Some("profileEditor")),
+            "profile_editor_release" => forward(name, &["sessionId"], Some("profileEditor")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"
             | "controller_vjoy_debug_export" | "controller_vjoy_debug_replay" =>

@@ -9,6 +9,7 @@
     "allow-persistence-status",
     "allow-persistence-workspace",
     "allow-designer-editor-snapshot",
+    "allow-profile-editor-snapshot",
     "allow-designer-editor-take-edit",
     "allow-designer-editor-edit-result",
     "allow-designer-editor-take-open",

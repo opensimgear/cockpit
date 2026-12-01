@@ -83,6 +83,7 @@ fn main() {
             "designer_try_finish",
             "designer_try_fail",
             "designer_editor_snapshot",
+            "profile_editor_snapshot",
             "designer_editor_take_edit",
             "designer_editor_edit_result",
             "designer_editor_take_open",

@@ -125,6 +125,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_import"
         | "profile_save_prepared"
         | "profile_prepared_discard"
+        | "profile_editor_attach"
+        | "profile_editor_release"
         | "profile_virtual_slot_set"
         | "game_save"
         | "game_add"

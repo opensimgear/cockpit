@@ -5,6 +5,7 @@ import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {verifyMountedProfileSession} from './mcp-mounted-profile-session.mjs';
 
 async function unusedPort() {
   const server = createServer();
@@ -14,8 +15,10 @@ async function unusedPort() {
   return port;
 }
 
-test('native MCP discards only the caller’s prepared profile without saving or activating', {
-  skip: process.env.OSG_MCP_PREPARED_PROFILE_DISCARD_NATIVE !== '1', timeout: 45_000,
+const mountedSession = process.env.OSG_MCP_MOUNTED_PROFILE_NATIVE === '1';
+test(mountedSession ? 'native MCP reads a private session for the mounted Profiles editor'
+  : 'native MCP discards only the caller’s prepared profile without saving or activating', {
+  skip: !mountedSession && process.env.OSG_MCP_PREPARED_PROFILE_DISCARD_NATIVE !== '1', timeout: 45_000,
 }, async () => {
   const page = await nativePage();
   const invoke = (name, args = {}) => page.evaluate(
@@ -93,6 +96,9 @@ test('native MCP discards only the caller’s prepared profile without saving or
     assert.deepEqual(await call(writer, 'profiles_list', {}), profiles);
     assert.deepEqual(await runtime(), beforeRuntime);
     assert.equal(await title(), 'Mounted fixture profile');
+    if (mountedSession) {
+      await verifyMountedProfileSession({page, writer, reader, outsider, call, title});
+    }
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     try {
