@@ -2,6 +2,7 @@
 //! candidate; the native watcher still supplies every live process proof.
 use super::*;
 use osg_profiles::activation::GameIdentity;
+use sha2::{Digest, Sha256};
 #[path = "profile_game_orchestration_runtime.rs"]
 mod runtime;
 
@@ -79,6 +80,30 @@ fn launch_intent(
     })
 }
 
+fn candidates_hash(
+    game: &Value,
+    matches: &[&osg_profiles::ProfileDocument],
+    preferred: Option<&String>,
+    fallback_revision: Option<u64>,
+) -> String {
+    let profiles = matches
+        .iter()
+        .map(|profile| (&profile.id, profile.revision))
+        .collect::<Vec<_>>();
+    // Include only launch inputs, not artwork, tags or live process state.
+    let snapshot = json!({
+        "gameId":game["id"],
+        "installationId":game["selectedInstallationId"],
+        "installPath":game["installPath"],
+        "executable":game["executable"],
+        "launchSupported":game["launchSupported"],
+        "profiles":profiles,
+        "preferredProfileId":preferred,
+        "fallbackRevision":fallback_revision,
+    });
+    format!("sha256:{:x}", Sha256::digest(snapshot.to_string()))
+}
+
 impl GatewayManager {
     pub(super) fn context_documents(&self) -> Result<Vec<osg_profiles::ProfileDocument>, String> {
         Ok(self
@@ -109,9 +134,9 @@ impl GatewayManager {
             .as_str()
             .filter(|id| osg_profiles::activation::valid_game_id(id))
             .ok_or("Choose a valid game context.")?;
-        if command != "profile_game_preference_remove" {
-            self.games.registered_profile_game(game)?;
-        }
+        let registered = (command != "profile_game_preference_remove")
+            .then(|| self.games.registered_profile_game(game))
+            .transpose()?;
         let documents = self.context_documents()?;
         let matches = context_profiles(game, &documents);
         if command == "profile_game_preference_save" {
@@ -153,7 +178,14 @@ impl GatewayManager {
                 .cmp(&b["name"].as_str().unwrap_or("").to_lowercase())
                 .then(a["id"].as_str().cmp(&b["id"].as_str()))
         });
-        Ok(json!({"gameId":game,"profiles":summaries,"preferredProfileId":preferred}))
+        let mut response = json!({"gameId":game,"profiles":summaries,"preferredProfileId":preferred});
+        if let Some(registered) = registered.as_ref().filter(|_| command == "profile_game_candidates") {
+            let fallback_revision = documents.iter()
+                .find(|profile| matches.is_empty() && profile.id == osg_profiles::DEFAULT_PROFILE_ID)
+                .map(|profile| profile.revision);
+            response["candidatesHash"] = json!(candidates_hash(registered, &matches, preferred, fallback_revision));
+        }
+        Ok(response)
     }
 }
 

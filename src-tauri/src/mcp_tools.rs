@@ -526,6 +526,7 @@ impl Tools {
                 Ok(data)
             }
             "game_vehicles_list" => self.game_vehicles(args, client),
+            "game_profile_candidates" => self.game_profile_candidates(args, client),
             "game_process_monitor_cancel" => forward(name, &["gameId"], Some("games")),
             "game_integration_check" | "game_integration_setup"
             | "game_integration_cancel" | "game_integration_recover" => {

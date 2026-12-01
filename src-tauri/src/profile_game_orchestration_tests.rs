@@ -1,4 +1,27 @@
 use super::*;
+
+#[test]
+fn candidate_hash_tracks_launch_inputs_without_tracking_artwork() {
+    let mut game = json!({
+        "id":"fixture",
+        "selectedInstallationId":"fixture-install",
+        "executable":"test/fixture.exe",
+        "launchSupported":true,
+    });
+    let baseline = candidates_hash(&game, &[], None, Some(1));
+    game["name"] = json!("Renamed");
+    game["defaultBackground"] = json!({"image":"unrelated metadata"});
+    assert_eq!(candidates_hash(&game, &[], None, Some(1)), baseline);
+    assert_ne!(candidates_hash(&game, &[], None, Some(2)), baseline);
+    game["executable"] = json!("test/replacement.exe");
+    assert_ne!(candidates_hash(&game, &[], None, Some(1)), baseline);
+
+    let mut profile = osg_profiles::new_document("Candidate").unwrap();
+    let selection = candidates_hash(&game, &[&profile], None, None);
+    assert_ne!(candidates_hash(&game, &[&profile], Some(&profile.id), None), selection);
+    profile.revision += 1;
+    assert_ne!(candidates_hash(&game, &[&profile], None, None), selection);
+}
 fn game(id: &str) -> GameIdentity {
     GameIdentity {
         game_id: id.into(),

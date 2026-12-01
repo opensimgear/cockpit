@@ -2,6 +2,25 @@
 use super::*;
 
 impl Tools {
+    pub(super) fn game_profile_candidates(&self, args: &Value, client: &str) -> Result<Value, Value> {
+        let result = self.native(
+            "profile_game_candidates",
+            select(args, &["gameId"]),
+            client,
+            Some("profiles"),
+        )?;
+        if result["gameId"] != args["gameId"] || !result["candidatesHash"].is_string() {
+            return Err(failure(
+                "invalid_native_result",
+                "The native result has no snapshot for the requested game's profile choices.",
+                false,
+            ));
+        }
+        let mut page = select(&result, &["gameId", "profiles", "preferredProfileId", "candidatesHash"]);
+        page_array(&mut page, "profiles", args)?;
+        Ok(page)
+    }
+
     pub(super) fn game_discovery_start(&self, args: &Value, client: &str) -> Result<Value, Value> {
         let data = self.native(
             "game_discovery_start",

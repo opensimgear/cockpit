@@ -74,6 +74,7 @@
   "game_metadata_get",
   "game_process_monitor_cancel",
   "game_process_monitor_enable",
+  "game_profile_candidates",
   "game_read_model_page",
   "game_remove",
   "game_rescan",

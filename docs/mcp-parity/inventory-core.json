@@ -210,14 +210,14 @@
     "scenario": "Save a crop while an older reset is pending and verify the stale approval cannot remove the new crop. Verify cancellation preserves the saved override and an approved reset replays its receipt."
   },
   {
-    "workflow": "Launch game with matching profile and remembered choice", "status": "missing",
+    "workflow": "Launch game with matching profile and remembered choice", "status": "partial",
     "ui": "src/lib/GameProfileLaunch.svelte launch/launchWithOwner",
     "native": "profile_game_candidates; profile_game_launch; src-tauri/src/games/discovery/launch.rs",
-    "mcp": "No game launch/candidates tool; explicit exclusion in catalogue workflow/security text",
+    "mcp": "game_profile_candidates reads the native choices and snapshot hash. local_settings_get/save with game-preference manages the remembered choice. The MCP launch mutation is pending.",
     "input": "gameId, expectedActiveOwner, optional profileId/rememberChoice", "output": "Started launch acknowledgement and matching running/degraded applied owner",
     "effect": "Activates chosen profile before launching executable", "guard": "Native executable/platform readiness, candidate context, owner/switch confirmation",
     "lifecycle": "UI validates exact launch acknowledgement then reads applied owner; errors require status/cleanup reconciliation",
-    "scenario": "Launch fixture game from UI with two matching profiles; demonstrate MCP cannot perform equivalent launch."
+    "scenario": "tests/ui/mcp-game-profile-candidates-native.mjs compares paged read-only MCP choices to the native chooser and observes a remembered-choice change without applying outputs. A fixture launch through MCP remains to be verified."
   },
   {
     "workflow": "Check/setup/repair/cancel/remove/recover game integration", "status": "supported",

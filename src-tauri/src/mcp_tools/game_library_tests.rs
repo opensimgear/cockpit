@@ -2,6 +2,53 @@ use super::*;
 use std::sync::Mutex;
 
 #[test]
+fn game_profile_candidates_pages_one_native_snapshot_for_readers() {
+    let hash = format!("sha256:{}", "a".repeat(64));
+    let (tools, backend) = fixture(json!({"ok":true,"state":{"profiles":{
+        "gameId":"x-plane-12","profiles":[{"id":"first","revision":4},{"id":"second","revision":2}],
+        "preferredProfileId":"second","candidatesHash":hash
+    }}}));
+    assert!(!is_mutation("game_profile_candidates"));
+    let definition = catalogue().into_iter().find(|tool| tool["name"] == "game_profile_candidates").unwrap();
+    assert_eq!(definition["annotations"]["readOnlyHint"], true);
+    for (offset, id) in [(0, "first"), (1, "second")] {
+        let result = tools.call("game_profile_candidates", json!({
+            "gameId":"x-plane-12","offset":offset,"limit":1
+        }), "reader");
+        assert_eq!(result["ok"], true, "{result}");
+        let data = &result["data"];
+        assert_eq!(data["total"], 2);
+        assert_eq!(data["nextOffset"], if offset == 0 { json!(1) } else { Value::Null });
+        assert_eq!(data["profiles"][0]["id"], id);
+        assert_eq!(data["preferredProfileId"], "second");
+        assert_eq!(data["candidatesHash"], hash);
+    }
+    for invalid in [json!({"gameId":"X-Plane-12"}), json!({"gameId":"x-plane-12","limit":65}),
+                    json!({"gameId":"x-plane-12","executable":"arbitrary.exe"})] {
+        assert_eq!(tools.call("game_profile_candidates", invalid, "reader")["error"]["code"], "invalid_arguments");
+    }
+    let requests = backend.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().all(|request| request["command"] == "profile_game_candidates"
+        && request["gameId"] == "x-plane-12" && request.get("offset").is_none()));
+}
+
+#[test]
+fn game_profile_candidates_rejects_unscoped_or_missing_native_receipts() {
+    for snapshot in [
+        json!({"gameId":"dcs","candidatesHash":"other","profiles":[]}),
+        json!({"gameId":"x-plane-12","profiles":[]}),
+        json!({"gameId":"x-plane-12","candidatesHash":"present"}),
+    ] {
+        let (tools, _) = fixture(json!({"ok":true,"state":{"profiles":snapshot}}));
+        assert_eq!(
+            tools.call("game_profile_candidates", json!({"gameId":"x-plane-12"}), "reader")["error"]["code"],
+            "invalid_native_result"
+        );
+    }
+}
+
+#[test]
 fn single_game_rescan_routes_only_its_identity_with_bounded_replayable_receipts() {
     let (tools,backend)=fixture(json!({"ok":true,"state":{"games":{"catalogue":[{"id":"fixture","name":"Fixture","tagIds":["racing"],"defaultBackground":{"image":"x".repeat(50000)}}]}}}));
     assert!(is_mutation("game_rescan"));
