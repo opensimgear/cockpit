@@ -80,7 +80,7 @@
   {
     "workflow": "Test an API-key-backed assistant connection",
     "ui": "src/lib/assistant/ApiConnectionProbe.svelte in Settings AI integration",
-    "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream.",
+    "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream. The bounded SSE decoder accepts a leading UTF-8 byte-order mark and CR, LF or CRLF line endings.",
     "mcp": "assistant_api_connection_probe tests the saved connection at its exact revision. assistant_api_connection_probe_draft requests a desktop review for a draft endpoint and model, with the key entered in Cockpit.",
     "status": "supported",
     "input": "Exact saved revision and operation identity. A draft also includes an endpoint base URL and model, with its one-use key entered in the trusted desktop window.",

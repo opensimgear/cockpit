@@ -1,5 +1,5 @@
 use serde_json::{Map, Value};
-use std::io::{BufRead, Read};
+use std::io::BufRead;
 
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
@@ -69,6 +69,9 @@ pub(super) fn read_stream(
 ) -> Result<Message, String> {
     let mut reader = reader;
     let mut total_bytes = 0usize;
+    let mut line = Vec::new();
+    let mut skip_lf = false;
+    let mut first_line = true;
     let mut event = Vec::new();
     let mut content = String::new();
     let mut calls: Vec<PartialToolCall> = Vec::new();
@@ -76,25 +79,14 @@ pub(super) fn read_stream(
     let mut done = false;
 
     while !done {
-        let mut line = Vec::new();
-        let count = reader
-            .by_ref()
-            .take((MAX_FRAME_BYTES + 1) as u64)
-            .read_until(b'\n', &mut line)
-            .map_err(|_| "The provider response could not be read.".to_owned())?;
-        if count == 0 {
+        if !read_line(&mut reader, &mut line, &mut total_bytes, &mut skip_lf)? {
             return Err("The provider response ended before completion.".into());
         }
-        total_bytes = total_bytes.saturating_add(count);
-        if count > MAX_FRAME_BYTES || total_bytes > MAX_STREAM_BYTES {
-            return Err("The provider response exceeded its size limit.".into());
-        }
-        if line.ends_with(b"\n") {
-            line.pop();
-        }
-        if line.ends_with(b"\r") {
-            line.pop();
-        }
+        let line = if std::mem::take(&mut first_line) {
+            line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&line)
+        } else {
+            &line
+        };
         if line.is_empty() {
             if !event.is_empty() {
                 process_event(
@@ -108,7 +100,7 @@ pub(super) fn read_stream(
                 event.clear();
             }
         } else if line[0] != b':' {
-            let text = std::str::from_utf8(&line).map_err(|_| INVALID)?;
+            let text = std::str::from_utf8(line).map_err(|_| INVALID)?;
             let (field, value) = text.split_once(':').unwrap_or((text, ""));
             let value = value.strip_prefix(' ').unwrap_or(value);
             if field == "data" {
@@ -131,6 +123,42 @@ pub(super) fn read_stream(
         content,
         tool_calls,
     })
+}
+
+fn read_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    total_bytes: &mut usize,
+    skip_lf: &mut bool,
+) -> Result<bool, String> {
+    line.clear();
+    loop {
+        let chunk = match reader.fill_buf() {
+            Ok(chunk) => chunk,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err("The provider response could not be read.".into()),
+        };
+        if chunk.is_empty() {
+            return Ok(false);
+        }
+        // A CR can terminate a line immediately. Swallow its optional LF on
+        // the next read, even when the pair spans network chunks.
+        let skip = usize::from(std::mem::take(skip_lf) && chunk[0] == b'\n');
+        let bytes = &chunk[skip..];
+        let end = bytes.iter().position(|byte| matches!(byte, b'\n' | b'\r'));
+        let length = end.unwrap_or(bytes.len());
+        let consumed = skip + length + usize::from(end.is_some());
+        *total_bytes = total_bytes.saturating_add(consumed);
+        if line.len().saturating_add(length) > MAX_FRAME_BYTES || *total_bytes > MAX_STREAM_BYTES {
+            return Err("The provider response exceeded its size limit.".into());
+        }
+        line.extend_from_slice(&bytes[..length]);
+        *skip_lf = end.is_some_and(|index| bytes[index] == b'\r');
+        reader.consume(consumed);
+        if end.is_some() {
+            return Ok(true);
+        }
+    }
 }
 
 fn process_event(

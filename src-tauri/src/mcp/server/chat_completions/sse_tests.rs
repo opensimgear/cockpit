@@ -4,10 +4,14 @@ use std::io::{BufReader, Cursor, Read};
 
 struct FragmentedReader<'a> {
     bytes: &'a [u8],
+    interrupt_once: bool,
 }
 
 impl Read for FragmentedReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        if std::mem::take(&mut self.interrupt_once) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
         if self.bytes.is_empty() || output.is_empty() {
             return Ok(0);
         }
@@ -72,12 +76,40 @@ fn reads_event_boundaries_and_utf8_split_across_transport_chunks() {
             2,
             FragmentedReader {
                 bytes: input.as_bytes(),
+                interrupt_once: false,
             },
         ),
         |_| Ok(()),
     )
     .unwrap();
     assert_eq!(response.content, "🛞");
+}
+
+#[test]
+fn accepts_a_leading_bom_and_all_sse_line_endings_when_fragmented() {
+    let input = concat!(
+        "\u{feff}data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"one\"},\"finish_reason\":null}]}\r\r\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\" two\"},\"finish_reason\":null}]}\r\n\r\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\" three\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\r\r",
+    );
+    let mut fragments = Vec::new();
+    let response = read_stream(
+        BufReader::with_capacity(
+            2,
+            FragmentedReader {
+                bytes: input.as_bytes(),
+                interrupt_once: true,
+            },
+        ),
+        |text| {
+            fragments.push(text.to_owned());
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(fragments, ["one", " two", " three"]);
+    assert_eq!(response.content, "one two three");
 }
 
 #[test]

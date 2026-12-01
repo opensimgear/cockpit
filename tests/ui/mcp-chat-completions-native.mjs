@@ -299,7 +299,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     };
     assert.equal((await profiles()).filter(profile => profile.name === profileName).length, 1);
     finishingResponse.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-    finishingResponse.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'API profile ' }, finish_reason: null }] }) + '\r\n\r\n');
+    finishingResponse.write('\uFEFFdata: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'API profile ' }, finish_reason: null }] }) + '\r\r');
     await until(() => page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent === 'API profile '"));
     finishingResponse.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'created.' }, finish_reason: 'stop' }] }) + '\r\n\r\ndata: [DONE]\r\n\r\n');
     await until(() => page.evaluate("document.querySelector('[aria-label=\"Assistant response\"] .answer')?.textContent === 'API profile created.'"));
