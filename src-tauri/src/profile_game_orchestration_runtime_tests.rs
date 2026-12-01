@@ -819,6 +819,42 @@ fn blocked_preflight_keeps_status_and_stop_responsive_and_never_admits_late_stag
 }
 
 #[test]
+fn client_revocation_during_launch_preparation_preserves_the_active_owner() {
+    let mut fixture = Fixture::new();
+    let manager = Arc::get_mut(&mut fixture.manager).unwrap();
+    let active = ok(manager, "profile_apply",
+        json!({"id":osg_profiles::DEFAULT_PROFILE_ID,"expectedRevision":1}));
+    let owner = active["profileSession"]["owner"].clone();
+    assert!(owner.is_object());
+    let hash = ok(manager, "profile_game_candidates", json!({"gameId":"dcs"}))["candidatesHash"].clone();
+    let prepare = manager.profile_prepare.clone();
+    let gate = Arc::new(Barrier::new(2));
+    let paused = gate.clone();
+    manager.profile_prepare = Arc::new(move |candidate| {
+        let result = prepare(candidate);
+        paused.wait();
+        paused.wait();
+        result
+    });
+    let client = "game-launch-revocation";
+    manager.mcp_authorize_client(client, true);
+    let manager = fixture.manager.clone();
+    let worker = std::thread::spawn(move || manager.mcp_request(json!({
+        "command":"profile_game_launch","clientId":client,"gameId":"dcs",
+        "expectedActiveOwner":owner,"expectedCandidatesHash":hash
+    })));
+    gate.wait();
+    fixture.manager.mcp_authorize_client(client, false);
+    gate.wait();
+    let rejected = worker.join().unwrap();
+    assert_eq!(rejected["ok"], false, "{rejected}");
+    assert!(rejected["error"].as_str().unwrap().contains("authorization"), "{rejected}");
+    assert_eq!(fixture.games.spawns.load(Ordering::Acquire), 0);
+    assert_eq!(ok(&fixture.manager, "profile_status", json!({}))["profileSession"]["owner"],
+        active["profileSession"]["owner"]);
+}
+
+#[test]
 fn completed_newer_stop_cannot_be_rebased_by_an_older_apply_or_launch_arrival() {
     for command in ["profile_apply", "profile_game_launch"] {
         let mut fixture = Fixture::new();
@@ -1296,6 +1332,15 @@ fn matching_profile_choices_are_strict_remembered_and_revalidated_against_saved_
     assert_eq!(choices["profiles"].as_array().unwrap().len(), 2);
     assert_eq!(choices["profiles"][0]["name"], "DCS A");
     assert!(choices["preferredProfileId"].is_null());
+    let stale = request(
+        manager,
+        "profile_game_launch",
+        json!({"gameId":"dcs","profileId":b,"rememberChoice":true,
+            "expectedActiveOwner":null,"expectedCandidatesHash":format!("sha256:{}","0".repeat(64))}),
+    );
+    assert_eq!(stale["ok"], false);
+    assert!(stale["error"].as_str().unwrap().contains("profile choices changed"), "{stale}");
+    assert!(ok(manager, "profile_game_candidates", json!({"gameId":"dcs"}))["preferredProfileId"].is_null());
     assert_eq!(
         request(
             manager,
@@ -1327,7 +1372,8 @@ fn matching_profile_choices_are_strict_remembered_and_revalidated_against_saved_
     let launched = ok(
         manager,
         "profile_game_launch",
-        json!({"gameId":"dcs","profileId":b,"rememberChoice":true}),
+        json!({"gameId":"dcs","profileId":b,"rememberChoice":true,
+            "expectedActiveOwner":null,"expectedCandidatesHash":choices["candidatesHash"]}),
     );
     assert_eq!(launched["launch"]["profileId"], b);
     assert_eq!(

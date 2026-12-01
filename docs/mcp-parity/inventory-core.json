@@ -217,7 +217,7 @@
     "input": "gameId, expectedActiveOwner, optional profileId/rememberChoice", "output": "Started launch acknowledgement and matching running/degraded applied owner",
     "effect": "Activates chosen profile before launching executable", "guard": "Native executable/platform readiness, candidate context, owner/switch confirmation",
     "lifecycle": "UI validates exact launch acknowledgement then reads applied owner; errors require status/cleanup reconciliation",
-    "scenario": "tests/ui/mcp-game-profile-candidates-native.mjs compares paged read-only MCP choices to the native chooser and observes a remembered-choice change without applying outputs. A fixture launch through MCP remains to be verified."
+    "scenario": "tests/ui/mcp-game-profile-candidates-native.mjs compares read-only MCP pages to native choices. It submits a stale hash to native launch, then launches a disposable game with the current hash. The MCP launch mutation remains pending."
   },
   {
     "workflow": "Check/setup/repair/cancel/remove/recover game integration", "status": "supported",

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -11,16 +12,20 @@ test('read-only MCP lists the saved choices used by the native game launch workf
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   assert.ok(process.env.OSG_GAME_CANDIDATES_FIXTURE_EXE, 'Supply a private fixture executable.');
   const executable = resolve(process.env.OSG_GAME_CANDIDATES_FIXTURE_EXE);
+  const readyFile = executable.replace(/\.exe$/i, '.ready');
+  const stopFile = executable.replace(/\.exe$/i, '.stop');
   const page = await nativePage();
   const client = new Client({ name: 'Game profile candidates acceptance', version: '1' });
   let gameId;
+  let isolated = false;
   const invoke = (command, args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`,
   );
-  const native = async (command, args = {}, section = 'profiles') => {
-    const reply = await invoke('gateway_request', {
+  const request = (command, args = {}) => invoke('gateway_request', {
       request: { command, ...args, clientId: 'game-profile-candidates-acceptance' },
-    });
+  });
+  const native = async (command, args = {}, section = 'profiles') => {
+    const reply = await request(command, args);
     assert.equal(reply.ok, true, reply.error);
     return reply.state[section];
   };
@@ -36,6 +41,7 @@ test('read-only MCP lists the saved choices used by the native game launch workf
     await until(() => page.evaluate("typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
     const databasePath = (await invoke('persistence_status')).path;
     assert.equal(resolve(databasePath).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
+    isolated = true;
     const added = await native('game_add', {
       name: 'Candidate fixture', installPath: dirname(executable), executable,
     }, 'games');
@@ -86,7 +92,30 @@ test('read-only MCP lists the saved choices used by the native game launch workf
     const after = (await native('profile_status')).profileSession;
     assert.deepEqual(after.owner, before.owner);
     assert.equal(after.state, before.state);
+
+    const launch = { gameId, profileId: matches[0], rememberChoice: true, expectedActiveOwner: before.owner };
+    const stale = await request('profile_game_launch', { ...launch, expectedCandidatesHash: first.candidatesHash });
+    assert.equal(stale.ok, false);
+    assert.match(stale.error, /profile choices changed/i);
+    assert.equal((await read()).preferredProfileId, matches[1]);
+    assert.deepEqual((await native('profile_status')).profileSession.owner, before.owner);
+    await assert.rejects(() => readFile(readyFile), { code: 'ENOENT' });
+
+    const launched = await native('profile_game_launch', { ...launch, expectedCandidatesHash: remembered.candidatesHash });
+    assert.deepEqual(launched.launch, { gameId, profileId: matches[0], selectedGameId: gameId, state: 'started' });
+    assert.match(await readFile(readyFile, 'utf8'), /^[1-9]\d*\s*$/);
+    const running = (await native('profile_status')).profileSession;
+    assert.equal(running.owner.profileId, matches[0]);
+    await until(async () => (await native('game_get_state', {}, 'games')).detectedGames.some(game => game.gameId === gameId));
+    assert.equal((await read()).preferredProfileId, matches[0]);
+    await writeFile(stopFile, 'stop');
+    await until(async () => !(await native('game_get_state', {}, 'games')).detectedGames.some(game => game.gameId === gameId));
+    await native('profile_stop');
   } finally {
+    if (isolated) {
+      await writeFile(stopFile, 'stop');
+      await request('profile_stop').catch(() => {});
+    }
     await client.close();
     page.close();
   }

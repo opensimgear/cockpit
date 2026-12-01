@@ -771,7 +771,7 @@ impl GatewayManager {
         let command = request["command"].as_str().ok_or("Choose a profile session operation.")?;
         let fields: &[&str] = match command {
             "profile_apply" => &["id", "expectedRevision", "gameId", "expectedActiveOwner", "activationId"],
-            "profile_game_launch" => &["gameId", "expectedActiveOwner", "profileId", "rememberChoice"],
+            "profile_game_launch" => &["gameId", "expectedActiveOwner", "profileId", "rememberChoice", "expectedCandidatesHash"],
             "profile_stop" | "profile_recover" => &["activationId"],
             _ => return Err("Unknown profile session operation.".into()),
         };
@@ -785,11 +785,8 @@ impl GatewayManager {
         let staged_epoch = || native_arrival_epoch.filter(|epoch| self.profile_admission_epoch.load(Ordering::Acquire) == *epoch).ok_or("This staged profile request was cancelled by a newer native control. Submit it again explicitly.");
         match command {
             "profile_game_launch" => {
-                let profile = request.get("profileId").map(|value| value.as_str().ok_or("Choose a saved matching profile identity.")).transpose()?;
-                let remember = request.get("rememberChoice").map(|value| value.as_bool().ok_or("Remember choice must be a boolean.")).transpose()?.unwrap_or(false);
                 let game_id = request["gameId"].as_str().filter(|id| osg_profiles::activation::valid_game_id(id)).ok_or("Choose a registered native game installation to launch.")?;
-                self.games.registered_profile_game(game_id)?;
-                return self.launch_profile_game(game_id, profile, remember, staged_epoch()?, expected_owner.as_ref());
+                return self.launch_profile_game(game_id, request, staged_epoch()?, expected_owner.as_ref(), native_authorization);
             },
             "profile_apply" => {
                 let admission_epoch = staged_epoch()?;

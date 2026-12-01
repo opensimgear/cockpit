@@ -4,7 +4,7 @@ use super::*;
 use crate::profile_session::{Candidate, RunOwner, State as SessionState, Status};
 use std::time::{Duration, Instant};
 
-struct Capture {
+struct Capture<'a> {
     settings: Settings,
     policy_epoch: u64,
     policy_read_only: bool,
@@ -13,6 +13,8 @@ struct Capture {
     intent: LaunchIntent,
     explicit_profile_id: Option<String>,
     candidate: Candidate,
+    choices_hash: Option<String>,
+    authorization: Option<&'a McpAuthorization>,
 }
 fn locks(status: &Status, emergency: bool) -> Locks {
     Locks {
@@ -52,7 +54,8 @@ impl GatewayManager {
     }
     /// Called under short native admission. The request owns exactly one pending
     /// slot/control guard; another queued control cancels it before effects.
-    fn launch_current(&self, capture: &Capture, epoch: u64) -> Result<(), String> {
+    fn launch_current(&self, capture: &Capture<'_>, epoch: u64) -> Result<(), String> {
+        self.check_mcp_authorization(capture.authorization)?;
         self.guard_retired_recovery()?;
         if self.closed.load(Ordering::Acquire)
             || self.profile_admission_epoch.load(Ordering::Acquire) != epoch
@@ -81,10 +84,18 @@ impl GatewayManager {
                 "The requested native game installation changed during preparation.".into(),
             );
         }
+        let documents = self.context_documents()?;
+        if let Some(expected) = &capture.choices_hash {
+            let game_id = &capture.requested.game_id;
+            let registered = self.games.registered_profile_game(game_id)?;
+            if launch_choices_hash(&registered, game_id, &settings, &documents) != *expected {
+                return Err("The game profile choices changed during preparation. Read them again.".into());
+            }
+        }
         if launch_intent(
             &settings,
             &capture.requested,
-            &self.context_documents()?,
+            &documents,
             capture.explicit_profile_id.as_deref(),
         )? != capture.intent
         {
@@ -97,7 +108,7 @@ impl GatewayManager {
     }
     fn launch_held(
         &self,
-        capture: &Capture,
+        capture: &Capture<'_>,
         owner: &RunOwner,
         epoch: u64,
     ) -> Result<Status, String> {
@@ -116,7 +127,7 @@ impl GatewayManager {
     }
     fn launch_decision(
         &self,
-        capture: &Capture,
+        capture: &Capture<'_>,
         requested: &VerifiedGame,
     ) -> Result<Decision, String> {
         self.games.validate_profile_activation(requested)?;
@@ -196,15 +207,30 @@ impl GatewayManager {
     pub(crate) fn launch_profile_game(
         &self,
         game_id: &str,
-        profile_id: Option<&str>,
-        remember_choice: bool,
+        request: &Value,
         admission_epoch: u64,
         expected_owner: Option<&Option<RunOwner>>,
+        authorization: Option<&McpAuthorization>,
     ) -> Result<Value, String> {
-        if self.profile_admission_epoch.load(Ordering::Acquire) != admission_epoch {
-            return Err("The launch request was cancelled before native preparation.".into());
+        let profile_id = request.get("profileId").map(|value| value.as_str().ok_or("Choose a saved matching profile identity.")).transpose()?;
+        let remember_choice = request.get("rememberChoice").map(|value| value.as_bool().ok_or("Remember choice must be a boolean.")).transpose()?.unwrap_or(false);
+        let expected_hash = request.get("expectedCandidatesHash").map(|value| {
+            value.as_str().filter(|hash| hash.strip_prefix("sha256:").is_some_and(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })).ok_or("Provide the native game profile choices hash.")
+        }).transpose()?;
+        if (authorization.is_some() && expected_hash.is_none())
+            || (expected_hash.is_some() && expected_owner.is_none()) {
+            return Err("Game launch requires the observed profile choices and active owner.".into());
         }
-        {
+        let requested = self.games.profile_activation_identity(game_id)?;
+        let (intent, settings, policy_epoch, policy_read_only, choices_hash) = {
+            let _admission = self.profile_admission.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _game = self.game_admission.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.check_mcp_authorization(authorization)?;
+            if self.profile_admission_epoch.load(Ordering::Acquire) != admission_epoch {
+                return Err("The launch request was cancelled before native preparation.".into());
+            }
             let coordinator = self
                 .profile_session
                 .lock()
@@ -213,26 +239,30 @@ impl GatewayManager {
                 coordinator.check_expected_owner(expected)?;
             }
             coordinator.check_apply()?;
-        }
-        let requested = self.games.profile_activation_identity(game_id)?;
-        let (settings, _, _) = self.profile_automatic.config();
-        let intent = launch_intent(
-            &settings,
-            &requested,
-            &self.context_documents()?,
-            profile_id,
-        )?;
-        if remember_choice {
-            let selected = profile_id
-                .ok_or("Choose a matching profile before remembering a launch choice.")?;
-            self.profile_automatic.change(|settings| {
-                settings
-                    .preferred_profiles
-                    .insert(game_id.into(), selected.into());
-                Ok(())
-            })?;
-        }
-        let (settings, policy_epoch, policy_read_only) = self.profile_automatic.config();
+            drop(coordinator);
+            let (settings, _, _) = self.profile_automatic.config();
+            let documents = self.context_documents()?;
+            let registered = expected_hash.map(|_| self.games.registered_profile_game(game_id)).transpose()?;
+            if let Some((expected, game)) = expected_hash.zip(registered.as_ref()) {
+                if game["executable"] != requested.executable
+                    || launch_choices_hash(game, game_id, &settings, &documents) != expected
+                {
+                    return Err("The game profile choices changed. Read them again before launching.".into());
+                }
+            }
+            let intent = launch_intent(&settings, &requested, &documents, profile_id)?;
+            if remember_choice {
+                let selected = profile_id
+                    .ok_or("Choose a matching profile before remembering a launch choice.")?;
+                self.profile_automatic.change(|settings| {
+                    settings.preferred_profiles.insert(game_id.into(), selected.into());
+                    Ok(())
+                })?;
+            }
+            let (settings, policy_epoch, policy_read_only) = self.profile_automatic.config();
+            let choices_hash = registered.as_ref().map(|game| launch_choices_hash(game, game_id, &settings, &documents));
+            (intent, settings, policy_epoch, policy_read_only, choices_hash)
+        };
         let (document, assignments, read_only, virtual_slots) = self
             .profiles
             .lock()
@@ -279,6 +309,8 @@ impl GatewayManager {
                 intent,
                 explicit_profile_id: profile_id.map(str::to_owned),
                 candidate,
+                choices_hash,
+                authorization,
             };
             let mut held_owner = None;
             let mut held_epoch = admission_epoch;
@@ -456,6 +488,7 @@ impl GatewayManager {
                         started,
                         &launch_wake,
                         &|| {
+                            self.check_mcp_authorization(capture.authorization)?;
                             if self.closed.load(Ordering::Acquire)
                                 || self.profile_admission_epoch.load(Ordering::Acquire) != held_epoch
                             {

@@ -104,6 +104,38 @@ fn candidates_hash(
     format!("sha256:{:x}", Sha256::digest(snapshot.to_string()))
 }
 
+fn remembered_choice<'a>(
+    settings: &'a Settings,
+    game_id: &str,
+    matches: &[&osg_profiles::ProfileDocument],
+) -> Option<&'a String> {
+    settings.preferred_profiles.get(game_id)
+        .filter(|id| matches.iter().any(|profile| profile.id == **id))
+}
+
+fn choice_snapshot_hash(
+    game: &Value,
+    documents: &[osg_profiles::ProfileDocument],
+    matches: &[&osg_profiles::ProfileDocument],
+    preferred: Option<&String>,
+) -> String {
+    let fallback_revision = documents.iter()
+        .find(|profile| matches.is_empty() && profile.id == osg_profiles::DEFAULT_PROFILE_ID)
+        .map(|profile| profile.revision);
+    candidates_hash(game, matches, preferred, fallback_revision)
+}
+
+fn launch_choices_hash(
+    game: &Value,
+    game_id: &str,
+    settings: &Settings,
+    documents: &[osg_profiles::ProfileDocument],
+) -> String {
+    let matches = context_profiles(game_id, documents);
+    let preferred = remembered_choice(settings, game_id, &matches);
+    choice_snapshot_hash(game, documents, &matches, preferred)
+}
+
 impl GatewayManager {
     pub(super) fn context_documents(&self) -> Result<Vec<osg_profiles::ProfileDocument>, String> {
         Ok(self
@@ -157,10 +189,7 @@ impl GatewayManager {
             })?;
         }
         let (settings, _, _) = self.profile_automatic.config();
-        let preferred = settings
-            .preferred_profiles
-            .get(game)
-            .filter(|id| matches.iter().any(|profile| profile.id == **id));
+        let preferred = remembered_choice(&settings, game, &matches);
         let mut listed = self
             .profiles
             .lock()
@@ -180,10 +209,7 @@ impl GatewayManager {
         });
         let mut response = json!({"gameId":game,"profiles":summaries,"preferredProfileId":preferred});
         if let Some(registered) = registered.as_ref().filter(|_| command == "profile_game_candidates") {
-            let fallback_revision = documents.iter()
-                .find(|profile| matches.is_empty() && profile.id == osg_profiles::DEFAULT_PROFILE_ID)
-                .map(|profile| profile.revision);
-            response["candidatesHash"] = json!(candidates_hash(registered, &matches, preferred, fallback_revision));
+            response["candidatesHash"] = json!(choice_snapshot_hash(registered, &documents, &matches, preferred));
         }
         Ok(response)
     }
