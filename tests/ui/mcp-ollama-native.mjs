@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { finishTranscriptCheck, reviewEarlierMessages, verifyReadingPosition } from './mcp-assistant-transcript.mjs';
 import { turnOutcome, verifyFailedTurns } from './mcp-ollama-failure-scenario.mjs';
 
 const tool = (name, args) => ({
@@ -331,15 +332,18 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       const row = document.querySelector('#assistant-tool-progress [data-operation-id="${operationId}"][data-phase="completed"]');
       return row?.querySelector('strong')?.textContent.trim() === 'profile_create';
     })()`));
+    await reviewEarlierMessages(page);
     finishingResponse.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     finishingResponse.write(JSON.stringify({
       message: { role: 'assistant', content: 'Profile ', thinking: 'Private fixture reasoning' }, done: false,
     }) + '\n');
     await until(() => page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"));
+    await verifyReadingPosition(page);
     assert.equal(await page.evaluate("document.querySelector('#assistant-drawer').textContent.includes('Private fixture reasoning')"), false);
     assert.equal(await page.evaluate("!!document.querySelector('[aria-label=\"Assistant response\"] .answer')"), false);
     await click('#assistant-drawer-toggle');
     await click('#assistant-drawer-toggle');
+    await verifyReadingPosition(page);
     assert.equal(await page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent"), 'Profile ');
     finishingResponse.end(JSON.stringify({ message: { role: 'assistant', content: 'created.' }, done: true }) + '\n');
     await until(async () => {
@@ -349,6 +353,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const receipt = await page.evaluate("document.querySelector('[aria-label=\"Native operations\"] li')?.textContent");
     assert.match(receipt, /profile_create\s*completed/);
     assert.ok(receipt.includes(operationId));
+    await verifyReadingPosition(page);
     assert.equal((await profiles()).filter(profile => profile.name === savedName).length, 1);
 
     await input(`${drawer} textarea`, 'Stop this turn');
@@ -358,6 +363,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       if (fixtureError) throw fixtureError;
       return Boolean(pending);
     });
+    await finishTranscriptCheck(page);
     await click('#local-assistant-stop');
     await until(() => page.evaluate(`document.querySelector('${drawer} .request-status').textContent === 'Stopped.'`));
     await input(`${drawer} textarea`, 'Ready after Stop');

@@ -177,8 +177,7 @@
     await tick();
     if (disposed || open !== value) return;
     if (value) {
-      (composer ?? closeButton)?.focus();
-      scrollToLatest();
+      (composer ?? closeButton)?.focus({ preventScroll: true });
     }
     else toggleButton?.focus();
   }
@@ -196,10 +195,21 @@
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }
 
+  $effect.pre(() => {
+    turns; pendingPrompt; requestId; streamingText; toolProgress; pendingApproval; error;
+    observedOperations; approvalReceipts;
+    const region = transcript;
+    if (!region) return;
+    const { scrollHeight, scrollTop, clientHeight } = region;
+    if (scrollHeight - scrollTop - clientHeight > 8) return;
+    void tick().then(() => {
+      if (transcript === region && region.scrollTop >= scrollTop - 1) scrollToLatest();
+    });
+  });
+
   function settleTurn(turn: Turn) {
     turns = [...turns, turn].slice(-12);
     pendingPrompt = '';
-    void tick().then(scrollToLatest);
   }
 
   async function ask() {
@@ -240,7 +250,6 @@
           toolProgress = index < 0 ? [...toolProgress, operation].slice(-64)
             : toolProgress.map((item, position) => position === index ? operation : item);
         }
-        void tick().then(scrollToLatest);
       });
       const result = await invoke<Answer>('mcp_assistant_ask', {
         requestId: id,
@@ -350,7 +359,8 @@
         <button class="close-button" type="button" aria-label="Close assistant" bind:this={closeButton} onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>
       </div>
     </header>
-    <div class="conversation" bind:this={transcript} aria-label="Conversation">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll conversation history.) -->
+    <div class="conversation" bind:this={transcript} role="region" aria-label="Conversation" tabindex="0">
       {#if !connection.ready}<p class="empty">{connection.provider === 'ollama'
         ? 'Set up and test Ollama in Settings → AI integration under Local assistant.'
         : 'Save and test your API connection in Settings → AI integration.'}</p>
@@ -417,6 +427,7 @@
   .close-button { display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; color: var(--muted); border-radius: 5px; }
   .close-button:hover { background: var(--subtle); color: var(--text); }
   .conversation { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere; }
+  .conversation:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .empty,.shortened { color: var(--muted); }
   .turn { display: grid; gap: 14px; }
   h3 { margin: 0 0 6px; font-size: var(--ui-text-size); }
