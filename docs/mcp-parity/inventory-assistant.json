@@ -22,8 +22,8 @@
     "output": "Selected provider, configuration revision, safe model name and readiness.",
     "effect": "Select a provider or disable inference. Only an explicit Ask with a ready connection starts a turn.",
     "guard": "Trusted desktop or write scope, exact revision and shared native run retirement. Turn admission still requires a ready connection.",
-    "lifecycle": "Defaults to Off on new installations. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs selects the API provider before setup, verifies no contact and a setup-only drawer, then verifies switching Off fences a late tool call."
+    "lifecycle": "Defaults to Off until explicitly selected, including when a provider connection is already saved. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs checks that saving a verified connection leaves the assistant Off until Ollama is selected. tests/ui/mcp-chat-completions-native.mjs selects the API provider before setup, verifies no contact and a setup-only drawer, then verifies switching Off fences a late tool call."
   },
   {
     "workflow": "Discover Ollama models and test tool support",

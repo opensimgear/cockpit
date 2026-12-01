@@ -46,7 +46,6 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
     assert!(server
         .begin_desktop_assistant(Uuid::new_v4(), 1, 0)
         .is_err());
-    assert!(server.begin_implicit_ollama(Uuid::new_v4(), 0).is_err());
     server.shutdown();
 
     let reopened = Server::open(Arc::new(GatewayManager::mcp_test_manager()), Some(path));
@@ -82,18 +81,23 @@ fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
 }
 
 #[test]
-fn explicit_choice_never_falls_back_when_its_connection_is_unavailable() {
+fn saved_connection_requires_an_explicit_provider_choice() {
     let available = Available {
         ollama: Some((3, "local".into())),
         api: None,
     };
-    let implicit = available.snapshot(0, None);
+    let default = available.snapshot(0, None);
     assert_eq!(
-        (implicit.provider, implicit.connection_revision),
-        (Provider::Ollama, 3)
+        (default.provider, default.connection_revision),
+        (Provider::Off, 0)
     );
-    assert!(implicit.ready);
-    assert_eq!(implicit.model, "local");
+    assert!(!default.ready);
+    assert!(default.ollama_available);
+    assert!(default.model.is_empty());
+    let ollama = available.snapshot(1, Some(Provider::Ollama));
+    assert_eq!((ollama.provider, ollama.connection_revision), (Provider::Ollama, 3));
+    assert!(ollama.ready);
+    assert_eq!(ollama.model, "local");
     let selected = available.snapshot(4, Some(Provider::ChatCompletions));
     assert_eq!(selected.provider, Provider::ChatCompletions);
     assert_eq!(selected.connection_revision, 0);

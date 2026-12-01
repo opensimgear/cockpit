@@ -1,5 +1,5 @@
 use super::*;
-use crate::{gateways::GatewayManager, mcp::ollama::readiness::Verified};
+use crate::{gateways::GatewayManager, mcp::{assistant_selection::Provider, ollama::readiness::Verified}};
 use std::time::{Duration, Instant};
 
 #[tokio::test]
@@ -51,6 +51,11 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     let other = server
         .authenticate(second["token"].as_str().unwrap(), generation)
         .unwrap();
+    let off = server.external_turn_tool(owner.clone().into(), "assistant_turn_start",
+        json!({"operationId":Uuid::new_v4(),"selectionRevision":0,"expectedRevision":1,"prompt":"Stay off"}));
+    assert_eq!(off["ok"], false, "{off}");
+    assert!(server.ollama.lock().unwrap().is_none());
+    server.select_desktop_assistant(0, Provider::Ollama, || Ok(())).unwrap();
     let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
     let (release, wait_for_finish) = std::sync::mpsc::channel();
     let (continued, wait_for_continuation) = tokio::sync::oneshot::channel();
@@ -86,7 +91,7 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
 
     let id = Uuid::new_v4();
     let args =
-        json!({"operationId":id,"selectionRevision":0,"expectedRevision":1,"prompt":"fixture"});
+        json!({"operationId":id,"selectionRevision":1,"expectedRevision":1,"prompt":"fixture"});
     let start =
         server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args.clone());
     assert_eq!(start["data"]["state"], "running", "{start}");
@@ -136,7 +141,7 @@ async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
     release.send(()).unwrap();
 
     let call = |name, args| server.external_turn_tool(owner.clone().into(), name, args);
-    let conversation = json!({"conversationId":id,"selectionRevision":0,"expectedRevision":1});
+    let conversation = json!({"conversationId":id,"selectionRevision":1,"expectedRevision":1});
     let get = "assistant_conversation_get";
     let clear = "assistant_conversation_clear";
     assert_eq!(call(get, conversation.clone())["data"]["turns"][0]["state"], "cancelled");
@@ -218,7 +223,7 @@ fn ollama_settings_persist_and_bind_turns_to_a_verified_revision() {
         server.ollama_settings().unwrap().settings,
         Connection::default()
     );
-    assert!(server.begin_saved_ollama(Uuid::new_v4(), 0).is_err());
+    assert!(server.begin_desktop_assistant(Uuid::new_v4(), 0, 0).is_err());
     assert!(server
         .save_ollama_settings(update(0, true, "model"), || Ok(()))
         .is_err());
@@ -258,19 +263,22 @@ fn ollama_settings_persist_and_bind_turns_to_a_verified_revision() {
     let saved_after_restart = restarted.ollama_settings().unwrap();
     assert_eq!(saved_after_restart.revision, saved.revision);
     assert_eq!(saved_after_restart.settings, saved.settings);
-    let (legacy, connection) = restarted.begin_implicit_ollama(Uuid::new_v4(), 1).unwrap();
+    assert!(matches!(
+        restarted.begin_desktop_assistant(Uuid::new_v4(), 0, 1),
+        Err(error) if error == "Enable the assistant first."
+    ));
+    assert!(restarted.ollama.lock().unwrap().is_none());
+    restarted.select_desktop_assistant(0, Provider::Ollama, || Ok(())).unwrap();
     let (active, transport, selected_model) = restarted
-        .begin_desktop_assistant(Uuid::new_v4(), 0, 1)
+        .begin_desktop_assistant(Uuid::new_v4(), 1, 1)
         .unwrap();
     assert!(matches!(
         transport,
         crate::mcp::ollama::Transport::Ollama(11434)
     ));
-    assert_eq!(selected_model, connection.model);
-    assert!(restarted.check_provider_run(&legacy).is_err());
+    assert_eq!(selected_model, "model");
     assert_eq!(active.identity().provider_generation, 1);
-    assert_eq!(connection.model, "model");
-    assert!(restarted.begin_saved_ollama(Uuid::new_v4(), 0).is_err());
+    assert!(restarted.begin_desktop_assistant(Uuid::new_v4(), 1, 0).is_err());
     assert!(restarted
         .save_ollama_settings(update(1, true, "untested"), || Ok(()))
         .is_err());
@@ -293,7 +301,7 @@ fn ollama_settings_persist_and_bind_turns_to_a_verified_revision() {
     assert_eq!(disabled.revision, 2);
     assert!(!disabled.settings.enabled);
     assert!(restarted.check_provider_run(&active).is_err());
-    assert!(restarted.begin_saved_ollama(Uuid::new_v4(), 2).is_err());
+    assert!(restarted.begin_desktop_assistant(Uuid::new_v4(), 1, 2).is_err());
     restarted.shutdown();
 }
 

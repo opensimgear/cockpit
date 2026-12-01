@@ -17,7 +17,6 @@
     "actions": [
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
-      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_ask"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"},
       {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_ask"}
     ]
@@ -29,6 +28,7 @@
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must fence late API tool calls."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Selecting an unconfigured provider must not contact it."},
       {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"explicit_off_is_persisted_and_retires_the_exact_desktop_request"},
+      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"saved_connection_requires_an_explicit_provider_choice"},
       {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"provider_selection_mcp_requires_authority_and_reports_safe_revision"}
     ],
     "actions": [

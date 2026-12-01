@@ -139,10 +139,10 @@
 
 <section class="panel preferences-panel local-assistant" aria-label="Local assistant">
   <div class="panel-heading"><h2>Local assistant</h2><span class="quiet-tag">Ollama</span></div>
-  <div class="preference-row"><p id="local-assistant-help">Choose a model installed in Ollama on this computer. After you enable and save the connection, open the assistant from the bottom bar.</p></div>
+  <div class="preference-row"><p id="local-assistant-help">Choose an installed Ollama model and save its connection. Select Ollama under Assistant provider to show the bottom bar.</p></div>
   {#if native}
     <div class="settings-form" aria-busy={loadingSettings || savingSettings}>
-      <label class="enabled-toggle"><input id="local-assistant-enabled" type="checkbox" bind:checked={enabled} disabled={loadingSettings || savingSettings} /><span>Enable local assistant</span></label>
+      <label class="enabled-toggle"><input id="local-assistant-enabled" type="checkbox" bind:checked={enabled} disabled={loadingSettings || savingSettings} /><span>Enable connection</span></label>
       <div class="connection-fields">
         <label><span class="field-label">Port</span><input class="text-input" type="number" min="1024" max="65535" step="1" bind:value={port} oninput={onPortEdit} disabled={loadingSettings || savingSettings} aria-invalid={!!portError} aria-describedby={portError ? 'local-assistant-port-error' : undefined} />{#if portError}<span class="field-error" id="local-assistant-port-error">{portError}</span>{/if}</label>
         <label for="local-assistant-model"><span class="field-label">Model</span><input class="text-input" id="local-assistant-model" bind:value={model} oninput={invalidateDiagnostics} placeholder="llama3.2" autocomplete="off" spellcheck="false" disabled={loadingSettings || savingSettings} /></label>

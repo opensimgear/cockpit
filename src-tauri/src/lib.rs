@@ -472,7 +472,6 @@ pub fn run() {
             mcp::mcp_credential_take,
             mcp::approval_review::mcp_approval_review,
             mcp::approval_review::mcp_approval_respond,
-            mcp::ollama::mcp_ollama_ask,
             mcp::assistant_selection::mcp_assistant_ask,
             mcp::assistant_selection::mcp_assistant_settings_get,
             mcp::assistant_selection::mcp_assistant_settings_select,

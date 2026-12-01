@@ -28,7 +28,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
   const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
   const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
   const committedName = `Committed before Stop ${committedId.slice(0, 8)}`;
-  let requests = 0, modelLists = 0, modelProbes = 0, finishingResponse, pending, committedResponse, fixtureError;
+  let requests = 0, modelLists = 0, modelProbes = 0, finishingResponse, pending, committedResponse, offResponse, fixtureError;
   let reviewTarget;
   const fixture = createServer(async (request, response) => {
     try {
@@ -119,6 +119,10 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
           assert.equal(JSON.parse(last.content).data.state, 'awaiting-approval');
           send(response, { message: { role: 'assistant', content: 'Cockpit requested a decision.' }, done: true });
           break;
+        case 16:
+          assert.equal(last.content, 'Fence this Ollama turn');
+          offResponse = response;
+          break;
         default:
           assert.fail('Unexpected Ollama request after stopping.');
       }
@@ -151,15 +155,19 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     const askReady = () => until(() => page.evaluate("document.querySelector('#local-assistant-ask')?.disabled === false"));
     const recorded = await invoke('persistence_status');
     assert.equal(resolve(recorded.path).toLowerCase(), resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
-    await until(() => page.evaluate(`(() => {
-      const button = [...document.querySelectorAll('.sidebar-bottom button')]
-        .find(item => (item.title || item.textContent.trim()) === 'Settings');
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`));
-    await until(() => page.evaluate("!!document.querySelector('#settings-tab-ai')"));
-    await click('#settings-tab-ai');
+    const openAISettings = async () => {
+      await until(() => page.evaluate(`(() => {
+        const button = [...document.querySelectorAll('.sidebar-bottom button')]
+          .find(item => (item.title || item.textContent.trim()) === 'Settings');
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`));
+      await until(() => page.evaluate("!!document.querySelector('#settings-tab-ai')"));
+      await click('#settings-tab-ai');
+      await until(() => page.evaluate("document.querySelector('#assistant-provider')?.disabled === false"));
+    };
+    await openAISettings();
     const panel = '[aria-label="Local assistant"]';
     const drawer = '#assistant-drawer';
     await until(() => page.evaluate("document.querySelector('#local-assistant-enabled')?.disabled === false"));
@@ -176,6 +184,20 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     await click('#local-assistant-save');
     const savedSettings = await until(() => invoke('mcp_ollama_settings_get'), value => value.revision === 1);
     assert.deepEqual(savedSettings.settings, { enabled: true, port: fixture.address().port, model: 'fixture-model' });
+    const selection = () => invoke('mcp_assistant_settings_get');
+    const defaultSelection = await selection();
+    assert.equal(defaultSelection.provider, 'off', 'Saving an Ollama connection must not select it.');
+    assert.equal(defaultSelection.selectionRevision, 0);
+    assert.equal(await page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"), false);
+    await assert.rejects(() => invoke('mcp_assistant_ask', {
+      requestId: randomUUID(), selectionRevision: 0, expectedRevision: savedSettings.revision,
+      prompt: 'The assistant must stay off',
+    }), /Enable the assistant first/);
+    assert.equal(requests, 0, 'An unselected connection must not receive a chat request.');
+    await input('#assistant-provider', 'ollama', 'change');
+    await click('#assistant-provider-save');
+    const selected = await until(selection, value => value.provider === 'ollama');
+    assert.equal(selected.selectionRevision, 1);
     await click('#settings-tab-general');
     await click('#settings-tab-ai');
     await until(() => page.evaluate("document.querySelector('#local-assistant-enabled')?.checked && document.querySelector('#local-assistant-model')?.value === 'fixture-model'"));
@@ -322,12 +344,49 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       await until(() => page.evaluate("!document.querySelector('#assistant-pending-approval')"));
     }
     assert.equal(await phaseVisible(approvalIds[0], 'rejected'), true);
+    await openAISettings();
+    await page.evaluate(`(() => {
+      window.__ollamaFenceDone = false;
+      void window.__TAURI_INTERNALS__.invoke('mcp_assistant_ask', ${JSON.stringify({
+        requestId: randomUUID(), selectionRevision: selected.selectionRevision,
+        expectedRevision: savedSettings.revision, prompt: 'Fence this Ollama turn', history: [],
+      })}).then(() => { window.__ollamaFenceDone = true; }, () => { window.__ollamaFenceDone = true; });
+    })()`);
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(offResponse);
+    });
+    await input('#assistant-provider', 'off', 'change');
+    await click('#assistant-provider-save');
+    const switchedOff = await until(selection, value => value.provider === 'off');
+    await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
+    await until(() => page.evaluate('window.__ollamaFenceDone'), Boolean, 5000);
+    assert.equal(offResponse.writableEnded, false, 'Switching Off must settle the Ask before Ollama responds.');
+    send(offResponse, { message: { role: 'assistant', content: 'Late text after Off' }, done: true });
+    assert.equal(await page.evaluate("document.body.textContent.includes('Late text after Off')"), false);
+    await input('#assistant-provider', 'ollama', 'change');
+    await click('#assistant-provider-save');
+    const reselected = await until(selection, value => value.provider === 'ollama');
+    assert.equal(reselected.selectionRevision, switchedOff.selectionRevision + 1);
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
-    await assert.rejects(() => invoke('mcp_ollama_ask', { requestId: randomUUID(), expectedRevision: 1, prompt: 'This must not run' }), /Enable the local assistant/);
+    const stillSelected = await selection();
+    assert.equal(stillSelected.provider, 'ollama');
+    await until(() => page.evaluate("!!document.querySelector('#assistant-drawer-toggle')"));
+    await click('#assistant-drawer-toggle');
+    await until(() => page.evaluate("document.querySelector('#assistant-drawer')?.textContent.includes('Set up and test Ollama')"));
+    assert.equal(await page.evaluate("!!document.querySelector('#local-assistant-ask')"), false);
+    await assert.rejects(() => invoke('mcp_assistant_ask', {
+      requestId: randomUUID(), selectionRevision: stillSelected.selectionRevision,
+      expectedRevision: disabled.structuredContent.data.revision, prompt: 'This must not run',
+    }), /Enable the local assistant|Set up and test Ollama/i);
+    await input('#assistant-provider', 'off', 'change');
+    await click('#assistant-provider-save');
+    const off = await until(selection, value => value.provider === 'off');
+    assert.equal(off.selectionRevision, stillSelected.selectionRevision + 1);
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
-    assert.equal(requests, 15);
+    assert.equal(requests, 16);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

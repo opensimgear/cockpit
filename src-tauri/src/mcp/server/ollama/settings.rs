@@ -108,14 +108,6 @@ impl Server {
             .read()
     }
 
-    pub(in crate::mcp) fn begin_saved_ollama(
-        &self,
-        request: Uuid,
-        revision: u64,
-    ) -> Result<(AssistantRun, Connection), String> {
-        self.begin_owned_saved_ollama(request, revision, None)
-    }
-
     pub(in crate::mcp) fn begin_owned_saved_ollama(
         &self,
         request: Uuid,

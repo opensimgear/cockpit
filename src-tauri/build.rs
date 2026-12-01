@@ -107,7 +107,6 @@ fn main() {
             "mcp_credential_take",
             "mcp_approval_review",
             "mcp_approval_respond",
-            "mcp_ollama_ask",
             "mcp_assistant_ask",
             "mcp_assistant_settings_get",
             "mcp_assistant_settings_select",

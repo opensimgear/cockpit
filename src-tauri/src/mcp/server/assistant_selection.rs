@@ -87,14 +87,6 @@ struct Available {
 }
 
 impl Available {
-    fn effective(&self, choice: Option<Provider>) -> Provider {
-        choice.unwrap_or(if self.ollama.is_some() {
-            Provider::Ollama
-        } else {
-            Provider::Off
-        })
-    }
-
     fn connection(&self, provider: Provider) -> Option<&(u64, String)> {
         match provider {
             Provider::Off => None,
@@ -104,7 +96,7 @@ impl Available {
     }
 
     fn snapshot(&self, selection_revision: u64, choice: Option<Provider>) -> Snapshot {
-        let provider = self.effective(choice);
+        let provider = choice.unwrap_or_default();
         let connection = self.connection(provider);
         let (connection_revision, model) = connection.cloned().unwrap_or_default();
         Snapshot {
@@ -199,18 +191,6 @@ impl Server {
         Ok(available.snapshot(saved_revision, Some(provider)))
     }
 
-    pub(super) fn begin_implicit_ollama(
-        &self,
-        request: Uuid,
-        connection_revision: u64,
-    ) -> Result<(AssistantRun, ollama::settings::Connection), String> {
-        let mut selection = self.lock_assistant_selection()?;
-        if selection.read()?.1.is_some() {
-            return Err(STALE.into());
-        }
-        self.begin_saved_ollama(request, connection_revision)
-    }
-
     pub(super) fn begin_desktop_assistant(
         &self,
         request: Uuid,
@@ -232,9 +212,9 @@ impl Server {
         if revision != selection_revision {
             return Err(STALE.into());
         }
-        match choice {
-            Some(Provider::Off) => Err("Enable the assistant first.".into()),
-            Some(Provider::ChatCompletions) => {
+        match choice.unwrap_or_default() {
+            Provider::Off => Err("Enable the assistant first.".into()),
+            Provider::ChatCompletions => {
                 let (model, connection) = self.api_turn_connection(connection_revision)?;
                 let run = self.begin_owned_ollama_generation(
                     request,
@@ -244,7 +224,7 @@ impl Server {
                 )?;
                 Ok((run, Transport::ChatCompletions(connection), model))
             }
-            Some(Provider::Ollama) | None => {
+            Provider::Ollama => {
                 let (run, connection) =
                     self.begin_owned_saved_ollama(request, connection_revision, owner)?;
                 Ok((run, Transport::Ollama(connection.port), connection.model))

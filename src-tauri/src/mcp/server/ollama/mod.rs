@@ -182,6 +182,7 @@ impl Server {
             .await
     }
 
+    #[cfg(test)]
     async fn finish_ollama(
         self: &Arc<Self>,
         run: AssistantRun,
@@ -411,42 +412,6 @@ pub async fn mcp_ollama_approval_state(
     let server = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || server.ollama_approval_state(&request_ids, &operations))
         .await.map_err(|_| "Cockpit could not read local assistant approvals.".to_owned())?
-}
-
-#[tauri::command]
-pub async fn mcp_ollama_ask(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Arc<Server>>,
-    request_id: Uuid,
-    expected_revision: u64,
-    prompt: String,
-    history: Option<Vec<HistoryTurn>>,
-    progress: Option<tauri::ipc::JavaScriptChannelId>,
-) -> Result<Answer, String> {
-    require_local(&window)?;
-    let progress = progress.map(|id| id.channel_on(window.as_ref().clone()));
-    let server = state.inner().clone();
-    let prompt = prompt.trim();
-    validate_prompt(prompt)?;
-    let history = history.unwrap_or_default();
-    validate_history(&history)?;
-    let setup = server.clone();
-    let (run, settings) = tauri::async_runtime::spawn_blocking(move || {
-        setup.begin_implicit_ollama(request_id, expected_revision)
-    })
-    .await
-    .map_err(|_| "The Ollama settings worker stopped.")??;
-    server
-        .finish_ollama(
-            run,
-            request_id,
-            settings.port,
-            &settings.model,
-            prompt,
-            &history,
-            progress,
-        )
-        .await
 }
 
 #[tauri::command]
