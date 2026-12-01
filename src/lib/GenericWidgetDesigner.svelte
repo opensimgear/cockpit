@@ -15,6 +15,7 @@
   import { createSourceHistory, editSource, undoSource, redoSource, sourceIdentity, CompilationFence, moveLayer, resizeSelection, type ResizeHandle, type SelectionBounds, type LayerPlacement, type SourceHistory } from './generic-widget-editor.ts';
   import { MountedEditor, type DesignerEditTicket } from './designer-compiler/mounted-editor';
   import { PendingDesignerInputs } from './designer-compiler/pending-inputs';
+  import type { SaveCapture } from './designer-compiler/save-workflow';
   let { source, onsave, oncancel, active=true, saveConflict='' }: { active?:boolean; source: WidgetSource; onsave: (source: WidgetSource, bundle: CompiledWidgetBundle) => Promise<void>; oncancel: () => void; saveConflict?:string } = $props();
   let history = $state.raw(untrack(() => createSourceHistory(source)));
   const draft = $derived(history.present);
@@ -198,6 +199,15 @@
     canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving || !!drag || !!canvasPress || !!draggedLayer || pendingInputs.busy, history: [history],
   }));
   export function inspectDraft(includeDraft: boolean) { return mountedEditor.inspect(includeDraft); }
+  export function inspectSave(owned = false): SaveCapture {
+    return {...inspectDraft(false),visible:active,
+      busy:busy||saving&&!owned||!!drag||!!canvasPress||!!draggedLayer||pendingInputs.busy||!!saveConflict,
+      artifactHash:compiled&&fence.get(compileIdentity())===compiled?`sha256:${compiled.artifactHash}`:undefined,
+      target:{kind:'browser',motion,audio:audioEnabled,width:targetWidth,height:targetHeight}};
+  }
+  export async function compileSave() { await compile(); }
+  export function setSavePending(value:boolean) { saving=value; }
+  export function saveSource() { return structuredClone(draft); }
   export function editDraft(ticket: DesignerEditTicket) {
     if (!active) return undefined;
     return mountedEditor.apply(ticket, {

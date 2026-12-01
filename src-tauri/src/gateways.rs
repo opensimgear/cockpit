@@ -368,6 +368,10 @@ pub(crate) fn valid_game_launch_hash(hash: &str) -> bool {
 }
 
 impl McpAuthorization {
+    pub(crate) fn client(&self) -> &str {
+        &self.client
+    }
+
     pub(crate) fn valid_until(mut self, deadline: std::time::Instant) -> Self {
         self.deadline = Some(deadline);
         self
@@ -1328,6 +1332,46 @@ impl GatewayManager {
         Ok(self.designer_editor.take_edit(id))
     }
 
+    pub(crate) fn take_designer_save(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::save::SaveTask>, String> {
+        let Some(authorization) = self.designer_editor.save_authorization(id) else { return Ok(None); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.designer_editor.take_save(id))
+    }
+
+    pub(crate) fn commit_designer_save_workspace(&self, id: uuid::Uuid, workspace: Value) -> Result<Value, String> {
+        let authorization = self.designer_editor.save_authorization(id).ok_or("The mounted designer save is unavailable.")?;
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        self.designer_editor.commit_save(id, workspace, |request| self.widget_library.workspace_request(&request))
+    }
+
+    pub(crate) fn designer_save_companion(&self, id: uuid::Uuid, command: String, companion: Value) -> Result<Value, String> {
+        let authorization = self.designer_editor.admit_save_companion(id, &command, &companion)?;
+        let response = self.request_checked(json!({"command":command,"clientId":authorization.client,"companion":companion}),
+            None, true, Some(authorization));
+        self.designer_editor.record_save_companion(id, &command, &companion, &response)?;
+        if response["ok"] == true {
+            Ok(response["state"]["companions"].clone())
+        } else {
+            Err(response["error"].as_str().unwrap_or("The companion host rejected the publication.").into())
+        }
+    }
+
+    fn designer_save(&self, command: &str, request: &Value, authorization: &McpAuthorization) -> Result<Value, String> {
+        let current = || self.widget_library.with_workspace_revisions(|workspace, library| {
+            request["expectedWorkspaceRevision"].as_u64() == Some(workspace)
+                && request["expectedLibraryRevision"].as_u64() == Some(library)
+        });
+        if !current()? {
+            return Err("Designer or widget library revision conflict. Reload before saving.".into());
+        }
+        let result = self.designer_editor.save_request(command, request, authorization.clone(),
+            || self.mcp_authorization_guard(Some(authorization)))?;
+        if command == "designer_editor_prepare_save" && !current()? {
+            return Err("Designer or widget library changed during compilation. Prepare the save again.".into());
+        }
+        Ok(result)
+    }
+
     pub(crate) fn mcp_designer_discard_preview(&self, session: &str, revision: u64, authorization: &McpAuthorization) -> Result<Option<&'static str>, String> {
         self.designer_editor.discard_preview(&authorization.client, session, revision,
             || self.mcp_authorization_guard(Some(authorization)))
@@ -1503,12 +1547,15 @@ impl GatewayManager {
                 "designer_editor_open" => self.designer_editor.open_request(&authorization.client, &request, authorization.clone(), authorize),
                 "designer_editor_edit" => self.designer_editor.edit_request(&authorization.client, &request, authorization.clone(), authorize),
                 "designer_editor_discard" => self.designer_discard(&request, authorization, false),
+                "designer_editor_prepare_save" | "designer_editor_save" => self.designer_save(command, &request, authorization),
                 "designer_editor_upload_begin" | "designer_editor_upload_chunk" =>
                     self.designer_editor.edit_upload(command, &authorization.client, &request, authorize),
                 _ => self.designer_editor.request(command, &authorization.client, &request, authorize),
             };
-            if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
-                return self.error(&error,None);
+            if command != "designer_editor_save" || result.is_err() {
+                if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
+                    return self.error(&error,None);
+                }
             }
             return match result {
                 Ok(data) => json!({"ok":true,"state":{"designerEditor":data}}),

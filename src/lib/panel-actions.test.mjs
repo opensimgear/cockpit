@@ -55,3 +55,11 @@ test('a stale or failed commit aborts its upload without sequential mutations',a
 test('explicit removal touches only matching immutable panel assignments',async()=>{
  const h=host([{instanceId:'one',companionId:'a',publicationHash:'remove'},{instanceId:'two',companionId:'b',publicationHash:'keep'}]);await removePanelAssignments(['remove'],h.send);assert.deepEqual(h.calls.filter(c=>c.command==='companion_unassign').map(c=>c.payload),[{instanceId:'one'}]);
 });
+
+test('prepared Save pins its host token through upload and surfaces application separately',async()=>{
+ const {next}=await fixture(),h=host();
+ await assert.rejects(synchronizePanel(next,[],h.send,undefined,{expectedHostToken:'old'}),/assignments changed/i);
+ assert.deepEqual(h.calls.map(c=>c.command),['companion_status']);h.calls.length=0;
+ const result=await synchronizePanel(next,[],async(command,payload)=>{const reply=await h.send(command,payload);return command==='companion_publish_commit'?{...reply,panelSaveApplication:{state:'failed',error:'blocked'}}:reply;},undefined,{expectedHostToken:'native-snapshot:4',reportApplication:true});
+ assert.equal(result.panelSaveApplication.state,'failed');assert.equal(h.calls.find(c=>c.command==='companion_publish_commit').payload.selection.expectedHostToken,'native-snapshot:4');
+});

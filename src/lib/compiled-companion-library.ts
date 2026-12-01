@@ -67,7 +67,7 @@ export function observeBrowserDesignerCommits(onCommit: () => void): () => void 
     }
   };
 }
-export interface CompiledWorkspaceStorage { read(): Promise<unknown>; readSnapshot?():Promise<{revision:number;libraryRevision:number;value:unknown}>; write(value: CompiledWorkspace): Promise<CompiledWorkspace | void> }
+export interface CompiledWorkspaceStorage { read(): Promise<unknown>; readSnapshot?():Promise<{revision:number;libraryRevision:number;value:unknown}>; write(value: CompiledWorkspace): Promise<CompiledWorkspace | void>; adoptSnapshot?(snapshot:{revision:number;libraryRevision:number;value:unknown}):void }
 const MAX_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 function ensure(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
@@ -182,6 +182,20 @@ export class CompiledWorkspaceStore {
     const checked = await validateWorkspace(capture), saved = await this.storage.write(checked), committed = saved ? await validateWorkspace(saved) : structuredClone(checked);
     this.latest = committed; return committed;
   }); }
+  saveNative(input:CompiledWorkspace,base:CompiledWorkspace,check:()=>void,write:(workspace:CompiledWorkspace)=>Promise<{revision:number;libraryRevision:number;value:unknown}>) {
+    const capture=structuredClone(input);
+    return this.ordered(async()=>{
+      if(base!==this.latest)throw new Error('This workspace changed while it was open. Reload it before saving.');
+      const checked=await validateWorkspace(capture);
+      // Validation hashes assets asynchronously. Recheck the mounted editor after it,
+      // with no await between the final fence and the authorized native invocation.
+      check();
+      const receipt=await write(checked),workspace=await validateWorkspace(receipt.value);
+      this.storage.adoptSnapshot?.(receipt);
+      this.latest=workspace;
+      return {workspace,revision:receipt.revision,libraryRevision:receipt.libraryRevision};
+    });
+  }
 }
 export function compiledIndexedDbStorage(factory = globalThis.indexedDB): CompiledWorkspaceStorage {
   let opening: Promise<IDBDatabase> | undefined;

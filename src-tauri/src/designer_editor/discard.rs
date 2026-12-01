@@ -27,7 +27,7 @@ impl EditorBridge {
         let (page, snapshot) = sample(editor)?;
         let _authorized = authorize()?;
         let mut state = self.lock();
-        if state.stopped || state.page != page || state.open.is_some() || state.edit.is_some() {
+        if state.stopped || state.page != page || state.open.is_some() || state.edit.is_some() || state.save.is_some() {
             return Err("The designer changed or is handling another editor operation.".into());
         }
         state.owned(owner, session, Instant::now())?;

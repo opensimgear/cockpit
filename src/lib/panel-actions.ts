@@ -24,9 +24,10 @@ export function panelAssignmentTargets(state: CompanionHostState, panelId: strin
 }
 
 /** Mutable panel identities use immutable transport snapshots internally. */
-export async function synchronizePanel(panel: CompanionPublication, previousHashes: string[], send: CompanionSend, selected?: string[] | ReadonlyMap<string, boolean>): Promise<CompanionHostState> {
+export async function synchronizePanel(panel: CompanionPublication, previousHashes: string[], send: CompanionSend, selected?: string[] | ReadonlyMap<string, boolean>, options: {expectedHostToken?:string;reportApplication?:boolean} = {}): Promise<CompanionHostState> {
 
   const state = await send('companion_status');
+  if(options.expectedHostToken!==undefined&&state.host?.snapshotToken!==options.expectedHostToken)throw new Error('Companion assignments changed. Prepare Save again.');
   const instances = state.host?.instances ?? [];
   const profileOwnedCompanions=new Set(instances.filter(instance=>instance.profileOwned===true).map(instance=>instance.companionId));
   const owned = panelInstances(state, panel.document.ui.id, [panel.publicationHash, ...previousHashes]);
@@ -44,7 +45,7 @@ export async function synchronizePanel(panel: CompanionPublication, previousHash
   if(typeof expectedHostToken!=='string'||!expectedHostToken)throw new Error('Refresh companion assignments before saving.');
   const published=await sendPublication(panel,send,{selection:{expectedHostToken,...(selected===undefined?{}:{companionIds:desired})}});
   if(published.selectionCommitted!==true)throw new Error('The native panel selection was not acknowledged. Refresh before saving.');
-  if(published.panelSaveApplication?.state==='failed')throw new Error(published.panelSaveApplication.error??'The panel was saved, but its active profile could not be updated.');
+  if(!options.reportApplication&&published.panelSaveApplication?.state==='failed')throw new Error(published.panelSaveApplication.error??'The panel was saved, but its active profile could not be updated.');
   return published;
 }
 

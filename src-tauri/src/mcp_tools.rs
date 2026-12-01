@@ -427,6 +427,8 @@ impl Tools {
             "designer_editor_release" => forward(name, &["sessionId"], Some("designerEditor")),
             "designer_editor_edit" => forward(name, &["sessionId","expectedEditorRevision","edit"], Some("designerEditor")),
             "designer_editor_discard" => forward(name, &["sessionId","expectedEditorRevision"], Some("designerEditor")),
+            "designer_editor_prepare_save" => forward(name, &["sessionId","expectedEditorRevision","expectedWorkspaceRevision","expectedLibraryRevision"], Some("designerEditor")),
+            "designer_editor_save" => forward(name, &["sessionId","expectedEditorRevision","expectedWorkspaceRevision","expectedLibraryRevision","expectedBuild"], Some("designerEditor")),
             "designer_editor_upload_begin" => forward(name, &["byteLength","expectedHash"], Some("designerEditor")),
             "designer_editor_upload_chunk" => forward(name, &["uploadId","offset","base64"], Some("designerEditor")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"

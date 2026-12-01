@@ -76,3 +76,14 @@ test('library conflicts and malformed replies preserve both acknowledged revisio
   for(const invalid of [false,1,'value',[],{revision:1,libraryRevision:NaN}])
     await assert.rejects(sqliteDesignerStorage(async()=>invalid).write({}),/Invalid designer/);
 });
+
+test('native workspace save validates before commit, checks the final fence and adopts the returned SQLite revisions',async()=>{
+ const { CompiledWorkspaceStore,emptyCompiledWorkspace }=await import('../compiled-companion-library.ts');
+ let fence=true,writes=0;const sqlite=sqliteDesignerStorage(async(command,args)=>{
+  assert.equal(command,'persistence_workspace');if(args.request.operation==='read')return {revision:4,libraryRevision:8,value:emptyCompiledWorkspace()};assert.equal(args.request.expectedRevision,5);assert.equal(args.request.expectedLibraryRevision,9);return {revision:6,libraryRevision:10,value:args.request.value};
+ });
+ const store=new CompiledWorkspaceStore(sqlite),base=(await store.loadSnapshot()).workspace;
+ const commit=async value=>{writes++;return {revision:5,libraryRevision:9,value};};
+ fence=false;await assert.rejects(store.saveNative(base,base,()=>{if(!fence)throw Error('stale fence');},commit),/stale fence/);assert.equal(writes,0);
+ fence=true;const result=await store.saveNative(base,base,()=>{},commit);assert.equal(writes,1);assert.equal(result.revision,5);assert.deepEqual(result.workspace,base);await store.save(result.workspace,result.workspace);
+});

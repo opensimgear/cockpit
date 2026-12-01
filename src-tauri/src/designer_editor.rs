@@ -11,6 +11,8 @@ use uuid::Uuid;
 mod discard;
 pub(crate) mod edit;
 pub(crate) mod open;
+pub(crate) mod save;
+mod save_publish;
 
 const EVENT: &str = "designer-editor-snapshot";
 const LEASE_IDLE: Duration = Duration::from_secs(120);
@@ -77,6 +79,7 @@ struct State {
     lease: Option<Lease>,
     edit: Option<edit::PendingEdit>,
     open: Option<open::PendingOpen>,
+    save: Option<save::PendingSave>,
     page: u64,
     stopped: bool,
 }
@@ -153,6 +156,9 @@ impl EditorBridge {
             state.pending.clear();
             state.edit = None;
             state.open = None;
+            if let Some(pending) = state.save.take() {
+                pending.window_closed();
+            }
             state.lease = None;
             state.page = state.page.wrapping_add(1);
         }
@@ -164,6 +170,9 @@ impl EditorBridge {
         state.pending.clear();
         state.edit = None;
         state.open = None;
+        if let Some(pending) = state.save.take() {
+            pending.window_closed();
+        }
         state.lease = None;
         drop(state);
         self.uploads.clear();
@@ -172,6 +181,9 @@ impl EditorBridge {
     pub(crate) fn retire_owner(&self, owner: &str) {
         self.uploads.retire_owner(owner);
         let mut state = self.lock();
+        if state.save.as_ref().is_some_and(|pending| pending.uncommitted_for(owner)) {
+            state.save = None;
+        }
         if state
             .open
             .as_ref()
@@ -241,6 +253,8 @@ impl EditorBridge {
                 | "designer_editor_inspect"
                 | "designer_editor_release"
                 | "designer_editor_edit"
+                | "designer_editor_prepare_save"
+                | "designer_editor_save"
                 | "designer_editor_discard"
                 | "designer_editor_open"
                 | "designer_editor_upload_begin"
@@ -280,6 +294,9 @@ impl EditorBridge {
             let mut state = self.lock();
             let session = session.expect("release requires a session");
             state.owned(owner, session, Instant::now())?;
+            if state.save.is_some() {
+                return Err("The designer is handling a save request.".into());
+            }
             if state.open.is_some() {
                 return Err(
                     "The designer is opening an editor. Inspect the result before releasing."
@@ -334,6 +351,9 @@ impl EditorBridge {
                 result["attached"] = json!(lease.is_some());
             }
             "designer_editor_attach" => {
+                if state.save.is_some() {
+                    return Err("The designer is handling a save request.".into());
+                }
                 if state.open.is_some() {
                     return Err(
                         "The designer is opening an editor. Inspect the result before attaching."

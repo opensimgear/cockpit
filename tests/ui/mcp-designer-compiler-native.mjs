@@ -8,6 +8,7 @@ import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 import {compileWidget, createToggleSource} from '../../packages/widget-compiler/src/index.ts';
 import {compilePanelDraft, newCompiledDraft} from '../../src/lib/compiled-companion-library.ts';
 import {panelControlValue} from '../../packages/widget-runtime/src/panel.ts';
+import {verifyMountedSaves} from './designer-save-native.mjs';
 
 async function unusedPort() {
   const server = createServer();
@@ -18,7 +19,7 @@ async function unusedPort() {
 }
 
 test('native MCP compiles browser widgets and panels into private immutable artifacts', {
-  skip: process.env.OSG_MCP_DESIGNER_COMPILER_NATIVE !== '1', timeout: 120_000,
+  skip: process.env.OSG_MCP_DESIGNER_COMPILER_NATIVE !== '1', timeout: 180_000,
 }, async () => {
   const page = await nativePage();
   const invoke = (name,args = {}) => page.evaluate(
@@ -56,6 +57,8 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.ok(tools.some(tool => tool.name === 'designer_editor_edit'),'MCP exposes mounted designer editing');
     assert.ok(tools.some(tool => tool.name === 'designer_editor_open'),'MCP opens the real designer for blank and saved drafts');
     assert.ok(tools.some(tool => tool.name === 'designer_editor_discard'),'MCP can discard exact designer drafts through trusted review');
+    assert.ok(tools.some(tool => tool.name === 'designer_editor_save'),'MCP saves mounted designer widgets and panels');
+    assert.ok(tools.some(tool => tool.name === 'designer_editor_prepare_save'),'MCP prepares the exact mounted build');
     await assert.rejects(() => invoke('designer_compiler_take'),/not allowed|cannot operate/i);
     await assert.rejects(() => invoke('designer_try_take'),/not allowed|cannot operate/i);
     const target = {kind:'browser',motion:false,audio:false};
@@ -415,8 +418,12 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(cancelled.data.state,'cancelled');
     assert.equal(cancelled.data.result,undefined);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
+
+    await verifyMountedSaves({call,invoke,writer,reader,outsider,before,source,draft,
+      openEditor,openArgs,changeTitle,readEditor,draftOf,editDraft,editArgs,mountedStatus});
     console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,mountedEditsVerified:true,mountedOpenVerified:true,designerDiscardVerified:true,
-      ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true,
+      ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchangedUntilSave:true,
+      designerWidgetSaveVerified:true,designerPanelSaveVerified:true,staleBuildAndHostTokenRejected:true,
       widgetTryVerified:true,panelPageSelectionVerified:true,rejectedStepRetainedState:true}));
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));

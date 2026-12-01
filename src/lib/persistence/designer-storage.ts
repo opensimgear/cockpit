@@ -5,6 +5,7 @@ export interface DesignerStorage<T> {
   read(): Promise<unknown>;
   readSnapshot?():Promise<{revision:number;libraryRevision:number;value:unknown}>;
   write(value: T): Promise<T | void>;
+  adoptSnapshot?(snapshot: {revision:number;libraryRevision:number;value:unknown}):void;
 }
 
 function revision(value: unknown): number {
@@ -28,6 +29,7 @@ export function sqliteDesignerStorage<T>(invoke: PersistenceInvoke): DesignerSto
   }
   return {
     readSnapshot,
+    adoptSnapshot(snapshot) { const record=response(snapshot);expected=record.revision;expectedLibrary=record.libraryRevision; },
     async read() { return (await readSnapshot()).value; },
     async write(value) {
       const record = response(await invoke('persistence_workspace', {

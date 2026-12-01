@@ -24,12 +24,12 @@
       {"path":"src/lib/designer-compiler/try-runtime.ts","kind":"action","anchor":"executeTryTask"}
     ],
     "tests": [
-      {"path":"tests/ui/mcp-designer-compiler-native.mjs","anchor":"native MCP compiles browser widgets and panels into private immutable artifacts"}
+      {"path":"tests/ui/mcp-designer-compiler-native.mjs","anchor":"designerPanelSaveVerified"}
     ]
   },
   {
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
-    "tools": ["designer_editor_status", "designer_editor_open", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release", "designer_editor_edit", "designer_editor_discard", "designer_editor_upload_begin", "designer_editor_upload_chunk"],
+    "tools": ["designer_editor_status", "designer_editor_open", "designer_editor_attach", "designer_editor_inspect", "designer_editor_release", "designer_editor_edit", "designer_editor_discard", "designer_editor_prepare_save", "designer_editor_save", "designer_editor_upload_begin", "designer_editor_upload_chunk"],
     "actions": [
       {"path":"src-tauri/src/designer_editor.rs","kind":"native","anchor":"designer_editor_snapshot"},
       {"path":"src/lib/designer-compiler/editor-bridge.ts","kind":"transport","anchor":"designer_editor_snapshot"},
@@ -42,6 +42,14 @@
       {"path":"src-tauri/src/designer_editor/open.rs","kind":"native","anchor":"designer_editor_open_result"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_open"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_discard"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_prepare_save"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"designer_editor_save"},
+      {"path":"src-tauri/src/designer_editor/save/commands.rs","kind":"native","anchor":"designer_editor_take_save"},
+      {"path":"src-tauri/src/designer_editor/save/commands.rs","kind":"native","anchor":"designer_editor_save_workspace"},
+      {"path":"src-tauri/src/designer_editor/save/commands.rs","kind":"native","anchor":"designer_editor_save_companion"},
+      {"path":"src-tauri/src/designer_editor/save/commands.rs","kind":"native","anchor":"designer_editor_save_result"},
+      {"path":"src/lib/designer-compiler/save-bridge.ts","kind":"action","anchor":"handleDesignerSave"},
+      {"path":"src/lib/designer-compiler/save-workflow.ts","kind":"action","anchor":"runDesignerSave"},
       {"path":"src/lib/CompiledCompanionDesigner.svelte","kind":"ui","anchor":"oninputcapture={pendingInputs.input}"},
       {"path":"src/lib/CompiledCompanionDesigner.svelte","kind":"ui","anchor":"onchangecapture={pendingInputs.change}"},
       {"path":"src/lib/GenericWidgetDesigner.svelte","kind":"ui","anchor":"oninputcapture={pendingInputs.input}"},

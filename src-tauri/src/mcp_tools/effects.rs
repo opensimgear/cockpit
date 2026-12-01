@@ -152,6 +152,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "designer_editor_open"
         | "designer_editor_release"
         | "designer_editor_edit"
+        | "designer_editor_prepare_save"
         | "designer_editor_upload_begin"
         | "designer_editor_upload_chunk"
         | "controller_hid_replay_upload_start"
@@ -166,6 +167,8 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "workspace_client_renew" => Configuration,
 
         "optional_driver_utility_open"
+        // Panel Save can update live companion assignments and an active profile.
+        | "designer_editor_save"
         | "profile_apply"
         | "activation_cancel"
         | "profile_stop"

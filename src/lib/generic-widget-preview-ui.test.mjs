@@ -13,17 +13,19 @@ import * as behavior from '../../packages/widget-runtime/src/behavior.ts';
 import * as editor from './generic-widget-editor.ts';
 import * as mountedEditor from './designer-compiler/mounted-editor.ts';
 import * as library from './compiled-companion-library.ts';
+import * as panelActions from './panel-actions.ts';
+import * as saveWorkflow from './designer-compiler/save-workflow.ts';
 import { PendingDesignerInputs } from './designer-compiler/pending-inputs.ts';
 
 const filename=new URL('./GenericWidgetDesigner.svelte',import.meta.url);
 const source=await readFile(filename,'utf8');
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 function harness(initial='',active=true){
-  let api,closed=0;const builds=[],exports={},document={activeElement:null};
-  const input=source.replace('</script>',`${initial}\ncapture({openWorkspace,invalidate,compile,inspectDraft,editDraft,get pendingFence(){return typeof pendingInputs==='undefined'?undefined:pendingInputs},get busy(){return busy},get compiled(){return compiled},get progress(){return compilationProgress},get error(){return error}});</script>`);
+  let api,closed=0;const builds=[],exports={},document={activeElement:null,hidden:false,hasFocus:()=>true};
+  const input=source.replace('</script>',`${initial}\ncapture({openWorkspace,invalidate,compile,inspectDraft,editDraft,get pendingFence(){return typeof pendingInputs==='undefined'?undefined:pendingInputs},get busy(){return busy},get compiled(){return compiled},get progress(){return compilationProgress},get error(){return error},inspectSave,compileSave,setSavePending,saveSource});</script>`);
   const js=compile(input,{filename:filename.pathname,generate:'server'}).js.code;
   vm.runInNewContext(ts.transpileModule(js,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
-    exports,structuredClone,crypto,console,capture:value=>api=value,document,
+    exports,structuredClone,crypto,console,AbortController,capture:value=>api=value,document,
     require(name){
       if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;
       if(name.endsWith('.svelte'))return {default(){}};
@@ -72,21 +74,25 @@ test('mounted widgets expose a pending input fence before onchange commits the d
 
 const panelFilename=new URL('./CompiledCompanionDesigner.svelte',import.meta.url);
 const panelSource=await readFile(panelFilename,'utf8');
-function panelHarness(initial=''){
-  let api,apply;const exports={},mounts=[],navigations=[],document={hidden:false,activeElement:null,addEventListener(){}};
-  const input=panelSource.replace(/<\/script>\s*<svelte:window/,`\nready=true;draft=newCompiledDraft();dirty=false;trackPanel();${initial}\ncapture({inspectEditor,getNavigation,closeWidget,pendingInputs,changeAssignments(){assignmentEdits=new Map([['companion',true]]);dirty=true;},get panelMetadata(){return mountedPanel?.inspect(false)},get workspace(){return workspace},get draft(){return draft},get widgetEditor(){return widgetEditor}});</script>\n\n<svelte:window`);
+function panelHarness(initial='',native=async()=>({host:{snapshotToken:'host'}}),widgetView){
+  let api,apply;const exports={},mounts=[],navigations=[],document={hidden:false,activeElement:null,hasFocus:()=>true,addEventListener(){}};
+  const input=panelSource.replace(/<\/script>\s*<svelte:window/,`\nready=true;draft=newCompiledDraft();dirty=false;trackPanel();${initial}\ncapture({load:async()=>{workspace=(await store.loadSnapshot()).workspace;},saveMounted,get error(){return error},inspectEditor,getNavigation,closeWidget,pendingInputs,changeAssignments(){assignmentEdits=new Map([['companion',true]]);dirty=true;},get panelMetadata(){return mountedPanel?.inspect(false)},get workspace(){return workspace},get draft(){return draft},get widgetEditor(){return widgetEditor}});</script>\n\n<svelte:window`);
   const js=compile(input,{filename:panelFilename.pathname,generate:'server'}).js.code;
   vm.runInNewContext(ts.transpileModule(js,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
-    exports,structuredClone,crypto,console,capture:value=>api=value,document,
+    exports,structuredClone,crypto,console,AbortController,capture:value=>api=value,document,widgetView,
     require(name){
       if(name==='svelte/internal/server')return server;if(name==='svelte')return {...svelte,onMount:callback=>mounts.push(callback)};
       if(name.endsWith('.svelte'))return {default(){}};
-      if(name==='./compiled-companion-library')return library;
+      if(name==='./compiled-companion-library')return {...library,CompiledWorkspaceStore:class extends library.CompiledWorkspaceStore{constructor(){super({readSnapshot:async()=>({revision:0,libraryRevision:0,value:library.emptyCompiledWorkspace()}),read:async()=>library.emptyCompiledWorkspace(),write:async()=>{throw Error('manual write unexpected');}});}}};
       if(name==='./designer-compiler/mounted-editor')return mountedEditor;
       if(name==='./designer-compiler/pending-inputs')return {PendingDesignerInputs:class extends PendingDesignerInputs{constructor(){super(()=>document.activeElement);}}};
+      if(name==='@tauri-apps/api/core')return {invoke:native};
+      if(name==='./designer-compiler/save-bridge')return {connectDesignerSave:()=>()=>{}};
+      if(name==='./designer-compiler/save-workflow')return saveWorkflow;
+      if(name==='./gateway')return {gatewayRequest:async()=>({companions:{host:{snapshotToken:'host'}}})};
       if(name==='./designer-compiler/editor-bridge')return {connectDesignerEditor(_inspect,edit){apply=edit;return ()=>{};}};
       if(name==='../../packages/widget-runtime/src/index.ts')return {canonicalWidget:JSON.stringify};
-      if(name==='./panel-actions')return {panelAssignmentTargets:()=>[]};
+      if(name==='./panel-actions')return {...panelActions,panelAssignmentTargets:()=>[]};
       if(name==='./companion-panel-resolution')return {panelDestinationWarnings:()=>[]};
       return {};
     },
@@ -180,4 +186,53 @@ test('loading renders an accessible progress bar and cancel action in the previe
   assert.match(h.html,/class="preview-loading[^\"]*"[^>]*aria-label="Preparing preview"[^>]*aria-busy="true"/);
   assert.match(h.html,/<progress[^>]*aria-label="Widget compilation"[^>]*value="0.25"/);
   assert.match(h.html,/25%/);assert.match(h.html,/>Cancel<\/button>/);assert.doesNotMatch(h.html,/Compile this design to try it/);
+});
+
+test('mounted widget save capture uses actual compile fence and ignores only its owned save lock',async()=>{
+ const h=harness();const before=h.api.inspectSave(false);assert.equal(before.visible,true);assert.equal(before.artifactHash,undefined);
+ const compiling=h.api.compileSave();h.builds[0].resolve({artifactHash:'a'.repeat(64)});await compiling;
+ assert.equal(h.api.inspectSave(false).artifactHash,`sha256:${'a'.repeat(64)}`);assert.equal(h.api.saveSource().id,h.builds[0].snapshot.id);
+ h.api.setSavePending(true);assert.equal(h.api.inspectSave(false).busy,true);assert.equal(h.api.inspectSave(true).busy,false);
+ h.document.hidden=true;assert.equal(h.api.inspectSave(true).visible,true);assert.equal(harness('',false).api.inspectSave(false).visible,false);
+ h.api.invalidate();assert.equal(h.api.inspectSave(true).artifactHash,undefined);
+});
+
+test('mounted panel Prepare compiles its current UI draft and returns its live host token without saving',async()=>{
+ const h=panelHarness("draft.widgets.push({id:'placed',pageId:draft.pages[0].id,label:'Toggle',sourceId:workspace.sources[0].id,parameters:{},bounds:{x:0,y:0,width:.1,height:.1}});draft=structuredClone(draft);"),before=h.api.inspectEditor();
+ const result=await h.api.saveMounted({kind:'prepare',editorId:before.editorId,expectedEditorRevision:before.editorRevision,expectedWorkspaceRevision:0,expectedLibraryRevision:0},'prepare').catch(reason=>{throw new Error(h.api.error||reason.message);});
+ assert.equal(result.kind,'panel');assert.equal(result.editorId,before.editorId);assert.match(result.artifactHash,/^sha256:[a-f0-9]{64}$/);assert.equal(result.expectedHostToken,'host');assert.equal(h.api.draft.id,h.api.getNavigation().id);
+});
+
+
+
+
+
+test('mounted panel Save adopts returned workspace, preserves failed assignments and reports its post-save revision',async()=>{
+ let writes=0,uploads=0,application='failed';
+ const h=panelHarness("draft.widgets.push({id:'placed',pageId:draft.pages[0].id,label:'Toggle',sourceId:workspace.sources[0].id,parameters:{},bounds:{x:0,y:0,width:.1,height:.1}});draft=structuredClone(draft);dirty=true;",async(command,args)=>{
+  if(command==='designer_editor_save_workspace'){writes++;return {revision:writes,libraryRevision:writes,value:structuredClone(args.workspace)};}
+  assert.equal(command,'designer_editor_save_companion');
+  if(args.command==='companion_publish_begin'){uploads++;return {uploadId:'upload'};}
+  if(args.command==='companion_publish_commit')return {selectionCommitted:true,panelSaveApplication:{state:application,error:application==='failed'?'Release touch':null}};
+  return {host:{snapshotToken:'host',instances:[],clients:[]}};
+ });
+ await h.api.load();const before=h.api.inspectEditor(),ticket={kind:'prepare',editorId:before.editorId,expectedEditorRevision:before.editorRevision,expectedWorkspaceRevision:0,expectedLibraryRevision:0};
+ const prepared=await h.api.saveMounted(ticket,'prepare');
+ const result=await h.api.saveMounted({...ticket,kind:'save',expectedBuild:{artifactHash:prepared.artifactHash,target:prepared.target,expectedHostToken:prepared.expectedHostToken}},'save');
+ assert.equal(writes,1);assert.equal(uploads,1);assert.equal(result.revision,1);assert.equal(result.selection.state,'failed');assert.equal(h.api.inspectEditor().dirty,true);assert.equal(h.api.workspace.drafts[0].id,h.api.draft.id);assert.equal(h.api.error,'Release touch');
+ application='applied';
+ const next=h.api.inspectEditor(),saved=await h.api.saveMounted({...ticket,kind:'save',expectedEditorRevision:next.editorRevision,expectedWorkspaceRevision:1,expectedLibraryRevision:1,expectedBuild:{artifactHash:prepared.artifactHash,target:prepared.target,expectedHostToken:prepared.expectedHostToken}},'save-again');
+ assert.equal(saved.selection.state,'committed');assert.equal(h.api.inspectEditor().dirty,false);assert.equal(saved.editorRevision,h.api.inspectEditor().editorRevision);assert.ok(saved.editorRevision>next.editorRevision);assert.equal(h.api.error,'');
+});
+
+test('mounted widget Save persists its visible source, closes the widget and reports no panel uncertainty',async()=>{
+ const widget=harness(),compiling=widget.api.compileSave();widget.builds[0].resolve({artifactHash:'b'.repeat(64)});await compiling;
+ let writes=0;
+ const h=panelHarness("error='Earlier selection failure';widgetEditor=workspace.sources[0];widgetBase=widgetEditor;widgetDesigner=widgetView;",async(command,args)=>{
+  assert.equal(command,'designer_editor_save_workspace');writes++;return {revision:1,libraryRevision:2,value:structuredClone(args.workspace)};
+ },widget.api);
+ await h.api.load();const before=h.api.inspectEditor(),prepared=widget.api.inspectSave(false);
+ assert.match(prepared.artifactHash,/^sha256:[a-f0-9]{64}$/);
+ const result=await h.api.saveMounted({kind:'save',editorId:before.editorId,expectedEditorRevision:before.editorRevision,expectedWorkspaceRevision:0,expectedLibraryRevision:0,expectedBuild:{artifactHash:prepared.artifactHash,target:prepared.target}},'widget-save');
+ assert.equal(writes,1);assert.equal(result.kind,'widget');assert.equal(result.selection,undefined);assert.equal(result.libraryRevision,2);assert.equal(h.api.widgetEditor,undefined);assert.equal(h.api.error,'');assert.equal(widget.api.inspectSave(false).busy,false);
 });

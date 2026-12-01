@@ -4,6 +4,7 @@
 <script lang="ts">
   import PageHeader from './PageHeader.svelte';
   import { flushSync, onMount, tick, untrack } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import type {CompanionPage as CompanionNavigation} from './cockpit-history';
   import Icon from './Icon.svelte';
   import Notification from './Notification.svelte';
@@ -26,6 +27,8 @@
   import { PendingDesignerInputs } from './designer-compiler/pending-inputs';
   import { connectDesignerEditor } from './designer-compiler/editor-bridge';
   import { openDesignerDraft, type DesignerOpenTicket, type EditorMetadata } from './designer-compiler/open-editor';
+  import { connectDesignerSave } from './designer-compiler/save-bridge';
+  import { runDesignerSave, type DesignerSaveTicket, type SaveCapture } from './designer-compiler/save-workflow';
 
   let { openSettings, initialCompanionId = '', onNavigate, active = true }: { openSettings: () => void; initialCompanionId?: string; onNavigate?: (navigation: CompanionNavigation) => void; active?: boolean } = $props();
   let workspace = $state.raw(emptyCompiledWorkspace()), ready = $state(false), error = $state(''), message = $state('');
@@ -48,6 +51,7 @@
   let widgetImport = $state<HTMLInputElement>(), panelImport = $state<HTMLInputElement>();
   let disposed = false, epoch = 0, hostRequest = 0, appliedHostRequest = 0;
   let build = $state<AbortController>();
+  let compiledTarget = '';
   let store = new CompiledWorkspaceStore();
   function saveWorkspace(next: CompiledWorkspace) {
     if (libraryUnavailable) throw new Error(libraryUnavailable);
@@ -65,7 +69,7 @@
     : []);
   const resolutionWarnings = $derived(panelDestinationWarnings(page,selectedCompanions,host));
   function sourceFor(item: CompiledDraft['widgets'][number]) { return workspace.sources.find(source => source.id === item.sourceId); }
-  function invalidate() { epoch++; build?.abort(); build = undefined; busy = saving; compiled = undefined; trying = false; output = {}; progress = ''; player?.reset(); }
+  function invalidate() { epoch++; build?.abort(); build = undefined; busy = saving; compiled = undefined; compiledTarget = ''; trying = false; output = {}; progress = ''; player?.reset(); }
   function change(apply: (next: CompiledDraft) => void) {
     if (!draft || saving) return;
     const next = structuredClone(draft); apply(next);
@@ -153,6 +157,7 @@
     return () => { stopped = true; stops.forEach(stop => stop()); };
   });
   onMount(() => {
+    const stopSave = connectDesignerSave(saveMounted);
     const stopEditor = connectDesignerEditor(includeDraft => {
       if (!active) return undefined;
       if (widgetEditor) return widgetDesigner?.inspectDraft(includeDraft);
@@ -169,7 +174,7 @@
     const visibility = () => { shown = !document.hidden; };
     visibility();
     document.addEventListener('visibilitychange', visibility);
-    return () => { stopEditor(); document.removeEventListener('visibilitychange', visibility); disposed = true; invalidate(); };
+    return () => { stopSave(); stopEditor(); document.removeEventListener('visibilitychange', visibility); disposed = true; invalidate(); };
   });
   $effect(() => {
     if (!active || !shown) return;
@@ -243,22 +248,74 @@
   function parameter(id: string, value: Scalar) { change(next => { next.widgets.find(w => w.id === selected)!.parameters[id] = value; }); }
   function editWidget(item?: WidgetSource, instance = '', record=true) { if(!ready)return;editingInstance = instance; trying=false;player?.reset();widgetBase = item; widgetEditor = item ? structuredClone(item) : blankWidgetSource();if(record)onNavigate?.({kind:'widget',id:widgetEditor.id}); }
   function closeWidget(){widgetEditor=undefined;editingInstance='';onNavigate?.(getNavigation());}
+  function finishWidgetSave(next:WidgetSource) {
+    if(draft?.widgets.some(w=>w.sourceId===next.id)){invalidate();dirty=true;}
+    if (editingInstance && draft) change(draft => { const widget = draft.widgets.find(widget => widget.id === editingInstance); if (widget) { widget.sourceId = next.id; } });
+    closeWidget(); message = `${next.title} saved.`;
+  }
   async function saveWidget(next: WidgetSource, _bundle: CompiledWidgetBundle) {
     await libraryLoad;
     if (libraryError) throw new Error(libraryError);
     if (widgetConflict) throw new Error(conflict);
     const updated = replaceWorkspaceSources(workspace, [next]);
     workspace = await saveWorkspace(updated);
-    if(draft?.widgets.some(w=>w.sourceId===next.id)){invalidate();dirty=true;}
-    if (editingInstance && draft) change(draft => { const widget = draft.widgets.find(widget => widget.id === editingInstance); if (widget) { widget.sourceId = next.id;  } });
-    closeWidget(); message = `${next.title} saved.`;
+    finishWidgetSave(next);
 
   }
   async function compile() {
     if (!draft) return; invalidate(); const revision = epoch, controller = new AbortController(); build = controller; busy = true; error = ''; progress = 'Compiling…';
-    try { const result = await compilePanelDraft(draft, workspace.sources, { signal: controller.signal, motion, audio, onProgress: (done, total) => { if (revision === epoch) progress = `${done}/${total} widgets compiled`; } }); if (!disposed && revision === epoch) { compiled = result; progress = 'Compilation complete'; } }
+    const target=JSON.stringify({kind:'browser',motion,audio});
+    try { const result = await compilePanelDraft(draft, workspace.sources, { signal: controller.signal, motion, audio, onProgress: (done, total) => { if (revision === epoch) progress = `${done}/${total} widgets compiled`; } }); if (!disposed && revision === epoch) { compiled = result; compiledTarget=target; progress = 'Compilation complete'; } }
     catch (e) { if (revision === epoch) error = String(e); }
     finally { if (revision === epoch) { busy = false; build = undefined; } }
+  }
+  async function saveMounted(ticket:DesignerSaveTicket,requestId:string) {
+    const widgetView=widgetEditor?widgetDesigner:undefined;
+    let owned=false,capturedSource:WidgetSource|undefined,capturedPanel:CompiledDraft|undefined,publication:CompiledPanelPublication|undefined;
+    let previous:string[]=[],edits:ReadonlyMap<string,boolean>|undefined;
+    const capture=():SaveCapture|undefined=>{
+      if(disposed||!active)return undefined;
+      if(widgetEditor)return widgetDesigner===widgetView?widgetView?.inspectSave(owned):undefined;
+      if(!draft||!mountedPanel)return undefined;
+      const target={kind:'browser' as const,motion,audio};
+      return {...mountedPanel.inspect(false),visible:true,busy:busy&&!owned||saving&&!owned||!!drag||pendingInputs.busy||!!libraryUnavailable||panelConflict,
+        artifactHash:compiledTarget===JSON.stringify(target)?compiled?.publicationHash:undefined,target};
+    };
+    try {
+      const result=await runDesignerSave(ticket,{
+        capture,compile:()=>widgetView?widgetView.compileSave():compile(),
+        hostToken:async()=>{const state=await send('companion_status');return state.host?.snapshotToken??'';},
+        commit:async check=>{
+          await libraryLoad;check();
+          owned=true;if(widgetView)widgetView.setSavePending(true);else busy=saving=true;
+          let next:CompiledWorkspace;
+          if(widgetView){capturedSource=widgetView.saveSource();next=replaceWorkspaceSources(workspace,[capturedSource]);}
+          else {
+            capturedPanel=structuredClone(draft!);publication=compiled!;previous=(workspace.publications[capturedPanel.id]??[]).map(item=>item.publicationHash);
+            edits=assignmentEdits.size?new Map(assignmentEdits):undefined;
+            next={...workspace,drafts:[...workspace.drafts.filter(item=>item.id!==capturedPanel!.id),capturedPanel],publications:{...workspace.publications,[capturedPanel.id]:[publication]}};
+          }
+          const receipt=await store.saveNative(next,workspace,check,value=>invoke('designer_editor_save_workspace',{requestId,workspace:value}));
+          workspace=receipt.workspace;
+          return {revision:receipt.revision,libraryRevision:receipt.libraryRevision};
+        },
+        synchronize:async expectedHostToken=>{
+          const sendApproved=async(command:CompanionCommand,companion:Record<string,unknown>={})=>{
+            const result=await invoke<CompanionHostState>('designer_editor_save_companion',{requestId,command,companion});
+            if(!disposed)host={...host,...result};return result;
+          };
+          const state=await synchronizePanel(publication!,previous,sendApproved,edits,{expectedHostToken,reportApplication:true});
+          return state.panelSaveApplication?.state==='failed'?{state:'failed',message:state.panelSaveApplication.error??'The panel was saved, but its active profile could not be updated.'}:{state:'committed'};
+        },
+        finish:selection=>{
+          if(inspectEditor()?.editorId!==ticket.editorId)return;
+          if(capturedSource)finishWidgetSave(workspace.sources.find(item=>item.id===capturedSource!.id)!);
+          else if(capturedPanel){panelBase=workspace.drafts.find(item=>item.id===capturedPanel!.id);if(selection?.state==='committed'){assignmentEdits=new Map();dirty=false;}message='Saved.';return inspectEditor();}
+        },
+      });
+      if('revision' in result)error=result.selection&&result.selection.state!=='committed'?result.selection.message??'The panel was saved, but companion selection is uncertain.':'';
+      return result;
+    } finally {if(owned){if(widgetView)widgetView.setSavePending(false);else busy=saving=false;}}
   }
   async function save() {
     if (!draft || !compiled || busy || panelConflict) return;

@@ -48,6 +48,8 @@ fn tool_effects_are_independent_of_write_scope_and_caller_confirmation() {
         ("desktop_autostart_set", Configuration),
         ("profile_import", Configuration),
         ("workspace_client_renew", Configuration),
+        ("designer_editor_prepare_save", Configuration),
+        ("designer_editor_save", LiveDevice),
         ("profile_stop", LiveDevice),
         ("companion_usb_scan", LiveDevice),
         ("companion_usb_update_prepare", LiveDevice),

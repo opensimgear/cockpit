@@ -48,9 +48,18 @@ Discard is blocked while a focused field has pending input. A successful
 discard closes the draft and retires the session. The response includes the observed
 saved workspace and library revisions. Discard performs no saved workspace or assignment writes.
 
-| Proposed operation | Typed request | Readback and admission |
-| --- | --- | --- |
-| Save | Session UUID, operation UUID, expected editor, workspace and library revisions. Panel Save additionally binds the compiler result hash, target and observed host selection token. | Delegate to existing workspace/widget storage and guarded publication. Return authoring commit, publication hash and selection outcome separately. Reconcile a committed authoring save before retrying host selection. |
+Prepare Save takes an operation UUID, the owned session UUID, and the exact editor, workspace
+and library revisions. It compiles the mounted draft and returns `expectedBuild` with the
+artifact hash and Browser target. A panel build also includes the observed companion host token.
+Save takes a fresh operation UUID, the same revisions, and that build. Cockpit verifies the
+mounted draft and stores the workspace and widget library in one SQLite commit. A saved widget
+closes. A saved panel stays open.
+
+Panel Save reports companion selection as `committed`, `failed`, or `uncertain` separately from
+the saved workspace revisions. The host checks the original token when committing selection.
+If updating an active profile fails after selection commits, the receipt includes the application
+error. Replay the same operation UUID to recover the result and read the committed workspace
+before retrying a failed or uncertain selection.
 
 Open an unsaved widget in the mounted UI, edit it through the attached session and confirm that
 the library read still returns the saved source. Reject a stale concurrent edit. Discard and verify

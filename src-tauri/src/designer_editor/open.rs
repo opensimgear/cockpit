@@ -143,7 +143,7 @@ impl EditorBridge {
         let _authorized = authorize()?;
         let now = Instant::now();
         let mut state = self.lock();
-        if state.stopped || state.open.is_some() || state.edit.is_some() {
+        if state.stopped || state.open.is_some() || state.edit.is_some() || state.save.is_some() {
             return Err(
                 "The mounted designer is unavailable or handling another editor operation.".into(),
             );
