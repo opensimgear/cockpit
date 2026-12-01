@@ -47,6 +47,8 @@ async function appView(view='games',selectedGameId=''){
   const game={...discoveredGames.find(game=>game.id==='dcs'),installed:true,launchSupported:true,executable:'C:\\DCS\\bin\\DCS.exe',integrationSetup:{state:'setup-required',message:'Fixture provider has not been set up.',providerSetupRevision:`sha256:${'1'.repeat(64)}`,connection:modules.get('./game-provider-settings').defaultProviderConnection('dcs')},integrationContext:{status:'waiting-profile',message:'No verified matching game context.',processVerified:false,contextSession:null,providerSetupRevision:null,catalogueRevision:null}};
   const App=evaluate(js.code,filename.pathname,name=>{
     if(name==='../package.json')return packageInfo;
+    if(name==='@tauri-apps/api/core')return{invoke:noRequest,isTauri:()=>false};
+    if(name==='@tauri-apps/api/webviewWindow')return{getCurrentWebviewWindow:noRequest};
     if(name==='svelte/internal/server')return server;
     if(name==='svelte')return svelte;
     if(name.endsWith('/Icon.svelte'))return{default:Icon};
@@ -59,6 +61,7 @@ async function appView(view='games',selectedGameId=''){
     if(name.endsWith('/gateway-workspace'))return{GatewayWorkspace:class{constructor(){noRequest();}}};
     if(name.endsWith('/companion-startup'))return{restoreCompanionPanels:noRequest};
     if(name==='./lib/designer-compiler/open-bridge')return{connectDesignerOpen:()=>()=>{}};
+    if(name==='./lib/profile-editor-open')return{openProfileEditor:noRequest};
     if(name.endsWith('/notifications'))return{notify:noRequest};
     throw new Error(`Unexpected App dependency ${name}`);
   },{fixtureGameState:gameUiState({catalogue:[game],cleanup:{phase:'idle'}}),fixtureSelectedGame:selectedGameId});
