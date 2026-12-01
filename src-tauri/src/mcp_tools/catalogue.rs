@@ -247,6 +247,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("companion_inspect","Inspect a retained companion panel's typed ports using an exact native resource identity and immutable publication hash.",fields(vec![("resourceId",string(36)),("publicationHash",string(71))],page()),&["resourceId","publicationHash"]),
         tool("profile_prepare_changes","Prepare and compile an ephemeral draft without saving, selecting or activating. Supply either profileId plus expectedRevision and typed edits; a full document plus explicit null/numeric expectedRevision; or name plus expectedRevision:null for a new graph. Local assignments remain separate. Returns draftId, deterministic diff, validation and native compiler diagnostics. Read cockpit://schemas/profile and cockpit://guide/configuration first.",vec![("profileId",string(36)),("expectedRevision",nullable_revision()),("name",string(80)),("document",schema::reference("ProfileDocument")),("edits",json!({"type":"array","maxItems":256,"items":schema::reference("Edit")})),("assignments",json!({"type":"array","maxItems":64,"items":schema::reference("LocalAssignment")}))],&["expectedRevision"]),
         tool("profile_save_prepared","Atomically persist the exact prepared document and local assignments with its captured expectedRevision. A save never applies or reapplies outputs. Drafts expire after 30 minutes and belong to this client.",vec![("draftId",string(36))],&["draftId"]),
+        tool("profile_prepared_discard","Discard this client's exact prepared profile draft. This leaves saved profiles and running outputs unchanged. If Save already started, inspect its result before discarding.",vec![("draftId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["draftId"]),
         tool("compilation_inspect","Page diagnostics or compiled trace from a recent native preview. Cached previews never authorize Apply; fresh native admission is mandatory.",fields(vec![("compilationId",string(36)),("section",choice(&["diagnostics","nodes","order","sources","sinks","branches","controllers","visibility"]))],page()),&["compilationId","section"]),
         tool("profile_apply","Explicitly activate one exact saved revision. Requires observed expectedActiveOwner (including explicit null) and fresh native resource admission. operationId also identifies activation progress. Save remains separate.",vec![("id",string(36)),("expectedRevision",revision()),("expectedActiveOwner",owner()),("gameId",game_id())],&["id","expectedRevision","expectedActiveOwner"]),
         tool("activation_status","Inspect exact native activation progress, cancellation capability and outcome without waiting for admission locks.",vec![("activationId",string(36))],&["activationId"]),
@@ -390,6 +391,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_import"
                 | "profile_virtual_slot_set"
                 | "profile_save_prepared"
+                | "profile_prepared_discard"
                 | "profile_apply"
                 | "game_launch"
                 | "activation_cancel"

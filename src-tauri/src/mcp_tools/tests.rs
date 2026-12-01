@@ -1,5 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
+#[path = "tests/prepared_drafts.rs"]
+mod prepared_drafts;
 
 const CLIENT: &str = "authenticated-test-client";
 #[test]

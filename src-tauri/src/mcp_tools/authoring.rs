@@ -370,7 +370,7 @@ impl Tools {
                 false,
             ));
         }
-        drafts.push(Draft {
+        drafts.push(Arc::new(Draft {
             id: draft_id.clone(),
             client: client.into(),
             document: document.clone(),
@@ -378,21 +378,10 @@ impl Tools {
             expected_revision: expected.clone(),
             created: Instant::now(),
             bytes,
-        });
+        }));
         Ok(
             json!({"draftId":draft_id,"profileId":document["id"],"expectedRevision":expected,"expiresInSeconds":DRAFT_LIFETIME.as_secs(),"document":document,"assignments":assignments,"diff":delta,"validation":{"valid":validation.is_ok(),"errors":validation.err().into_iter().collect::<Vec<_>>()},"compilation":compilation,"effects":{"saved":false,"selected":false,"applied":false}}),
         )
-    }
-    pub(super) fn save_prepared(&self, args: &Value, client: &str) -> Result<Value, Value> {
-        self.save_prepared_at(args, client, Instant::now())
-    }
-    // A supplied monotonic observation keeps expiry tests independent of the
-    // host's uptime. No protocol argument can choose this observation.
-    pub(super) fn save_prepared_at(&self, args: &Value, client: &str, now: Instant) -> Result<Value, Value> {
-        let id = text(args, "draftId")?;
-        let draft=self.drafts.lock().unwrap_or_else(|p|p.into_inner()).iter().find(|draft|draft.id==id&&draft.client==client&&now.saturating_duration_since(draft.created)<DRAFT_LIFETIME).cloned()
-            .ok_or_else(||failure("draft_expired","The prepared draft expired or belongs to another client. Prepare the current saved revision again.",false))?;
-        self.native("profile_draft_save",json!({"document":draft.document,"expectedRevision":draft.expected_revision,"assignments":draft.assignments}),client,Some("profiles"))
     }
 }
 

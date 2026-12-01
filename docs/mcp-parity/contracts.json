@@ -480,13 +480,15 @@
       "profile_get",
       "profile_prepare_changes",
       "compilation_inspect",
-      "profile_save_prepared"
+      "profile_save_prepared",
+      "profile_prepared_discard"
     ],
     "tests": [
       {
         "path": "tests/ui/mcp-software-scenarios.mjs",
         "anchor": "export async function softwareScenarios"
       },
+      {"path":"tests/ui/mcp-prepared-profile-discard-native.mjs","anchor":"native MCP discards only the caller"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"axis range and neutral edits are bounded and keep the same logical input"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"count growth uses the existing graph layout mutation and protects connected inputs on shrink"},
       {"path":"src/lib/profile-signal-lanes-ui.test.mjs","anchor":"transform chips delete only with middle-click and never expose a hover delete button"},

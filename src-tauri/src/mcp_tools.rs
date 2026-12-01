@@ -12,6 +12,7 @@ use std::{
 
 #[path = "mcp_tools/authoring.rs"]
 mod authoring;
+mod prepared_drafts;
 #[path = "mcp_tools/workspace.rs"]
 mod workspace;
 #[path="mcp_tools/host_settings.rs"]
@@ -129,7 +130,6 @@ impl Backend for GatewayManager {
     }
 }
 
-#[derive(Clone)]
 struct Draft {
     id: String,
     client: String,
@@ -143,7 +143,7 @@ struct Draft {
 pub struct Tools {
     backend: Arc<dyn Backend>,
     ledger: Mutex<Ledger>,
-    drafts: Mutex<Vec<Draft>>,
+    drafts: Mutex<Vec<Arc<Draft>>>,
     cleanup_previews: Mutex<cleanup_previews::Book>,
     workspace_uploads: Mutex<Vec<workspace::Upload>>,
     integration:OnceLock<std::sync::Weak<crate::mcp::Server>>,
@@ -680,6 +680,7 @@ impl Tools {
             ),
             "profile_prepare_changes" => self.prepare(args, client),
             "profile_save_prepared" => self.save_prepared(args, client),
+            "profile_prepared_discard" => self.discard_prepared(args, client, authorize),
             "compilation_inspect" => forward(
                 "profile_compilation_inspect",
                 &["compilationId", "section", "offset", "limit"],

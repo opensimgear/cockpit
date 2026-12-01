@@ -168,7 +168,7 @@ def main():
                          'mcp_tools/designer_compiler.rs', 'mcp_tools/designer_try.rs',
                          'designer_editor.rs', 'designer_editor/edit.rs', 'designer_editor/open.rs',
                          'designer_editor/discard.rs', 'designer_editor/save.rs', 'designer_editor/save/workspace.rs',
-                         'designer_editor/save_publish.rs'])
+                         'designer_editor/save_publish.rs', 'mcp_tools/prepared_drafts.rs'])
     parser.add_argument('--module', action='append', choices=module_names, help='Focused local coverage; CI measures every module.')
     parser.add_argument('--test-filter', action='append', default=[])
     parser.add_argument('--output-dir', type=Path,

@@ -164,6 +164,7 @@
   "profile_input_learn_start",
   "profile_input_learn_status",
   "profile_prepare_changes",
+  "profile_prepared_discard",
   "profile_read_model_page",
   "profile_recover",
   "profile_rename",
