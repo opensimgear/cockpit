@@ -131,6 +131,14 @@
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
         "anchor": "A write credential must discover approved mixed device cleanup"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/device_cleanup_restart_tests.rs",
+        "anchor": "interrupted_cleanup_recovers_only_the_in_flight_target_as_uncertain"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "Completed cleanup receipts must survive restarting Cockpit"
       }
     ]
   },

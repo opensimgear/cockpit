@@ -36,7 +36,7 @@ pub(super) enum TargetEvidence {
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
     DeviceHistoryRemove { client: String },
     GatewayHistoryRemove { client: String },
-    DeviceCleanup(Arc<super::device_cleanup_approval::Batch>),
+    DeviceCleanup(Arc<super::device_cleanup_batch::Batch>),
     GatewayModuleForget(Arc<crate::gateways::GatewayModuleForget>),
     GatewayControllerLifecycle { action: ApprovalAction, plan: Arc<crate::gateways::ControllerLifecyclePlan> },
     StandaloneDeviceAction(Arc<crate::gateways::StandaloneActionApproval>),
@@ -320,6 +320,10 @@ impl Tools {
                 signature,
                 proposal: prompt.proposal.clone(),
                 phase: Phase::Awaiting,
+                cleanup: match &proposal.evidence {
+                    TargetEvidence::DeviceCleanup(batch) => Some(batch.checkpoint()),
+                    _ => None,
+                },
             };
             if journal.insert(record).is_err() {
                 let mut error = store_unavailable();
@@ -410,7 +414,7 @@ impl Tools {
     ) {
         self.decide_and_execute_approval(client, operation, proposal_id, approved, |proposal| {
             on_execute();
-            Self::execute_native_approval(manager, authorization, client, proposal, local_password, execute_integration)
+            self.execute_native_approval(manager, authorization, client, operation, proposal, local_password, execute_integration)
         });
     }
 
@@ -445,7 +449,7 @@ impl Tools {
             }
         };
         result["operationId"] = json!(operation);
-        let _ = self.record_approval_phase(client, operation, proposal_id, operation_ledger::approval_outcome(&result));
+        let _ = self.record_approval_result(client, operation, proposal_id, &result);
         self.with_ledger(|ledger| ledger.finish_approval(client, operation, &result));
     }
 

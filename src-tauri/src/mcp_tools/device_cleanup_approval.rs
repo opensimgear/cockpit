@@ -1,101 +1,11 @@
+use super::device_cleanup_batch::Batch;
 use super::{
     approval::{ApprovalPrompt, TargetEvidence},
     operation_ledger::Proposal,
     *,
 };
 use crate::gateways::McpAuthorization;
-use std::{
-    collections::BTreeSet,
-    sync::atomic::{AtomicBool, Ordering},
-};
-
-pub(super) struct Batch {
-    entries: Vec<Value>,
-    expected_owner: Value,
-    cancel_requested: AtomicBool,
-    receipts: Mutex<Vec<Value>>,
-}
-
-impl Batch {
-    pub(super) fn cancel(&self) {
-        self.cancel_requested.store(true, Ordering::Release);
-    }
-
-    pub(super) fn progress(&self) -> Value {
-        let receipts = self.receipts.lock().unwrap_or_else(|p| p.into_inner());
-        json!({"selectedCount":self.entries.len(),"receipts":*receipts,
-            "cancellationRequested":self.cancel_requested.load(Ordering::Acquire)})
-    }
-
-    fn run(&self, mut execute: impl FnMut(&Value, &Value) -> Result<Value, Value>) -> Value {
-        let mut stopped = false;
-        let mut uncertain = false;
-        let mut removed = 0;
-        let mut stale = 0;
-        for entry in &self.entries {
-            let mut receipt = json!({"id":entry["id"]});
-            if self.cancel_requested.load(Ordering::Acquire) {
-                stopped = true;
-                receipt["state"] = json!("cancelled");
-            } else {
-                match execute(entry, &self.expected_owner) {
-                    Ok(_) => {
-                        removed += 1;
-                        receipt["state"] = json!("removed");
-                    }
-                    Err(error) => {
-                        let code = error["error"]["code"].as_str().unwrap_or("native_rejected");
-                        uncertain |= code == "outcome_uncertain";
-                        let state = match code {
-                            "outcome_uncertain" => "uncertain",
-                            "access_denied" | "resource_changed" | "ownership_conflict"
-                            | "revision_conflict" | "not_found" | "expired" => "stale",
-                            _ => "failed",
-                        };
-                        stale += usize::from(state == "stale");
-                        receipt["state"] = json!(state);
-                        receipt["code"] = json!(code);
-                    }
-                }
-            }
-            self.receipts
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .push(receipt);
-        }
-        let mut progress = self.progress();
-        progress["removedCount"] = json!(removed);
-        let mut reply = if uncertain {
-            failure(
-                "outcome_uncertain",
-                "Inspect the uncertain cleanup targets before retrying.",
-                false,
-            )
-        } else if stopped {
-            failure(
-                "approval_cancelled",
-                "Cleanup stopped. Targets already removed stay removed.",
-                false,
-            )
-        } else if stale == self.entries.len() {
-            failure(
-                "revision_conflict",
-                "All selected targets changed. Review cleanup again.",
-                false,
-            )
-        } else if removed == 0 {
-            failure(
-                "native_rejected",
-                "Cockpit could not remove any selected target.",
-                false,
-            )
-        } else {
-            json!({"ok":true})
-        };
-        reply["data"] = progress;
-        reply
-    }
-}
+use std::collections::BTreeSet;
 
 impl Tools {
     pub(super) fn prepare_device_cleanup_approval(
@@ -198,35 +108,36 @@ impl Tools {
             id: uuid::Uuid::new_v4().to_string(),
             target: preview_id.into(),
             revision: entries.len() as u64,
-            evidence: TargetEvidence::DeviceCleanup(Arc::new(Batch {
-                entries,
-                expected_owner: owner,
-                cancel_requested: AtomicBool::new(false),
-                receipts: Mutex::default(),
-            })),
+            evidence: TargetEvidence::DeviceCleanup(Arc::new(Batch::new(entries, owner))),
             expires: expires.min(now + Duration::from_secs(120)),
         };
         self.submit_approval(client, operation, signature, action, summary, proposal)
     }
 
     pub(super) fn execute_device_cleanup(
+        &self,
         manager: &Arc<GatewayManager>,
         batch: &Batch,
         authorization: McpAuthorization,
         client: &str,
+        operation: &str,
+        proposal: &str,
     ) -> Value {
         let native_client = native_client(client);
         let mut context = crate::gateways::CleanupExecution::default();
-        batch.run(|entry, owner| {
-            let response = manager.mcp_approved_device_cleanup_target(
-                entry,
-                owner,
-                &native_client,
-                authorization.clone(),
-                &mut context,
-            );
-            native_result(response, None)
-        })
+        batch.run_checkpointed(
+            |entry, owner| {
+                let response = manager.mcp_approved_device_cleanup_target(
+                    entry,
+                    owner,
+                    &native_client,
+                    authorization.clone(),
+                    &mut context,
+                );
+                native_result(response, None)
+            },
+            |change| self.checkpoint_cleanup(client, operation, proposal, change),
+        )
     }
 }
 
@@ -237,15 +148,13 @@ fn cleanup_cancellation_keeps_committed_receipts_and_stops_before_next_target() 
     let client = "native-cleanup-cancellation";
     let operation = uuid::Uuid::new_v4().to_string();
     let proposal_id = uuid::Uuid::new_v4().to_string();
-    let batch = Arc::new(Batch {
-        entries: vec![
+    let batch = Arc::new(Batch::new(
+        vec![
             json!({"id":"remembered:first"}),
             json!({"id":"remembered:second"}),
         ],
-        expected_owner: Value::Null,
-        cancel_requested: AtomicBool::new(false),
-        receipts: Mutex::default(),
-    });
+        Value::Null,
+    ));
     let proposal = Proposal {
         id: proposal_id.clone(),
         target: uuid::Uuid::new_v4().to_string(),
@@ -313,23 +222,21 @@ fn cleanup_cancellation_keeps_committed_receipts_and_stops_before_next_target() 
 #[cfg(test)]
 #[test]
 fn cleanup_batch_reports_uncertainty_without_replaying_independent_targets() {
-    let batch = Batch {
-        entries: ["removed", "stale", "uncertain", "failed", "still-removed"]
+    let batch = Batch::new(
+        ["removed", "stale", "uncertain", "failed", "still-removed"]
             .into_iter()
-            .map(|id| json!({"id":id}))
+            .map(|id| json!({"id":format!("remembered:{id}")}))
             .collect(),
-        expected_owner: Value::Null,
-        cancel_requested: AtomicBool::new(false),
-        receipts: Mutex::default(),
-    };
+        Value::Null,
+    );
     let result = batch.run(|entry, _| match entry["id"].as_str().unwrap() {
-        "stale" => Err(failure("revision_conflict", "Target changed.", false)),
-        "uncertain" => Err(failure(
+        "remembered:stale" => Err(failure("revision_conflict", "Target changed.", false)),
+        "remembered:uncertain" => Err(failure(
             "outcome_uncertain",
             "Target did not respond.",
             false,
         )),
-        "failed" => Err(failure(
+        "remembered:failed" => Err(failure(
             "native_rejected",
             "Native operation failed.",
             false,

@@ -132,7 +132,8 @@ pub(super) enum Admission {
 impl Ledger {
     pub(super) fn recover(&mut self, records: &[Record]) {
         for record in records {
-            let (state, result) = match record.phase {
+            let phase = record.cleanup.as_ref().map_or(record.phase, |cleanup| cleanup.recovered_phase(record.phase));
+            let (state, result) = match phase {
                 Phase::Awaiting | Phase::Stale => (Stale, failure("approval_stale", "The original approval authority was retired. Inspect the native target.", false)),
                 Phase::Executing | Phase::Uncertain => (Uncertain, failure("outcome_uncertain", "Inspect the current native target to reconcile this operation.", false)),
                 Phase::Completed => (Completed, json!({"ok":true,"data":{"state":"completed","reconciliation":"Cockpit retained a successful tool receipt. Read the native target for its current state."}})),
@@ -141,7 +142,7 @@ impl Ledger {
                 Phase::Cancelled => (Cancelled, failure("approval_cancelled", "The original operation was cancelled. Read the native target to reconcile any committed changes.", false)),
                 Phase::Expired => (Expired, failure("approval_expired", "The original approval expired.", false)),
             };
-            let mut result = result;
+            let mut result = record.cleanup.as_ref().and_then(|cleanup| cleanup.result(phase)).unwrap_or(result);
             result["operationId"] = json!(record.operation);
             self.recovered.entry(record.client.clone()).or_default().insert(record.operation.clone(), Operation {
                 signature: record.signature.clone(),

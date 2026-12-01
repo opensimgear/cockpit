@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
+import {resolve} from 'node:path';
 import test from 'node:test';
+import {promisify} from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
@@ -16,9 +19,9 @@ async function freePort() {
 
 test('running Cockpit scopes reassignment and rejects missing controller evidence', {
   skip: process.env.OSG_MCP_CONTROLLER_REASSIGN_NATIVE !== '1',
-  timeout: 60000,
+  timeout: process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE ? 120000 : 60000,
 }, async () => {
-  const page = await nativePage();
+  let page = await nativePage();
   const invoke = (command, args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
   );
@@ -29,17 +32,20 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
   const credentials = [];
   const clients = [];
   let initial;
+  const connectToken = async (endpoint, token, scope) => {
+    const client = new Client({name:`Controller reassignment ${scope} fixture`,version:'1'});
+    clients.push(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
+      requestInit:{headers:{Authorization:`Bearer ${token}`}}, reconnectionOptions:{maxRetries:0},
+    }));
+    return client;
+  };
   const connect = async (endpoint, scope) => {
     const record = await invoke('mcp_credential_create', {
       name:`Controller reassignment ${scope} fixture`,scope,expectedSettingsRevision:(await settings()).settingsRevision,
     });
     credentials.push(record.credential.id);
-    const client = new Client({name:`Controller reassignment ${scope} fixture`,version:'1'});
-    clients.push(client);
-    await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
-      requestInit:{headers:{Authorization:`Bearer ${record.token}`}}, reconnectionOptions:{maxRetries:0},
-    }));
-    return client;
+    return {client:await connectToken(endpoint, record.token, scope),token:record.token};
   };
   const call = async (client, name, args) => (await client.callTool({name,arguments:args})).structuredContent;
   try {
@@ -47,8 +53,8 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     initial = await settings();
     assert.equal(initial.enabled, false, 'Use an isolated dev Cockpit instance');
     const {endpoint} = await configure(true, await freePort());
-    const reader = await connect(endpoint, 'read');
-    const writer = await connect(endpoint, 'write');
+    const {client:reader} = await connect(endpoint, 'read');
+    const {client:writer,token:writerToken} = await connect(endpoint, 'write');
     const readers = (await reader.listTools()).tools;
     const preview = readers.find(tool => tool.name === 'controller_reassign_preview');
     assert.ok(preview, 'A read credential must discover controller reassignment evidence');
@@ -234,10 +240,35 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(reader, 'device_history_preview', {id:retainedId})).ok, true);
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
+    const restartExecutable = process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE;
+    if (restartExecutable) {
+      await Promise.allSettled(clients.map(client => client.close()));
+      page.close();
+      await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', resolve('tests/ui/restart-mcp-cockpit.ps1'), '-Executable', restartExecutable,
+        '-Workspace', process.cwd(), '-ConfigPath', process.env.OSG_DCS_BIOS_CONFIG,
+        '-UiPort', String(new URL(process.env.OSG_NATIVE_DEV_ORIGIN).port),
+        '-DebugPort', String(new URL(process.env.OSG_NATIVE_CDP_URL).port),
+      ], {timeout:45000});
+      page = await until(async () => {
+        let candidate;
+        try {
+          candidate = await nativePage();
+          if ((await candidate.evaluate('window.__TAURI_INTERNALS__.invoke("mcp_settings_get")'))?.running) return candidate;
+        } catch {}
+        candidate?.close();
+        return null;
+      }, Boolean, 45000);
+      const restarted = await connectToken(endpoint, writerToken, 'write');
+      const recovered = await call(restarted, 'operation_status', {operationId:approvedBatch.operationId});
+      assert.deepEqual(recovered, finished, 'Completed cleanup receipts must survive restarting Cockpit');
+      assert.deepEqual(await call(restarted, 'devices_cleanup_apply', approvedBatch), finished.data.result);
+      assert.equal((await call(restarted, 'device_history_preview', {id:removeHistory.id})).ok, false);
+    }
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,
       historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,mixedCleanupPreviewVerified:true,
-      mixedCleanupApprovalVerified:true,noPhysicalControllerRequired:true}));
+      mixedCleanupApprovalVerified:true,mixedCleanupRestartVerified:Boolean(restartExecutable),noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

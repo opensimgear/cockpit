@@ -309,7 +309,7 @@
     "input": "Reviewed offline device identities and stored references", "output": "Per-device cleanup/revocation result and remaining inventory",
     "effect": "Remove eligible remembered identities; companion revoke also changes trust", "guard": "Offline, unowned, visible/eligible; profile reference checks; fresh cleanup review",
     "lifecycle": "Native identity forget differs from editing remembered cache; cancel stops remaining batch, not committed deletions",
-    "scenario": "Verify scope and desktop approval, then check ordered per-target outcomes, replay, and cancellation between native commits. Confirm that returning gateways block removal and independent routes survive."
+    "scenario": "Verify scope and desktop approval, then check ordered per-target outcomes, replay, cancellation between native commits, and recovery after restart. Confirm that returning gateways block removal and independent routes survive."
   },
   {
     "workflow": "Inspect/save/restore physical controller visibility", "status": "supported",

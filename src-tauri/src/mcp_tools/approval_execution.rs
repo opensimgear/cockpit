@@ -3,9 +3,11 @@ use crate::gateways::McpAuthorization;
 
 impl Tools {
     pub(super) fn execute_native_approval(
+        &self,
         manager: &Arc<GatewayManager>,
         authorization: McpAuthorization,
         client: &str,
+        operation: &str,
         proposal: Proposal,
         local_password: Option<String>,
         execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant, Option<String>) -> Result<Value, String>,
@@ -193,7 +195,7 @@ impl Tools {
                 "deviceHistory",
             ),
             TargetEvidence::DeviceCleanup(batch) => {
-                return Self::execute_device_cleanup(manager, &batch, authorization, client);
+                return self.execute_device_cleanup(manager, &batch, authorization, client, operation, &proposal.id);
             }
             TargetEvidence::DeviceHistoryRemove { client } => (
                 manager.mcp_approved_device_history_remove(&proposal.target, proposal.revision, &client, authorization),

@@ -1,4 +1,5 @@
-//! Durable identities for protected MCP operations. Approval authority stays in memory.
+//! Durable identities and cleanup receipts. Approval authority stays in memory.
+use super::cleanup_checkpoint::{Checkpoint, TargetOutcome};
 use osg_persistence::{Database, Repository};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};
@@ -40,6 +41,13 @@ pub(super) struct Record {
     pub(super) signature: String,
     pub(super) proposal: String,
     pub(super) phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cleanup: Option<Checkpoint>,
+}
+
+pub(super) enum CleanupChange {
+    Begin(usize),
+    Settle(usize, TargetOutcome),
 }
 
 pub(super) struct Journal {
@@ -103,21 +111,53 @@ impl Journal {
         proposal: &str,
         phase: Phase,
     ) -> Result<(), String> {
-        let index = self.records.iter().position(|record| {
-            record.client == client && record.operation == operation && record.proposal == proposal
-        }).ok_or("MCP journal operation identity is unknown.")?;
+        self.finish(client, operation, proposal, phase, None)
+    }
+
+    pub(super) fn finish(
+        &mut self, client: &str, operation: &str, proposal: &str,
+        phase: Phase, cancellation_requested: Option<bool>,
+    ) -> Result<(), String> {
+        let index = self.index(client, operation, proposal)?;
         let current = self.records[index].phase;
         if !current.permits(phase) {
             return Err("Invalid MCP journal phase transition.".into());
         }
-        if current == phase {
+        if current == phase && cancellation_requested.is_none() {
             return Ok(());
         }
         let mut next = self.records.clone();
         next[index].phase = phase;
+        if let (Some(cleanup), Some(cancelled)) = (&mut next[index].cleanup, cancellation_requested) {
+            cleanup.finish(cancelled);
+        }
         self.repository.save(&next)?;
         self.records = next;
         Ok(())
+    }
+
+    pub(super) fn checkpoint_cleanup(
+        &mut self, client: &str, operation: &str, proposal: &str, change: CleanupChange,
+    ) -> Result<(), String> {
+        let index = self.index(client, operation, proposal)?;
+        if self.records[index].phase != Phase::Executing {
+            return Err("The cleanup is no longer executing.".into());
+        }
+        let mut next = self.records.clone();
+        let cleanup = next[index].cleanup.as_mut().ok_or("Cleanup checkpoint is unavailable.")?;
+        match change {
+            CleanupChange::Begin(index) => cleanup.begin(index)?,
+            CleanupChange::Settle(index, outcome) => cleanup.settle(index, outcome)?,
+        }
+        self.repository.save(&next)?;
+        self.records = next;
+        Ok(())
+    }
+
+    fn index(&self, client: &str, operation: &str, proposal: &str) -> Result<usize, String> {
+        self.records.iter().position(|record| {
+            record.client == client && record.operation == operation && record.proposal == proposal
+        }).ok_or_else(|| "MCP journal operation identity is unknown.".into())
     }
 }
 
@@ -140,6 +180,9 @@ fn validate_record(record: &Record) -> Result<(), String> {
         || !record.signature.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err("Invalid MCP approval journal identity.".into());
+    }
+    if let Some(cleanup) = &record.cleanup {
+        cleanup.validate()?;
     }
     Ok(())
 }
@@ -178,6 +221,7 @@ mod tests {
             signature: "a".repeat(64),
             proposal: uuid::Uuid::new_v4().to_string(),
             phase: Phase::Awaiting,
+            cleanup: None,
         }
     }
 

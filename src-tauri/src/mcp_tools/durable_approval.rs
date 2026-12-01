@@ -1,4 +1,4 @@
-use super::{approval_journal::{Journal, Phase}, *};
+use super::{approval_journal::{CleanupChange, Journal, Phase}, *};
 use std::path::Path;
 
 impl Tools {
@@ -45,6 +45,30 @@ impl Tools {
         }
         reply
     }
+
+    pub(super) fn checkpoint_cleanup(
+        &self, client: &str, operation: &str, proposal: &str, change: CleanupChange,
+    ) -> Result<(), Value> {
+        self.with_approval_journal(|journal| {
+            if let Some(journal) = journal {
+                journal.checkpoint_cleanup(client, operation, proposal, change)
+                    .map_err(|_| store_unavailable())?;
+            }
+            Ok(())
+        })
+    }
+
+    pub(super) fn record_approval_result(
+        &self, client: &str, operation: &str, proposal: &str, result: &Value,
+    ) -> Result<(), Value> {
+        self.with_approval_journal(|journal| {
+            if let Some(journal) = journal {
+                journal.finish(client, operation, proposal, super::operation_ledger::approval_outcome(result),
+                    result["data"]["cancellationRequested"].as_bool()).map_err(|_| store_unavailable())?;
+            }
+            Ok(())
+        })
+    }
 }
 
 pub(super) fn store_unavailable() -> Value {
@@ -70,7 +94,7 @@ mod tests {
         let mut before = Journal::open(&path, &clients).unwrap();
         before.insert(Record {
             client: client.clone(), operation: operation.clone(), signature,
-            proposal: proposal.clone(), phase: Phase::Awaiting,
+            proposal: proposal.clone(), phase: Phase::Awaiting, cleanup: None,
         }).unwrap();
         before.advance(&client, &operation, &proposal, Phase::Executing).unwrap();
         drop(before);

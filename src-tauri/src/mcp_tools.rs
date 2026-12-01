@@ -75,6 +75,13 @@ mod gateway_history;
 mod device_cleanup;
 #[path = "mcp_tools/device_cleanup_approval.rs"]
 mod device_cleanup_approval;
+#[path = "mcp_tools/cleanup_checkpoint.rs"]
+mod cleanup_checkpoint;
+#[path = "mcp_tools/device_cleanup_batch.rs"]
+mod device_cleanup_batch;
+#[cfg(test)]
+#[path = "mcp_tools/device_cleanup_restart_tests.rs"]
+mod device_cleanup_restart_tests;
 #[path = "mcp_tools/cleanup_previews.rs"]
 mod cleanup_previews;
 mod usb_configuration_approval;
