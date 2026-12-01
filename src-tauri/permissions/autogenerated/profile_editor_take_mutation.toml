@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-editor-take-mutation"
+description = "Enables the profile_editor_take_mutation command without any pre-configured scope."
+commands.allow = ["profile_editor_take_mutation"]
+
+[[permission]]
+identifier = "deny-profile-editor-take-mutation"
+description = "Denies the profile_editor_take_mutation command without any pre-configured scope."
+commands.deny = ["profile_editor_take_mutation"]

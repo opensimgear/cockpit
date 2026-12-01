@@ -1336,6 +1336,12 @@ impl GatewayManager {
         Ok(self.designer_editor.take_edit(id))
     }
 
+    pub(crate) fn take_profile_editor_mutation(&self, id: uuid::Uuid) -> Result<Option<crate::profile_editor::mutation::MutationTask>, String> {
+        let Some(authorization) = self.profile_editor.mutation_authorization(id) else { return Ok(None); };
+        let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
+        Ok(self.profile_editor.take_mutation(id))
+    }
+
     pub(crate) fn take_designer_save(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::save::SaveTask>, String> {
         let Some(authorization) = self.designer_editor.save_authorization(id) else { return Ok(None); };
         let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
@@ -1546,8 +1552,12 @@ impl GatewayManager {
             let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
                 return self.error("Profiles editor tools require an authenticated MCP requester.", None);
             };
-            let result = self.profile_editor.request(command, &authorization.client, &request,
-                || self.mcp_authorization_guard(Some(authorization)));
+            let authorize = || self.mcp_authorization_guard(Some(authorization));
+            let result = match command {
+                "profile_editor_change" | "profile_editor_history" =>
+                    self.profile_editor.mutate(command, &request, authorization.clone(), authorize),
+                _ => self.profile_editor.request(command, &authorization.client, &request, authorize),
+            };
             if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
                 return self.error(&error, None);
             }

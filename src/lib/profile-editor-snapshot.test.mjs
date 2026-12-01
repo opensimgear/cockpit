@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModules } from './test-module-loader.mjs';
 
-const { ProfileEditorSnapshotTracker } = (await loadModules(['./profile-editor-snapshot'])).get('./profile-editor-snapshot');
+const { createProfileEditorSnapshot, ProfileEditorSnapshotTracker } = (await loadModules(['./profile-editor-snapshot'])).get('./profile-editor-snapshot');
 const state = {dirty:false, busy:false, readOnly:false, conflict:false, canUndo:false, canRedo:false};
 
 const draft = (overrides = {}) => ({
@@ -61,4 +61,14 @@ test('draft changes that revert between reads advance the revision and reopening
   assert.equal(tracker.snapshot(state, null, true).editorRevision, first.editorRevision + 2);
   tracker.observe(initial, 2);
   assert.equal(tracker.snapshot(state, null, true).editorId, 'editor-2');
+});
+
+test('shared snapshot creation returns the mounted draft with current history metadata', () => {
+  const tracker = new ProfileEditorSnapshotTracker(() => 'editor');
+  const editor = draft();
+  const snapshot = createProfileEditorSnapshot(tracker, editor, 3, {...state,canUndo:true}, null, true);
+  assert.equal(snapshot.editorId, 'editor');
+  assert.equal(snapshot.editorRevision, 1);
+  assert.equal(snapshot.canUndo, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot.draft)), {document:editor.document,assignments:editor.assignments});
 });

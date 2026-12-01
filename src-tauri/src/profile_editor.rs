@@ -8,6 +8,8 @@ use std::time::Instant;
 use tauri::{Manager, WebviewWindow};
 use uuid::Uuid;
 
+pub(crate) mod mutation;
+
 const EVENT: &str = "profile-editor-snapshot";
 const CHUNK_BYTES: usize = 32 * 1024;
 const MAX_DRAFT_BYTES: usize = osg_profiles::MAX_EDITOR_REQUEST_BYTES;
@@ -90,6 +92,7 @@ impl Snapshot {
 struct State {
     pending: PendingSnapshots<Snapshot>,
     lease: Option<Lease>,
+    mutation: Option<mutation::PendingMutation>,
     page: u64,
     stopped: bool,
 }
@@ -114,6 +117,7 @@ impl EditorBridge {
             let mut state = self.lock();
             state.pending.clear();
             state.lease = None;
+            state.mutation = None;
             state.page = state.page.wrapping_add(1);
         }
     }
@@ -123,10 +127,18 @@ impl EditorBridge {
         state.stopped = true;
         state.pending.clear();
         state.lease = None;
+        state.mutation = None;
     }
 
     pub(crate) fn retire_owner(&self, owner: &str) {
         let mut state = self.lock();
+        if state
+            .mutation
+            .as_ref()
+            .is_some_and(|pending| pending.unclaimed_by(owner))
+        {
+            state.mutation = None;
+        }
         if state
             .lease
             .as_ref()
@@ -143,6 +155,8 @@ impl EditorBridge {
                 | "profile_editor_attach"
                 | "profile_editor_read"
                 | "profile_editor_release"
+                | "profile_editor_change"
+                | "profile_editor_history"
         )
     }
 
@@ -154,26 +168,30 @@ impl EditorBridge {
         authorize: impl FnOnce() -> Result<G, String>,
     ) -> Result<Value, String> {
         self.request_with(command, owner, request, authorize, |editor, include| {
-            let app = self
-                .desktop
-                .get()
-                .ok_or("The local Profiles window is unavailable.")?;
-            mounted_editor::sample(
-                app,
-                EVENT,
-                editor,
-                include,
-                |id, sender| {
-                    let mut state = self.lock();
-                    let stopped = state.stopped;
-                    mounted_editor::queue_snapshot(&mut state.pending, id, sender, stopped)?;
-                    Ok(state.page)
-                },
-                |id| {
-                    self.lock().pending.remove(&id);
-                },
-            )
+            self.sample(editor, include)
         })
+    }
+
+    fn sample(&self, editor: Option<Uuid>, include: bool) -> Result<(u64, Snapshot), String> {
+        let app = self
+            .desktop
+            .get()
+            .ok_or("The local Profiles window is unavailable.")?;
+        mounted_editor::sample(
+            app,
+            EVENT,
+            editor,
+            include,
+            |id, sender| {
+                let mut state = self.lock();
+                let stopped = state.stopped;
+                mounted_editor::queue_snapshot(&mut state.pending, id, sender, stopped)?;
+                Ok(state.page)
+            },
+            |id| {
+                self.lock().pending.remove(&id);
+            },
+        )
     }
 
     fn request_with<G>(
@@ -190,12 +208,16 @@ impl EditorBridge {
         if command == "profile_editor_release" {
             let _authorized = authorize()?;
             let mut state = self.lock();
-            Lease::owned(
-                &mut state.lease,
-                owner,
-                session.expect("release requires a session"),
-                Instant::now(),
-            )?;
+            let session = session.expect("release requires a session");
+            Lease::owned(&mut state.lease, owner, session, Instant::now())?;
+            if let Some(pending) = state.mutation.as_ref() {
+                if pending.claimed_for(session) {
+                    return Err("The Profiles editor is finishing an admitted edit. Inspect it before releasing.".into());
+                }
+                if pending.unclaimed_by(owner) {
+                    state.mutation = None;
+                }
+            }
             state.lease = None;
             return Ok(json!({"released":true}));
         }
@@ -225,6 +247,9 @@ impl EditorBridge {
                     .is_some_and(|lease| lease.editor_id == snapshot.editor_id));
             }
             "profile_editor_attach" => {
+                if state.mutation.is_some() {
+                    return Err("The Profiles editor is handling an edit.".into());
+                }
                 if request["expectedEditorRevision"].as_u64() != Some(snapshot.editor_revision) {
                     return Err(
                         "The mounted Profiles editor revision changed. Read its status again."

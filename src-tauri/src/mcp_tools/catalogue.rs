@@ -90,7 +90,7 @@ pub(super) fn tool(name: &str, description: &str, properties: Vec<(&str, Value)>
         required.push(json!("operationId"));
     }
     let mut input = json!({"type":"object","properties":props,"required":required,"additionalProperties":false});
-    if matches!(name, "profile_prepare_changes" | "profile_import") {
+    if matches!(name, "profile_prepare_changes" | "profile_import" | "profile_editor_change") {
         input["$defs"] = schema::definitions();
     }
     json!({"name":name,"description":description,"inputSchema":input,"outputSchema":result_schema(),"annotations":{"readOnlyHint":!mutation,"destructiveHint":mutation,"idempotentHint":true,"openWorldHint":false}})
@@ -395,6 +395,8 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_prepared_discard"
                 | "profile_editor_attach"
                 | "profile_editor_release"
+                | "profile_editor_change"
+                | "profile_editor_history"
                 | "profile_apply"
                 | "game_launch"
                 | "activation_cancel"

@@ -7,6 +7,10 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   const readCatalogue = (await reader.listTools()).tools;
   assert.ok(readCatalogue.some(item => item.name === tool), 'MCP can observe the open Profiles editor');
   assert.ok(!readCatalogue.some(item => item.name === 'profile_editor_attach'));
+  const writeCatalogue = (await writer.listTools()).tools;
+  assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_change'), 'MCP can edit the open Profiles draft');
+  assert.ok(writeCatalogue.some(item => item.name === 'profile_editor_history'));
+  assert.ok(!readCatalogue.some(item => item.name === 'profile_editor_change'));
   const snapshot = await call(reader, tool, {});
   assert.equal(snapshot.ok, true, JSON.stringify(snapshot));
   const metadata = snapshot.data;
@@ -25,6 +29,10 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal((await call(outsider, 'profile_editor_attach', mutation(attach))).ok, false);
   const {sessionId} = attached.data;
   const read = fields => call(writer, 'profile_editor_read', {sessionId, ...fields});
+  const change = (client, fields, editorRevision) => call(client, 'profile_editor_change',
+    mutation({sessionId, expectedEditorRevision:editorRevision, ...fields}));
+  const history = (action, editorRevision) => call(writer, 'profile_editor_history',
+    mutation({sessionId, expectedEditorRevision:editorRevision, action}));
   assert.equal((await call(outsider, 'profile_editor_read', {sessionId})).ok, false);
   const original = await read({});
   assert.equal(original.ok, true, JSON.stringify(original));
@@ -45,6 +53,7 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
     input.dispatchEvent(new Event('input',{bubbles:true}));
   })()`);
   assert.equal((await call(reader, tool, {})).data.busy, true);
+  assert.equal((await change(writer, {edits:[{kind:'set_name',name:'Blocked by pending input'}]}, metadata.editorRevision)).ok, false);
   assert.deepEqual((await read({})).data.draftHash, original.data.draftHash);
   const pendingName = () => page.evaluate(`document.querySelector('input[aria-label="Profile name"]')?.value`);
   assert.equal(await pendingName(), 'Updated mounted fixture');
@@ -56,13 +65,49 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(edited.data.editorId, metadata.editorId);
   assert.ok(edited.data.editorRevision > metadata.editorRevision);
   assert.equal((await read({expectedEditorRevision:metadata.editorRevision})).ok, false);
+  const edits = [{kind:'set_name',name:'Profile edited through MCP'}];
+  const revision = edited.data.editorRevision;
+  const savedBeforeEdits = await call(writer, 'profiles_list', {});
+  await assert.rejects(() => change(reader, {edits}, revision), /does not permit changes/i);
+  assert.equal((await change(outsider, {edits}, revision)).ok, false);
+  assert.equal((await change(writer, {edits}, metadata.editorRevision)).ok, false);
+  assert.equal((await change(writer, {edits:[{...edits[0],unexpected:true}]}, revision)).error.code, 'invalid_arguments');
+  assert.equal((await history('redo', revision)).ok, false);
+  const editArgs = mutation({sessionId, expectedEditorRevision:revision, edits});
+  const remotelyEdited = await call(writer, 'profile_editor_change', editArgs);
+  assert.equal(remotelyEdited.ok, true, JSON.stringify(remotelyEdited));
+  assert.ok(remotelyEdited.data.editorRevision > revision);
+  assert.deepEqual(remotelyEdited.data.effects, {saved:false, applied:false});
+  assert.ok(remotelyEdited.data.diff.changes.some(item => item.path === '/document/name'));
+  assert.deepEqual(await call(writer, 'profile_editor_change', editArgs), remotelyEdited);
+  assert.equal(await title(), 'Profile edited through MCP');
+  const undone = await history('undo', remotelyEdited.data.editorRevision);
+  assert.equal(undone.ok, true, JSON.stringify(undone));
+  assert.equal(undone.data.canRedo, true);
+  assert.equal(await title(), 'Updated mounted fixture');
+  const redone = await history('redo', undone.data.editorRevision);
+  assert.equal(redone.ok, true, JSON.stringify(redone));
+  assert.equal(await title(), 'Profile edited through MCP');
+  await page.evaluate(`document.querySelector('section.profiles-workspace button[aria-label="Undo"]').click()`);
+  await until(title, value => value === 'Updated mounted fixture');
+  const beforeReplacement = await read({});
+  const currentDraft = JSON.parse(Buffer.from(beforeReplacement.data.base64, 'base64').toString('utf8'));
+  const replaced = await change(writer, {
+    document:{...currentDraft.document,name:'Replaced mounted fixture'}, assignments:[],
+  }, beforeReplacement.data.editorRevision);
+  assert.equal(replaced.ok, true, JSON.stringify(replaced));
+  assert.equal(await title(), 'Replaced mounted fixture');
+  const same = await change(writer, {assignments:[]}, replaced.data.editorRevision);
+  assert.equal(same.ok, true, JSON.stringify(same));
+  assert.equal(same.data.changed, false);
+  assert.deepEqual(await call(writer, 'profiles_list', {}), savedBeforeEdits);
   const releases = mutation({sessionId});
   assert.equal((await call(outsider, 'profile_editor_release', mutation({sessionId}))).ok, false);
   const released = await call(writer, 'profile_editor_release', releases);
   assert.equal(released.data.released, true);
   assert.deepEqual(await call(writer, 'profile_editor_release', releases), released);
   assert.equal((await read({})).ok, false);
-  assert.equal(await title(), 'Updated mounted fixture');
+  assert.equal(await title(), 'Replaced mounted fixture');
   await page.evaluate(`document.querySelector('section.profiles-workspace .editor-save-actions .destructive-button').click()`);
   await until(() => page.evaluate(`!!document.querySelector('section.profiles-workspace [aria-label="Saved profiles"]')`));
   assert.equal((await call(reader, tool, {})).ok, false);
@@ -77,6 +122,11 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
     editorId:saved.data.editorId, expectedEditorRevision:saved.data.editorRevision,
   }));
   assert.equal(savedLease.ok, true, JSON.stringify(savedLease));
+  const forbidden = await call(writer, 'profile_editor_change', mutation({
+    sessionId:savedLease.data.sessionId, expectedEditorRevision:saved.data.editorRevision,
+    edits:[{kind:'set_name',name:'Cannot rename Default'}],
+  }));
+  assert.equal(forbidden.ok, false, JSON.stringify(forbidden));
   await page.evaluate(`document.querySelector('section.profiles-workspace button.header-back').click()`);
   await until(() => page.evaluate(`!!document.querySelector('section.profiles-workspace [aria-label="Saved profiles"]')`));
   await page.evaluate(`document.querySelector('section.profiles-workspace button[aria-label="Edit Default"]').click()`);

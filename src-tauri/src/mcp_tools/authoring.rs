@@ -6,6 +6,10 @@ use osg_profiles::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "authoring/mounted.rs"]
+mod mounted;
+pub(crate) use mounted::apply_profile_editor_change;
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Edit {
@@ -133,6 +137,28 @@ fn remove<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &String, wanted: &str) -> Re
         })?;
     items.remove(index);
     Ok(())
+}
+
+fn prune_assignments(
+    document: &ProfileDocument,
+    assignments: &mut Vec<osg_profiles::store::LocalAssignment>,
+) {
+    assignments.retain_mut(|assignment| {
+        let Some(resource) = document
+            .resources
+            .iter()
+            .find(|resource| resource.id == assignment.resource_id)
+        else {
+            return false;
+        };
+        assignment.ports.retain(|port| {
+            resource
+                .ports
+                .iter()
+                .any(|logical| logical.id == port.profile_port_id)
+        });
+        true
+    });
 }
 
 impl Tools {
@@ -313,25 +339,7 @@ impl Tools {
                 vec![]
             };
         if args.get("assignments").is_none() {
-            assignments.retain(|assignment| {
-                document
-                    .resources
-                    .iter()
-                    .any(|resource| resource.id == assignment.resource_id)
-            });
-            for assignment in &mut assignments {
-                let resource = document
-                    .resources
-                    .iter()
-                    .find(|resource| resource.id == assignment.resource_id)
-                    .unwrap();
-                assignment.ports.retain(|port| {
-                    resource
-                        .ports
-                        .iter()
-                        .any(|logical| logical.id == port.profile_port_id)
-                });
-            }
+            prune_assignments(&document, &mut assignments);
         }
         osg_profiles::store::validate_assignments(&document, &assignments)
             .map_err(|error| failure("invalid_assignments", &error, false))?;
@@ -392,6 +400,10 @@ fn diff(before: &Value, after: &Value) -> Value {
     let mut total = 0;
     walk_diff("", before, after, &mut changes, &mut total);
     json!({"changes":changes,"totalChanges":total,"truncated":total>changes.len(),"beforeHash":digest(before),"afterHash":digest(after)})
+}
+
+pub(crate) fn profile_editor_diff(before: &Value, after: &Value) -> Value {
+    diff(before, after)
 }
 fn walk_diff(
     path: &str,
@@ -476,6 +488,7 @@ fn summary(value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn typed_edits_reject_unknown_fields_and_keep_dangling_edges_for_diagnostics() {
         let mut profile = osg_profiles::default_document();

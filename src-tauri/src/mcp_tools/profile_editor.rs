@@ -1,4 +1,4 @@
-use super::{definitions::tool, json, Value};
+use super::{definitions::tool, json, schema, Value};
 
 pub(super) fn catalogue() -> Vec<Value> {
     let uuid = || json!({"type":"string","format":"uuid","minLength":36,"maxLength":36});
@@ -13,5 +13,14 @@ pub(super) fn catalogue() -> Vec<Value> {
             &["sessionId"]),
         tool("profile_editor_release", "Release your Profiles editor attachment. The unsaved draft remains in the Profiles editor.",
             vec![("sessionId",uuid())], &["sessionId"]),
+        tool("profile_editor_change", "Edit the exact attached Profiles working copy. Supply typed edits or a full document with the same identity and revision. Local assignments may be replaced separately. The changes enter the editor's undo history without saving or activating the profile.",
+            vec![("sessionId",uuid()),("expectedEditorRevision",revision()),
+                ("edits",json!({"type":"array","minItems":1,"maxItems":256,"items":schema::reference("Edit")})),
+                ("document",schema::reference("ProfileDocument")),
+                ("assignments",json!({"type":"array","maxItems":64,"items":schema::reference("LocalAssignment")}))],
+            &["sessionId","expectedEditorRevision"]),
+        tool("profile_editor_history", "Undo or redo one step in the exact attached Profiles editor revision through its own history. Unavailable steps are rejected. This does not save or activate the profile.",
+            vec![("sessionId",uuid()),("expectedEditorRevision",revision()),("action",json!({"enum":["undo","redo"]}))],
+            &["sessionId","expectedEditorRevision","action"]),
     ]
 }

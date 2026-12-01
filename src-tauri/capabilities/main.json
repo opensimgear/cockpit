@@ -10,6 +10,8 @@
     "allow-persistence-workspace",
     "allow-designer-editor-snapshot",
     "allow-profile-editor-snapshot",
+    "allow-profile-editor-take-mutation",
+    "allow-profile-editor-mutation-result",
     "allow-designer-editor-take-edit",
     "allow-designer-editor-edit-result",
     "allow-designer-editor-take-open",

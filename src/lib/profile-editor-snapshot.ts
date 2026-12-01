@@ -20,6 +20,18 @@ export type ProfileEditorSnapshot = {
 export type ProfileEditorSnapshotState = Omit<ProfileEditorSnapshot, 'editorId' | 'editorRevision' | 'profileId' | 'baseRevision' | 'draft'>;
 export type ProfileEditorSnapshotDraftSource = { document: { id: string }; assignments: readonly unknown[]; baseRevision: number | null };
 
+export function createProfileEditorSnapshot(
+  tracker: ProfileEditorSnapshotTracker,
+  editor: ProfileEditorSnapshotDraftSource | null,
+  mount: number,
+  state: ProfileEditorSnapshotState,
+  expectedEditorId: string | null,
+  includeDraft: boolean,
+): ProfileEditorSnapshot | null {
+  tracker.observe(editor, mount);
+  return tracker.snapshot(state, expectedEditorId, includeDraft);
+}
+
 /** Tracks a mounted editor's identity and content revision for desktop inspection. */
 export class ProfileEditorSnapshotTracker {
   private current?: {

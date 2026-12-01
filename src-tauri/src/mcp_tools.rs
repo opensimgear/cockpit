@@ -12,6 +12,7 @@ use std::{
 
 #[path = "mcp_tools/authoring.rs"]
 mod authoring;
+pub(crate) use authoring::{apply_profile_editor_change, profile_editor_diff};
 mod prepared_drafts;
 #[path = "mcp_tools/workspace.rs"]
 mod workspace;
@@ -436,6 +437,8 @@ impl Tools {
             "profile_editor_attach" => forward(name, &["editorId","expectedEditorRevision"], Some("profileEditor")),
             "profile_editor_read" => forward(name, &["sessionId","offset","expectedEditorRevision","expectedDraftHash"], Some("profileEditor")),
             "profile_editor_release" => forward(name, &["sessionId"], Some("profileEditor")),
+            "profile_editor_change" => forward(name, &["sessionId","expectedEditorRevision","edits","document","assignments"], Some("profileEditor")),
+            "profile_editor_history" => forward(name, &["sessionId","expectedEditorRevision","action"], Some("profileEditor")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"
             | "controller_vjoy_debug_export" | "controller_vjoy_debug_replay" =>

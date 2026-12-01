@@ -19,7 +19,7 @@
   import { DEFAULT_PROFILE_ID, ProfilesClient, profileDocumentError, type ProfileDocument, type ProfileLocalAssignment } from './profiles';
   import { ProfileInventoryClient, type ResourceSummary } from './profile-inventory';
   import { ProfileEditorStore, ProfileNavigationGuard, addProfileResources, profileEditorDirty } from './profile-editor';
-  import { ProfileEditorSnapshotTracker } from './profile-editor-snapshot';
+  import { createProfileEditorSnapshot, ProfileEditorSnapshotTracker, type ProfileEditorSnapshot } from './profile-editor-snapshot';
   import {profileBrokenResourceError} from './profile-resource-state';
   import {ProfileEditorUndo}from'./profile-graph-history';
   import {profilePaletteCanAdd,profilePalettePanelReason,profilePlaceComponent,type ProfilePaletteComponent,type ProfilePaletteDrag}from'./profile-palette';
@@ -36,6 +36,7 @@
   import { gameCatalogue as registeredGames, isGameId, gameHasIntegration, type Game, type GameId } from './games';
   import { observeGamesState, observeGameDetails, type GameModelState, type GamesSummaryState } from './game-read-models/shared';
   let { editorStore: suppliedStore, resourceClient: suppliedResources, runtimeClient: suppliedRuntime, libraryClient:suppliedLibrary, companionClient:suppliedCompanion, openGameSettings, active=true, onNavigate }: { editorStore?: ProfileEditorStore; resourceClient?: ProfileInventoryClient; runtimeClient?: ProfileRuntimeClient;libraryClient?:ProfileLibraryClient;companionClient?:Pick<ProfileCompanionAuthoringClient,'catalogue'|'inspect'>; openGameSettings?: (gameId: GameId, returnState?: unknown) => void; active?:boolean; onNavigate?: (profileId:string|null)=>void } = $props();
+  type ProfileEditorMutation={editorId:string;expectedEditorRevision:number;action:{kind:'replace';document:ProfileDocument;assignments:ProfileLocalAssignment[]}|{kind:'undo'}|{kind:'redo'}};
   const supplied = untrack(() => suppliedStore);
   const resources = untrack(() => suppliedResources) ?? new ProfileInventoryClient(async request => { const result=(await gatewayRequest(request)).profileResources;if(!result)throw new Error('Resource inventory is unavailable. Reconnect the native service.');return result; });
   const profiles = new ProfilesClient(async request => { const result=(await gatewayRequest(request)).profiles;if(!result)throw new Error('Profiles are unavailable. Reconnect the native service.');return result; });
@@ -111,22 +112,57 @@
   $effect(()=>{
     if(!isTauri())return;
     let disposed=false;
-    const listening=getCurrentWebviewWindow().listen<{requestId:string;editorId:string|null;includeDraft:boolean}>('profile-editor-snapshot',({payload})=>{
-      if(disposed||typeof payload?.requestId!=='string')return;
-      const current=store.state, currentEditor=current.view==='editor'?current.editor:null;
+    const snapshotFor=(current:typeof store.state,expectedEditorId:string|null,includeDraft:boolean):ProfileEditorSnapshot|null=>{
+      if(!active)return null;
+      const currentEditor=current.view==='editor'?current.editor:null;
       const summary=currentEditor?current.profiles.find(row=>row.id===currentEditor.document.id):undefined;
-      const snapshot=active?snapshotTracker.snapshot({
+      const {canUndo,canRedo}=history.status;
+      return createProfileEditorSnapshot(snapshotTracker,currentEditor,store.editorMount,{
         dirty:currentEditor?profileEditorDirty(currentEditor)||editingName&&nameDraft.trim()!==currentEditor.document.name:false,
-        busy:current.busy||libraryBusy||leaveDialog||companionDropBusy||integrationDropBusy||editingName,
+        busy:current.busy||libraryBusy||leaveDialog||companionDropBusy||integrationDropBusy||editingName||paletteDrag!==null,
         readOnly:current.readOnly,
         conflict:!!currentEditor&&currentEditor.baseRevision!==null&&current.profiles.length>0&&summary?.revision!==currentEditor.baseRevision,
-        canUndo:history.status.canUndo,
-        canRedo:history.status.canRedo,
-      },payload.editorId,payload.includeDraft):null;
+        canUndo,
+        canRedo,
+      },expectedEditorId,includeDraft);
+    };
+    const dispatchProfileMutation=async(requestId:string)=>{
+      const finish=(snapshot:ProfileEditorSnapshot|null,error?:string)=>invoke('profile_editor_mutation_result',{requestId,snapshot,...(error?{error}:{})}).catch(()=>{});
+      let claimed:ProfileEditorMutation|null;
+      try{claimed=await invoke<ProfileEditorMutation|null>('profile_editor_take_mutation',{requestId});}
+      catch(error){await finish(null,error instanceof Error?error.message:String(error));return;}
+      if(!claimed)return;
+      try{
+        if(disposed)throw new Error('The profile editor was unmounted before the request could be applied.');
+        const current=store.state,snapshot=snapshotFor(current,claimed.editorId,false);
+        if(!current.editor||!snapshot||snapshot.editorRevision!==claimed.expectedEditorRevision)throw new Error('The mounted profile editor changed before the request could be applied.');
+        if(snapshot.busy)throw new Error('The profile editor is busy.');
+        if(snapshot.readOnly)throw new Error('The profile library is read-only.');
+        const action=claimed.action;
+        if(action.kind==='replace'){
+          if(!action.document||action.document.id!==current.editor.document.id||action.document.revision!==current.editor.document.revision||!Array.isArray(action.assignments))throw new Error('The replacement draft does not match the mounted profile.');
+          report(()=>history.edit(action.document,action.assignments,'Edit profile graph'));
+        }else if(action.kind==='undo'||action.kind==='redo'){
+          report(()=>{if(!history.step(action.kind))throw new Error(`Profile history has no available ${action.kind} step.`);});
+        }else throw new Error('The profile mutation action is invalid.');
+        if(notice)throw new Error(notice);
+        const updated=snapshotFor(store.state,claimed.editorId,false);
+        if(!updated)throw new Error('The edited profile is no longer visible.');
+        await finish(updated);
+      }catch(error){await finish(null,error instanceof Error?error.message:String(error));}
+    };
+    const listening=getCurrentWebviewWindow().listen<{requestId:string;editorId:string|null;includeDraft:boolean}>('profile-editor-snapshot',({payload})=>{
+      if(disposed||typeof payload?.requestId!=='string')return;
+      const snapshot=snapshotFor(store.state,payload.editorId,payload.includeDraft);
       void invoke('profile_editor_snapshot',{requestId:payload.requestId,snapshot}).catch(()=>{});
     });
     void listening.catch(()=>{});
-    return()=>{disposed=true;void listening.then(stop=>stop()).catch(()=>{});};
+    const mutations=getCurrentWebviewWindow().listen<{requestId:string}>('profile-editor-mutate',({payload})=>{
+      if(disposed||typeof payload?.requestId!=='string')return;
+      void dispatchProfileMutation(payload.requestId);
+    });
+    void mutations.catch(()=>{});
+    return()=>{disposed=true;void listening.then(stop=>stop()).catch(()=>{});void mutations.then(stop=>stop()).catch(()=>{});};
   });
   $effect(()=>{
     if(notice===profileWaitNotice&&!workspace.busy||notice===libraryWaitNotice&&!libraryBusy)notice='';
