@@ -103,6 +103,8 @@
   "gateway_config_read",
   "gateway_controller_change",
   "gateway_controller_preview",
+  "gateway_history_preview",
+  "gateway_history_remove",
   "gateway_inspect",
   "gateway_layout_apply",
   "gateway_layout_preview",

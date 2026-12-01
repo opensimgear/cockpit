@@ -155,6 +155,10 @@ pub(super) fn details(
             "Approve forgetting this offline gateway module?", "Forget module", "Keep module", "", "",
             "Cockpit will remove the reviewed module from the connected gateway roster.",
         ),
+        ApprovalAction::GatewayHistoryRemove => (
+            "Remove this offline gateway from local history?", "Clean up history", "Keep history", "", "",
+            "Cockpit will remove the gateway and its dependent local entries. Independent routes and saved settings are preserved.",
+        ),
         ApprovalAction::DeviceHistoryRemove => (
             "Remove this row from local device history?", "Remove history", "Keep history", "Record", "History revision",
             "Cockpit will remove this local history entry. A live sighting can restore the entry. Device settings and profile bindings are preserved.",
@@ -200,7 +204,7 @@ pub(super) fn details(
         name.lines().take(line_count).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::GatewayHistoryRemove) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)

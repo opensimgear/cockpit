@@ -51,6 +51,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "gateway-controller-layout".into()
     } else if matches!(proposal.evidence, TargetEvidence::GatewayModuleForget(_)) {
         "gateway-module".into()
+    } else if matches!(proposal.evidence, TargetEvidence::GatewayHistoryRemove { .. }) {
+        "gateway-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::DeviceHistoryRemove { .. }) {
         "device-history".into()
     } else if matches!(proposal.evidence, TargetEvidence::UsbConfiguration { .. }) {
@@ -135,6 +137,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::StandaloneDeviceAction(_) => (ApprovalAction::StandaloneDeviceAction, "devices", "Standalone device action"),
         TargetEvidence::GatewayControllerLifecycle { action, .. } => (*action, "devices", "Gateway controller layout change"),
         TargetEvidence::GatewayModuleForget(_) => (ApprovalAction::GatewayModuleForget, "devices", "Offline gateway module removal"),
+        TargetEvidence::GatewayHistoryRemove { .. } => (ApprovalAction::GatewayHistoryRemove, "devices", "Offline gateway history cleanup"),
         TargetEvidence::DeviceHistoryRemove { .. } => (ApprovalAction::DeviceHistoryRemove, "devices", "Local device history removal"),
         TargetEvidence::UsbConfiguration { plan, .. } => (
             ApprovalAction::UsbConfiguration { reset: plan.reset() }, "devices",

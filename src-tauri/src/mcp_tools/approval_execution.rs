@@ -188,6 +188,10 @@ impl Tools {
                 manager.mcp_approved_gateway_module_forget(&plan, authorization),
                 "gatewayModuleForget",
             ),
+            TargetEvidence::GatewayHistoryRemove { client } => (
+                manager.mcp_approved_gateway_history_remove(&proposal.target, proposal.revision, &client, authorization),
+                "deviceHistory",
+            ),
             TargetEvidence::DeviceHistoryRemove { client } => (
                 manager.mcp_approved_device_history_remove(&proposal.target, proposal.revision, &client, authorization),
                 "deviceHistory",

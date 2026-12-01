@@ -748,6 +748,17 @@ impl Runtime {
         Ok(source_ids)
     }
 
+    pub(crate) fn gateway_history_source_ids(&self, gateway: &str, modules: &[&str]) -> Result<Vec<String>, String> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if self.stop.load(Ordering::Acquire) || state.read_only {
+            return Err("The profile inventory is unavailable or changed. Preview the gateway history again.".into());
+        }
+        let scope = format!("gateway:{gateway}");
+        Ok(modules.iter().flat_map(|module| state.registry.source_ids_for_sighting(
+            osg_profiles::resources::ResourceType::OsgModule, &scope, module,
+        )).collect())
+    }
+
     pub(crate) fn request(&self, request: &Value) -> Result<Value, String> {
         if self.stop.load(Ordering::Acquire) {
             return Err("Resource inventory has stopped.".into());

@@ -44,6 +44,8 @@ mod controller_reassignment_tests;
 #[cfg(test)]
 mod device_history_tests;
 #[cfg(test)]
+mod gateway_history_tests;
+#[cfg(test)]
 mod gateway_module_forget_tests;
 #[cfg(test)]
 mod controller_lifecycle_tests;

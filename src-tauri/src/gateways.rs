@@ -28,6 +28,8 @@ mod companion_assignment_approval;
 mod hid_recording_approval;
 mod controller_reassignment;
 mod device_history;
+mod gateway_history;
+pub(crate) use gateway_history::gateway_history_identity;
 mod gateway_module_forget;
 pub(crate) use gateway_module_forget::GatewayModuleForget;
 mod controller_lifecycle;
@@ -222,6 +224,7 @@ mod serial_topology;
 
 trait Provider: Send + Sync {
     fn ports(&self) -> Result<Vec<PortInfo>, String>;
+    fn complete_ports(&self) -> Result<Vec<PortInfo>, String> { self.ports() }
     fn adapter(&self, backend: &str) -> Arc<dyn Adapter>;
     fn adapter_with_topology(&self, backend: &str, _: &Arc<serial_topology::SerialTopology>) -> Arc<dyn Adapter> {
         self.adapter(backend)
@@ -229,6 +232,9 @@ trait Provider: Send + Sync {
 }
 struct NativeProvider;
 impl Provider for NativeProvider {
+    fn complete_ports(&self) -> Result<Vec<PortInfo>, String> {
+        NativeFactory::complete_ports()
+    }
     fn ports(&self) -> Result<Vec<PortInfo>, String> {
         NativeFactory.ports()
     }
@@ -1588,6 +1594,14 @@ impl GatewayManager {
                 Ok(evidence) => json!({"ok":true,"state":{"gatewayModuleForget":evidence}}),
                 Err(error) => self.error(&error, None),
             };
+        }
+        if command == "gateway_history_preview" {
+            let id = request["id"].as_str().unwrap_or_default();
+            let client = request["clientId"].as_str().unwrap_or_default();
+            return self.device_history_response(self.gateway_history_preview(id, client, native_authorization.as_ref()));
+        }
+        if command == "gateway_history_remove" {
+            return self.error("Removing aggregate gateway history requires desktop approval.", None);
         }
         if command == "device_history_preview" {
             let id = request["id"].as_str().unwrap_or("");

@@ -6,6 +6,7 @@ use std::{collections::BTreeMap,path::Path,sync::{Arc,Mutex}};
 mod validation;
 mod streams;
 mod device_history;
+mod gateway_history;
 pub(crate) use streams::OBSERVED_KEYS;
 pub(crate) mod commands;
 pub(crate) mod window_writer;

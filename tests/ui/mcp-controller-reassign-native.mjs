@@ -124,6 +124,14 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     await assert.rejects(() => call(reader, 'device_action_invoke', actionArgs), /does not permit changes/i);
     assert.equal((await call(writer, 'device_action_invoke', actionArgs)).error.code, 'revision_conflict');
     assert.equal((await call(writer, 'device_action_invoke', {...actionArgs,values:[{}]})).error.code, 'invalid_arguments');
+    const gatewayHistory = {id:`gateway:${gatewayTarget.gatewayId}`};
+    assert.ok(readers.some(tool => tool.name === 'gateway_history_preview' && tool.annotations.readOnlyHint),
+      'A read credential must discover aggregate gateway history review');
+    assert.ok(!readers.some(tool => tool.name === 'gateway_history_remove'));
+    const eraseGateway = {...gatewayHistory,expectedRevision:1,operationId:randomUUID()};
+    await assert.rejects(() => call(reader, 'gateway_history_remove', eraseGateway), /does not permit changes/i);
+    assert.equal((await call(reader, 'gateway_history_preview', gatewayHistory)).error.code, 'revision_conflict');
+    assert.equal((await call(writer, 'gateway_history_remove', eraseGateway)).error.code, 'revision_conflict');
     assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
       'Read credentials discover local device history preview');
     assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
@@ -136,6 +144,19 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
       hidden:false,enabled:null,owner:null,capture:'unknown',status:'Disconnected',diagnostics:[],connections:[],
       targets:[],evidence:[],references:[],firstSeen:1,lastSeen:2,observedAt:2,provider:'controllers',stale:true,
       forget:{allowed:false,reason:'Refresh first',effect:'Local history'}};
+    const orphanId = `module:${gatewayTarget.gatewayId}/${gatewayTarget.moduleId}`;
+    const retainedId = `resource:${randomUUID()}`;
+    const gatewayRows = [
+      {...historyFixture,...gatewayHistory,name:'Remembered gateway fixture',type:'gateway',provider:'gateways',
+        targets:[{kind:'gateway',id:gatewayTarget.gatewayId}]},
+      {...historyFixture,id:orphanId,type:'osg',provider:'gateways',
+        connections:[{id:'gateway-only',from:gatewayHistory.id,to:orphanId,transport:'can',current:false}],
+        targets:[{kind:'module',id:gatewayTarget.moduleId,gatewayId:gatewayTarget.gatewayId}]},
+      {...historyFixture,id:retainedId,type:'osg',provider:'gateways',
+        connections:[{id:'gateway-route',from:gatewayHistory.id,to:retainedId,transport:'can',current:false},
+          {id:'independent-usb',from:'host',to:retainedId,transport:'usb',current:false}],
+        targets:[{kind:'module',id:'b'.repeat(32),gatewayId:gatewayTarget.gatewayId},{kind:'usb',id:'independent-usb'}]},
+    ];
     const historyClient = 'trusted-device-history-fixture';
     const seeded = await until(async () => {
       const read = await invoke('gateway_request', {request:{command:'ui_preferences_get',key:'remembered',clientId:historyClient}});
@@ -143,7 +164,7 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
       const {revision,value} = read.state.uiPreferences;
       const memory = value ?? {components:[],forgotten:{}};
       const save = await invoke('gateway_request', {request:{command:'ui_preferences_save',key:'remembered',clientId:historyClient,
-        expectedRevision:revision,value:{components:[...memory.components,historyFixture],forgotten:memory.forgotten}}});
+        expectedRevision:revision,value:{components:[...memory.components,historyFixture,...gatewayRows],forgotten:memory.forgotten}}});
       if (!save.ok) assert.match(save.error, /revision conflict/i);
       return save;
     }, result => result.ok);
@@ -152,11 +173,16 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     const {revision: readRevision, ...historySummary} = stored.data;
     assert.ok(readRevision >= seeded.state.uiPreferences.revision);
     assert.deepEqual(historySummary, {id:removeHistory.id,name:'Remembered USB fixture',type:'controller',provider:'controllers',lastSeen:2});
+    const aggregate = await call(reader, 'gateway_history_preview', gatewayHistory);
+    assert.equal(aggregate.ok, true, JSON.stringify(aggregate.error));
+    assert.deepEqual(aggregate.data.removedIds, [gatewayHistory.id,orphanId]);
+    assert.deepEqual(aggregate.data.retainedIds, [retainedId]);
+    assert.equal(aggregate.data.eligible, true);
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,
-      historyApprovalScoped:true,noPhysicalControllerRequired:true}));
+      historyApprovalScoped:true,gatewayHistoryPreviewVerified:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

@@ -53,8 +53,12 @@
   },
   {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
-    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget"],
-    "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"}],
+    "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget", "gateway_history_preview", "gateway_history_remove"],
+    "actions": [
+      {"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"},
+      {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "pico"},
+      {"path": "src-tauri/src/gateways/gateway_history.rs", "kind": "dispatch", "anchor": "stm32"}
+    ],
     "tests": [
       {
         "path": "src-tauri/src/mcp/server/controller_reassignment_tests.rs",
@@ -79,6 +83,18 @@
       {
         "path": "src-tauri/src/mcp/server/gateway_module_forget_tests.rs",
         "anchor": "gateway_module_forget_desktop_approval_denial_stale_success_and_replay"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover aggregate gateway history review"
+      },
+      {
+        "path": "src-tauri/src/persistence/ui/gateway_history.rs",
+        "anchor": "gateway_history_preserves_independent_usb_and_other_gateway_routes_and_binding_references"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/gateway_history_tests.rs",
+        "anchor": "gateway_history_mcp_approval_rechecks_topology_and_replays_committed_tombstones"
       }
     ]
   },

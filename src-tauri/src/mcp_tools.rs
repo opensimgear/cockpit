@@ -69,6 +69,8 @@ mod gateway_module_forget;
 mod controller_lifecycle;
 #[path = "mcp_tools/standalone_actions.rs"]
 mod standalone_actions;
+#[path = "mcp_tools/gateway_history.rs"]
+mod gateway_history;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -261,6 +263,9 @@ impl Tools {
         if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
+        if matches!(name, "gateway_history_preview" | "gateway_history_remove") {
+            gateway_history::validate_arguments(args)?;
+        }
         if matches!(name, "device_actions_list" | "device_actions_state" | "device_action_invoke") {
             standalone_actions::validate_arguments(name, args)?;
         }
@@ -425,6 +430,7 @@ impl Tools {
             "gateway_controller_preview" => forward(name, &["gatewayId", "moduleId", "action"], Some("gatewayControllerLifecycle")),
             "gateway_layout_preview" => forward(name, &["gatewayId"], Some("gatewayControllerLifecycle")),
             "gateway_module_forget_preview" => forward(name, &["gatewayId", "moduleId"], Some("gatewayModuleForget")),
+            "gateway_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "device_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "activity_list" => {
                 let mut fields = selected(&["committedOnly"]);

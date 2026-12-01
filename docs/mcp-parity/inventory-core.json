@@ -305,11 +305,11 @@
     "workflow": "Forget offline controllers/modules and cleanup device inventory", "status": "partial",
     "ui": "src/lib/SystemDevices.svelte forget; HostControllers.svelte Forget offline controller; system-inventory-providers.ts forget",
     "native": "controller_forget; gateway forget; frontend remembered metadata removal; companion_revoke for companions",
-    "mcp": "controller_forget_preview and controller_forget cover offline host identities. gateway_module_forget_preview and gateway_module_forget cover one offline CAN module on a connected STM32 gateway. device_history_preview and device_history_remove cover single local history rows. companion_revoke covers companion trust. Aggregate gateway history and batch review are pending.",
+    "mcp": "controller_forget_preview and controller_forget cover offline host identities. gateway_module_forget_preview and gateway_module_forget cover one offline CAN module on a connected STM32 gateway. gateway_history_preview and gateway_history_remove cover an absent gateway and its local history graph. device_history_preview and device_history_remove cover single rows, and companion_revoke covers companion trust. Batch review and execution remain pending.",
     "input": "Reviewed offline device identities and stored references", "output": "Per-device cleanup/revocation result and remaining inventory",
     "effect": "Remove eligible remembered identities; companion revoke also changes trust", "guard": "Offline, unowned, visible/eligible; profile reference checks; fresh cleanup review",
     "lifecycle": "Native identity forget differs from editing remembered cache; cancel stops remaining batch, not committed deletions",
-    "scenario": "Verify approval and stale evidence guards for individual cleanup. Exercise mixed offline inventory when batch review is available."
+    "scenario": "Verify individual and aggregate cleanup approval. Confirm that returning gateways block removal and independent routes survive. Exercise mixed offline inventory when batch review is available."
   },
   {
     "workflow": "Inspect/save/restore physical controller visibility", "status": "supported",

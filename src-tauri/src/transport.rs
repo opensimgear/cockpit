@@ -100,14 +100,14 @@ impl Connection for NativeConnection {
             .map_err(|error| error.to_string())
     }
 }
-impl Factory for NativeFactory {
-    fn gateway_duplex(&mut self, port: &PortInfo) -> Option<Result<duplex::DuplexParts, String>> {
-        Some(duplex::open(port))
+impl NativeFactory {
+    pub(crate) fn complete_ports() -> Result<Vec<PortInfo>, String> {
+        Self::enumerate_ports(true)
     }
-    fn open_duplex(&mut self,port:&PortInfo)->Result<duplex::DuplexParts,String>{duplex::open(port)}
-    fn ports(&mut self) -> Result<Vec<PortInfo>, String> {
+
+    fn enumerate_ports(require_complete: bool) -> Result<Vec<PortInfo>, String> {
         let mut local = crate::local_gateway::ports();
-        if local_only(std::env::var_os("OSG_LOCAL_GATEWAYS_ONLY").as_deref()) {
+        if !require_complete && local_only(std::env::var_os("OSG_LOCAL_GATEWAYS_ONLY").as_deref()) {
             return Ok(local);
         }
         match serialport::available_ports() {
@@ -138,9 +138,18 @@ impl Factory for NativeFactory {
                 );
                 Ok(local)
             }
-            Err(_) if !local.is_empty() => Ok(local),
+            Err(_) if !require_complete && !local.is_empty() => Ok(local),
             Err(error) => Err(format!("Could not enumerate USB serial ports: {error}")),
         }
+    }
+}
+impl Factory for NativeFactory {
+    fn gateway_duplex(&mut self, port: &PortInfo) -> Option<Result<duplex::DuplexParts, String>> {
+        Some(duplex::open(port))
+    }
+    fn open_duplex(&mut self,port:&PortInfo)->Result<duplex::DuplexParts,String>{duplex::open(port)}
+    fn ports(&mut self) -> Result<Vec<PortInfo>, String> {
+        Self::enumerate_ports(false)
     }
     fn open(
         &mut self,
