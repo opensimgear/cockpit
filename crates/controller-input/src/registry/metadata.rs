@@ -77,11 +77,12 @@ impl Registry {
             if staged.sources.contains_key(id) {
                 continue;
             }
-            // A positive reconnect after an offline Forget is a new observation.
+            // Preserve a new observation after an offline Forget, even if it is offline again.
             if self
                 .sources
                 .get(id)
-                .is_some_and(|current| current.online && !old.online)
+                .is_some_and(|current| !old.online && (current.online
+                    || current.generation != old.generation || current.saved.identity != old.saved.identity))
             {
                 continue;
             }

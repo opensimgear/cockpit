@@ -12,6 +12,7 @@ mod input;
 mod inventory_observation;
 mod metadata;
 mod reassignment;
+mod forget;
 mod observation;
 mod snapshots;
 #[derive(Clone)]

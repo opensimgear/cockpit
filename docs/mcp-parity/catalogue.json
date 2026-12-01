@@ -45,6 +45,8 @@
   "companion_usb_update_prepare",
   "companions_list",
   "compilation_inspect",
+  "controller_forget",
+  "controller_forget_preview",
   "controller_reassign",
   "controller_reassign_preview",
   "controller_update",

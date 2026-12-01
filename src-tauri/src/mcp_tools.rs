@@ -252,7 +252,7 @@ impl Tools {
         if name == "desktop_autostart_set" && !args["expectedRegistrationHash"].as_str().is_some_and(crate::desktop::valid_registration_hash) {
             return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by desktop_autostart_get.", false));
         }
-        if matches!(name, "controller_reassign" | "controller_reassign_preview") {
+        if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
         if matches!(ApprovalAction::for_call(name, args), Some(ApprovalAction::GameArtworkReset))
@@ -402,6 +402,7 @@ impl Tools {
                 Ok(json!({"source":{"id":source["id"],"name":source["name"],"role":source["role"]}}))
             }
             "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
+            "controller_forget_preview" => forward(name, &["sourceId"], Some("controllers")),
             "activity_list" => {
                 let mut fields = selected(&["committedOnly"]);
                 fields["activityFilter"] = selected(&["search","categories","levels","eventTypes","entityId","since","until","throughId","offset","limit"]);
@@ -1054,6 +1055,7 @@ fn native_error(message: &str) -> Value {
     let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::DEBUG_OUTCOME_UNCERTAIN)
+        || message.starts_with(osg_controller_input::CONTROLLER_FORGET_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {

@@ -173,8 +173,8 @@ impl Tools {
                 manager.mcp_approved_hid_recording_discard(plan, authorization),
                 "controllers",
             ),
-            TargetEvidence::ControllerReassign(plan) => (
-                manager.mcp_approved_controller_reassignment(&plan, authorization),
+            TargetEvidence::ControllerIdentity { plan, .. } => (
+                manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
             ),
             TargetEvidence::UsbConfiguration { plan, owner } => (

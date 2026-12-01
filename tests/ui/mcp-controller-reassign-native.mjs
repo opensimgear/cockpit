@@ -68,7 +68,18 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal(stale.ok, false);
     assert.equal(stale.error.code, 'revision_conflict');
     assert.equal((await call(writer, 'controller_reassign', {...request,expectedInventoryHash:'invalid'})).error.code, 'invalid_arguments');
-    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,noPhysicalControllerRequired:true}));
+    const cleanupPreview = readers.find(tool => tool.name === 'controller_forget_preview');
+    assert.ok(cleanupPreview, 'A read credential must discover offline controller cleanup evidence');
+    assert.equal(cleanupPreview.annotations.readOnlyHint, true);
+    assert.ok(!readers.some(tool => tool.name === 'controller_forget'));
+    const cleanup = (await writer.listTools()).tools.find(tool => tool.name === 'controller_forget');
+    assert.equal(cleanup?.annotations.readOnlyHint, false);
+    const {observedId: _observedId, ...forget} = request;
+    await assert.rejects(() => call(reader, 'controller_forget', forget), /does not permit changes/i);
+    const absentCleanup = await call(reader, 'controller_forget_preview', {sourceId:forget.sourceId});
+    assert.equal(absentCleanup.ok, false);
+    assert.equal((await call(writer, 'controller_forget', forget)).error.code, 'revision_conflict');
+    console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

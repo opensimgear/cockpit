@@ -27,7 +27,7 @@ mod companion_listener_approval;
 mod companion_assignment_approval;
 mod hid_recording_approval;
 mod controller_reassignment;
-pub(crate) use controller_reassignment::ControllerReassignment;
+pub(crate) use controller_reassignment::{ControllerIdentityEdit, ControllerIdentityPlan};
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod companion_firmware_approval;
@@ -244,7 +244,7 @@ fn profile_guard_operation(command: &str) -> Option<&str> {
     if matches!(command,
         "companion_status" | "companion_inventory" | "companion_firmware_check" | "companion_usb_ports" | "companion_usb_status" | "companion_browser_certificate"
         | "companion_publish_begin" | "companion_publish_chunk" | "companion_publish_commit" | "companion_publish_abort" | "companion_prune"
-        | "controller_list" | "controller_inspect" | "controller_reassign_preview" | "controller_visibility_status" | "controller_visibility_inspect" | "controller_visibility_processes" | "controller_visibility_restore"
+        | "controller_list" | "controller_inspect" | "controller_reassign_preview" | "controller_forget_preview" | "controller_visibility_status" | "controller_visibility_inspect" | "controller_visibility_processes" | "controller_visibility_restore"
         | "integration_get_state" | "integration_catalogue" | "dcs_status" | "dcs_catalogue" | "game_get_state" | "game_metadata_get" | "game_telemetry_inspect" | "game_integration_settings_save" | "game_process_monitor_enable" | "game_process_monitor_cancel"
         | "game_tag_definitions_save" | "game_tags_save" | "game_discovery_start" | "game_background_save" | "game_add" | "game_save"|"game_rescan" | "game_remove" | "game_discovery_apply"
         | "module_usb_ports" | "module_usb_list" | "module_usb_status" | "module_usb_config_read" | "module_usb_actions_describe" | "module_usb_actions_state" | "module_usb_events_state" | "module_usb_events_read") { return None; }
@@ -263,7 +263,7 @@ fn learning_interrupt(request:&Value)->bool{
     if command.starts_with("module_usb_")||command.starts_with("controller_")||command.starts_with("integration_")||command.starts_with("dcs_")||command.starts_with("game_")||command.starts_with("companion_"){
         return !matches!(command,
             "module_usb_ports"|"module_usb_list"|"module_usb_status"|"module_usb_config_read"|"module_usb_actions_describe"|"module_usb_actions_state"|"module_usb_events_state"|"module_usb_events_read"
-            |"controller_list"|"controller_inspect"|"controller_reassign_preview"|"controller_visibility_status"|"controller_visibility_inspect"|"controller_visibility_processes"
+            |"controller_list"|"controller_inspect"|"controller_reassign_preview"|"controller_forget_preview"|"controller_visibility_status"|"controller_visibility_inspect"|"controller_visibility_processes"
             |"integration_get_state"|"integration_catalogue"|"dcs_status"|"dcs_catalogue"|"game_get_state"|"game_metadata_get"|"game_telemetry_inspect"|"game_process_monitor_enable"|"game_process_monitor_cancel"|"game_discovery_start"|"game_background_save"|"companion_status"|"companion_inventory"|"companion_firmware_check"|"companion_usb_ports"|"companion_usb_status"|"companion_browser_certificate"
             |"companion_publish_begin"|"companion_publish_chunk"|"companion_publish_commit"|"companion_publish_abort"|"companion_prune");
     }
@@ -1385,6 +1385,9 @@ impl GatewayManager {
         if command == "controller_reassign" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP controller reassignment requires desktop approval.", None);
         }
+        if command == "controller_forget" && (passive_profile_reads || native_authorization.is_some()) {
+            return self.error("MCP forgetting a controller requires desktop approval.", None);
+        }
         if command == "companion_usb_provision" && (passive_profile_reads || native_authorization.is_some()) {
             return self.error("MCP USB companion provisioning requires desktop approval.", None);
         }
@@ -2052,10 +2055,10 @@ impl GatewayManager {
             }
         }
         if command.starts_with("controller_") {
-            let result = if command == "controller_reassign_preview" {
-                self.controller_reassignment_evidence(&request)
-            } else {
-                self.controllers.request(&request)
+            let result = match command.as_str() {
+                "controller_reassign_preview" => self.controller_identity_evidence(ControllerIdentityEdit::Reassign, &request),
+                "controller_forget_preview" => self.controller_identity_evidence(ControllerIdentityEdit::Forget, &request),
+                _ => self.controllers.request(&request),
             };
             return match result {
                 Ok(state) => {

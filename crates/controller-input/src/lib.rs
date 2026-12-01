@@ -42,6 +42,7 @@ use std::{
     thread::JoinHandle,
 };
 const MAX_SETTINGS: u64 = 1_048_576;
+pub const CONTROLLER_FORGET_OUTCOME_UNCERTAIN: &str = "Controller forget outcome uncertain. Inspect the current controller inventory before retrying.";
 fn validate_saved(saved: &Vec<SavedSource>) -> Result<(), String> {
     Registry::default().restore(saved.clone())
 }
@@ -289,7 +290,12 @@ impl ControllerService {
                 request["name"].as_str().unwrap_or(""),
                 request["role"].as_str().unwrap_or(""),
             )?,
-            "controller_forget" => staged.forget(id)?,
+            "controller_forget" => {
+                if let Some(expected) = request.get("expectedInventoryHash") {
+                    before.check_forget(id, expected)?;
+                }
+                staged.forget(id)?
+            }
             "controller_reassign" => {
                 if let Some(expected) = request.get("expectedInventoryHash") {
                     before.check_reassignment(id, request["observedId"].as_str().unwrap_or(""), expected)?;
@@ -304,7 +310,7 @@ impl ControllerService {
         let mut r = self.registry.lock().unwrap_or_else(|p| p.into_inner());
         r.commit_metadata(&before, &staged);
         let mut result = if request["command"] == "controller_forget" {
-            r.list(0)
+            r.forget_receipt(id)?
         } else {
             r.inspect(id, 0)?
         };
@@ -337,6 +343,13 @@ impl ControllerService {
             }
             return self.registry.lock().unwrap_or_else(|p| p.into_inner()).reassignment_preview(
                 request["sourceId"].as_str().unwrap_or(""), request["observedId"].as_str().unwrap_or(""));
+        }
+        if command == "controller_forget_preview" {
+            if !self.storage_valid {
+                return Err("Repair controller persistence before inspecting forget evidence.".into());
+            }
+            return self.registry.lock().unwrap_or_else(|p| p.into_inner()).forget_preview(
+                request["sourceId"].as_str().unwrap_or(""));
         }
         if self.visibility.active()
             && matches!(
@@ -531,6 +544,8 @@ mod tests;
 mod clock_tests;
 #[cfg(test)]
 mod reassignment_tests;
+#[cfg(test)]
+mod forget_tests;
 
 #[cfg(test)]
 pub(crate) fn test_directory() -> tempfile::TempDir {

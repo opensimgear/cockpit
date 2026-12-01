@@ -1,7 +1,23 @@
 [
   {
+    "workflow": "Forget offline controllers/modules and cleanup device inventory",
+    "tools": ["controller_forget_preview", "controller_forget"],
+    "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"}],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/controller_reassignment_tests.rs",
+        "anchor": "controller_forget_requires_approval_and_removes_only_the_reviewed_offline_record"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover offline controller cleanup evidence"
+      }
+    ]
+  },
+  {
     "workflow": "Reassign moved host controller to remembered offline identity",
     "tools": ["controller_reassign_preview", "controller_reassign"],
+    "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_reassign_preview"}],
     "tests": [
       {
         "path": "src-tauri/src/mcp/server/controller_reassignment_tests.rs",

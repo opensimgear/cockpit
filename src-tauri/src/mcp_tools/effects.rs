@@ -204,7 +204,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_usb_flash"
         | "companion_usb_forget"
         | "controller_hid_record_discard" => Destructive,
-        "controller_reassign" => Destructive,
+        "controller_reassign" | "controller_forget" => Destructive,
         "assistant_api_connection_remove" => Destructive,
 
         "assistant_api_connection_enroll"
