@@ -1440,6 +1440,20 @@ impl GatewayManager {
         }
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
+        if crate::designer_compiler::Compiler::handles_try(command) {
+            let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
+                return self.error("Designer Try requires an authenticated MCP requester.", None);
+            };
+            let result = self.designer_compiler.try_request(command, &authorization.client, &request,
+                || self.mcp_authorization_guard(Some(authorization)));
+            if let Err(error) = self.check_mcp_authorization(Some(authorization)) {
+                return self.error(&error,None);
+            }
+            return match result {
+                Ok(data) => json!({"ok":true,"state":{"designerSimulator":data}}),
+                Err(error) => self.error(&error,None),
+            };
+        }
         if crate::designer_compiler::Compiler::handles(command) {
             let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
                 return self.error("Designer compiler jobs require an authenticated MCP requester.", None);

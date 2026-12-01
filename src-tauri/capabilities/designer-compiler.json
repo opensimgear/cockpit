@@ -9,6 +9,9 @@
     "allow-designer-compiler-append",
     "allow-designer-compiler-finish",
     "allow-designer-compiler-fail",
+    "allow-designer-try-take",
+    "allow-designer-try-finish",
+    "allow-designer-try-fail",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

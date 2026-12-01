@@ -300,6 +300,7 @@ pub fn catalogue() -> Vec<Value> {
     tools.extend(hid_catalogue::catalogue());
     tools.extend(vjoy_debug_catalogue::catalogue());
     tools.extend(super::designer_compiler::catalogue());
+    tools.extend(super::designer_try::catalogue());
     tools.extend(super::hid_query::catalogue());
     for tool in &mut tools {
         let policy = tool["name"].as_str().and_then(super::effects::policy);
@@ -367,6 +368,9 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_compile_upload_begin"
                 | "designer_compile_start"
                 | "designer_compile_cancel"
+                | "designer_try_begin"
+                | "designer_try_step"
+                | "designer_try_end"
                 | "profile_duplicate"
                 | "profile_rename"
                 | "profile_reset"

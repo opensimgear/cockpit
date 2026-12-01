@@ -35,7 +35,16 @@ Designer inputs above the normal MCP request body limit can use an upload of up 
 Call `designer_compile_upload_begin({operationId,byteLength,expectedHash})` with a SHA-256 of
 the exact UTF-8 input JSON and `designer_compile_upload_chunk({uploadId,offset,base64})`
 with up to 48 KiB decoded per chunk and at most 1,024 chunks. Then pass `input:{kind:"uploaded",uploadId}` to compile
-start. An exact repeated chunk returns the retained offset. Try remains proposed.
+start. An exact repeated chunk returns the retained offset.
+
+Try uses a successful artifact's immutable behavior definitions. A step advances the local clock,
+then applies its ordered list of inputs, synthetic feedback and page changes. Inputs name a
+declared behavior event and optionally supply its allowed signal updates. Panel inputs identify
+a widget on the active page. Feedback names a panel channel or a widget feedback signal.
+The step reports only local requested outputs. Synthetic feedback provenance stays inside the
+simulator. If any event fails admission, the sequence, clock and state from before the step remain.
+Large replies flag details dropped to fit the exact operation replay budget. Requested outputs
+take priority over region details and trace entries.
 
 Common types: `Id` is 1–64 printable ASCII characters matching current designer IDs; `Hash` is `sha256:` plus 64 lowercase hex characters; `Revision` is a safe nonnegative integer; `Scalar` is boolean, finite number or UTF-8 string at most 120 characters. Compile admission reuses current source, draft, capability and asset validators. No filesystem paths, executable code strings, arbitrary worker URLs or device target IDs are accepted.
 
@@ -49,7 +58,7 @@ Common types: `Id` is 1–64 printable ASCII characters matching current designe
 | `designer_try_step` | `{operationId,tryId:UUID,expectedSequence:int>=0,events:TryEvent[1..64],advanceMs:int[0,1000]}`; `TryEvent` is declared input event with typed values, declared feedback injection with quality/provenance, or local page selection | `{sequence,requestedOutputs:Output[0..256],regions:RegionState[0..128],trace:Trace[0..256],traceTruncated:boolean}` | Deterministic bounded simulator clock/work; reject unknown event/signal/page, wrong type/range, contradictory feedback quality, stale sequence and >10,000 ms cumulative run. Requested intent is never described as game-confirmed output. |
 | `designer_try_end` | `{operationId,tryId:UUID}` | `{state:"ended"\|"already-ended"}` | Reset gesture/output/simulation state. Wrong owner rejects. End on expiry/cancel/server stop. |
 
-Proposed capacity: 2 concurrent compile jobs/client, 8 globally, 32 MiB aggregate retained artifacts, 10 minute job/artifact TTL and 2 minute idle Try TTL. Enforce admission before allocating; resource failure returns `capacity_exceeded` without evicting another active owner's job. Apply latest source/draft identity fences when attaching results to an editor. Source edits reset Try and invalidate UI compilation as today. Test invalidation/cancellation, deterministic steps, reply paging, expiry and zero native device commands.
+Capacity is 2 concurrent compile jobs per caller, 8 globally, 32 MiB aggregate retained compile artifacts and a 10-minute job and artifact lifetime. Try allows 2 active sessions per caller and 8 globally. A Try session expires after 2 minutes idle and is retired when its credential is withdrawn or Cockpit stops. Source edits reset the mounted editor's Try state and invalidate its local compilation. MCP sessions retain their own exact compiled input.
 
 ## OS autostart
 

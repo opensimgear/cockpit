@@ -7,6 +7,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 import {compileWidget, createToggleSource} from '../../packages/widget-compiler/src/index.ts';
 import {compilePanelDraft, newCompiledDraft} from '../../src/lib/compiled-companion-library.ts';
+import {panelControlValue} from '../../packages/widget-runtime/src/panel.ts';
 
 async function unusedPort() {
   const server = createServer();
@@ -50,7 +51,9 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const writer = await connect(endpoint,'write'), reader = await connect(endpoint,'read');
     const tools = (await writer.listTools()).tools;
     assert.ok(tools.some(tool => tool.name === 'designer_compile_start'),'MCP exposes the shared designer compiler');
+    assert.ok(tools.some(tool => tool.name === 'designer_try_begin'),'MCP exposes local designer Try');
     await assert.rejects(() => invoke('designer_compiler_take'),/not allowed|cannot operate/i);
+    await assert.rejects(() => invoke('designer_try_take'),/not allowed|cannot operate/i);
     const target = {kind:'browser',motion:false,audio:false};
     const source = createToggleSource();
     const request = {operationId:randomUUID(),input:{kind:'widget',source,parameters:{},width:24,height:24},target};
@@ -87,9 +90,46 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const widget = widgetResult.artifact;
     assert.ok(widget.artifact?.frames?.length > 0);
     assert.deepEqual(widget,await compileWidget(source,{width:24,height:24,motion:false,audio:false}));
+    const outsider = await connect(endpoint,'write');
+    const begin = async (result, pageId) => {
+      const args = {operationId:randomUUID(),artifactId:result.artifactId,expectedHash:result.artifactHash,
+        ...(pageId ? {pageId} : {})};
+      const ready = await call(writer,'designer_try_begin',args);
+      assert.equal(ready.ok,true,JSON.stringify(ready));
+      assert.equal(ready.data.state,'ready');
+      assert.equal(ready.data.sequence,0);
+      assert.equal((await call(writer,'designer_try_begin',args)).data.tryId,ready.data.tryId);
+      assert.equal((await call(outsider,'designer_try_begin',{...args,operationId:randomUUID()})).ok,false);
+      return ready.data.tryId;
+    };
+    const tryArgs = (tryId,expectedSequence,events,advanceMs=0) => ({
+      operationId:randomUUID(),tryId,expectedSequence,events,advanceMs,
+    });
+    const simulate = args => call(writer,'designer_try_step',args);
+    const end = tryId => call(writer,'designer_try_end',{operationId:randomUUID(),tryId});
+    const widgetTry = await begin(widgetResult);
+    const press = {kind:'input',event:'activate'};
+    const first = tryArgs(widgetTry,0,[press],12);
+    assert.equal((await call(outsider,'designer_try_step',first)).ok,false);
+    await assert.rejects(() => call(reader,'designer_try_step',first),/does not permit changes/i);
+    const activated = await simulate(first);
+    assert.equal(activated.ok,true,JSON.stringify(activated));
+    assert.equal(activated.data.sequence,1);
+    assert.deepEqual(activated.data.requestedOutputs.map(output => output.value),[true]);
+    assert.deepEqual((await simulate(first)).data,activated.data);
+    assert.equal((await simulate(tryArgs(widgetTry,0,[press]))).ok,false);
+    assert.equal((await simulate(tryArgs(widgetTry,1,[press,{kind:'input',event:'unknown'}]))).ok,false);
+    const afterRejected = await simulate(tryArgs(widgetTry,1,[press],8));
+    assert.equal(afterRejected.data.sequence,2);
+    assert.deepEqual(afterRejected.data.requestedOutputs.map(output => output.value),[false]);
+    assert.equal((await end(widgetTry)).data.state,'ended');
+    assert.equal((await end(widgetTry)).data.state,'already-ended');
+    assert.equal((await simulate(tryArgs(widgetTry,2,[press]))).ok,false);
     const draft = newCompiledDraft('Compiler fixture',320,320);
+    draft.pages.push({id:'2page',title:'Second',width:320,height:320});
     draft.widgets.push({id:'toggle',sourceId:source.id,pageId:draft.pages[0].id,label:'Toggle',
       parameters:{},bounds:{x:.125,y:.125,width:.125,height:.125}});
+    draft.widgets.push({...draft.widgets[0],id:'2toggle',pageId:'2page'});
     const input = {kind:'panel',draft,sources:[source]};
     const inputBytes = Buffer.from(JSON.stringify(input));
     const upload = await call(writer,'designer_compile_upload_begin',{operationId:randomUUID(),
@@ -101,11 +141,28 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal((await call(writer,'designer_compile_upload_chunk',chunk)).data.offset,inputBytes.length);
     const panel = await submit({operationId:randomUUID(),input:{kind:'uploaded',uploadId:chunk.uploadId},target});
     assert.deepEqual(panel.artifact,await compilePanelDraft(draft,[source],{motion:false,audio:false}));
+    const panelTry = await begin(panel,draft.pages[0].id);
+    assert.equal((await simulate(tryArgs(panelTry,0,[{...press,widgetId:'2toggle'}]))).ok,false);
+    const requested = await simulate(tryArgs(panelTry,0,[{kind:'page',pageId:'2page'},{...press,widgetId:'2toggle'}],20));
+    assert.equal(requested.ok,true,JSON.stringify(requested));
+    assert.equal(requested.data.sequence,1);
+    const output = panelControlValue(panel.artifact,'2toggle','toggle',true);
+    assert.deepEqual(requested.data.requestedOutputs.map(({controlId,value})=>({controlId,value})),[output]);
+    const placement = panel.artifact.document.presentation.widgets.find(item => item.id === '2toggle');
+    const feedback = panel.artifact.document.ui.feedbackWidgets.find(item => item.id === placement.outputBindings[0].feedbackId);
+    const injected = await simulate(tryArgs(panelTry,1,[{kind:'feedback',channelId:feedback.channelId,
+      sample:{status:'fresh',value:true,provenance:'game-confirmed',sourceKind:'simulator'}}]));
+    assert.equal(injected.ok,true,JSON.stringify(injected));
+    assert.equal(injected.data.sequence,2);
+    assert.deepEqual(injected.data.requestedOutputs,[]);
+    assert.equal((await end(panelTry)).data.state,'ended');
+    assert.equal((await end(await begin(widgetResult))).data.state,'ended');
     const noCancel = await call(writer,'designer_compile_cancel',{operationId:randomUUID(),compileId:panel.compileId});
     assert.equal(noCancel.data.state,'already-terminal');
     const longDraft = structuredClone(draft);
     longDraft.widgets = Array.from({length:24},(_,index) => ({
-      ...draft.widgets[0],id:`cancel-${index}`,bounds:{x:0,y:0,width:.125+index*.005,height:.125},
+      ...draft.widgets[0],id:`cancel-${index}`,pageId:draft.pages[index%2].id,
+      bounds:{x:0,y:0,width:.125+index*.005,height:.125},
     }));
     const pending = await call(writer,'designer_compile_start',{operationId:randomUUID(),
       input:{kind:'panel',draft:longDraft,sources:[source]},target});
@@ -117,7 +174,8 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(cancelled.data.result,undefined);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
     console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,
-      ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true}));
+      ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true,
+      widgetTryVerified:true,panelPageSelectionVerified:true,rejectedStepRetainedState:true}));
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     try {

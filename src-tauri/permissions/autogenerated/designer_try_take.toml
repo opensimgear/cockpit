@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-try-take"
+description = "Enables the designer_try_take command without any pre-configured scope."
+commands.allow = ["designer_try_take"]
+
+[[permission]]
+identifier = "deny-designer-try-take"
+description = "Denies the designer_try_take command without any pre-configured scope."
+commands.deny = ["designer_try_take"]

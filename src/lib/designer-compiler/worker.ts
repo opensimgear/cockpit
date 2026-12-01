@@ -150,3 +150,21 @@ export async function runDesignerCompilerWorker(invoke: Invoke = tauriInvoke, li
     await runTask(task, invoke, listen);
   }
 }
+
+export async function runDesignerTryWorker(invoke: Invoke = tauriInvoke): Promise<void> {
+  for (;;) {
+    let task: unknown;
+    try { task = await invoke('designer_try_take'); }
+    catch { return; }
+    if (!task || typeof task !== 'object' || !('taskId' in task) || typeof task.taskId !== 'string') return;
+    const { taskId: id, ...payload } = task;
+    try {
+      const { executeTryTask } = await import('./try-runtime.ts');
+      const { snapshot, result } = await executeTryTask(payload);
+      await invoke('designer_try_finish', { id, snapshot, result });
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await invoke('designer_try_fail', { id, message }).catch(() => false);
+    }
+  }
+}

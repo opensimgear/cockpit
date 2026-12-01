@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runDesignerCompilerWorker } from './worker.ts';
+import { runDesignerCompilerWorker, runDesignerTryWorker } from './worker.ts';
 import { compileWidget } from '../../../packages/widget-compiler/src/compiler.ts';
 import { createToggleSource } from '../../../packages/widget-compiler/src/seeds.ts';
 import { canonicalWidget } from '../../../packages/widget-runtime/src/artifact.ts';
@@ -8,6 +8,26 @@ import { compilePanelDraft, newCompiledDraft } from '../compiled-companion-libra
 
 test('worker exits when started outside a native WebView', async () => {
   await assert.doesNotReject(runDesignerCompilerWorker());
+  await assert.doesNotReject(runDesignerTryWorker());
+});
+
+test('Try worker returns native-owned snapshots and reports an invalid step', async () => {
+  const artifact = await compileWidget(createToggleSource(),{width:24,height:24});
+  const requests = [{taskId:'begin',kind:'begin',artifact}];
+  const replies = [];
+  await runDesignerTryWorker(async (name,args) => {
+    if (name === 'designer_try_take') return requests.shift() ?? null;
+    replies.push({name,args});
+    if (args.id === 'begin') {
+      requests.push({taskId:'step',kind:'step',artifact,snapshot:args.snapshot,
+        events:[{kind:'input',event:'invalid'}],advanceMs:0});
+    }
+    return true;
+  });
+  assert.equal(replies[0].name,'designer_try_finish');
+  assert.equal(replies[0].args.snapshot.nowMs,0);
+  assert.equal(replies[1].name,'designer_try_fail');
+  assert.match(replies[1].args.message,/unknown|invalid/i);
 });
 
 test('invalid compiler task reports a bounded failure before polling shutdown', async () => {

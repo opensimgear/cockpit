@@ -4,9 +4,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
-    sync::{Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
+mod artifact_source;
 
 const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TARGET_BYTES: usize = 32 * 1024;
@@ -64,7 +65,7 @@ struct Artifact {
     id: String,
     owner: String,
     hash: String,
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     resources: Value,
     fallbacks: Value,
     fallbacks_truncated: bool,
@@ -354,7 +355,7 @@ impl Jobs {
             id: artifact_id.clone(),
             owner,
             hash: artifact_hash,
-            bytes,
+            bytes: bytes.into(),
             resources,
             fallbacks,
             fallbacks_truncated: summary["fallbacksTruncated"] == true,

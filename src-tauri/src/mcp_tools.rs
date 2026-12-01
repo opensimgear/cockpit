@@ -81,6 +81,7 @@ mod profile_reset;
 mod driver_utility;
 mod driver_installer;
 mod designer_compiler;
+mod designer_try;
 pub(crate) use designer_compiler::validate_input as validate_designer_compile_input;
 #[path = "mcp_tools/cleanup_checkpoint.rs"]
 mod cleanup_checkpoint;
@@ -415,6 +416,9 @@ impl Tools {
             "designer_compile_start" => forward(name, &["input","target"], Some("designerCompiler")),
             "designer_compile_status" | "designer_compile_cancel" => forward(name, &["compileId"], Some("designerCompiler")),
             "designer_compiled_read" => forward(name, &["artifactId","expectedHash","offset"], Some("designerCompiler")),
+            "designer_try_begin" => forward(name, &["artifactId","expectedHash","pageId"], Some("designerSimulator")),
+            "designer_try_step" => forward(name, &["tryId","expectedSequence","events","advanceMs"], Some("designerSimulator")),
+            "designer_try_end" => forward(name, &["tryId"], Some("designerSimulator")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"
             | "controller_vjoy_debug_export" | "controller_vjoy_debug_replay" =>
@@ -1118,6 +1122,7 @@ pub(crate) fn is_urgent(name: &str) -> bool {
             | "companion_pair_cancel"
             | "game_process_monitor_cancel"
             | "designer_compile_cancel"
+            | "designer_try_end"
     )
 }
 fn native_error(message: &str) -> Value {

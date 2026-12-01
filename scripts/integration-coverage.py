@@ -162,7 +162,10 @@ def main():
     module_names.extend(['stm32/inventory_service.rs', 'stm32/workspace.rs',
                          'profile_hid_publication.rs', 'games/profiles/inventory_collection.rs'])
     module_names.extend(['designer_compiler/jobs.rs', 'designer_compiler/uploads.rs',
-                         'mcp_tools/designer_compiler.rs'])
+                         'designer_compiler/jobs/artifact_source.rs',
+                         'designer_compiler/try_sessions.rs',
+                         'designer_compiler/try_sessions/queue.rs',
+                         'mcp_tools/designer_compiler.rs', 'mcp_tools/designer_try.rs'])
     parser.add_argument('--module', action='append', choices=module_names, help='Focused local coverage; CI measures every module.')
     parser.add_argument('--test-filter', action='append', default=[])
     parser.add_argument('--output-dir', type=Path,

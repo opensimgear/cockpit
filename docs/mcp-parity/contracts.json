@@ -1,7 +1,7 @@
 [
   {
     "workflow": "Widget/panel compilation, resource diagnostics and local Try simulation",
-    "tools": ["designer_compile_start", "designer_compile_status", "designer_compiled_read", "designer_compile_cancel", "designer_compile_upload_begin", "designer_compile_upload_chunk"],
+    "tools": ["designer_compile_start", "designer_compile_status", "designer_compiled_read", "designer_compile_cancel", "designer_compile_upload_begin", "designer_compile_upload_chunk", "designer_try_begin", "designer_try_step", "designer_try_end"],
     "actions": [
       {"path":"src-tauri/src/designer_compiler.rs","kind":"native","anchor":"designer_compiler_take"},
       {"path":"src-tauri/src/designer_compiler.rs","kind":"native","anchor":"designer_compiler_progress"},
@@ -13,7 +13,15 @@
       {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_compiler_progress"},
       {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_compiler_append"},
       {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_compiler_finish"},
-      {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_compiler_fail"}
+      {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_compiler_fail"},
+      {"path":"src-tauri/src/designer_compiler/try_worker.rs","kind":"native","anchor":"designer_try_take"},
+      {"path":"src-tauri/src/designer_compiler/try_worker.rs","kind":"native","anchor":"designer_try_finish"},
+      {"path":"src-tauri/src/designer_compiler/try_worker.rs","kind":"native","anchor":"designer_try_fail"},
+      {"path":"src/lib/designer-compiler/worker.ts","kind":"action","anchor":"runDesignerTryWorker"},
+      {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_try_take"},
+      {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_try_finish"},
+      {"path":"src/lib/designer-compiler/worker.ts","kind":"transport","anchor":"designer_try_fail"},
+      {"path":"src/lib/designer-compiler/try-runtime.ts","kind":"action","anchor":"executeTryTask"}
     ],
     "tests": [
       {"path":"tests/ui/mcp-designer-compiler-native.mjs","anchor":"native MCP compiles browser widgets and panels into private immutable artifacts"}

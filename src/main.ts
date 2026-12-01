@@ -9,8 +9,8 @@ const target = document.getElementById('app')!;
 async function start() {
   const query = new URLSearchParams(window.location.search);
   if (query.has('designer-compiler-worker')) {
-    const { runDesignerCompilerWorker } = await import('./lib/designer-compiler/worker');
-    await runDesignerCompilerWorker();
+    const { runDesignerCompilerWorker, runDesignerTryWorker } = await import('./lib/designer-compiler/worker');
+    await Promise.all([runDesignerCompilerWorker(), runDesignerTryWorker()]);
     return;
   }
   await bootstrapUiPreferences();

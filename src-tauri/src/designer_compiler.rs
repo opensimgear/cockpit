@@ -6,6 +6,8 @@ use std::sync::{
 use tauri::{Emitter, Manager, WebviewWindow};
 
 mod jobs;
+mod try_sessions;
+pub(crate) mod try_worker;
 mod uploads;
 use jobs::Jobs;
 use uploads::Uploads;
@@ -18,6 +20,7 @@ const CANCEL: &str = "designer-compiler-cancel";
 pub(crate) struct Compiler {
     jobs: Arc<Jobs>,
     uploads: Uploads,
+    simulations: try_sessions::TrySessions,
     desktop: Mutex<Option<tauri::AppHandle>>,
     scheduled: AtomicBool,
     loaded: AtomicBool,
@@ -191,6 +194,7 @@ impl Compiler {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.scheduled.store(false, Ordering::Release);
         self.jobs.fail_pending(reason);
+        self.simulations.fail_pending(reason);
     }
 
     pub(crate) fn page_started(&self, label: &str) {
@@ -198,11 +202,14 @@ impl Compiler {
             self.generation.fetch_add(1, Ordering::AcqRel);
             self.jobs
                 .fail_pending("The designer compiler reloaded before finishing the job.");
+            self.simulations
+                .fail_pending("The designer simulator reloaded before finishing the step.");
         }
     }
 
     pub(crate) fn retire_owner(&self, owner: &str) {
         self.uploads.retire_owner(owner);
+        self.simulations.retire_owner(owner);
         let cancelled = self.jobs.retire_owner(owner);
         if !cancelled.is_empty() {
             if let Ok(app) = self.desktop() {
@@ -216,6 +223,7 @@ impl Compiler {
     pub(crate) fn shutdown(&self) {
         self.uploads.clear();
         self.jobs.shutdown();
+        self.simulations.shutdown();
         self.desktop
             .lock()
             .unwrap_or_else(|error| error.into_inner())

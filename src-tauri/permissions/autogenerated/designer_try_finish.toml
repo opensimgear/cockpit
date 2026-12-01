@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-try-finish"
+description = "Enables the designer_try_finish command without any pre-configured scope."
+commands.allow = ["designer_try_finish"]
+
+[[permission]]
+identifier = "deny-designer-try-finish"
+description = "Denies the designer_try_finish command without any pre-configured scope."
+commands.deny = ["designer_try_finish"]

@@ -27,7 +27,8 @@ The scenarios specify what to observe. See the [live verification record](verifi
   Preserve both outcomes, including a successful save followed by a failed application.
 * A companion designer workspace read returns committed authoring data. MCP compilation provides
   private jobs, resource diagnostics, cancellation, and artifact reads for the Browser target.
-  Unsaved editor state and local Try remain separate. A workspace commit and later host selection
+  Local Try uses the shared behavior reducer with a private simulated clock. Unsaved editor state
+  remains separate. A workspace commit and later host selection
   have separate outcomes.
 * Game launch, parts of inventory cleanup, gateway controller
   layout publication, standalone device actions and simulated gateway controls

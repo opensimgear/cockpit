@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-designer-try-fail"
+description = "Enables the designer_try_fail command without any pre-configured scope."
+commands.allow = ["designer_try_fail"]
+
+[[permission]]
+identifier = "deny-designer-try-fail"
+description = "Denies the designer_try_fail command without any pre-configured scope."
+commands.deny = ["designer_try_fail"]
