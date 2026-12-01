@@ -139,6 +139,14 @@ pub(super) fn details(
             "Approve forgetting this offline controller?", "Forget controller", "Keep controller", "", "",
             "Cockpit will remove this remembered controller identity. Saved profiles assigned to it may need to be updated.",
         ),
+        ApprovalAction::GatewayControllerLifecycle { layout: false } => (
+            "Approve changing this gateway controller?", "Change controller", "Keep controller", "", "",
+            "The change can affect USB controller order and game bindings. A legacy gateway stages registration changes until you approve applying its layout.",
+        ),
+        ApprovalAction::GatewayControllerLifecycle { layout: true } => (
+            "Approve applying this gateway layout?", "Apply layout", "Keep layout", "", "",
+            "Cockpit will reconnect the gateway to publish its pending USB controller layout. Check your game bindings afterward.",
+        ),
         ApprovalAction::GatewayModuleForget => (
             "Approve forgetting this offline gateway module?", "Forget module", "Keep module", "", "",
             "Cockpit will remove the reviewed module from the connected gateway roster.",
@@ -188,7 +196,7 @@ pub(super) fn details(
         name.lines().take(line_count).map(|line| {
             line.chars().take(4_300).map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()
         }).collect::<Vec<_>>().join("\n")
-    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget) {
+    } else if action.is_conditional() || matches!(action, ApprovalAction::CompanionPrune | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::ControllerIdentity(_) | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
         name.lines().take(7).map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::HidRecordingDiscard) {
         bounded_display(name, 180)

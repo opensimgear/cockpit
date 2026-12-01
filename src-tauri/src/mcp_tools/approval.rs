@@ -36,6 +36,7 @@ pub(super) enum TargetEvidence {
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
     DeviceHistoryRemove { client: String },
     GatewayModuleForget(Arc<crate::gateways::GatewayModuleForget>),
+    GatewayControllerLifecycle { action: ApprovalAction, plan: Arc<crate::gateways::ControllerLifecyclePlan> },
     UsbConfiguration {
         plan: Arc<crate::module_usb::UsbConfigurationApproval>,
         owner: Option<crate::profile_session::RunOwner>,
@@ -100,6 +101,9 @@ impl Tools {
         }
         if let ApprovalAction::ControllerIdentity(edit) = action {
             return self.prepare_controller_identity_edit(manager, authorization, edit, args, client, operation);
+        }
+        if let ApprovalAction::GatewayControllerLifecycle { layout } = action {
+            return self.prepare_controller_lifecycle_approval(manager, authorization, layout, args, client, operation);
         }
         if matches!(action, ApprovalAction::GatewayModuleForget) {
             return self.prepare_gateway_module_forget(manager, authorization, args, client, operation);
@@ -198,7 +202,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayModuleForget | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),

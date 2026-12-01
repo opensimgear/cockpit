@@ -99,12 +99,23 @@ fn tool(name: &str, description: &str, properties: Vec<(&str, Value)>, required:
 /// Explicit discoverable tasks; there is intentionally no generic invoke or
 /// gateway command passthrough, even for an authenticated write-enabled client.
 pub fn catalogue() -> Vec<Value> {
+    let stm32_gateway = || json!({"type":"string","minLength":30,"maxLength":30,"pattern":"^stm32:[a-f0-9]{24}$"});
     let gateway_module = vec![
-        ("gatewayId", json!({"type":"string","minLength":30,"maxLength":30,"pattern":"^stm32:[a-f0-9]{24}$"})),
+        ("gatewayId", stm32_gateway()),
         ("moduleId", json!({"type":"string","minLength":32,"maxLength":32,"pattern":"^[a-f0-9]{32}$"})),
     ];
+    let gateway_action = vec![
+        ("gatewayId", json!({"type":"string","minLength":30,"maxLength":30,"pattern":"^(stm32:[a-f0-9]{24}|pico:OSG-PICO-[a-fA-F0-9]{16})$"})),
+        gateway_module[1].clone(),
+        ("action", choice(&["enable","disable","update-profile","register","unregister"])),
+    ];
+    let gateway_hash = || json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"});
     let mut tools=vec![
         tool("controller_update","Set the saved local name and role of a host controller. Discover its source ID in the controllers.inventory observation.",vec![("sourceId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("name",string(80)),("role",choice(&["controller","joystick","wheelbase","pedals","throttle","panel"]))],&["sourceId","name","role"]),
+        tool("gateway_controller_preview","Review an exact gateway controller action and its firmware capabilities. Use the returned fingerprint for the change.",gateway_action.clone(),&["gatewayId","moduleId","action"]),
+        tool("gateway_controller_change","Request desktop approval to change one gateway controller. Automatic STM32 and Pico firmware publish their layouts. Legacy STM32 registration stages it. Poll operation_status with the original operationId.",fields(gateway_action,vec![("expectedStateHash",gateway_hash()),("expectedActiveOwner",owner())]),&["gatewayId","moduleId","action","expectedStateHash","expectedActiveOwner"]),
+        tool("gateway_layout_preview","Review the pending USB controller layout of a connected legacy STM32 gateway.",vec![("gatewayId",stm32_gateway())],&["gatewayId"]),
+        tool("gateway_layout_apply","Request desktop approval to publish a reviewed pending legacy STM32 USB controller layout. Poll operation_status with the original operationId.",vec![("gatewayId",stm32_gateway()),("expectedLayoutHash",gateway_hash()),("expectedActiveOwner",owner())],&["gatewayId","expectedLayoutHash","expectedActiveOwner"]),
         tool("gateway_module_forget_preview","Review one offline CAN module on a connected STM32 gateway and its roster fingerprint.",gateway_module.clone(),&["gatewayId","moduleId"]),
         tool("gateway_module_forget","Request desktop approval to forget one offline CAN module. Use the exact roster fingerprint and active owner. Poll operation_status with the original operationId.",fields(gateway_module,vec![("expectedRosterHash",json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"})),("expectedActiveOwner",owner())]),&["gatewayId","moduleId","expectedRosterHash","expectedActiveOwner"]),
         tool("controller_forget_preview","Review one offline remembered host controller and its saved profile references. Use the exact returned inventory fingerprint for removal.",vec![("sourceId",uuid())],&["sourceId"]),
@@ -290,6 +301,8 @@ pub fn is_mutation(name: &str) -> bool {
                 | "controller_reassign"
                 | "controller_forget"
                 | "gateway_module_forget"
+                | "gateway_controller_change"
+                | "gateway_layout_apply"
                 | "storage_cancel_create"
                 | "storage_remove"
                 | "storage_restore"

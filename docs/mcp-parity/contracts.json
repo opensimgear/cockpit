@@ -1,5 +1,31 @@
 [
   {
+    "workflow": "Enable/disable/update/register gateway USB controller and apply layout",
+    "tools": ["gateway_controller_preview", "gateway_controller_change", "gateway_layout_preview", "gateway_layout_apply"],
+    "actions": [
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "apply"},
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "disable"},
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "enable"},
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "register"},
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "unregister"},
+      {"path": "src-tauri/src/gateways/controller_lifecycle.rs", "kind": "dispatch", "anchor": "update-profile"}
+    ],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/controller_lifecycle_tests.rs",
+        "anchor": "gateway_controller_approval_binds_automatic_and_pending_layout_actions"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/controller_lifecycle.rs",
+        "anchor": "gateway_controller_raw_mutations_cannot_bypass_desktop_approval"
+      },
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover gateway controller and layout review"
+      }
+    ]
+  },
+  {
     "workflow": "Forget offline controllers/modules and cleanup device inventory",
     "tools": ["controller_forget_preview", "controller_forget", "device_history_preview", "device_history_remove", "gateway_module_forget_preview", "gateway_module_forget"],
     "actions": [{"path": "src-tauri/src/gateways.rs", "kind": "dispatch", "anchor": "controller_forget_preview"}],

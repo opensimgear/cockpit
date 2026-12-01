@@ -177,6 +177,10 @@ impl Tools {
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::GatewayControllerLifecycle { plan, .. } => (
+                manager.mcp_approved_gateway_controller_lifecycle(&plan, authorization),
+                "gatewayControllerLifecycle",
+            ),
             TargetEvidence::GatewayModuleForget(plan) => (
                 manager.mcp_approved_gateway_module_forget(&plan, authorization),
                 "gatewayModuleForget",

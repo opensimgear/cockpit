@@ -45,6 +45,8 @@ mod controller_reassignment_tests;
 mod device_history_tests;
 #[cfg(test)]
 mod gateway_module_forget_tests;
+#[cfg(test)]
+mod controller_lifecycle_tests;
 use caller::Caller;
 pub(crate) use caller::{AssistantRun, RunProvider};
 

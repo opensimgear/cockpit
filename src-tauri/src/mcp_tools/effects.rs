@@ -64,6 +64,11 @@ const fn text(path: &'static [&'static str], equals: &'static str, effect: Effec
     }
 }
 
+const CONTROLLER_LIFECYCLE_OVERRIDES: &[Override] = &[
+    text(&["action"], "disable", Effect::Destructive),
+    text(&["action"], "unregister", Effect::Destructive),
+    text(&["action"], "register", Effect::Configuration),
+];
 const MODULE_OVERRIDES: &[Override] = &[
     text(&["action"], "reset", Effect::Destructive),
     text(&["action"], "discard", Effect::Destructive),
@@ -222,12 +227,14 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_usb_provision"
         | "game_process_monitor_enable" => Access,
 
+        "gateway_controller_change" | "gateway_layout_apply" => LiveDevice,
         "controller_visibility_save" => Automatic,
         _ if !super::definitions::is_mutation(name) => Read,
         _ => return None,
     };
     let overrides = match name {
         "gateway_config_change" | "usb_module_config_change" => MODULE_OVERRIDES,
+        "gateway_controller_change" => CONTROLLER_LIFECYCLE_OVERRIDES,
         "local_settings_save" => LOCAL_SETTINGS_OVERRIDES,
         "companion_publish_commit" => PUBLICATION_OVERRIDES,
         "game_background_save" => BACKGROUND_OVERRIDES,

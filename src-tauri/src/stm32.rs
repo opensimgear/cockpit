@@ -43,6 +43,8 @@ pub(crate) mod workspace;
 mod inventory_service;
 mod configuration_approval;
 mod module_forget;
+mod controller_lifecycle;
+pub(crate) use controller_lifecycle::CONTROLLER_LIFECYCLE_OUTCOME_UNCERTAIN;
 pub(crate) use module_forget::MODULE_FORGET_OUTCOME_UNCERTAIN;
 pub(crate) use configuration_approval::{CanConfigurationApproval, CAN_CONFIGURATION_OUTCOME_UNCERTAIN};
 pub(crate) const DEBUG_OUTCOME_UNCERTAIN: &str = "Pico debug change outcome is uncertain";
@@ -1141,10 +1143,16 @@ impl Gateway {
         }
     }
     fn apply(&mut self) -> Result<(), String> {
+        self.apply_checked(None)
+    }
+    fn apply_checked(&mut self, approval: Option<(&str, controller_lifecycle::Admission)>) -> Result<(), String> {
         if self.automatic() {
             return Err("This gateway updates USB controllers automatically; manual layout Apply is unavailable.".into());
         }
         self.exchange("snapshot", self.timing.command)?;
+        if let Some((hash, _)) = &approval {
+            self.check_controller_lifecycle_evidence("apply", None, hash)?;
+        }
         if self.state["needsApply"] != true {
             return Ok(());
         }
@@ -1169,6 +1177,7 @@ impl Gateway {
         // not send it again: reconnect and reconcile the committed registry.
         let mut watch = self.recovery.as_ref().map(|source| source.watch(&self.recovery_wake));
         let serial = self.role.serial(&expected);
+        if let Some((_, admit)) = approval { admit()?; }
         let acknowledgement = self.exchange("apply", self.timing.command);
         if let Err(error) = &acknowledgement {
             if self.connection.is_some() {
@@ -1317,7 +1326,7 @@ impl Gateway {
         action: &str,
         id: &str,
         expected_boot: Option<&Value>,
-        approved_forget: Option<(&str, Arc<dyn Fn() -> Result<(), String> + Send + Sync>)>,
+        approved_change: Option<(&str, Arc<dyn Fn() -> Result<(), String> + Send + Sync>)>,
     ) -> Result<(), String> {
         if !self.automatic() {
             return Err("This older gateway does not support remembered Enable, Disable or Remove. Update its firmware to use automatic controllers.".into());
@@ -1326,12 +1335,21 @@ impl Gateway {
             return Err("Module identity must be 32 hexadecimal digits.".into());
         }
         self.automatic_snapshot()?;
+        if let Some((expected, _)) = &approved_change {
+            if action == "forget" {
+                let evidence = self.module_forget_evidence(id)
+                    .map_err(|error| format!("{} {error}", module_forget::CHANGED))?;
+                if evidence["expectedRosterHash"] != *expected { return Err(module_forget::CHANGED.into()); }
+            } else {
+                self.check_controller_lifecycle_evidence(action, Some(id), expected)?;
+            }
+        }
         let module = self.state["modules"]
             .as_array()
             .unwrap()
             .iter()
             .find(|module| module["id"] == id)
-            .ok_or(if approved_forget.is_some() {
+            .ok_or(if approved_change.is_some() {
                 module_forget::CHANGED
             } else {
                 "This device is no longer remembered by the gateway."
@@ -1344,7 +1362,7 @@ impl Gateway {
             }
         }
         if action == "forget" && module["online"] == true {
-            if approved_forget.is_some() {
+            if approved_change.is_some() {
                 return Err(module_forget::CHANGED.into());
             }
             return Err(
@@ -1360,22 +1378,32 @@ impl Gateway {
         if action == "update-profile" && (module["online"] != true || module["enabled"] != true) {
             return Err("Profile updates require an enabled, online device.".into());
         }
+        let reviewed_target = (approved_change.is_some() && action != "forget")
+            .then(|| (module["boot"].clone(), module["profile"].clone()));
         // A lost reply is ambiguous. Reconnect and inspect, never repeat the write.
         let previous = self.current_publication();
-        if let Some((expected, admit)) = approved_forget {
-            let evidence = self.module_forget_evidence(id)
-                .map_err(|error| format!("{} {error}", module_forget::CHANGED))?;
-            if evidence["expectedRosterHash"] != expected {
-                return Err(module_forget::CHANGED.into());
-            }
+        let protected_lifecycle = approved_change.is_some() && action != "forget";
+        if let Some((_, admit)) = approved_change {
             admit()?;
         }
-        if let Err(error) = self.exchange(&format!("{action} {id}"), self.timing.command) {
+        let acknowledgement = if protected_lifecycle {
+            self.exchange_guarded(&format!("{action} {id}"), self.timing.command, None, None, previous.as_ref())
+        } else {
+            self.exchange(&format!("{action} {id}"), self.timing.command)
+        };
+        if let Err(error) = acknowledgement {
             if self.connection.is_some() {
                 return Err(error);
             }
         }
-        self.observe_layout(Some((action, id)), previous, Instant::now() + self.timing.reconnect)
+        self.observe_layout(Some((action, id)), previous, Instant::now() + self.timing.reconnect)?;
+        if let Some((boot, profile)) = reviewed_target {
+            let verified = self.state["modules"].as_array().unwrap().iter().any(|module|
+                module["id"] == id && module["boot"] == boot
+                    && (action == "disable" || module["profile"] == profile));
+            if !verified { return Err("The reviewed controller boot or control profile changed during publication. Refresh before retrying.".into()); }
+        }
+        Ok(())
     }
     fn expire_claims(&mut self, client: Option<&str>) {
         self.claims.retain(|_, claim| {
@@ -2401,6 +2429,8 @@ enum Message {
     ApplyConfiguration(CanConfigurationApproval,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
     PrepareModuleForget(String, mpsc::Sender<Result<Value,String>>),
     ApplyModuleForget(String,String,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
+    PrepareControllerLifecycle(String,Option<String>,mpsc::Sender<Result<Value,String>>),
+    ApplyControllerLifecycle(String,Option<String>,String,controller_lifecycle::Admission,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
     RetireDebugInputs(String, u64),
     Shutdown,
@@ -2560,6 +2590,16 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
+                        Ok(Message::PrepareControllerLifecycle(action,module,response)) => {
+                            let result=gateway.prepare_controller_lifecycle(&action,module.as_deref());
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
+                        Ok(Message::ApplyControllerLifecycle(action,module,expected,admit,response)) => {
+                            let result=gateway.apply_controller_lifecycle(&action,module.as_deref(),&expected,admit);
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
                         Ok(Message::RenewWorkspace(client, response)) => {
                             let result = gateway.renew_workspace(&client);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
@@ -2584,6 +2624,8 @@ impl Stm32Service {
                         Message::ApplyConfiguration(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::PrepareModuleForget(_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::ApplyModuleForget(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::PrepareControllerLifecycle(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::ApplyControllerLifecycle(_,_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
@@ -4040,6 +4082,121 @@ mod tests {
                 assert!(gateway.connection.is_none());
             }
         }
+    }
+
+    #[test]
+    fn approved_controller_lifecycle_binds_fresh_evidence_and_native_admission() {
+        let (mut gateway, context) = automatic_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        assert!(gateway.prepare_controller_lifecycle("register", Some(MODULE)).is_err());
+        assert!(gateway.prepare_controller_lifecycle("apply", None).is_err());
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["directUsb"] = json!(true);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        assert!(gateway.prepare_controller_lifecycle("disable", Some(MODULE)).is_ok());
+        context.lock().unwrap().state["modules"][0]["directUsb"] = json!(false);
+        let unchanged = gateway.prepare_controller_lifecycle("enable", Some(MODULE)).unwrap();
+        assert!(gateway.apply_controller_lifecycle("enable", Some(MODULE), unchanged["expectedStateHash"].as_str().unwrap(), Arc::new(|| panic!("native no-op cannot write"))).is_ok());
+        assert!(!context.lock().unwrap().writes.iter().any(|line| line.contains(" enable ")));
+        let first = gateway.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap();
+        context.lock().unwrap().state["modules"][0]["configurationGeneration"] = json!(123);
+        assert!(gateway.apply_controller_lifecycle("disable", Some(MODULE), first["expectedStateHash"].as_str().unwrap(), Arc::new(|| panic!("stale cannot admit"))).unwrap_err().contains("changed"));
+        let fresh = gateway.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap();
+        let hash = fresh["expectedStateHash"].as_str().unwrap();
+        assert_eq!(gateway.apply_controller_lifecycle("disable", Some(MODULE), hash, Arc::new(|| Err("Authorization revoked".into()))).unwrap_err(), "Authorization revoked");
+        assert!(!context.lock().unwrap().writes.iter().any(|line| line.contains(" disable ")));
+        context.lock().unwrap().drop_lifecycle_ack = true;
+        let result = gateway.apply_controller_lifecycle("disable", Some(MODULE), hash, Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(result["modules"][0]["enabled"], false);
+        assert_eq!(result["modules"][0]["published"], false);
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" disable ")).count(), 1);
+        let evidence = gateway.prepare_controller_lifecycle("enable", Some(MODULE)).unwrap();
+        let enabled = gateway.apply_controller_lifecycle("enable", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(enabled["modules"][0]["published"], true);
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["profileMatch"] = json!(false);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        let evidence = gateway.prepare_controller_lifecycle("update-profile", Some(MODULE)).unwrap();
+        context.lock().unwrap().state["modules"][0]["profile"]["revision"] = json!(2);
+        assert!(gateway.apply_controller_lifecycle("update-profile", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| panic!("discovered profile drift cannot admit"))).unwrap_err().contains("changed"));
+        let evidence = gateway.prepare_controller_lifecycle("update-profile", Some(MODULE)).unwrap();
+        let updated = gateway.apply_controller_lifecycle("update-profile", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(updated["modules"][0]["profileMatch"], true);
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" update-profile ")).count(), 1);
+    }
+
+    #[test]
+    fn approved_legacy_controller_lifecycle_and_apply_verify_native_readback() {
+        let (mut gateway, context) = harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        assert!(gateway.prepare_controller_lifecycle("disable", Some(MODULE)).is_err());
+        assert!(gateway.prepare_controller_lifecycle("apply", None).is_err());
+        {
+            let mut mock = context.lock().unwrap();
+            mock.state["modules"][0]["directUsb"] = json!(true);
+            mock.state["modules"][0]["report"] = json!(NEUTRAL);
+        }
+        assert!(gateway.prepare_controller_lifecycle("register", Some(MODULE)).unwrap_err().contains("direct USB"));
+        assert!(gateway.prepare_controller_lifecycle("unregister", Some(MODULE)).is_ok());
+        context.lock().unwrap().state["modules"][0]["directUsb"] = json!(false);
+        let evidence = gateway.prepare_controller_lifecycle("unregister", Some(MODULE)).unwrap();
+        let removed = gateway.apply_controller_lifecycle("unregister", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(removed["modules"][0]["pendingSlot"], -1);
+        let evidence = gateway.prepare_controller_lifecycle("register", Some(MODULE)).unwrap();
+        let registered = gateway.apply_controller_lifecycle("register", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert!(registered["modules"][0]["pendingSlot"].as_i64().unwrap() >= 0);
+        stage_remove(&mut gateway);
+        let first = gateway.prepare_controller_lifecycle("apply", None).unwrap();
+        context.lock().unwrap().state["epoch"] = json!(131072);
+        assert!(gateway.apply_controller_lifecycle("apply", None, first["expectedStateHash"].as_str().unwrap(), Arc::new(|| panic!("stale cannot admit"))).unwrap_err().contains("changed"));
+        assert!(!context.lock().unwrap().writes.iter().any(|line| line.trim_end().ends_with(" apply")));
+        let fresh = gateway.prepare_controller_lifecycle("apply", None).unwrap();
+        context.lock().unwrap().drop_apply_ack = true;
+        let applied = gateway.apply_controller_lifecycle("apply", None, fresh["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(applied["modules"][0]["activeSlot"], -1);
+        assert_eq!(applied["needsApply"], false);
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.trim_end().ends_with(" apply")).count(), 1);
+    }
+
+    #[test]
+    fn approved_controller_lifecycle_supports_pico_automatic_contract() {
+        let (mut gateway, context) = automatic_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        gateway.role = Role::PicoDebug;
+        gateway.board.as_mut().unwrap().uid = "000000000123456789abcdef".into();
+        context.lock().unwrap().state = pico_state();
+        let evidence = gateway.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap();
+        let disabled = gateway.apply_controller_lifecycle("disable", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap();
+        assert_eq!(disabled["backend"], "pico");
+        assert_eq!(disabled["modules"][0]["enabled"], false);
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" disable ")).count(), 1);
+    }
+
+    #[test]
+    fn approved_controller_lifecycle_service_claims_uncertain_and_closed_fences() {
+        let (mut gateway, context) = automatic_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        let evidence = gateway.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap();
+        let boot = gateway.state["modules"][0]["boot"].as_u64();
+        gateway.claims.insert(MODULE.into(), Claim { incarnation:Arc::new(()),client:CLIENT.into(),seen:Instant::now(),node:1,lease:65537,direct_usb:false,boot });
+        assert!(gateway.apply_controller_lifecycle("disable", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| panic!("claim drift cannot admit"))).unwrap_err().contains("changed"));
+        gateway.claims.clear();
+        context.lock().unwrap().fail_lifecycle = true;
+        assert!(gateway.apply_controller_lifecycle("disable", Some(MODULE), evidence["expectedStateHash"].as_str().unwrap(), Arc::new(|| Ok(()))).unwrap_err().starts_with(CONTROLLER_LIFECYCLE_OUTCOME_UNCERTAIN));
+        let (_, context) = automatic_harness();
+        let service = Stm32Service::with_factory(Box::new(MockFactory(context.clone())), timing());
+        assert_eq!(service.request(json!({"command":"connect","clientId":CLIENT,"port":PATH}))["ok"], true);
+        let evidence = service.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap();
+        let hash = evidence["expectedStateHash"].as_str().unwrap();
+        assert_eq!(service.apply_controller_lifecycle("disable", Some(MODULE), hash, Arc::new(|| Err("Authorization revoked".into()))).unwrap_err(), "Authorization revoked");
+        assert_eq!(service.apply_controller_lifecycle("disable", Some(MODULE), hash, Arc::new(|| Ok(()))).unwrap()["modules"][0]["enabled"], false);
+        service.shutdown();
+        assert_eq!(service.prepare_controller_lifecycle("disable", Some(MODULE)).unwrap_err(), CLOSED);
+        assert_eq!(service.apply_controller_lifecycle("disable", Some(MODULE), hash, Arc::new(|| panic!("closed cannot admit"))).unwrap_err(), CLOSED);
     }
 
     #[test]

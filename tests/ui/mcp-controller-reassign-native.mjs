@@ -91,6 +91,22 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(reader, 'gateway_module_forget_preview', gatewayTarget)).error.code, 'revision_conflict');
     assert.equal((await call(writer, 'gateway_module_forget', forgetModule)).error.code, 'revision_conflict');
     assert.equal((await call(writer, 'gateway_module_forget', {...forgetModule, expectedRosterHash:'invalid'})).error.code, 'invalid_arguments');
+    for (const [previewName, mutationName, target, hashField] of [
+      ['gateway_controller_preview', 'gateway_controller_change', {...gatewayTarget,action:'disable'}, 'expectedStateHash'],
+      ['gateway_layout_preview', 'gateway_layout_apply', {gatewayId:gatewayTarget.gatewayId}, 'expectedLayoutHash'],
+    ]) {
+      assert.ok(readers.some(tool => tool.name === previewName && tool.annotations.readOnlyHint),
+        'A read credential must discover gateway controller and layout review');
+      assert.ok(!readers.some(tool => tool.name === mutationName));
+      const request = {...target,[hashField]:`sha256:${'b'.repeat(64)}`,expectedActiveOwner:null,operationId:randomUUID()};
+      await assert.rejects(() => call(reader, mutationName, request), /does not permit changes/i);
+      assert.equal((await call(reader, previewName, target)).error.code, 'revision_conflict');
+      assert.equal((await call(writer, mutationName, request)).error.code, 'revision_conflict');
+      assert.equal((await call(writer, mutationName, {...request,[hashField]:`sha256:${'x'.repeat(64)}`})).error.code, 'invalid_arguments');
+    }
+    const picoTarget = {...gatewayTarget,gatewayId:'pico:OSG-PICO-0123456789abcdef'};
+    assert.equal((await call(reader, 'gateway_controller_preview', {...picoTarget,action:'enable'})).error.code, 'revision_conflict');
+    assert.equal((await call(reader, 'gateway_layout_preview', {gatewayId:picoTarget.gatewayId})).error.code, 'invalid_arguments');
     assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
       'Read credentials discover local device history preview');
     assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
@@ -122,7 +138,7 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
-      gatewayCleanupScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
+      gatewayCleanupScoped:true,gatewayLifecycleScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

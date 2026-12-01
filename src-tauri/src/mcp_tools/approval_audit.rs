@@ -45,6 +45,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "desktop-output-settings".into()
     } else if matches!(proposal.evidence, TargetEvidence::HidRecordingDiscard(_)) {
         "hid-recording".into()
+    } else if matches!(proposal.evidence, TargetEvidence::GatewayControllerLifecycle { .. }) {
+        "gateway-controller-layout".into()
     } else if matches!(proposal.evidence, TargetEvidence::GatewayModuleForget(_)) {
         "gateway-module".into()
     } else if matches!(proposal.evidence, TargetEvidence::DeviceHistoryRemove { .. }) {
@@ -128,6 +130,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::ControllerIdentity { action, .. } => (
             *action, "devices", if action.tool() == "controller_forget" { "Offline controller removal" } else { "Controller identity reassignment" },
         ),
+        TargetEvidence::GatewayControllerLifecycle { action, .. } => (*action, "devices", "Gateway controller layout change"),
         TargetEvidence::GatewayModuleForget(_) => (ApprovalAction::GatewayModuleForget, "devices", "Offline gateway module removal"),
         TargetEvidence::DeviceHistoryRemove { .. } => (ApprovalAction::DeviceHistoryRemove, "devices", "Local device history removal"),
         TargetEvidence::UsbConfiguration { plan, .. } => (
@@ -179,7 +182,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         _ => "Target revision",
     };
     event.detail = format!("Workflow {}\nOperation ID {operation}\nProposal ID {proposal_id}", action.tool());
-    if !matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget) {
+    if !matches!(action, ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. }) {
         event.detail.push_str(&format!("\n{revision_label} {}", proposal.revision));
     }
     Some(event)

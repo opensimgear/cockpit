@@ -77,7 +77,9 @@ def main():
                          'desktop/autostart_registration.rs', 'mcp_tools/controller_reassignment.rs',
                          'gateways/controller_reassignment.rs', 'gateways/device_history.rs',
                          'persistence/ui/device_history.rs', 'gateways/gateway_module_forget.rs',
-                         'mcp_tools/gateway_module_forget.rs', 'stm32/module_forget.rs'])
+                         'mcp_tools/gateway_module_forget.rs', 'stm32/module_forget.rs',
+                         'gateways/controller_lifecycle.rs', 'mcp_tools/controller_lifecycle.rs',
+                         'stm32/controller_lifecycle.rs'])
     module_names.extend(['games/artwork/installation_cache.rs', 'profile_session_journal.rs', 'profile_retired_recovery.rs', 'persistence/development.rs','persistence/backup/mod.rs','persistence/backup/model.rs','persistence/backup/assets.rs','persistence/backup/startup.rs','persistence/backup/gateway.rs','persistence/backup/trust.rs'])
     module_names.extend(['persistence/ui/mod.rs', 'persistence/ui/validation.rs', 'persistence/ui/window_writer.rs', 'persistence/ui/commands.rs', 'window_persistence.rs'])
     module_names.extend(['activity/mod.rs', 'activity/capture.rs', 'activity/audit.rs', 'activity/changes.rs', 'activity/context.rs', 'activity/messages.rs', 'activity/diagnostics.rs', 'activity/gateway.rs', 'activity/writer.rs', 'activity/session.rs', 'activity/inventory.rs', 'activity/games.rs', 'activity/integration.rs', 'activity/effects.rs', 'activity/observations.rs', 'activity/reconcile.rs', 'activity/scopes.rs'])

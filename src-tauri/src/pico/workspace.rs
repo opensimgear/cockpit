@@ -48,7 +48,7 @@ mod tests {
             service.endpoint_activity.clone(),
             service.workspace.clone(),
         );
-        *service.selected.lock().unwrap_or_else(|p| p.into_inner()) = Some(selected);
+        *service.selected.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(selected));
         assert_eq!(service.renew_workspace_client(client).unwrap(), Vec::<String>::new());
 
         service.shutdown();

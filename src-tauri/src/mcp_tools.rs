@@ -65,6 +65,8 @@ mod hid_recording_approval;
 mod controller_reassignment;
 #[path = "mcp_tools/gateway_module_forget.rs"]
 mod gateway_module_forget;
+#[path = "mcp_tools/controller_lifecycle.rs"]
+mod controller_lifecycle;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -257,6 +259,9 @@ impl Tools {
         if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
+        if matches!(name, "gateway_controller_preview" | "gateway_controller_change" | "gateway_layout_preview" | "gateway_layout_apply") {
+            controller_lifecycle::validate_arguments(name, args)?;
+        }
         if matches!(name, "gateway_module_forget" | "gateway_module_forget_preview") {
             gateway_module_forget::validate_arguments(name, args)?;
         }
@@ -408,6 +413,8 @@ impl Tools {
             }
             "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
             "controller_forget_preview" => forward(name, &["sourceId"], Some("controllers")),
+            "gateway_controller_preview" => forward(name, &["gatewayId", "moduleId", "action"], Some("gatewayControllerLifecycle")),
+            "gateway_layout_preview" => forward(name, &["gatewayId"], Some("gatewayControllerLifecycle")),
             "gateway_module_forget_preview" => forward(name, &["gatewayId", "moduleId"], Some("gatewayModuleForget")),
             "device_history_preview" => forward(name, &["id"], Some("deviceHistory")),
             "activity_list" => {
@@ -1064,6 +1071,7 @@ fn native_error(message: &str) -> Value {
         || message.starts_with(crate::stm32::DEBUG_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_controller_input::CONTROLLER_FORGET_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::MODULE_FORGET_OUTCOME_UNCERTAIN)
+        || message.starts_with(crate::stm32::CONTROLLER_LIFECYCLE_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {

@@ -38,6 +38,7 @@ pub(crate) enum ApprovalAction {
     ControllerIdentity(ControllerIdentityEdit),
     DeviceHistoryRemove,
     GatewayModuleForget,
+    GatewayControllerLifecycle { layout: bool },
     UsbConfiguration { reset: bool },
     CanConfiguration { reset: bool },
 }
@@ -92,6 +93,8 @@ impl ApprovalAction {
             "controller_forget" => Some(Self::ControllerIdentity(ControllerIdentityEdit::Forget)),
             "device_history_remove" => Some(Self::DeviceHistoryRemove),
             "gateway_module_forget" => Some(Self::GatewayModuleForget),
+            "gateway_controller_change" => Some(Self::GatewayControllerLifecycle { layout: false }),
+            "gateway_layout_apply" => Some(Self::GatewayControllerLifecycle { layout: true }),
             _ => None,
         }
     }
@@ -132,6 +135,8 @@ impl ApprovalAction {
             Self::ControllerIdentity(edit) => edit.command(),
             Self::DeviceHistoryRemove => "device_history_remove",
             Self::GatewayModuleForget => "gateway_module_forget",
+            Self::GatewayControllerLifecycle { layout: false } => "gateway_controller_change",
+            Self::GatewayControllerLifecycle { layout: true } => "gateway_layout_apply",
             Self::UsbConfiguration { .. } => "usb_module_config_change",
             Self::CanConfiguration { .. } => "gateway_config_change",
         }

@@ -362,14 +362,14 @@
     "scenario": "Prepare valid calibration and invalid range, apply valid fixture configuration and compare live calibrated input."
   },
   {
-    "workflow": "Enable/disable/update/register gateway USB controller and apply layout", "status": "missing",
+    "workflow": "Enable/disable/update/register gateway USB controller and apply layout", "status": "supported",
     "ui": "src/App.svelte changeController/confirmController; Apply layout/Reconnect gateway",
-    "native": "enable; disable; update-profile; forget; register/unregister; reconnect/apply/save on gateway",
-    "mcp": "No corresponding gateway lifecycle/layout tool in catalogue.rs",
+    "native": "Automatic enable, disable and update-profile on STM32 and Pico; legacy STM32 register, unregister, and reconnect/apply",
+    "mcp": "gateway_controller_preview and gateway_controller_change for controller changes; gateway_layout_preview and gateway_layout_apply for publishing a legacy STM32 layout",
     "input": "Exact gateway/module and reviewed controller/layout action", "output": "Saved controller roster/layout pending/error and reconnect outcome",
     "effect": "Changes gateway USB controller order/publication; may reconnect USB", "guard": "Module/controller capability, claims/layoutPending, native profile mutation admission; UI confirmation for disruptive actions",
     "lifecycle": "Enabled changed controls remain neutral until explicit profile/layout update; auto lifecycle saves/reconnects; older gateway requires Apply layout",
-    "scenario": "Change fixture module control counts, perform UI Update controller profile/Disable/Enable and verify layout/reconnect; demonstrate missing MCP action."
+    "scenario": "Change the fixture module descriptor, review and approve Update profile, Disable and Enable, and verify publication. Stage a legacy registration change and verify the active slot changes only after approved layout Apply."
   },
   {
     "workflow": "Inspect passive CAN/module inputs", "status": "supported",

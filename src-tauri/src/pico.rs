@@ -58,7 +58,7 @@ impl Factory for SharedFactory {
 /// Pico connections require current Debug firmware and the shared CDC3 adapter.
 pub struct PicoService {
     factory: SharedFactory,
-    selected: Mutex<Option<crate::stm32::Stm32Service>>,
+    selected: Mutex<Option<Arc<crate::stm32::Stm32Service>>>,
     closed: AtomicBool,
     endpoint_activity: Arc<crate::output_leases::LeaseActivity>,
     workspace: Arc<crate::stm32::workspace::Cache>,
@@ -69,6 +69,23 @@ impl Default for PicoService {
     }
 }
 impl PicoService {
+    pub(crate) fn prepare_controller_lifecycle(&self, action: &str, module: Option<&str>) -> Result<Value, String> {
+        self.controller_lifecycle_service()?
+            .prepare_controller_lifecycle(action, module)
+    }
+
+    pub(crate) fn apply_controller_lifecycle(
+        &self, action: &str, module: Option<&str>, hash: &str, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    ) -> Result<Value, String> {
+        self.controller_lifecycle_service()?
+            .apply_controller_lifecycle(action, module, hash, admit)
+    }
+
+    fn controller_lifecycle_service(&self) -> Result<Arc<crate::stm32::Stm32Service>, String> {
+        let service = self.selected.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        service.ok_or_else(|| "The Pico gateway session changed or is unavailable.".into())
+    }
+
     pub(crate) fn output_activity(&self)->bool{self.endpoint_activity.active()}
     pub(crate) fn retire_debug_inputs(&self, client: &str, generation: u64) {
         let selected = match self.selected.try_lock() {
@@ -226,11 +243,11 @@ impl PicoService {
             }
             match self.probe(&request) {
                 Ok(()) => {
-                    *selected = Some(crate::stm32::Stm32Service::pico_debug_with_workspace(
+                    *selected = Some(Arc::new(crate::stm32::Stm32Service::pico_debug_with_workspace(
                         Box::new(self.factory.clone()),
                         self.endpoint_activity.clone(),
                         self.workspace.clone(),
-                    ));
+                    )));
                 }
                 Err(message) => return error(message),
             }
