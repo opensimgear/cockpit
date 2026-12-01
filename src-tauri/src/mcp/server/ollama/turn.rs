@@ -1,10 +1,88 @@
 use super::*;
 
+#[derive(Clone)]
+pub(in crate::mcp) enum Transport {
+    Ollama(u16),
+    ChatCompletions(Arc<super::super::chat_completions::Connection>),
+}
+
+struct Message {
+    content: String,
+    tool_calls: Vec<Call>,
+    assistant: Value,
+}
+
+struct Call {
+    id: Option<String>,
+    name: String,
+    arguments: Map<String, Value>,
+}
+
+impl Transport {
+    fn exchange(
+        &self,
+        body: Value,
+        observer: impl FnMut(&str, bool) -> Result<(), String>,
+    ) -> Result<Message, String> {
+        match self {
+            Self::Ollama(port) => {
+                let reply = stream::exchange_observed(*port, body, observer)?;
+                let assistant = json!(&reply);
+                Ok(Message {
+                    content: reply.content,
+                    tool_calls: reply
+                        .tool_calls
+                        .into_iter()
+                        .map(|call| Call {
+                            id: None,
+                            name: call.function.name,
+                            arguments: call.function.arguments,
+                        })
+                        .collect(),
+                    assistant,
+                })
+            }
+            Self::ChatCompletions(connection) => {
+                let reply = connection.exchange(body, observer)?;
+                let assistant = json!({
+                    "role":"assistant",
+                    "content":reply.content,
+                    "tool_calls":reply.tool_calls.iter().map(|call| json!({
+                        "id":call.id,
+                        "type":"function",
+                        "function":{"name":call.name,"arguments":Value::Object(call.arguments.clone()).to_string()}
+                    })).collect::<Vec<_>>(),
+                });
+                Ok(Message {
+                    content: reply.content,
+                    tool_calls: reply
+                        .tool_calls
+                        .into_iter()
+                        .map(|call| Call {
+                            id: Some(call.id),
+                            name: call.name,
+                            arguments: call.arguments,
+                        })
+                        .collect(),
+                    assistant,
+                })
+            }
+        }
+    }
+
+    fn tool_result(&self, id: Option<&str>, name: &str, content: String) -> Value {
+        match self {
+            Self::Ollama(_) => json!({"role":"tool","tool_name":name,"content":content}),
+            Self::ChatCompletions(_) => json!({"role":"tool","tool_call_id":id,"content":content}),
+        }
+    }
+}
+
 impl Server {
-    pub(super) async fn run_ollama(
+    pub(super) async fn run_assistant(
         self: &Arc<Self>,
         run: &AssistantRun,
-        port: u16,
+        transport: Transport,
         model: &str,
         prompt: &str,
         history: &[HistoryTurn],
@@ -35,17 +113,24 @@ impl Server {
         messages.push(json!({"role":"user","content":prompt}));
         for round in 0..MAX_ROUNDS {
             self.check_provider_run(run).map_err(|_| STOPPED)?;
-            let body = json!({
+            let mut body = json!({
                 "model":model, "stream":true, "messages":messages,
                 "tools":tools.values().collect::<Vec<_>>(),
             });
+            if matches!(transport, Transport::ChatCompletions(_)) {
+                body["store"] = json!(false);
+            }
             if serde_json::to_vec(&body).map_or(true, |bytes| bytes.len() > MAX_HISTORY_BYTES) {
                 return Err("The local assistant reached its conversation size limit.".into());
             }
             progress.round_started()?;
             let mut observer = progress.clone();
+            let exchange = transport.clone();
+            let server = self.clone();
+            let active = run.clone();
             let reply = tauri::async_runtime::spawn_blocking(move || {
-                stream::exchange_observed(port, body, |text, done| observer.text(text, done))
+                server.check_provider_run(&active).map_err(|_| STOPPED)?;
+                exchange.exchange(body, |text, done| observer.text(text, done))
             })
             .await
             .map_err(|_| "The local assistant worker stopped.")??;
@@ -54,12 +139,13 @@ impl Server {
                 answer.text = reply.content;
                 return Ok(());
             }
-            messages.push(json!(&reply));
+            messages.push(reply.assistant);
             let offered: Vec<_> = tools.keys().cloned().collect();
             for (index, call) in reply.tool_calls.into_iter().enumerate() {
                 self.check_provider_run(run).map_err(|_| STOPPED)?;
-                let name = call.function.name;
-                let arguments = call.function.arguments;
+                let name = call.name;
+                let arguments = call.arguments;
+                let call_id = call.id;
                 let selected = offered.contains(&name);
                 if selected {
                     progress.tool_started(&name, None)?;
@@ -77,7 +163,9 @@ impl Server {
                         .call_assistant_provider(
                             run,
                             ProviderToolCall {
-                                call_id: format!("ollama-{round}-{index}"),
+                                call_id: call_id
+                                    .clone()
+                                    .unwrap_or_else(|| format!("ollama-{round}-{index}")),
                                 name: name.clone(),
                                 arguments,
                             },
@@ -116,9 +204,13 @@ impl Server {
                     content = json!({"ok":false,"operationId":result["operationId"],
                         "error":"This result is too large for the local assistant. Use a smaller inspection page or check the original operation."}).to_string();
                 }
-                messages.push(json!({"role":"tool","tool_name":name,"content":content}));
+                messages.push(transport.tool_result(call_id.as_deref(), &name, content));
             }
         }
         Err("The local assistant reached its tool round limit.".into())
     }
 }
+
+#[cfg(test)]
+#[path = "turn_tests.rs"]
+mod tests;

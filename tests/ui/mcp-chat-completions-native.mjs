@@ -23,12 +23,44 @@ function completeProbe(response) {
   response.end('data: [DONE]\r\n\r\n');
 }
 
+function completeTool(response, id, name, args) {
+  const encoded = JSON.stringify(args);
+  const boundary = Math.max(1, Math.floor(encoded.length / 2));
+  response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+  for (const delta of [
+    { role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: encoded.slice(0, boundary) } }] },
+    { tool_calls: [{ index: 0, function: { arguments: encoded.slice(boundary) } }] },
+  ]) {
+    response.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) + '\r\n\r\n');
+  }
+  response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\r\n\r\ndata: [DONE]\r\n\r\n');
+}
+
+function toolResult(body, callId) {
+  const result = body.messages.findLast(message => message.role === 'tool');
+  assert.equal(result?.tool_call_id, callId, 'Tool results must retain the exact provider call ID.');
+  const assistant = body.messages.findLast(message => message.role === 'assistant' && message.tool_calls?.length);
+  assert.equal(assistant.tool_calls[0].id, callId);
+  assert.equal(typeof assistant.tool_calls[0].function.arguments, 'string');
+  return JSON.parse(result.content);
+}
+
+function completeText(response, content) {
+  response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+  response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] })
+    + '\r\n\r\ndata: [DONE]\r\n\r\n');
+}
+
 test('running Cockpit tests an API connection using a transient key and a fragmented tool call', {
   skip: process.env.OSG_MCP_CHAT_COMPLETIONS !== '1', timeout: 60000,
 }, async () => {
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   const fixtureKey = `loopback-fixture-${randomUUID()}`;
+  const operationId = randomUUID(), lateId = randomUUID(), approvalId = randomUUID();
+  const profileName = 'API assistant acceptance ' + operationId.slice(0, 8);
+  const lateName = 'Fenced API assistant ' + lateId.slice(0, 8);
   let page, received, fixtureError, attempts = 0;
+  let chatRequests = 0, finishingResponse, lateResponse, savedProfile;
   const clients = [];
   const fixture = createServer(async (request, response) => {
     try {
@@ -42,6 +74,63 @@ test('running Cockpit tests an API connection using a transient key and a fragme
       const body = JSON.parse(modelInput);
       assert.equal(body.model, model);
       assert.equal(body.stream, true);
+      if (!body.tools.some(item => item.function.name === tool)) {
+        const offered = body.tools.map(item => item.function.name);
+        assert.ok(offered.includes('cockpit_tools'));
+        const prompt = body.messages.findLast(message => message.role === 'user')?.content;
+        switch (++chatRequests) {
+          case 1:
+            assert.equal(prompt, 'Create an API profile');
+            assert.equal(offered.includes('profile_create'), false);
+            completeTool(response, 'api_discover', 'cockpit_tools', { name: 'profile_create' });
+            return;
+          case 2:
+            assert.equal(toolResult(body, 'api_discover').availableNextRound, 'profile_create');
+            assert.ok(offered.includes('profile_create'));
+            completeTool(response, 'api_create', 'profile_create', { operationId, name: profileName });
+            return;
+          case 3: {
+            const created = toolResult(body, 'api_create');
+            assert.equal(created.ok, true);
+            assert.equal(created.data.document.name, profileName);
+            savedProfile = created.data.document;
+            completeTool(response, 'api_readback', 'profiles_list', {});
+            return;
+          }
+          case 4: {
+            const readback = toolResult(body, 'api_readback');
+            assert.equal(readback.ok, true);
+            assert.ok(readback.data.profiles.some(profile => profile.name === profileName));
+            finishingResponse = response;
+            return;
+          }
+          case 5:
+            assert.equal(prompt, 'Fence this API turn');
+            completeTool(response, 'api_late_discover', 'cockpit_tools', { name: 'profile_create' });
+            return;
+          case 6:
+            assert.equal(toolResult(body, 'api_late_discover').availableNextRound, 'profile_create');
+            assert.ok(offered.includes('profile_create'));
+            lateResponse = response;
+            return;
+          case 7:
+            assert.equal(prompt, 'Review deletion of the API profile');
+            completeTool(response, 'api_delete_discover', 'cockpit_tools', { name: 'profile_delete' });
+            return;
+          case 8:
+            assert.equal(toolResult(body, 'api_delete_discover').availableNextRound, 'profile_delete');
+            completeTool(response, 'api_delete', 'profile_delete', {
+              operationId: approvalId, id: savedProfile.id, expectedRevision: savedProfile.revision,
+            });
+            return;
+          case 9:
+            assert.equal(toolResult(body, 'api_delete').data.state, 'awaiting-approval');
+            completeText(response, 'Awaiting your decision.');
+            return;
+          default:
+            assert.fail('Unexpected API assistant round.');
+        }
+      }
       assert.equal(body.tools[0].function.name, tool);
       assert.equal(body.tool_choice.function.name, tool);
       if (++attempts === 1) {
@@ -80,10 +169,10 @@ test('running Cockpit tests an API connection using a transient key and a fragme
       element.click();
       return true;
     })()`));
-    const fill = (selector, value) => page.evaluate(`(() => {
+    const fill = (selector, value, event = 'input') => page.evaluate(`(() => {
       const input = document.querySelector(${JSON.stringify(selector)});
       input.value = ${JSON.stringify(value)};
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
     })()`);
     const endpoint = `http://127.0.0.1:${fixture.address().port}/v1`;
     const submit = async () => {
@@ -157,6 +246,70 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await probe(writer, probeArgs);
     assert.equal(attempts, 5, 'Replaying the operation must not invoke the provider again.');
 
+    await fill('#assistant-provider', 'chatCompletions', 'change');
+    await click('#assistant-provider-save');
+    const selected = await until(() => invoke('mcp_assistant_settings_get'), value => value.provider === 'chatCompletions' && value.ready);
+    await click('#assistant-drawer-toggle');
+    await fill('#assistant-draft', 'Create an API profile');
+    await click('#local-assistant-ask');
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(finishingResponse);
+    });
+    const profiles = async () => {
+      const state = await invoke('gateway_request', { request: { command: 'profile_list', clientId: 'api-assistant-acceptance' } });
+      assert.equal(state.ok, true, state.error);
+      return state.state.profiles.profiles;
+    };
+    assert.equal((await profiles()).filter(profile => profile.name === profileName).length, 1);
+    finishingResponse.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    finishingResponse.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'API profile ' }, finish_reason: null }] }) + '\r\n\r\n');
+    await until(() => page.evaluate("document.querySelector('#assistant-streaming-text')?.textContent === 'API profile '"));
+    finishingResponse.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'created.' }, finish_reason: 'stop' }] }) + '\r\n\r\ndata: [DONE]\r\n\r\n');
+    await until(() => page.evaluate("document.querySelector('[aria-label=\"Assistant response\"] .answer')?.textContent === 'API profile created.'"));
+    const receipt = await page.evaluate("document.querySelector('[aria-label=\"Native operations\"] li')?.textContent");
+    assert.match(receipt, /profile_create\s*completed/);
+    assert.ok(receipt.includes(operationId));
+    assert.equal(chatRequests, 4);
+    await click('#assistant-drawer-toggle');
+
+    await page.evaluate("(() => { window.__apiFenceDone = false; void window.__TAURI_INTERNALS__.invoke('mcp_assistant_ask', " + JSON.stringify({
+      requestId: randomUUID(), selectionRevision: selected.selectionRevision,
+      expectedRevision: selected.connectionRevision, prompt: 'Fence this API turn', history: [],
+    }) + ").then(() => { window.__apiFenceDone = true; }, () => { window.__apiFenceDone = true; }); })()");
+    await until(() => {
+      if (fixtureError) throw fixtureError;
+      return Boolean(lateResponse);
+    });
+    await fill('#assistant-provider', 'off', 'change');
+    await click('#assistant-provider-save');
+    await until(() => invoke('mcp_assistant_settings_get'), value => value.provider === 'off');
+    await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
+    completeTool(lateResponse, 'api_late_create', 'profile_create', { operationId: lateId, name: lateName });
+    await until(() => page.evaluate('window.__apiFenceDone'));
+    assert.equal((await profiles()).some(profile => profile.name === lateName), false, 'Switching Off must fence late API tool calls.');
+    const activeProvider = () => reader.callTool({ name: 'assistant_provider_get', arguments: {} });
+    const selection = (await activeProvider()).structuredContent.data;
+    assert.equal(selection.provider, 'off');
+    const selectArgs = { provider: 'chatCompletions', expectedRevision: selection.selectionRevision, operationId: randomUUID() };
+    const select = (client, args) => client.callTool({ name: 'assistant_provider_select', arguments: args });
+    await assert.rejects(() => select(reader, selectArgs), /does not permit changes/i);
+    const selectedViaMcp = (await select(writer, selectArgs)).structuredContent.data;
+    assert.deepEqual((await activeProvider()).structuredContent.data, selectedViaMcp);
+    assert.equal(selectedViaMcp.provider, 'chatCompletions');
+    assert.equal(selectedViaMcp.ready, true);
+    assert.equal(chatRequests, 6);
+    await click('#assistant-drawer-toggle');
+    await fill('#assistant-draft', 'Review deletion of the API profile');
+    await click('#local-assistant-ask');
+    await until(() => page.evaluate(`document.querySelector('#assistant-pending-approval')?.textContent.includes(${JSON.stringify(profileName)})`));
+    assert.ok((await profiles()).some(profile => profile.name === profileName));
+    await click('dialog.approval-review button[value="decline"]');
+    await until(() => page.evaluate(`Boolean(document.querySelector('[data-operation-id="${approvalId}"][data-phase="rejected"]'))`));
+    assert.ok((await profiles()).some(profile => profile.name === profileName), 'Declining an API tool proposal must preserve the native profile.');
+    assert.equal(chatRequests, 9);
+    await click('#assistant-drawer-toggle');
+
     await click('#api-connection-remove');
     assert.deepEqual(await until(settings, value => value.revision === 2), { revision: 2, provider: null });
     const stale = await probe(writer, { ...probeArgs, operationId: randomUUID() });
@@ -187,6 +340,8 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     received?.end();
+    finishingResponse?.end();
+    lateResponse?.end();
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));
     page?.close();

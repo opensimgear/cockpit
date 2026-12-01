@@ -5,7 +5,9 @@ use std::{io::BufReader, net::IpAddr, time::Duration};
 use tauri::Url;
 use tokio::sync::Semaphore;
 
-mod sse;
+pub(in crate::mcp) mod sse;
+mod turn;
+pub(in crate::mcp) use turn::Connection;
 pub(crate) mod settings;
 
 const CHECK_TOOL: &str = "cockpit_connection_check";
@@ -62,18 +64,10 @@ fn probe(endpoint: &str, model: &str, api_key: &str) -> Result<Probe, String> {
     {
         return Err("Enter an API key without spaces or control characters.".into());
     }
-    let response = ureq::AgentBuilder::new()
-        .try_proxy_from_env(false)
-        .redirects(0)
-        .timeout_connect(Duration::from_secs(5))
-        .timeout_read(Duration::from_secs(15))
-        .timeout_write(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .post(url.as_str())
-        .set("Accept", "text/event-stream")
-        .set("Authorization", &format!("Bearer {api_key}"))
-        .send_json(json!({
+    let response = turn::chat(
+        &url,
+        api_key,
+        json!({
             "model": model,
             "stream": true,
             "max_completion_tokens": 512,
@@ -83,25 +77,9 @@ fn probe(endpoint: &str, model: &str, api_key: &str) -> Result<Probe, String> {
                 "parameters":{"type":"object","properties":{},"additionalProperties":false}
             }}],
             "tool_choice": {"type":"function","function":{"name":CHECK_TOOL}}
-        }))
-        .map_err(|err| match err {
-            ureq::Error::Status(401 | 403, _) => "The endpoint rejected the API key or model access.",
-            ureq::Error::Status(429, _) => "The endpoint reported a rate or usage limit. Try again later.",
-            _ => "Could not reach the Chat Completions endpoint. Check the URL and model.",
-        })?;
-    if response.status() != 200 {
-        return Err("The endpoint did not accept the Chat Completions request.".into());
-    }
-    let content_type = response.header("Content-Type").unwrap_or_default();
-    if !content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .eq_ignore_ascii_case("text/event-stream")
-    {
-        return Err("The endpoint did not return a streaming Chat Completions response.".into());
-    }
+        }),
+        Duration::from_secs(30),
+    )?;
     let reply = sse::read_stream(BufReader::new(response.into_reader()), |_| Ok(()))?;
     if !matches!(reply.tool_calls.as_slice(), [call] if call.name == CHECK_TOOL && call.arguments.is_empty())
     {

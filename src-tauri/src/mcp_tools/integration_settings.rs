@@ -1,6 +1,27 @@
 //! Read-only inspection of the same running server shown in desktop settings.
 use super::*;
 impl Tools {
+    pub(super) fn assistant_provider_selection<Guard>(
+        &self,
+        name: &str,
+        args: &Value,
+        authorize: impl FnOnce() -> Result<Guard, String>,
+    ) -> Result<Value, Value> {
+        let server = self.integration.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
+        let result = if name == "assistant_provider_get" {
+            server.desktop_assistant_settings()
+        } else {
+            let revision = args["expectedRevision"].as_u64()
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact assistant selection revision.", false))?;
+            let provider = serde_json::from_value(args["provider"].clone())
+                .map_err(|_| failure("invalid_arguments", "Choose an assistant provider.", false))?;
+            server.select_desktop_assistant(revision, provider, authorize)
+        };
+        result.map(|snapshot| json!(snapshot))
+            .map_err(|error| failure("provider_settings_failed", &error, false))
+    }
+
     pub(super) fn api_connection<Guard>(
         &self,
         name: &str,

@@ -15,6 +15,7 @@ pub(crate) mod readiness;
 pub(crate) mod settings;
 mod stream;
 mod turn;
+pub(in crate::mcp) use turn::Transport;
 pub(crate) use progress::Progress;
 #[cfg(test)]
 mod tests;
@@ -52,19 +53,20 @@ pub(crate) struct HistoryTurn {
 
 pub(super) struct Turn {
     request: Uuid,
-    run: AssistantRun,
+    pub(super) run: AssistantRun,
 }
 
 impl Server {
     #[cfg(test)]
     fn begin_ollama(&self, request: Uuid) -> Result<AssistantRun, String> {
-        self.begin_ollama_generation(request, 0)
+        self.begin_ollama_generation(request, 0, RunProvider::Embedded)
     }
 
-    fn begin_ollama_generation(
+    pub(super) fn begin_ollama_generation(
         &self,
         request: Uuid,
         revision: u64,
+        provider: RunProvider,
     ) -> Result<AssistantRun, String> {
         let mut current = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
         if self
@@ -79,7 +81,7 @@ impl Server {
             .iter().any(|(id, _)| *id == request) {
             return Err("This local assistant request was already started.".into());
         }
-        let run = self.start_assistant_run(RunProvider::Embedded, revision)?;
+        let run = self.start_assistant_run(provider, revision)?;
         let mut associations = self.ollama_approval_runs.lock().unwrap_or_else(|p| p.into_inner());
         if associations.len() == 32 { associations.pop_front(); }
         associations.push_back((request, run.clone()));
@@ -174,10 +176,24 @@ impl Server {
         history: &[HistoryTurn],
         channel: Option<tauri::ipc::Channel<Progress>>,
     ) -> Result<Answer, String> {
+        self.finish_assistant(run, request, Transport::Ollama(port), model, prompt, history, channel)
+            .await
+    }
+
+    pub(in crate::mcp) async fn finish_assistant(
+        self: &Arc<Self>,
+        run: AssistantRun,
+        request: Uuid,
+        transport: Transport,
+        model: &str,
+        prompt: &str,
+        history: &[HistoryTurn],
+        channel: Option<tauri::ipc::Channel<Progress>>,
+    ) -> Result<Answer, String> {
         let progress = progress::Reporter::new(self.clone(), run.clone(), request, channel);
         let mut answer = Answer::default();
         let result = self
-            .run_ollama(&run, port, model, prompt, history, &mut answer, progress)
+            .run_assistant(&run, transport, model, prompt, history, &mut answer, progress)
             .await;
         if let Err(error) = result {
             self.stop_ollama(request, Some(&run));
@@ -301,14 +317,14 @@ fn valid_model(model: &str) -> bool {
     !model.is_empty() && model.len() <= 128 && !model.chars().any(char::is_control)
 }
 
-fn validate_prompt(prompt: &str) -> Result<(), String> {
+pub(super) fn validate_prompt(prompt: &str) -> Result<(), String> {
     if prompt.is_empty() || prompt.len() > 8192 {
         return Err("Enter a prompt of up to 8,192 bytes.".into());
     }
     Ok(())
 }
 
-fn validate_history(history: &[HistoryTurn]) -> Result<(), String> {
+pub(super) fn validate_history(history: &[HistoryTurn]) -> Result<(), String> {
     if history.len() > MAX_HISTORY_TURNS {
         return Err("The local assistant accepts up to 12 prior turns.".into());
     }
@@ -376,7 +392,7 @@ pub async fn mcp_ollama_ask(
     validate_history(&history)?;
     let setup = server.clone();
     let (run, settings) = tauri::async_runtime::spawn_blocking(move || {
-        setup.begin_saved_ollama(request_id, expected_revision)
+        setup.begin_implicit_ollama(request_id, expected_revision)
     })
     .await
     .map_err(|_| "The Ollama settings worker stopped.")??;

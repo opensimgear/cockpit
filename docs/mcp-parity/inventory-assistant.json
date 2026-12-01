@@ -2,15 +2,28 @@
   {
     "workflow": "Start and stop a local assistant turn",
     "ui": "src/lib/assistant/AssistantDrawer.svelte Ask and Stop",
-    "native": "src-tauri/src/mcp/server/ollama/mod.rs starts or retires the exact native assistant run",
+    "native": "src-tauri/src/mcp/server/assistant_selection.rs starts the selected provider at its exact revision. src-tauri/src/mcp/server/ollama/turn.rs executes the shared tool loop.",
     "mcp": "Profile tools use the existing shared catalogue. Starting and stopping inference from MCP requires a provider-turn contract.",
     "status": "partial",
-    "input": "Enabled saved connection revision, prompt, optional bounded plain-text history, and exact request UUID",
+    "input": "Selection revision, enabled saved connection revision, prompt, optional bounded plain-text history, and exact request UUID",
     "output": "Live response text, native tool progress, final response and native operation summaries",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Trusted desktop command, loopback transport, per-round tool advertisement, native receipts and approval policy",
+    "guard": "Trusted desktop command, configured transport and destination, per-round tool advertisement, native receipts and approval policy",
     "lifecycle": "Each Ask starts a fresh native run. Stop retires only the matched request. Delayed responses cannot dispatch tools.",
-    "scenario": "tests/ui/mcp-ollama-native.mjs verifies discovery, native profile creation, its displayed receipt, and late callback fencing after Stop."
+    "scenario": "tests/ui/mcp-ollama-native.mjs and tests/ui/mcp-chat-completions-native.mjs exercise both transports, shared profile creation, readback and late callback fencing."
+  },
+  {
+    "workflow": "Select the active assistant provider",
+    "ui": "src/lib/assistant/AssistantProviderSettings.svelte Off, Ollama or API connection",
+    "native": "src-tauri/src/mcp/server/assistant_selection.rs persists the selection and retires its previous desktop run.",
+    "mcp": "assistant_provider_get and assistant_provider_select inspect and change the exact selection.",
+    "status": "supported",
+    "input": "Exact selection revision, provider choice, and operation identity for MCP writes.",
+    "output": "Selected provider, configuration revision, safe model name and readiness.",
+    "effect": "Activate a configured provider or disable inference. Only an explicit Ask contacts a selected provider.",
+    "guard": "Eligible saved connection, trusted desktop or write scope, exact revision and shared native run retirement.",
+    "lifecycle": "Defaults to Off on new installations. Switching retires the old request and its pending approvals. An unavailable selected connection requires setup.",
+    "scenario": "tests/ui/mcp-chat-completions-native.mjs selects the API provider, then verifies switching Off fences its late tool call."
   },
   {
     "workflow": "Discover Ollama models and test tool support",

@@ -207,6 +207,24 @@ impl Store {
 }
 
 impl Server {
+    pub(in crate::mcp) fn api_turn_connection(
+        &self,
+        expected_revision: u64,
+    ) -> Result<(String, Arc<super::Connection>), String> {
+        let (revision, record) = self
+            .chat_completions_settings
+            .lock()
+            .map_err(|_| UNAVAILABLE)?
+            .load()?;
+        if revision != expected_revision {
+            return Err(CONFLICT.into());
+        }
+        let mut record = record.ok_or("Save an API connection first.")?;
+        let connection =
+            super::Connection::new(&record.endpoint, std::mem::take(&mut record.api_key))?;
+        Ok((std::mem::take(&mut record.model), Arc::new(connection)))
+    }
+
     pub(crate) fn chat_completions_settings(&self) -> Result<Snapshot, String> {
         self.chat_completions_settings
             .lock()
@@ -236,6 +254,7 @@ impl Server {
             .try_acquire()
             .map_err(|_| "An API connection test is already running.")?;
         probe(&candidate.endpoint, &candidate.model, &candidate.api_key)?;
+        let _selection = self.lock_assistant_selection()?;
         let store = self
             .chat_completions_settings
             .lock()
@@ -245,6 +264,7 @@ impl Server {
             let _admission = self.manager.mcp_settings_admission()?;
             store.save(update.expected_revision, &candidate)?
         };
+        self.retire_desktop_provider(Some(super::super::RunProvider::ApiKey));
         self.api_connection_changed(saved.revision);
         Ok(saved)
     }
@@ -257,6 +277,7 @@ impl Server {
         let _permit = super::PROBE_SLOT
             .try_acquire()
             .map_err(|_| "An API connection test is already running.")?;
+        let _selection = self.lock_assistant_selection()?;
         let store = self
             .chat_completions_settings
             .lock()
@@ -266,6 +287,7 @@ impl Server {
             let _admission = self.manager.mcp_settings_admission()?;
             store.remove(expected_revision)?
         };
+        self.retire_desktop_provider(Some(super::super::RunProvider::ApiKey));
         self.api_connection_changed(saved.revision);
         Ok(saved)
     }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-assistant-settings-get"
+description = "Enables the mcp_assistant_settings_get command without any pre-configured scope."
+commands.allow = ["mcp_assistant_settings_get"]
+
+[[permission]]
+identifier = "deny-mcp-assistant-settings-get"
+description = "Denies the mcp_assistant_settings_get command without any pre-configured scope."
+commands.deny = ["mcp_assistant_settings_get"]

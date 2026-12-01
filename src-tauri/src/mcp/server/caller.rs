@@ -9,6 +9,7 @@ use uuid::Uuid;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RunProvider {
     Embedded,
+    ApiKey,
     ManagedAcp,
 }
 
@@ -24,6 +25,10 @@ pub(crate) struct AssistantRun {
 impl AssistantRun {
     pub(crate) fn identity(&self) -> RunIdentity {
         self.identity
+    }
+
+    pub(super) fn provider(&self) -> RunProvider {
+        self.provider
     }
 }
 
@@ -64,7 +69,7 @@ impl Caller {
         match self {
             Self::Http(principal) => &principal.id,
             Self::Assistant(run) => match run.provider {
-                RunProvider::Embedded => "Cockpit AI assistant",
+                RunProvider::Embedded | RunProvider::ApiKey => "Cockpit AI assistant",
                 RunProvider::ManagedAcp => "Cockpit managed agent",
             },
         }

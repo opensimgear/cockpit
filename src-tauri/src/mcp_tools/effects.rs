@@ -101,7 +101,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
 
         "assistant_ollama_probe" | "assistant_api_connection_probe" => LiveDevice,
 
-        "assistant_ollama_settings_save"
+        "assistant_ollama_settings_save" | "assistant_provider_select"
         | "controller_update"
         | "ui_preferences_save"
         | "widget_save"

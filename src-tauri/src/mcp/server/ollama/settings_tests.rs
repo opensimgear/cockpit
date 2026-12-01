@@ -74,7 +74,16 @@ fn ollama_settings_persist_and_bind_turns_to_a_verified_revision() {
     let saved_after_restart = restarted.ollama_settings().unwrap();
     assert_eq!(saved_after_restart.revision, saved.revision);
     assert_eq!(saved_after_restart.settings, saved.settings);
-    let (active, connection) = restarted.begin_saved_ollama(Uuid::new_v4(), 1).unwrap();
+    let (legacy, connection) = restarted.begin_implicit_ollama(Uuid::new_v4(), 1).unwrap();
+    let (active, transport, selected_model) = restarted
+        .begin_desktop_assistant(Uuid::new_v4(), 0, 1)
+        .unwrap();
+    assert!(matches!(
+        transport,
+        crate::mcp::ollama::Transport::Ollama(11434)
+    ));
+    assert_eq!(selected_model, connection.model);
+    assert!(restarted.check_provider_run(&legacy).is_err());
     assert_eq!(active.identity().provider_generation, 1);
     assert_eq!(connection.model, "model");
     assert!(restarted.begin_saved_ollama(Uuid::new_v4(), 0).is_err());
@@ -82,9 +91,21 @@ fn ollama_settings_persist_and_bind_turns_to_a_verified_revision() {
         .save_ollama_settings(update(1, true, "untested"), || Ok(()))
         .is_err());
     assert!(restarted.check_provider_run(&active).is_ok());
-    let disabled = restarted
-        .save_ollama_settings(update(1, false, "model"), || Ok(()))
-        .unwrap();
+    let client = "ollama-settings-test";
+    let via_mcp = restarted.tools.call(
+        "assistant_ollama_settings_get",
+        serde_json::json!({}),
+        client,
+    );
+    assert_eq!(via_mcp["data"]["revision"], 1);
+    let disabled_via_mcp = restarted.tools.call_with_authority(
+        "assistant_ollama_settings_save",
+        serde_json::json!({"operationId":Uuid::new_v4(),"expectedRevision":1,"enabled":false,"port":11434,"model":"model"}),
+        client,
+        || Ok(()),
+    );
+    assert_eq!(disabled_via_mcp["ok"], true);
+    let disabled = restarted.ollama_settings().unwrap();
     assert_eq!(disabled.revision, 2);
     assert!(!disabled.settings.enabled);
     assert!(restarted.check_provider_run(&active).is_err());

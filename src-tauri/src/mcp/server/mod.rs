@@ -31,6 +31,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 mod caller;
+pub(crate) mod assistant_selection;
 pub(crate) mod chat_completions;
 mod execution;
 pub(crate) mod ollama;
@@ -75,6 +76,7 @@ pub struct Server {
     state: Mutex<State>,
     controls: Mutex<()>,
     assistant_control: Mutex<()>,
+    assistant_selection: Mutex<assistant_selection::Store>,
     ollama: Mutex<Option<ollama::Turn>>,
     ollama_approval_runs: Mutex<std::collections::VecDeque<(uuid::Uuid, AssistantRun)>>,
     cancelled_ollama_requests: Mutex<std::collections::VecDeque<uuid::Uuid>>,
@@ -132,6 +134,7 @@ impl Server {
             }),
             controls: Mutex::new(()),
             assistant_control: Mutex::new(()),
+            assistant_selection: Mutex::new(assistant_selection::Store::open(path.as_deref())),
             ollama: Mutex::new(None),
             ollama_approval_runs: Mutex::new(std::collections::VecDeque::new()),
             cancelled_ollama_requests: Mutex::new(std::collections::VecDeque::new()),

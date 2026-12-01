@@ -108,7 +108,7 @@ impl Server {
             .read()
     }
 
-    pub(super) fn begin_saved_ollama(
+    pub(in crate::mcp) fn begin_saved_ollama(
         &self,
         request: Uuid,
         revision: u64,
@@ -121,7 +121,7 @@ impl Server {
         if snapshot.revision != revision || !snapshot.settings.enabled {
             return Err("Enable the local assistant and refresh its saved settings first.".into());
         }
-        let run = self.begin_ollama_generation(request, revision)?;
+        let run = self.begin_ollama_generation(request, revision, super::RunProvider::Embedded)?;
         Ok((run, snapshot.settings))
     }
 
@@ -130,6 +130,7 @@ impl Server {
         update: Update,
         authorize: impl FnOnce() -> Result<Guard, String>,
     ) -> Result<Snapshot, String> {
+        let _selection = self.lock_assistant_selection()?;
         let mut store = self
             .ollama_settings
             .lock()
@@ -156,10 +157,7 @@ impl Server {
             }
             store.save(candidate)?
         };
-        let previous = self.ollama.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some(previous) = previous {
-            self.retire_assistant_run(&previous.run);
-        }
+        self.retire_desktop_provider(Some(super::RunProvider::Embedded));
         drop(store);
         let app = self
             .approval_window

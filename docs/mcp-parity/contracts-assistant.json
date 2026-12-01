@@ -22,13 +22,31 @@
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
-      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"}
+      {"path":"src-tauri/src/mcp/server/ollama/tests.rs","anchor":"ollama_discovers_then_executes_the_exact_advertised_native_tool"},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Tool results must retain the exact provider call ID."},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Declining an API tool proposal must preserve the native profile."}
     ],
     "actions": [
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onsubmit={event => { event.preventDefault(); void ask(); }}"},
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void stop(); }}"},
       {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_ask"},
-      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"}
+      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_stop"},
+      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_ask"}
+    ]
+  },
+  {
+    "workflow": "Select the active assistant provider",
+    "tools": ["assistant_provider_get", "assistant_provider_select"],
+    "tests": [
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must fence late API tool calls."},
+      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"explicit_off_is_persisted_and_retires_the_exact_desktop_request"},
+      {"path":"src-tauri/src/mcp/server/assistant_selection_tests.rs","anchor":"provider_selection_mcp_requires_authority_and_reports_safe_revision"}
+    ],
+    "actions": [
+      {"path":"src/lib/assistant/AssistantProviderSettings.svelte","kind":"ui","anchor":"onclick={() => { void selectProvider(); }}"},
+      {"path":"src/lib/assistant/connection.ts","kind":"transport","anchor":"mcp_assistant_settings_get"},
+      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_settings_get"},
+      {"path":"src-tauri/src/mcp/server/assistant_selection.rs","kind":"native","anchor":"mcp_assistant_settings_select"}
     ]
   },
   {
@@ -59,7 +77,6 @@
     "actions": [
       {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void saveSettings(); }}"},
       {"path":"src/lib/assistant/LocalAssistant.svelte","kind":"ui","anchor":"onclick={() => { void reloadSettings(); }}"},
-      {"path":"src/lib/assistant/connection.ts","kind":"transport","anchor":"mcp_ollama_settings_get"},
       {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_get"},
       {"path":"src-tauri/src/mcp/server/ollama/settings.rs","kind":"native","anchor":"mcp_ollama_settings_save"}
     ]

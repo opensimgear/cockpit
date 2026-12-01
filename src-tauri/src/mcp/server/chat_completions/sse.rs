@@ -10,15 +10,15 @@ const MAX_TOOL_ID_BYTES: usize = 128;
 const MAX_TOOL_ARGUMENT_BYTES: usize = 1024 * 1024;
 const INVALID: &str = "The provider returned an invalid streaming response.";
 
-pub(super) struct Message {
-    pub(super) content: String,
-    pub(super) tool_calls: Vec<ToolCall>,
+pub(in crate::mcp) struct Message {
+    pub(in crate::mcp) content: String,
+    pub(in crate::mcp) tool_calls: Vec<ToolCall>,
 }
 
-pub(super) struct ToolCall {
-    pub(super) id: String,
-    pub(super) name: String,
-    pub(super) arguments: Map<String, Value>,
+pub(in crate::mcp) struct ToolCall {
+    pub(in crate::mcp) id: String,
+    pub(in crate::mcp) name: String,
+    pub(in crate::mcp) arguments: Map<String, Value>,
 }
 
 #[derive(Default)]

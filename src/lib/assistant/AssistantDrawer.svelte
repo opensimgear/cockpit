@@ -37,8 +37,9 @@
   let transcript: HTMLDivElement | undefined = $state();
   let generation = 0;
   let disposed = false;
-  let previousRevision: number | undefined;
-  let previousEnabled = false;
+  let previousSelectionRevision: number | undefined;
+  let previousConnectionRevision: number | undefined;
+  let previousProvider: AssistantConnection['provider'] | undefined;
   let pendingApproval = $state<PendingApproval | null>(null);
   let observedOperations = $state<(ApprovalIdentity & { tool: string })[]>([]);
   let approvalReceipts = $state<ApprovalReceipt[]>([]);
@@ -58,7 +59,8 @@
   });
   const approvalScope = $derived(JSON.stringify({ requestIds: approvalRequestIds, operations: approvalOperations }));
   const promptError = $derived(encoder.encode(draft.trim()).length > 8192 ? 'Keep your prompt within 8,192 bytes.' : '');
-  const canAsk = $derived(native && !!connection?.settings.enabled && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
+  const canAsk = $derived(native && !!connection?.ready && connection.provider !== 'off'
+    && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
   const status = $derived(resetting ? 'Starting new conversation…' : stopping ? 'Stopping…' : stopped ? 'Stopped.' : requestId ? 'Working…' : turns.length ? 'Ready for your next message.' : 'Ready.');
   const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
@@ -148,14 +150,18 @@
   }
 
   $effect(() => {
-    const revision = connection?.revision;
-    const enabled = !!connection?.settings.enabled;
-    if (revision !== previousRevision || enabled !== previousEnabled) {
-      previousRevision = revision;
-      previousEnabled = enabled;
+    const selectionRevision = connection?.selectionRevision;
+    const connectionRevision = connection?.connectionRevision;
+    const provider = connection?.provider;
+    if (selectionRevision !== previousSelectionRevision
+        || connectionRevision !== previousConnectionRevision
+        || provider !== previousProvider) {
+      previousSelectionRevision = selectionRevision;
+      previousConnectionRevision = connectionRevision;
+      previousProvider = provider;
       // Saving a connection retires native requests. Forget every local result too.
       untrack(clearConversation);
-      if (!enabled) open = false;
+      if (!connection?.ready) open = false;
     }
   });
 
@@ -185,6 +191,8 @@
 
   async function ask() {
     if (!canAsk || !connection) return;
+    const selectedConnection = connection;
+    if (!selectedConnection.ready || selectedConnection.provider === 'off') return;
     const id = crypto.randomUUID();
     const runGeneration = generation;
     const prompt = draft.trim();
@@ -221,7 +229,14 @@
         }
         void tick().then(scrollToLatest);
       });
-      const result = await invoke<Answer>('mcp_ollama_ask', { requestId: id, expectedRevision: connection.revision, prompt, history, progress });
+      const result = await invoke<Answer>('mcp_assistant_ask', {
+        requestId: id,
+        selectionRevision: selectedConnection.selectionRevision,
+        expectedRevision: selectedConnection.connectionRevision,
+        prompt,
+        history,
+        progress,
+      });
       if (disposed || runGeneration !== generation || requestId !== id) return;
       const text = boundedText(result.text);
       turns = [...turns, { requestId: id, prompt, text, operations: result.operations.slice(-64), shortened: text !== result.text, stopped }].slice(-12);
@@ -312,15 +327,15 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if connection?.settings.enabled}
+{#if connection?.ready && connection.provider !== 'off'}
   <div class="assistant-dock">
     <button id="assistant-drawer-toggle" class="dock-toggle" bind:this={toggleButton} type="button" aria-expanded={open} aria-controls="assistant-drawer" onclick={() => { void setOpen(!open); }}>
-      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{requestId ? 'Working…' : connection.settings.model}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
+      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{requestId ? 'Working…' : connection.model}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
     </button>
   </div>
   <section id="assistant-drawer" bind:this={drawer} class:open class="assistant-drawer" aria-label="Local assistant" inert={!open} aria-hidden={!open}>
     <header>
-      <div class="heading"><h2>Assistant</h2><p>Ollama · {connection.settings.model}</p></div>
+      <div class="heading"><h2>Assistant</h2><p>{connection.provider === 'ollama' ? 'Ollama' : 'API'} · {connection.model}</p></div>
       <div class="header-actions">
         <button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>
         <button class="close-button" type="button" aria-label="Close assistant" onclick={() => { void setOpen(false); }}><Icon name="close" size={16} /></button>

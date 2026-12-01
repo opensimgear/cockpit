@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-assistant-ask"
+description = "Enables the mcp_assistant_ask command without any pre-configured scope."
+commands.allow = ["mcp_assistant_ask"]
+
+[[permission]]
+identifier = "deny-mcp-assistant-ask"
+description = "Denies the mcp_assistant_ask command without any pre-configured scope."
+commands.deny = ["mcp_assistant_ask"]

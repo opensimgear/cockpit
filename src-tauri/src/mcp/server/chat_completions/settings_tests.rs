@@ -236,7 +236,10 @@ fn provider_fixture() -> (String, std::thread::JoinHandle<()>) {
 #[test]
 fn saved_provider_commands_validate_probe_authorization_and_revision() {
     let _test_control = TEST_CONTROL.lock().unwrap();
-    use crate::{gateways::GatewayManager, mcp::RunProvider};
+    use crate::{
+        gateways::GatewayManager,
+        mcp::{assistant_selection::Provider, RunProvider},
+    };
     let root = crate::test_directory();
     let path = root.path().join("mcp-v1.json");
     let server = Server::open(
@@ -274,11 +277,25 @@ fn saved_provider_commands_validate_probe_authorization_and_revision() {
     assert!(server
         .probe_saved_chat_completions(1, || Err::<(), _>("revoked".into()))
         .is_err());
+    let client = "saved-provider-settings-test";
+    let metadata = server.tools.call(
+        "assistant_api_connection_get",
+        serde_json::json!({}),
+        client,
+    );
+    assert_eq!(metadata["data"], serde_json::to_value(&saved).unwrap());
+    let request = || serde_json::json!({"expectedRevision":1,"operationId":uuid::Uuid::new_v4()});
+    let unauthorized = server
+        .tools
+        .call("assistant_api_connection_probe", request(), client);
+    assert_eq!(unauthorized["ok"], false);
     assert_eq!(
-        server
-            .probe_saved_chat_completions(1, || Ok(()))
-            .unwrap()
-            .model,
+        server.tools.call_with_authority(
+            "assistant_api_connection_probe",
+            request(),
+            client,
+            || Ok(())
+        )["data"]["model"],
         "fixture-model"
     );
     assert!(server
@@ -291,6 +308,21 @@ fn saved_provider_commands_validate_probe_authorization_and_revision() {
     assert!(server
         .remove_chat_completions_settings(1, || Err::<(), _>("revoked".into()))
         .is_err());
+    server
+        .select_desktop_assistant(0, Provider::ChatCompletions, || Ok(()))
+        .unwrap();
+    assert!(server
+        .begin_desktop_assistant(uuid::Uuid::new_v4(), 0, 1)
+        .is_err());
+    assert!(server
+        .begin_desktop_assistant(uuid::Uuid::new_v4(), 1, 0)
+        .is_err());
+    let (api_run, _, model) = server
+        .begin_desktop_assistant(uuid::Uuid::new_v4(), 1, 1)
+        .unwrap();
+    assert_eq!(model, "fixture-model");
+    assert!(api_run.provider() == RunProvider::ApiKey);
+    assert!(server.check_provider_run(&api_run).is_ok());
     let removed = server
         .remove_chat_completions_settings(1, || Ok(()))
         .unwrap();
@@ -303,6 +335,10 @@ fn saved_provider_commands_validate_probe_authorization_and_revision() {
         }
     );
     assert!(server.probe_saved_chat_completions(2, || Ok(())).is_err());
+    assert!(server.check_provider_run(&api_run).is_err());
+    assert!(server
+        .begin_desktop_assistant(uuid::Uuid::new_v4(), 1, 1)
+        .is_err());
     fixture.join().unwrap();
     server.shutdown();
 }
