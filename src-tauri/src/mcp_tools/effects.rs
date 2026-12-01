@@ -153,6 +153,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "profile_retired_recovery_provision_recover"
         | "profile_retired_recovery_provision_cancel"
         | "profile_debug_controller_input"
+        | "debug_device_change"
         | "controller_visibility_restore"
         | "profile_input_learn_start"
         | "gateway_session"

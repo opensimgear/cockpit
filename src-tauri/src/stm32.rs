@@ -42,6 +42,7 @@ pub(crate) mod workspace;
 mod inventory_service;
 mod configuration_approval;
 pub(crate) use configuration_approval::{CanConfigurationApproval, CAN_CONFIGURATION_OUTCOME_UNCERTAIN};
+pub(crate) const DEBUG_OUTCOME_UNCERTAIN: &str = "Pico debug change outcome is uncertain";
 #[cfg(test)]
 #[path = "stm32/pico_inventory_tests.rs"]
 mod pico_inventory_tests;
@@ -1969,10 +1970,17 @@ impl Gateway {
         };
         // A mutation is sent once. The shared exchange path validates epoch,
         // authoritative inventory and the bounded debug state in its reply.
-        self.exchange(
+        let connected = self.connection.is_some();
+        let result = self.exchange(
             &format!("debug {module} {boot} {operation}{suffix}"),
             self.timing.command,
-        )
+        );
+        if operation != "describe" && connected && self.connection.is_none() {
+            return result.map_err(|error| {
+                format!("{DEBUG_OUTCOME_UNCERTAIN}. Reconnect and refresh inventory before issuing another change. {error}")
+            });
+        }
+        result
     }
 
     fn handle(&mut self, request: &Value) -> Result<(), String> {

@@ -392,14 +392,16 @@
     "scenario": "Discover fixture output action, invoke from UI, inspect readback; demonstrate MCP only supports authored profile route alternative, not equivalent manual invocation."
   },
   {
-    "workflow": "Create/manage simulated devices and drive raw simulated inputs", "status": "missing",
+    "workflow": "Create/manage simulated devices and drive raw simulated inputs", "status": "partial",
     "ui": "src/lib/DebugDevices.svelte; DebugControls.svelte",
     "native": "debug_describe; debug_invoke add/online/reboot/direct/neutral and raw input operations",
-    "mcp": "No debug_describe/debug_invoke tools; profile_debug_controller_input addresses different authored runtime nodes",
-    "input": "Preset; exact moduleId/boot; debugOperation and bounded raw args", "output": "Simulator device roster/boot/online/raw and calibrated state",
-    "effect": "Creates/reboots software modules, toggles routes and feeds normal calibration/event pipeline", "guard": "Connected debug gateway, advertised presets, boot and layout readiness; input queue ordering",
-    "lifecycle": "DebugControls resets inputs on exit; reboot changes boot; failed reset requires reconnect/reset before continuing",
-    "scenario": "Add preset, drive 12-bit raw axis/button, toggle offline/direct route, reboot and reset; contrast with MCP authored debug controller API."
+    "mcp": "debug_devices_get; debug_device_change",
+    "input": "Exact Pico gateway and active profile owner, advertised preset or boot-pinned module, typed operation, and operation identity",
+    "output": "Advertised presets, simulator device roster with raw values, and available native module samples from the same boot",
+    "effect": "Creates or reboots simulated modules, toggles routes, and feeds the normal calibration and event pipeline",
+    "guard": "Connected Pico debug transport, write scope for mutations, native setup-claim and boot checks, and bounded arguments",
+    "lifecycle": "Wait for each input operation. Use neutral to reset inputs. Reboot requires a fresh boot. Reconcile state after an uncertain command. The portal sends a best-effort reset on exit; MCP clients explicitly request reset.",
+    "scenario": "The native transport fixture exercises every typed debug operation and stale-boot rejection. The desktop MCP fixture exercises discovery, scope, and missing-gateway rejection. Connected Pico SDK acceptance and automatic client-exit reset remain open."
   },
   {
     "workflow": "Reset entire profile library to defaults", "status": "missing",

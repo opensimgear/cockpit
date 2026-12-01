@@ -224,6 +224,8 @@ pub fn catalogue() -> Vec<Value> {
         tool("system_inventory","Read a committed system inventory snapshot. Use refresh:true on the first page for an explicit native inspection, and observedAt to page the captured snapshot.",vec![("offset",integer(0,4096)),("limit",integer(1,32)),("observedAt",integer(1,u64::MAX)),("refresh",json!({"type":"boolean"}))],&[]),
         tool("gateways_list","Discover supported gateway identities and ports without opening endpoints. Use the exact gatewayId for every subsequent operation.",page(),&[]),
         tool("gateway_inspect","Read one connected/discovered gateway state and typed module capabilities.",vec![("gatewayId",string(100))],&["gatewayId"]),
+        tool("debug_devices_get","Read advertised presets, simulated devices, and available module samples from one connected Pico debug gateway.",vec![("gatewayId",string(100))],&["gatewayId"]),
+        tool("debug_device_change","Make one typed change to a Pico debug device on a connected gateway. Read its current boot, and the active owner from profile_status. Wait for each operation before sending the next input. Use neutral to reset inputs when finished.",vec![("gatewayId",string(100)),("expectedActiveOwner",owner()),("change",super::debug_device::change_schema())],&["gatewayId","expectedActiveOwner","change"]),
         tool("gateway_session","Connect or disconnect an exact observed gateway through shared native profile admission. Independent setup cannot take over an applied profile.",vec![("gatewayId",string(100)),("action",choice(&["connect","disconnect"])),("expectedActiveOwner",owner())],&["gatewayId","action","expectedActiveOwner"]),
         tool("gateway_config_read","Read the complete native module configuration and its current boot/route state before opening a setup session.",vec![("gatewayId",string(100)),("moduleId",string(80))],&["gatewayId","moduleId"]),
         tool("gateway_config_change","Perform a typed CAN module setup action through the native claim and route. Reset and discard request desktop approval for the current draft. Poll or cancel using the original operationId. Apply requires a complete config.",vec![("gatewayId",string(100)),("moduleId",string(80)),("action",choice(&["claim","release","apply","apply_save","save","discard","reset"])),("config",schema::runtime_config()),("expectedActiveOwner",owner())],&["gatewayId","moduleId","action","expectedActiveOwner"]),
@@ -331,6 +333,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "game_integration_remove"
                 | "game_integration_recover"
                 | "gateway_session"
+                | "debug_device_change"
                 | "gateway_config_change"
                 | "usb_module_session"
                 | "usb_module_config_change"

@@ -24,6 +24,11 @@ mod integration_settings;
 mod game_library;
 #[path = "mcp_tools/game_launch_approval.rs"]
 mod game_launch_approval;
+#[path = "mcp_tools/debug_device.rs"]
+mod debug_device;
+#[cfg(test)]
+#[path = "mcp_tools/debug_device_tests.rs"]
+mod debug_device_tests;
 #[path = "mcp_tools/catalogue.rs"]
 mod definitions;
 #[path = "mcp_tools/effects.rs"]
@@ -661,6 +666,8 @@ impl Tools {
                 Ok(state)
             }
             "gateway_inspect" => forward("status", &["gatewayId"], None),
+            "debug_devices_get" => self.debug_devices_get(args, client),
+            "debug_device_change" => self.debug_device_change(args, client),
             "gateway_session" => self.guarded(
                 text(args, "action")?,
                 selected(&["gatewayId"]),
@@ -1034,6 +1041,7 @@ fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
     let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)
         || message.starts_with(crate::stm32::CAN_CONFIGURATION_OUTCOME_UNCERTAIN)
+        || message.starts_with(crate::stm32::DEBUG_OUTCOME_UNCERTAIN)
         || message.starts_with(osg_companion_serial::USB_FORGET_OUTCOME_UNCERTAIN) {
         "outcome_uncertain"
     } else if lower.contains("authorization") {

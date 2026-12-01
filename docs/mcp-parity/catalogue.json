@@ -56,6 +56,8 @@
   "designer_workspace_chunk",
   "designer_workspace_commit",
   "designer_workspace_read",
+  "debug_device_change",
+  "debug_devices_get",
   "device_config_prepare",
   "game_add",
   "game_aircraft_resource",
