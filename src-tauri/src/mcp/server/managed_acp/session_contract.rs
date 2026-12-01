@@ -1,5 +1,6 @@
 use super::super::NativeProvider;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 const RESTRICTED_MODE: &str =
     "The installed ACP adapter does not advertise the required restricted mode.";
@@ -138,26 +139,98 @@ pub(super) fn permission_outcome(
     server: Option<&str>,
 ) -> Value {
     let mcp = &params["toolCall"]["_meta"]["gemini-cli"]["mcp"];
-    let known_tool = mcp["tool_name"].as_str().is_some_and(|name| {
+    if session.is_some_and(|id| params["sessionId"].as_str() == Some(id))
+        && server.is_some_and(|name| mcp["server_name"].as_str() == Some(name))
+        && known_cockpit_tool(&mcp["tool_name"])
+    {
+        return allow_once(params);
+    }
+    json!({"outcome":"cancelled"})
+}
+
+fn known_cockpit_tool(name: &Value) -> bool {
+    name.as_str().is_some_and(|name| {
         crate::mcp_tools::assistant_tool_denial(name).is_none()
             && crate::mcp_tools::catalogue()
                 .iter()
                 .any(|tool| tool["name"] == name)
+    })
+}
+
+fn bounded_id(value: &Value) -> Option<&str> {
+    value
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
+}
+
+fn allow_once(params: &Value) -> Value {
+    let option = params["options"].as_array().and_then(|options| {
+        options.iter().find_map(|option| {
+            (option["kind"] == "allow_once")
+                .then(|| bounded_id(&option["optionId"]))
+                .flatten()
+        })
     });
-    if session.is_some_and(|id| params["sessionId"].as_str() == Some(id))
-        && server.is_some_and(|name| mcp["server_name"].as_str() == Some(name))
-        && known_tool
-    {
-        if let Some(option) = params["options"].as_array().and_then(|options| {
-            options.iter().find(|option| {
-                option["kind"] == "allow_once"
-                    && option["optionId"].as_str().is_some_and(|id| {
-                        !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)
-                    })
-            })
-        }) {
-            return json!({"outcome":"selected","optionId":option["optionId"]});
+    match option {
+        Some(option) => json!({"outcome":"selected","optionId":option}),
+        None => json!({"outcome":"cancelled"}),
+    }
+}
+
+pub(super) struct BridgePermissions<'a> {
+    provider: NativeProvider,
+    pub(super) server: &'a str,
+    pending: BTreeSet<String>,
+}
+
+impl<'a> BridgePermissions<'a> {
+    pub(super) fn new(provider: Option<NativeProvider>, server: &'a str) -> Option<Self> {
+        let provider = provider?;
+        matches!(provider, NativeProvider::Gemini | NativeProvider::Codex).then(|| Self {
+            provider,
+            server,
+            pending: BTreeSet::new(),
+        })
+    }
+
+    pub(super) fn observe(&mut self, message: &Value, session: &str) {
+        if self.provider != NativeProvider::Codex
+            || message["method"] != "session/update"
+            || message.get("id").is_some()
+            || message["params"]["sessionId"] != session
+        {
+            return;
+        }
+        let update = &message["params"]["update"];
+        let Some(id) = bounded_id(&update["toolCallId"]) else {
+            return;
+        };
+        if update["sessionUpdate"] == "tool_call"
+            && update["kind"] == "execute"
+            && update["rawInput"]["server"] == self.server
+            && known_cockpit_tool(&update["rawInput"]["tool"])
+            && self.pending.len() < 64
+        {
+            self.pending.insert(id.into());
+        } else if update["sessionUpdate"] == "tool_call_update"
+            && matches!(update["status"].as_str(), Some("completed" | "failed"))
+        {
+            self.pending.remove(id);
         }
     }
-    json!({"outcome":"cancelled"})
+
+    pub(super) fn outcome(&mut self, params: &Value, session: Option<&str>) -> Value {
+        if self.provider == NativeProvider::Gemini {
+            return permission_outcome(params, session, Some(self.server));
+        }
+        if session.is_some_and(|id| params["sessionId"] == id)
+            && params["_meta"]["is_mcp_tool_approval"] == true
+            && params["toolCall"]["kind"] == "execute"
+            && bounded_id(&params["toolCall"]["toolCallId"])
+                .is_some_and(|id| self.pending.remove(id))
+        {
+            return allow_once(params);
+        }
+        json!({"outcome":"cancelled"})
+    }
 }

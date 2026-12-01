@@ -9,21 +9,34 @@
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Exact desktop request and configured adapter revision. Ask keeps native confirmations. Auto validates with an advertised lightweight ACP model in a tool-free session before allowing routine configuration. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
-    "lifecycle": "Cancelling a turn retires its MCP connection and pending native authority.",
+    "lifecycle": "Ordinary turns keep waiting after ACP startup. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
   {
     "workflow": "Show Assistant tool activity",
-    "ui": "Settings → AI integration → Show tool calls.",
+    "ui": "Settings → AI integration → Tool calls. Each turn can also be expanded independently.",
     "native": "The revisioned local assistant-tool-calls UI preference.",
     "mcp": "ui_preferences_get and ui_preferences_save read and change the typed preference.",
     "status": "supported",
     "input": "Boolean preference and exact revision for writes.",
     "output": "Saved value and revision.",
-    "effect": "Shows compact tool activity while retaining pending approvals and actionable receipts in the conversation.",
+    "effect": "Selects the default expansion for compact tool activity while retaining pending approvals and actionable receipts.",
     "guard": "Native preference validation and revision checks.",
-    "lifecycle": "Defaults to off. Saved changes propagate to the open Assistant.",
-    "scenario": "The live fixture verifies default-hidden activity and enables it through Settings."
+    "lifecycle": "Defaults to collapsed. Saved changes propagate to the open Assistant.",
+    "scenario": "The live fixture verifies a collapsed summary, expands it locally, and changes the default in Settings."
+  },
+  {
+    "workflow": "Set the Assistant permission mode",
+    "ui": "Assistant composer permissions selector.",
+    "native": "The main desktop window can save the revisioned assistant-permission-mode preference.",
+    "mcp": "External MCP clients retain their own tool permissions.",
+    "status": "supported",
+    "input": "Ask, Auto, or Yolo plus the expected preference revision.",
+    "output": "Saved mode and revision.",
+    "effect": "Determines the approval policy for subsequent built-in Assistant turns.",
+    "guard": "The dedicated native command requires the trusted main Cockpit window.",
+    "lifecycle": "Defaults to Ask and restores the committed setting across restarts. Active turns retain their admitted mode.",
+    "scenario": "The native persistence test reopens the database, and the live fixture verifies the saved mode after reloading the Cockpit UI."
   },
   {
     "workflow": "Select the active assistant provider",

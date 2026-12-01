@@ -35,10 +35,10 @@
   let connection = $state<AssistantConnection | null>(null);
   const native = isTauri();
   const toolCalls = uiPreference('assistant-tool-calls');
+  const permissionMode = uiPreference('assistant-permission-mode');
   const encoder = new TextEncoder();
   let open = $state(false);
   let draft = $state('');
-  let permissionMode = $state<'ask' | 'auto' | 'yolo'>('ask');
   let turns = $state<Turn[]>([]);
   let pendingPrompt = $state('');
   let requestId = $state<string | null>(null);
@@ -78,7 +78,8 @@
   });
   const approvalScope = $derived(JSON.stringify({ requestIds: approvalRequestIds, operations: approvalOperations }));
   const promptError = $derived(encoder.encode(draft.trim()).length > 8192 ? 'Keep your prompt within 8,192 bytes.' : '');
-  const canAsk = $derived(native && !!connection?.ready && connection.provider !== 'off'
+  const permissionReady = $derived($permissionMode.ready && !$permissionMode.busy);
+  const canAsk = $derived(native && permissionReady && !!connection?.ready && connection.provider !== 'off'
     && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
   const status = $derived(resetting ? 'Starting new conversation…' : stopping || (requestId && progressStopped) ? 'Stopping…'
     : requestId ? 'Working…' : turns.at(-1)?.outcome === 'stopped' ? 'Stopped.'
@@ -205,24 +206,21 @@
     }
   });
 
-  async function setOpen(value: boolean, restoreFocus = true) {
+  async function setOpen(value: boolean) {
     open = value;
     await tick();
     if (disposed || open !== value) return;
     if (value) {
       (composer ?? transcript)?.focus({ preventScroll: true });
     }
-    else if (restoreFocus) toggleButton?.focus();
+    else toggleButton?.focus();
   }
 
-  function dismissOutside(event: PointerEvent) {
-    if (!open || !(event.target instanceof Node)) return;
-    if (drawer?.contains(event.target) || toggleButton?.contains(event.target)) return;
-    void setOpen(false, false);
-  }
-
-  function dismissOnBlur() {
-    if (open) void setOpen(false, false);
+  async function changePermissionMode(mode: 'ask' | 'auto' | 'yolo') {
+    if (!permissionReady || requestId || mode === $permissionMode.value) return;
+    error = '';
+    try { await permissionMode.save(mode); }
+    catch (cause) { if (!disposed) error = errorMessage(cause); }
   }
 
   function keydown(event: KeyboardEvent) {
@@ -315,7 +313,7 @@
         expectedRevision: selectedConnection.connectionRevision,
         prompt,
         history,
-        permissionMode,
+        permissionMode: $permissionMode.value,
         pageContext: currentPage ?? undefined,
         progress,
       });
@@ -401,12 +399,12 @@
   });
 </script>
 
-<svelte:window onkeydown={keydown} onpointerdown={dismissOutside} onblur={dismissOnBlur} />
+<svelte:window onkeydown={keydown} />
 
 {#if connection && connection.provider !== 'off'}
   <div class="assistant-dock">
     <button id="assistant-drawer-toggle" class="dock-toggle" bind:this={toggleButton} type="button" aria-expanded={open} aria-controls="assistant-drawer" onclick={() => { void setOpen(!open); }}>
-      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{connection.ready ? (requestId ? 'Working…' : connection.model) : 'Setup required'}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
+      <Icon name="command" size={16} /><strong>Assistant</strong><span class="dock-status">{connection.ready ? (pendingApproval ? 'Waiting for approval' : requestId ? 'Working…' : connection.model) : 'Setup required'}</span><span class:expanded={open} class="dock-chevron"><Icon name="chevron" size={14} /></span>
     </button>
   </div>
   <section id="assistant-drawer" bind:this={drawer} class:open class="assistant-drawer" aria-label="Local assistant" inert={!open} aria-hidden={!open}>
@@ -453,9 +451,11 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
     {#if connection.ready}
-      <AssistantComposer bind:draft bind:input={composer} bind:permissionMode {pageContext}
+      <AssistantComposer bind:draft bind:input={composer} permissionMode={$permissionMode.value}
+        {permissionReady} {changePermissionMode} {pageContext}
         active={!!requestId} canSend={canAsk} canStop={!!requestId && !stopping && !progressStopped}
-        {promptError} status={native ? status : 'Open the Cockpit desktop app to ask.'}
+        {promptError} status={!native ? 'Open the Cockpit desktop app to ask.' :
+          !$permissionMode.ready ? ($permissionMode.error || 'Loading Assistant permissions…') : status}
         send={() => { void ask(); }} stop={() => { void stop(); }} />
     {/if}
   </section>

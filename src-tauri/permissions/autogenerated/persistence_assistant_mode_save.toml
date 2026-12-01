@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-persistence-assistant-mode-save"
+description = "Enables the persistence_assistant_mode_save command without any pre-configured scope."
+commands.allow = ["persistence_assistant_mode_save"]
+
+[[permission]]
+identifier = "deny-persistence-assistant-mode-save"
+description = "Denies the persistence_assistant_mode_save command without any pre-configured scope."
+commands.deny = ["persistence_assistant_mode_save"]

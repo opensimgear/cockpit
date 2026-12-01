@@ -103,8 +103,8 @@
     }
   }
 
-  async function setToolCalls() {
-    try { await toolCalls.save(!$toolCalls.value); }
+  async function setToolCalls(expanded: boolean) {
+    try { await toolCalls.save(expanded); }
     catch { /* The preference store exposes save and refresh errors. */ }
   }
 
@@ -145,10 +145,13 @@
         <button type="button" class="secondary-button" disabled={saving || testing} onclick={loadAgents}><Icon name="refresh" size={14} />Check again</button>
       </div>
       <div class="preference-row tool-call-setting">
-        <div><strong>Show tool calls</strong><p id="assistant-tool-calls-help">Show compact activity while the Assistant uses Cockpit tools.</p></div>
-        <button id="assistant-tool-calls" class="toggle" class:on={$toolCalls.value} role="switch"
-          aria-label="Show tool calls" aria-describedby="assistant-tool-calls-help" aria-checked={$toolCalls.value}
-          disabled={!$toolCalls.ready || $toolCalls.busy} onclick={() => { void setToolCalls(); }}><span></span></button>
+        <div><strong>Tool calls</strong><p id="assistant-tool-calls-help">Choose how activity opens in the conversation. Expand any group to inspect its calls.</p></div>
+        <select id="assistant-tool-calls" class="text-input" aria-label="Tool calls" aria-describedby="assistant-tool-calls-help"
+          value={$toolCalls.value ? 'expanded' : 'collapsed'} disabled={!$toolCalls.ready || $toolCalls.busy}
+          onchange={event => { void setToolCalls(event.currentTarget.value === 'expanded'); }}>
+          <option value="collapsed">Collapsed</option>
+          <option value="expanded">Expanded</option>
+        </select>
       </div>
       {#if !$toolCalls.ready}
         <p class="field-error" role="alert">{$toolCalls.error || 'Assistant display settings are unavailable.'}</p>
@@ -170,4 +173,5 @@
   .diagnostic-message { margin: 0; color: var(--muted); font-size: var(--ui-text-size); }
   .field-error { margin: 0; color: var(--danger, #e5b19b); }
   .tool-call-setting { padding: 10px 0 0; border-top: 1px solid var(--line); }
+  .tool-call-setting select { width: auto; min-width: 130px; }
 </style>

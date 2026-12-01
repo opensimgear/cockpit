@@ -435,6 +435,7 @@ pub fn run() {
             persistence::persistence_status,
             persistence::persistence_workspace,
             persistence::ui::commands::persistence_ui_read,
+            persistence::ui::commands::persistence_assistant_mode_save,
             observations::commands::observation_subscribe,
             observations::commands::observation_acknowledge,
             observations::commands::observation_unsubscribe,

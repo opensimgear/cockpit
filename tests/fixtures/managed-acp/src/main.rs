@@ -27,6 +27,7 @@ fn log(path: &PathBuf, value: Value) {
 }
 
 struct Bridge {
+    name: String,
     url: String,
     token: String,
     session: Option<String>,
@@ -242,10 +243,13 @@ fn main() {
                         assert_eq!(args[4], name);
                         let policy = std::fs::read_to_string(&args[2]).unwrap();
                         assert!(policy.contains(&format!("mcpName = \"{name}\"")));
+                    } else if provider == "codex-acp" {
+                        assert!(server["name"].as_str().unwrap().starts_with("cockpit_"));
                     } else {
                         assert_eq!(server["name"], "cockpit");
                     }
                     bridge = Some(Bridge {
+                        name: server["name"].as_str().unwrap().into(),
                         url: server["url"].as_str().unwrap().into(),
                         token: server["headers"][0]["value"].as_str().unwrap().into(),
                         session: None,
@@ -372,6 +376,18 @@ fn main() {
                         );
                     }
                     if prompt.ends_with("SYNTHETIC_RECEIPT") {
+                        send(json!({"jsonrpc":"2.0","method":"session/update","params":{
+                            "sessionId":session,"update":{"sessionUpdate":"tool_call","kind":"execute",
+                                "toolCallId":"profile-write","rawInput":{"server":bridge.name,"tool":"profile_create"}}
+                        }}));
+                        send(
+                            json!({"jsonrpc":"2.0","id":"profile-handoff","method":"session/request_permission","params":{
+                                "sessionId":session,"_meta":{"is_mcp_tool_approval":true},
+                                "toolCall":{"toolCallId":"profile-write","kind":"execute"},
+                                "options":[{"optionId":"once","kind":"allow_once"}]
+                            }}),
+                        );
+                        assert_eq!(receive(&mut input)["result"]["outcome"]["optionId"], "once");
                         log(&log_path, bridge.create_profile());
                         bridge.verify_yolo_delete();
                         log(&log_path, json!({"event":"yoloProtectedComplete"}));
@@ -396,6 +412,21 @@ fn main() {
                     json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
                     "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}}),
                 );
+                if prompt.ends_with("SYNTHETIC_BACKGROUND") {
+                    let release = root.join(format!("{provider}.release-background"));
+                    log(&log_path, json!({"event":"waitingInBackground"}));
+                    for _ in 0..500 {
+                        if release.is_file() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    assert!(
+                        release.is_file(),
+                        "The desktop did not release its hidden turn fixture."
+                    );
+                    log(&log_path, json!({"event":"finishedInBackground"}));
+                }
                 let wait =
                     prompt.ends_with("SYNTHETIC_AUTO") || prompt.ends_with("SYNTHETIC_RECEIPT");
                 if wait {

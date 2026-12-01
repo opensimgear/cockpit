@@ -80,7 +80,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       assert.equal(probe.answer.stopReason, 'end_turn');
       await openAiSettings();
       if (provider === 'claude') {
-        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.ariaChecked === 'false'`));
+        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.value === 'collapsed'`));
       }
       const options = await page.evaluate(`Array.from(document.querySelector('#assistant-provider').options).map(option => option.value)`);
       assert.deepEqual(options, ['off', ...agents.map(([, selection]) => selection)]);
@@ -104,6 +104,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         await page.evaluate(`document.querySelector('#assistant-new-conversation').click()`);
       }
       const mode = 'select[aria-label="Assistant permissions"]';
+      await until(() => page.evaluate(`!document.querySelector(${JSON.stringify(mode)}).disabled`));
       const modes = await page.evaluate(`Array.from(document.querySelector(${JSON.stringify(mode)}).options).map(option => option.textContent)`);
       assert.deepEqual(modes, ['Ask', 'Auto', 'Yolo']);
       if (provider === 'claude') {
@@ -147,18 +148,40 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       assert.equal(await page.evaluate(`document.querySelector('#assistant-drawer .answer strong')?.textContent`), `SYNTHETIC ${executable}:`);
       if (provider === 'claude') {
         assert.equal(await page.evaluate(`document.querySelectorAll('#assistant-drawer ul[aria-label="Native operations"]').length`), 0,
-          'Ordinary tool activity is hidden by default.');
+          'Tool calls are collapsed by default.');
+        await page.evaluate(`document.querySelector('#assistant-drawer details:not([open]) summary[aria-label="Tool calls"]').click()`);
+        await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer details[open] [aria-label="Native operations"] li')`));
         await page.evaluate(`(() => {
           const target = document.querySelector('.topbar');
           target.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true,button:0}));
           target.click();
         })()`);
-        await until(() => page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded === 'false'`));
+        assert.equal(await page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded`), 'true',
+          'Clicking outside the panel keeps it open.');
         await openAiSettings();
-        await page.evaluate(`document.querySelector('#assistant-tool-calls').click()`);
-        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.ariaChecked === 'true'`));
+        await page.evaluate(`(() => {
+          const select = document.querySelector('#assistant-tool-calls');
+          select.value = 'expanded'; select.dispatchEvent(new Event('change', {bubbles:true}));
+        })()`);
+        await until(() => page.evaluate(`document.querySelector('#assistant-tool-calls:not(:disabled)')?.value === 'expanded'`));
         await ensureDrawer();
         await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer ul[aria-label="Native operations"] li')`));
+        const release = join(fixtureRoot, `${executable}.release-background`);
+        markers.push(release);
+        const beforeBackground = records(provider).length;
+        await fill('Finish this turn while hidden. SYNTHETIC_BACKGROUND');
+        await page.evaluate(`document.querySelector('#assistant-submit').click()`);
+        await until(() => records(provider).slice(beforeBackground).some(record => record.event === 'waitingInBackground'));
+        await toggleDrawer();
+        await until(() => page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded === 'false'
+          && document.querySelector('#assistant-drawer-toggle').textContent.includes('Working')`));
+        writeFileSync(release, 'continue the isolated fixture turn');
+        await until(() => page.evaluate(`Array.from(document.querySelectorAll('#assistant-drawer [data-turn-outcome="completed"]'))
+          .some(turn => turn.textContent.includes('SYNTHETIC_BACKGROUND'))`));
+        assert.equal(await page.evaluate(`document.querySelector('#assistant-drawer-toggle').ariaExpanded`), 'false',
+          'The turn completes while the panel stays hidden.');
+        assert.ok(records(provider).slice(beforeBackground).some(record => record.event === 'finishedInBackground'));
+        await ensureDrawer();
       }
       const observed = records(provider).slice(before);
       assert.ok(observed.some(record => record.event === 'restricted' && record.mode === requiredMode));
@@ -180,6 +203,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         select.value = ${JSON.stringify(provider === 'codex' ? 'yolo' : 'auto')};
         select.dispatchEvent(new Event('change', {bubbles:true}));
       })()`);
+      await until(() => page.evaluate(`document.querySelector(${JSON.stringify(mode)} + ':not(:disabled)')?.value === ${JSON.stringify(provider === 'codex' ? 'yolo' : 'auto')}`));
       await fill(provider === 'codex' ? 'Verify the saved profile receipt. SYNTHETIC_RECEIPT'
         : 'Create the disposable ACP Auto fixture profile. SYNTHETIC_AUTO');
       await until(() => page.evaluate(`document.querySelector('#assistant-submit:not(:disabled)')?.textContent.trim() === 'Send'`));
@@ -220,6 +244,14 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await assert.rejects(invoke('mcp_managed_acp_probe', { provider }), /does not advertise the required restricted mode/);
       rmSync(marker);
     }
+
+    await page.evaluate('window.__assistantBeforeReload = true');
+    await page.call('Page.reload', {});
+    await until(() => page.evaluate(`!window.__assistantBeforeReload && !!document.querySelector('#assistant-drawer-toggle')`));
+    await ensureDrawer();
+    await until(() => page.evaluate(`document.querySelector('select[aria-label="Assistant permissions"]:not(:disabled)')?.value === 'yolo'`));
+    assert.equal(await page.evaluate(`document.querySelector('select[aria-label="Assistant permissions"]').value`), 'yolo',
+      'The selected permission mode returns after the Cockpit view reloads.');
 
     // An external Codex-equivalent client uses the public MCP transport
     // directly while the built-in assistant is off. No ACP turn is involved.

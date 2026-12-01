@@ -72,6 +72,16 @@ test('Assistant tool activity defaults off and follows persisted and observed re
  assert.throws(()=>validateUiValue('assistant-tool-calls','true'),/invalid/);
 });
 
+test('Assistant permission mode restores each saved choice with exact revisions',async()=>{
+ const disk=native(),store=new UiPreferences(disk);assert.equal(store.get('assistant-permission-mode').value,'ask');await store.hydrate();
+ for(const [index,mode] of ['yolo','auto','ask'].entries()){
+  await store.save('assistant-permission-mode',mode);
+  const restarted=new UiPreferences(disk);await restarted.hydrate();assert.equal(restarted.get('assistant-permission-mode').value,mode);assert.equal(restarted.get('assistant-permission-mode').revision,index+1);
+ }
+ store.applyObservation('assistant-permission-mode',{ready:true,revision:'4',value:'yolo'});assert.equal(store.get('assistant-permission-mode').value,'yolo');
+ for(const value of [true,'YOLO','off',{},null])assert.throws(()=>validateUiValue('assistant-permission-mode',value),/invalid/);
+});
+
 test('observations validate canonical safe revisions and isolate unavailable owners without querying',async()=>{
  const disk=native(),store=new UiPreferences(disk);await store.hydrate();let reads=0;disk.read=async()=>{reads++;throw Error('must not query');};
  store.applyObservation('theme',{ready:true,revision:'3',value:true});assert.equal(store.get('theme').revision,3);assert.equal(store.get('theme').value,true);

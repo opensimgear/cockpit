@@ -21,6 +21,22 @@ fn assistant_tool_activity_defaults_off_and_roundtrips_through_the_typed_api(){
     assert!(reopened.write("assistant-tool-calls",0,json!(false)).is_err());
 }
 #[test]
+fn assistant_mode_persists_but_generic_settings_requests_cannot_choose_it(){
+    let(_root,db,service)=setup();
+    assert_eq!(service.read("assistant-permission-mode").unwrap().value,"ask");
+    for (revision,mode) in ["yolo","auto","ask"].into_iter().enumerate(){
+        service.write("assistant-permission-mode",revision as u64,json!(mode)).unwrap();
+        let reopened=Preferences::from_database(Ok(db.clone()));
+        assert_eq!(reopened.read("assistant-permission-mode").unwrap().value,mode);
+        assert_eq!(reopened.read("assistant-permission-mode").unwrap().revision,revision as u64+1);
+    }
+    let error=service.request(&json!({"command":"ui_preferences_save","key":"assistant-permission-mode","expectedRevision":3,"value":"yolo"})).unwrap_err();
+    assert!(error.contains("desktop window"));
+    assert_eq!(service.read("assistant-permission-mode").unwrap().value,"ask");
+    assert!(service.write("assistant-permission-mode",3,json!("other")).is_err());
+    assert!(service.write("assistant-permission-mode",2,json!("yolo")).is_err());
+}
+#[test]
 fn invalid_busy_and_corrupt_records_preserve_authority_and_do_not_publish_success(){
     let(_root,db,service)=setup();let observed=Arc::new(Mutex::new(vec![]));service.observe({let observed=observed.clone();Arc::new(move|key,revision|observed.lock().unwrap().push((key.to_owned(),revision)))});
     service.write("theme",0,json!(true)).unwrap();assert_eq!(observed.lock().unwrap().len(),1);

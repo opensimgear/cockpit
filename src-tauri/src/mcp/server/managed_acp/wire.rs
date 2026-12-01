@@ -60,6 +60,7 @@ where
         mcp,
         None,
         None,
+        None,
     )
     .await
 }
@@ -75,6 +76,7 @@ pub(super) async fn check_session<R, W>(
     mcp: Option<&super::NativeMcpEndpoint>,
     validator: Option<super::NativeProvider>,
     provider: Option<super::NativeProvider>,
+    started: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<super::Probe, String>
 where
     R: AsyncBufRead + Unpin,
@@ -130,14 +132,14 @@ where
     }
     session_contract::validate_initialize(provider, &initialized)?;
 
-    let permission_server = mcp
-        .filter(|_| provider == Some(super::NativeProvider::Gemini))
-        .map(|endpoint| endpoint.gemini_name.as_str());
+    let bridge_permissions = mcp.and_then(|endpoint| {
+        session_contract::BridgePermissions::new(provider, &endpoint.scoped_name)
+    });
     let mcp_servers = if let Some(endpoint) = mcp {
         if initialized["agentCapabilities"]["mcpCapabilities"]["http"] != true {
             return Err("The installed ACP adapter does not advertise HTTP MCP support. Update the official adapter before using Cockpit tools.".into());
         }
-        json!([{"type":"http","name":permission_server.unwrap_or("cockpit"),"url":endpoint.url,
+        json!([{"type":"http","name":bridge_permissions.as_ref().map_or("cockpit", |bridge| bridge.server),"url":endpoint.url,
             "headers":[{"name":"Authorization","value":format!("Bearer {}", endpoint.token.as_str())}]}])
     } else {
         json!([])
@@ -225,6 +227,9 @@ where
             }
         }
     }
+    if let Some(started) = started {
+        let _ = started.send(());
+    }
     let answer = if let Some(prompt) = prompt {
         if cancellation.is_cancelled() {
             return Err(CANCELLED.into());
@@ -287,7 +292,7 @@ where
                 &mut line,
                 cancellation,
                 required_mode,
-                permission_server,
+                bridge_permissions,
             ) => result?,
         };
         let stop_reason = result["stopReason"].as_str().ok_or(INVALID)?;
@@ -338,7 +343,7 @@ async fn response<R, W>(
     line: &mut Vec<u8>,
     cancellation: &CancellationToken,
     required_mode: Option<&str>,
-    permission_server: Option<&str>,
+    mut bridge_permissions: Option<session_contract::BridgePermissions<'_>>,
 ) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
@@ -376,6 +381,9 @@ where
         }
 
         if let Some(method) = message["method"].as_str() {
+            if let (Some(bridge), Some(session)) = (&mut bridge_permissions, update_session) {
+                bridge.observe(&message, session);
+            }
             if method == "session/update"
                 && update_session
                     .is_some_and(|session| message["params"]["sessionId"].as_str() == Some(session))
@@ -395,10 +403,9 @@ where
                     let outcome = if cancellation.is_cancelled() {
                         json!({"outcome":"cancelled"})
                     } else {
-                        session_contract::permission_outcome(
-                            &message["params"],
-                            update_session,
-                            permission_server,
+                        bridge_permissions.as_mut().map_or_else(
+                            || json!({"outcome":"cancelled"}),
+                            |bridge| bridge.outcome(&message["params"], update_session),
                         )
                     };
                     json!({"jsonrpc":"2.0","id":id,"result":{"outcome":outcome}})

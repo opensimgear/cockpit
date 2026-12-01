@@ -13,6 +13,10 @@ export async function bootstrapUiPreferences(): Promise<() => void> {
       return state.uiPreferences as UiSnapshot;
     },
     async write(key, expectedRevision, value) {
+      if (key === 'assistant-permission-mode') {
+        if (!native) throw Error('Change Assistant permissions from the Cockpit desktop window.');
+        return invoke('persistence_assistant_mode_save', { expectedRevision, value });
+      }
       const state = await gatewayRequest({ command: 'ui_preferences_save', key, expectedRevision, value });
       return state.uiPreferences as { revision: number; value: unknown };
     },

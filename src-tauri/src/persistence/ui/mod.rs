@@ -11,8 +11,8 @@ pub(crate) use streams::OBSERVED_KEYS;
 pub(crate) mod commands;
 pub(crate) mod window_writer;
 pub(crate) use validation::{validate,WindowGeometry};
-pub(crate) const FRONTEND_KEYS:[&str;9]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls"];
-pub(crate) const KEYS:[&str;10]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","windows"];
+pub(crate) const FRONTEND_KEYS:[&str;10]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode"];
+pub(crate) const KEYS:[&str;11]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode","windows"];
 type Observer=Arc<dyn Fn(&str,u64)+Send+Sync>;
 #[derive(Clone,Debug,Serialize)]
 #[serde(rename_all="camelCase")]
@@ -29,6 +29,7 @@ fn location(key:&str)->Result<(&str,&str),String>{
 fn limit(key:&str)->usize{if key=="remembered"{1024*1024}else{8192}}
 fn defaults(key:&str)->Value{match key {
     "theme"|"game-process-events"|"assistant-tool-calls"=>json!(false),"devices-mode"=>json!("list"),"canvas-navigation"=>json!({"wheelAction":"pan"}),
+    "assistant-permission-mode"=>json!("ask"),
     "canvas-styling"=>json!({"arrowStyle":"smooth","cornerRadius":24}),
     "tray"=>json!({"closeToTray":false,"minimizeToTray":false}),"progress"=>json!({"delivery":"system","position":"bottom-right"}),_=>Value::Null,
 }}
@@ -95,7 +96,7 @@ impl Preferences {
         if request.as_object().is_none_or(|object|object.keys().any(|key|!allowed.contains(&key.as_str()))){return Err("Unexpected UI settings fields.".into());}
         match command {
             "ui_preferences_get"=>match request.get("key"){Some(key)=>serde_json::to_value(self.read(key.as_str().ok_or("Invalid UI preference owner.")?)?).map_err(|_|"Cannot encode UI settings.".into()),None=>self.snapshot(&FRONTEND_KEYS)},
-            "ui_preferences_save"=>{let key=request["key"].as_str().ok_or("Missing UI preference owner.")?;let expected=request["expectedRevision"].as_u64().ok_or("Missing UI settings revision.")?;let value=request.get("value").ok_or("Missing UI settings value.")?.clone();serde_json::to_value(self.write(key,expected,value)?).map_err(|_|"Cannot encode UI settings.".into())},
+            "ui_preferences_save"=>{let key=request["key"].as_str().ok_or("Missing UI preference owner.")?;if key=="assistant-permission-mode"{return Err("Change Assistant permissions from the Cockpit desktop window.".into());}let expected=request["expectedRevision"].as_u64().ok_or("Missing UI settings revision.")?;let value=request.get("value").ok_or("Missing UI settings value.")?.clone();serde_json::to_value(self.write(key,expected,value)?).map_err(|_|"Cannot encode UI settings.".into())},
             _=>Err("Unknown UI settings operation.".into()),
         }
     }

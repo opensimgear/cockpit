@@ -1,4 +1,53 @@
 use super::*;
+
+#[test]
+fn codex_handoff_requires_a_correlated_private_mcp_tool_and_is_one_shot() {
+    let name = "cockpit_private";
+    let mut bridge =
+        session_contract::BridgePermissions::new(Some(super::super::NativeProvider::Codex), name)
+            .unwrap();
+    let mut call = json!({"jsonrpc":"2.0","method":"session/update","params":{
+        "sessionId":"exact","update":{
+            "sessionUpdate":"tool_call","toolCallId":"profile-write","kind":"execute",
+            "rawInput":{"server":name,"tool":"profile_create","arguments":{"name":"Fixture"}}
+        }
+    }});
+    let params = json!({"sessionId":"exact","_meta":{"is_mcp_tool_approval":true},
+        "toolCall":{"toolCallId":"profile-write","kind":"execute"},
+        "options":[{"optionId":"forever","kind":"allow_always"},{"optionId":"once","kind":"allow_once"}]
+    });
+    assert_eq!(
+        bridge.outcome(&params, Some("exact"))["outcome"],
+        "cancelled"
+    );
+    call["params"]["update"]["rawInput"]["server"] = json!("another-server");
+    bridge.observe(&call, "exact");
+    assert_eq!(
+        bridge.outcome(&params, Some("exact"))["outcome"],
+        "cancelled"
+    );
+    call["params"]["update"]["rawInput"]["server"] = json!(name);
+    bridge.observe(&call, "another-session");
+    assert_eq!(
+        bridge.outcome(&params, Some("exact"))["outcome"],
+        "cancelled"
+    );
+    bridge.observe(&call, "exact");
+    let mut host_permission = params.clone();
+    host_permission.as_object_mut().unwrap().remove("_meta");
+    assert_eq!(
+        bridge.outcome(&host_permission, Some("exact"))["outcome"],
+        "cancelled"
+    );
+    assert_eq!(
+        bridge.outcome(&params, Some("exact")),
+        json!({"outcome":"selected","optionId":"once"})
+    );
+    assert_eq!(
+        bridge.outcome(&params, Some("exact"))["outcome"],
+        "cancelled"
+    );
+}
 use tokio::io::{split, BufReader};
 
 #[test]
@@ -119,7 +168,7 @@ async fn gemini_uses_an_ephemeral_server_name_and_denies_host_requests() {
     let endpoint = super::super::NativeMcpEndpoint {
         url: "http://127.0.0.1:1234/mcp".into(),
         token: zeroize::Zeroizing::new("test-token".into()),
-        gemini_name: "cockpit_0123456789abcdef0123456789abcdef".into(),
+        scoped_name: "cockpit_0123456789abcdef0123456789abcdef".into(),
     };
     check_session(
         BufReader::new(read),
@@ -132,6 +181,7 @@ async fn gemini_uses_an_ephemeral_server_name_and_denies_host_requests() {
         Some(&endpoint),
         None,
         Some(super::super::NativeProvider::Gemini),
+        None,
     )
     .await
     .unwrap();
@@ -209,6 +259,7 @@ async fn selects_and_fences_config_option_modes() {
         None,
         None,
         Some(super::super::NativeProvider::OpenCode),
+        None,
     )
     .await;
     assert!(result
@@ -261,6 +312,7 @@ async fn pi_requires_delegation_and_an_enforced_cwd_only_boundary() {
             None,
             None,
             Some(super::super::NativeProvider::Pi),
+            None,
         )
         .await;
         assert_eq!(result.is_ok(), delegated && enforced);

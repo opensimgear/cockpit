@@ -26,7 +26,13 @@ function harness({native=true, readError=false, label='main', readWait, onOpen, 
     addEventListener(name, callback) { windowEvents.set(name, callback); },
     removeEventListener(name, callback) { if (windowEvents.get(name) === callback) windowEvents.delete(name); },
   }, require(name) {
-    if (name === '@tauri-apps/api/core') return {isTauri:()=>native, invoke:async command => { calls.push(command); return read(); }};
+    if (name === '@tauri-apps/api/core') return {isTauri:()=>native, invoke:async (command,args) => {
+      if(command==='persistence_assistant_mode_save'){
+        calls.push({command,...args});entries['assistant-permission-mode']={revision:args.expectedRevision+1,value:args.value};
+        return structuredClone(entries['assistant-permission-mode']);
+      }
+      calls.push(command); return read();
+    }};
     if (name === '@tauri-apps/api/window') { if(labelError)throw Error('no label'); return {getCurrentWindow:()=>({label})}; }
     if (name === '../streams/index.ts') return {SharedObservations:class extends SharedObservations {
       constructor() { super({open(topic,observer,signal) { const open={topic,observer,signal,delivery:0};opens.push(open);onOpen?.(open); }}); }
@@ -86,6 +92,16 @@ test('browser bootstrap subscribes to committed inventory revisions and reconcil
   h.send('remembered',{ready:true,revision:'2'});await turn();
   assert.equal(h.store.get('remembered').ready,true);assert.equal(h.calls.length,4);
   cleanup();
+});
+
+test('permission mode saves through the local native command and rejects browser writes',async()=>{
+ const native=harness();const stop=await native.bootstrap();
+ await native.store.save('assistant-permission-mode','yolo');
+ assert.deepEqual(native.calls.at(-1),{command:'persistence_assistant_mode_save',expectedRevision:0,value:'yolo'});
+ assert.equal(native.entries['assistant-permission-mode'].value,'yolo');stop();
+ const browser=harness({native:false});const clean=await browser.bootstrap();const before=browser.calls.length;
+ await assert.rejects(browser.store.save('assistant-permission-mode','yolo'),/desktop window/);
+ assert.equal(browser.calls.length,before);assert.equal(browser.entries['assistant-permission-mode'].value,null);clean();
 });
 
 test('stream loss/error disables only its preference; focus explicitly reopens and hydrates', async () => {

@@ -1,7 +1,7 @@
 /** Revisioned preferences shared by the native and browser service transports. */
-export const UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'remembered', 'tray', 'progress', 'game-process-events', 'assistant-tool-calls'] as const;
+export const UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'remembered', 'tray', 'progress', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
 export type UiKey = typeof UI_KEYS[number];
-export const OBSERVED_UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'tray', 'progress', 'remembered', 'game-process-events', 'assistant-tool-calls'] as const;
+export const OBSERVED_UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'tray', 'progress', 'remembered', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
 export type UiValues = {
   theme: boolean;
   'devices-mode': 'list' | 'topology';
@@ -12,6 +12,7 @@ export type UiValues = {
   progress: { delivery: 'system' | 'window'; position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' };
   'game-process-events': boolean;
   'assistant-tool-calls': boolean;
+  'assistant-permission-mode': 'ask' | 'auto' | 'yolo';
 };
 export type UiEntry<K extends UiKey = UiKey> = { revision: number; value: UiValues[K]; ready: boolean; busy: boolean; error: string };
 export type UiSnapshot = { entries: Record<UiKey, { revision: number; value: unknown }> };
@@ -26,6 +27,7 @@ const defaults: UiValues = {
   tray: { closeToTray: false, minimizeToTray: false }, progress: { delivery: 'system', position: 'bottom-right' },
   'game-process-events': false,
   'assistant-tool-calls': false,
+  'assistant-permission-mode': 'ask',
 };
 const revision = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const wireRevision = (value: unknown): value is string =>
@@ -46,6 +48,7 @@ export function validateUiValue<K extends UiKey>(key: K, value: unknown): UiValu
     case 'progress': valid = exact(value, ['delivery', 'position']) && ['system', 'window'].includes(String(value.delivery)) && ['bottom-right', 'bottom-left', 'top-right', 'top-left'].includes(String(value.position)); break;
     case 'game-process-events':
     case 'assistant-tool-calls': valid = typeof value === 'boolean'; break;
+    case 'assistant-permission-mode': valid = value === 'ask' || value === 'auto' || value === 'yolo'; break;
   }
   if (!valid) throw Error(`Saved ${key} preferences are invalid. Preserve the SQLite record and refresh.`);
   return structuredClone(value) as UiValues[K];

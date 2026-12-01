@@ -15,6 +15,14 @@
         "anchor": "modes_apply_to_effects_and_keep_native_reviews_and_urgent_controls"
       },
       {
+        "path": "src-tauri/src/mcp/server/managed_acp/session_lifetime_tests.rs",
+        "anchor": "initialized_chat_waits_past_the_previous_turn_deadline"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/managed_acp/provider_session_tests.rs",
+        "anchor": "codex_handoff_requires_a_correlated_private_mcp_tool_and_is_one_shot"
+      },
+      {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
         "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
       }
@@ -54,7 +62,7 @@
     "tests": [
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
-        "anchor": "Ordinary tool activity is hidden by default."
+        "anchor": "Tool calls are collapsed by default."
       },
       {
         "path": "src-tauri/src/persistence/ui/tests.rs",
@@ -65,7 +73,7 @@
       {
         "path": "src/lib/assistant/AssistantProviderSettings.svelte",
         "kind": "ui",
-        "anchor": "onclick={() => { void setToolCalls(); }}"
+        "anchor": "onchange={event => { void setToolCalls(event.currentTarget.value === 'expanded'); }}"
       },
       {
         "path": "src/lib/assistant/AssistantProviderSettings.svelte",
@@ -73,6 +81,37 @@
         "anchor": "onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}"
       }
     ]
+  },
+  {
+    "workflow": "Set the Assistant permission mode",
+    "tests": [
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "The selected permission mode returns after the Cockpit view reloads."
+      },
+      {
+        "path": "src-tauri/src/persistence/ui/commands.rs",
+        "anchor": "only_the_local_main_window_can_persist_assistant_mode"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/assistant/AssistantComposer.svelte",
+        "kind": "ui",
+        "anchor": "onchange={choosePermission}"
+      },
+      {
+        "path": "src-tauri/src/persistence/ui/commands.rs",
+        "kind": "native",
+        "anchor": "persistence_assistant_mode_save"
+      },
+      {
+        "path": "src/lib/persistence/native-ui-preferences.ts",
+        "kind": "transport",
+        "anchor": "persistence_assistant_mode_save"
+      }
+    ],
+    "desktopOnly": "Only the trusted local desktop can grant its future Assistant turns a permission mode."
   },
   {
     "workflow": "Select the active assistant provider",
@@ -140,6 +179,10 @@
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
         "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
+      },
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "The turn completes while the panel stays hidden."
       }
     ],
     "actions": [
@@ -157,16 +200,6 @@
         "path": "src/lib/assistant/AssistantDrawer.svelte",
         "kind": "ui",
         "anchor": "onkeydown={keydown}"
-      },
-      {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
-        "kind": "ui",
-        "anchor": "onpointerdown={dismissOutside}"
-      },
-      {
-        "path": "src/lib/assistant/AssistantDrawer.svelte",
-        "kind": "ui",
-        "anchor": "onblur={dismissOnBlur}"
       }
     ],
     "desktopOnly": "The built-in conversation belongs to the desktop; external clients manage their own conversation."

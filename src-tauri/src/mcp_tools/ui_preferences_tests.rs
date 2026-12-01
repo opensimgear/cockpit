@@ -11,6 +11,9 @@ fn ui_settings_mcp_uses_the_same_native_rows_revisions_and_validation_as_the_por
     assert_eq!(tools.call("ui_preferences_get",json!({"key":"remembered"}),client)["data"]["revision"],0);
     assert_eq!(mutate("progress",1,json!({"delivery":"window","position":"center"}))["ok"],false);assert_eq!(mutate("tray",0,json!({"closeToTray":true,"minimizeToTray":true}))["ok"],false);
     assert_eq!(tools.call("ui_preferences_get",json!({"key":"secrets"}),client)["error"]["code"],"invalid_arguments");
+    assert_eq!(tools.call("ui_preferences_get",json!({"key":"assistant-permission-mode"}),client)["data"]["value"],"ask");
+    assert_eq!(mutate("assistant-permission-mode",0,json!("yolo"))["error"]["code"],"invalid_arguments");
+    assert_eq!(manager.ui_preferences.read("assistant-permission-mode").unwrap().value,"ask");
     assert_eq!(tools.call("ui_preferences_save",json!({"operationId":uuid::Uuid::new_v4().to_string(),"key":"theme","expectedRevision":1,"value":false,"sql":"unsafe"}),client)["error"]["code"],"invalid_arguments");
     manager.shutdown();
 }

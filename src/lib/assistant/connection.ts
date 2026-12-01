@@ -28,7 +28,7 @@ export function observeAssistantConnection(update: (value: AssistantConnection |
       const current = await invoke<AssistantConnection>('mcp_assistant_settings_get');
       if (!disposed && generation === readGeneration) update(current);
     } catch {
-      if (!disposed && generation === readGeneration) update(null);
+      // The native run remains authoritative across a transient settings read failure.
     }
   }
 

@@ -4,11 +4,13 @@
 
   type PermissionMode = 'ask' | 'auto' | 'yolo';
 
-  let { draft = $bindable(''), input = $bindable(), permissionMode = $bindable('ask'),
+  let { draft = $bindable(''), input = $bindable(), permissionMode, permissionReady, changePermissionMode,
     pageContext, active, canSend, canStop, promptError, status, send, stop }: {
     draft?: string;
     input?: HTMLTextAreaElement;
-    permissionMode?: PermissionMode;
+    permissionMode: PermissionMode;
+    permissionReady: boolean;
+    changePermissionMode: (mode: PermissionMode) => void;
     pageContext?: AssistantPageContext | null;
     active: boolean;
     canSend: boolean;
@@ -37,6 +39,12 @@
     event.preventDefault();
     if (!event.repeat && canSend) send();
   }
+
+  function choosePermission(event: Event & { currentTarget: HTMLSelectElement }) {
+    const selected = event.currentTarget.value;
+    event.currentTarget.value = permissionMode;
+    if (selected === 'ask' || selected === 'auto' || selected === 'yolo') changePermissionMode(selected);
+  }
 </script>
 
 <form class="composer" onsubmit={submit}>
@@ -48,7 +56,8 @@
     <label class="permissions">
       <Icon name="lock" size={14} />
       <select aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
-        title={permissions[permissionMode]} disabled={active} bind:value={permissionMode}>
+        title={permissions[permissionMode]} disabled={active || !permissionReady}
+        value={permissionMode} onchange={choosePermission}>
         <option value="ask">Ask</option>
         <option value="auto">Auto</option>
         <option value="yolo">Yolo</option>

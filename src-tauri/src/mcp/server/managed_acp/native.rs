@@ -10,15 +10,17 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(windows))]
 use std::path::Path;
 use std::{ffi::OsStr, time::Duration};
-use tokio::{io::BufReader, time};
+use tokio::io::BufReader;
 use tokio_util::sync::CancellationToken;
 #[path = "discovery.rs"]
 mod discovery;
+#[path = "session_lifetime.rs"]
+mod session_lifetime;
 
 pub(crate) struct NativeMcpEndpoint {
     pub(crate) url: String,
     pub(crate) token: zeroize::Zeroizing<String>,
-    pub(crate) gemini_name: String,
+    pub(crate) scoped_name: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -199,13 +201,13 @@ async fn talk_native(
         // server delegates tool authorization to Cockpit's bridge.
         std::fs::write(&policy, format!(
             "[[rule]]\ntoolName = \"*\"\nmcpName = \"{}\"\ndecision = \"allow\"\npriority = 100\nmodes = [\"plan\"]\n",
-            endpoint.gemini_name,
+            endpoint.scoped_name,
         )).map_err(|_| "Cockpit could not prepare the Gemini MCP policy.")?;
         launch_arguments.extend([
             "--policy".into(),
             policy,
             "--allowed-mcp-server-names".into(),
-            endpoint.gemini_name.clone().into(),
+            endpoint.scoped_name.clone().into(),
         ]);
     }
     let arguments: Vec<&OsStr> = launch_arguments
@@ -218,23 +220,32 @@ async fn talk_native(
     #[cfg(not(windows))]
     let mut child = spawn_native(&launch.executable, &arguments, workspace.path())?;
     let result = match (child.stdout.take(), child.stdin.take()) {
-        (Some(reader), Some(writer)) => time::timeout(
-            Duration::from_secs(if validate { 25 } else { 120 }),
-            wire::check_session(
-                BufReader::new(reader),
-                writer,
-                workspace.path(),
-                Some(prompt),
-                cancellation,
-                on_text,
-                provider.mode(),
-                mcp,
-                validate.then_some(provider),
-                Some(provider),
-            ),
-        )
-        .await
-        .unwrap_or_else(|_| Err("The ACP agent did not finish its prompt turn in time.".into())),
+        (Some(reader), Some(writer)) => {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let prompt_timeout = if validate {
+                Some(Duration::from_secs(25))
+            } else {
+                mcp.is_none().then_some(Duration::from_secs(120))
+            };
+            session_lifetime::wait_session(
+                wire::check_session(
+                    BufReader::new(reader),
+                    writer,
+                    workspace.path(),
+                    Some(prompt),
+                    cancellation,
+                    on_text,
+                    provider.mode(),
+                    mcp,
+                    validate.then_some(provider),
+                    Some(provider),
+                    Some(started),
+                ),
+                ready,
+                prompt_timeout,
+            )
+            .await
+        }
         _ => Err("Cockpit could not open the ACP agent's standard streams.".into()),
     };
     if child.wait_for(EXIT_GRACE).await != Ok(true) {

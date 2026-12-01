@@ -70,6 +70,7 @@ fn main() {
             "persistence_status",
             "persistence_workspace",
             "persistence_ui_read",
+            "persistence_assistant_mode_save",
             "observation_subscribe",
             "observation_acknowledge",
             "observation_unsubscribe",

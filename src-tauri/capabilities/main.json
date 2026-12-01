@@ -75,6 +75,7 @@
       ]
     },
     "allow-persistence-ui-read",
+    "allow-persistence-assistant-mode-save",
     "allow-observation-subscribe",
     "allow-observation-acknowledge",
     "allow-observation-unsubscribe",
