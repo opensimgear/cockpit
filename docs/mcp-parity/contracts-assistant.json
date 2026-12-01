@@ -1,24 +1,7 @@
 [
   {
     "workflow": "Start and stop a local assistant turn",
-    "proposedTools": [
-      {
-        "name": "assistant_turn_start",
-        "input": "Configured provider identity and generation, bounded prompt, and operation identity",
-        "output": "Exact turn UUID and safe status",
-        "effect": "Start a bounded native assistant turn",
-        "guard": "Authorize the intended provider and prompt disclosure; preserve native tool permissions and approval checks",
-        "lifecycle": "Match every callback to the active provider generation and turn"
-      },
-      {
-        "name": "assistant_turn_stop",
-        "input": "Exact turn UUID and provider generation",
-        "output": "Retired status and available operation receipts",
-        "effect": "Retire the exact turn and fence new tool effects",
-        "guard": "Require trusted local authority or the authenticated owner of the turn",
-        "lifecycle": "Late provider callbacks are discarded and committed native effects remain observable"
-      }
-    ],
+    "tools": ["assistant_turn_start", "assistant_turn_status", "assistant_turn_stop"],
     "tests": [
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"running Cockpit discovers and executes a native tool, then fences a stopped Ollama turn"},
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"document.querySelector('#assistant-streaming-text')?.textContent === 'Profile '"},
@@ -26,6 +9,7 @@
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Tool results must retain the exact provider call ID."},
       {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"Stop must return the committed receipt before Ollama replies."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Switching Off must settle the Ask before the provider responds."},
+      {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Another MCP client must not stop an owned turn."},
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Declining an API tool proposal must preserve the native profile."}
     ],
     "actions": [

@@ -113,6 +113,15 @@ impl Server {
         request: Uuid,
         revision: u64,
     ) -> Result<(AssistantRun, Connection), String> {
+        self.begin_owned_saved_ollama(request, revision, None)
+    }
+
+    pub(in crate::mcp) fn begin_owned_saved_ollama(
+        &self,
+        request: Uuid,
+        revision: u64,
+        owner: Option<crate::mcp::Principal>,
+    ) -> Result<(AssistantRun, Connection), String> {
         let mut store = self
             .ollama_settings
             .lock()
@@ -121,7 +130,7 @@ impl Server {
         if snapshot.revision != revision || !snapshot.settings.enabled {
             return Err("Enable the local assistant and refresh its saved settings first.".into());
         }
-        let run = self.begin_ollama_generation(request, revision, super::RunProvider::Embedded)?;
+        let run = self.begin_owned_ollama_generation(request, revision, super::RunProvider::Embedded, owner)?;
         Ok((run, snapshot.settings))
     }
 

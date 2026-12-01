@@ -56,7 +56,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     module_names = ['game_telemetry.rs', 'xplane.rs', 'xplane_installation.rs', 'games/telemetry/windows_source/mod.rs', 'games/telemetry/windows_source/platform.rs', 'output_leases.rs', 'runtime.rs', 'games.rs', 'games/storage/installations.rs', 'game_discovery.rs', 'games/artwork/mod.rs', 'games/artwork/sources.rs', 'games/artwork/discovery_cache.rs', 'games/artwork/steam_online/mod.rs', 'games/artwork/steam_online/http.rs', 'games/artwork/steam_online/targets.rs', 'games/artwork/model.rs', 'games/library/mod.rs', 'game_metadata_api.rs', 'companion_game_owner.rs', 'retained_game_companions.rs', 'persistence/paths.rs', 'profile_retired_game_io.rs', 'companion/storage/widgets.rs', 'companion/storage/workspace.rs', 'companion/storage/workspace_validation.rs', 'mcp_tools/workspace.rs', 'companion/storage/host_settings.rs', 'mcp_tools/host_settings.rs', 'mcp/server/mod.rs', 'mcp/server/auth.rs', 'mcp/server/credentials.rs', 'mcp/server/transport.rs', 'mcp/storage/credentials.rs', 'mcp_tools/integration_settings.rs']
-    module_names.extend(['mcp/server/execution.rs', 'mcp/server/caller.rs',
+    module_names.extend(['mcp/server/execution.rs', 'mcp/server/caller.rs', 'mcp/server/external_turns.rs',
                          'mcp/server/approval_review.rs', 'mcp/server/provider.rs',
                          'mcp/server/assistant_selection.rs', 'mcp/server/chat_completions/turn.rs',
                          'mcp/server/chat_completions/mod.rs', 'mcp/server/chat_completions/sse.rs',

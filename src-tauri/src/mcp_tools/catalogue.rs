@@ -162,6 +162,9 @@ pub fn catalogue() -> Vec<Value> {
         tool("assistant_api_connection_enroll","Request desktop enrollment of an API connection at the exact saved revision. The trusted review collects a fresh API key and tests the displayed endpoint and model before saving. Poll operation_status or cancel with operation_cancel using the original operationId.",vec![("expectedRevision",integer(0,9007199254740991)),("endpoint",string(2048)),("model",string(128))],&["expectedRevision","endpoint","model"]),
         tool("assistant_provider_get","Read the selected assistant provider, its readiness and safe connection metadata.",vec![],&[]),
         tool("assistant_provider_select","Select a configured desktop assistant provider or turn the assistant off at the exact selection revision. This retires the prior desktop run. Inference starts only on an explicit Ask.",vec![("expectedRevision",integer(0,9007199254740991)),("provider",choice(&["off","ollama","chatCompletions"]))],&["expectedRevision","provider"]),
+        tool("assistant_turn_start","Start one assistant turn for the exact selected device revision. The prompt is UTF-8 text up to 8192 bytes. Poll assistant_turn_status or stop it with assistant_turn_stop using the returned requestId.",vec![("selectionRevision",integer(0,9007199254740991)),("expectedRevision",integer(0,9007199254740991)),("prompt",json!({"type":"string","maxLength":8192}))],&["selectionRevision","expectedRevision","prompt"]),
+        tool("assistant_turn_status","Read the status and retained safe output for one assistant turn owned by this authenticated client.",vec![("requestId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["requestId"]),
+        tool("assistant_turn_stop","Urgently stop one assistant turn owned by this authenticated client.",vec![("requestId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36}))],&["requestId"]),
         tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
@@ -244,7 +247,7 @@ fn activity_catalogue() -> Vec<Value> {
     ]
 }
 
-pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"operation_cancel")}
+pub fn is_streaming(name:&str)->bool {matches!(name,"profile_debug_controller_input"|"workspace_client_renew"|"controller_hid_replay_upload_chunk"|"operation_cancel"|"assistant_turn_stop")}
 
 pub fn is_mutation(name: &str) -> bool {
     if matches!(name,"controller_vjoy_debug_open"|"controller_vjoy_debug_close"|"controller_vjoy_debug_record_start"|"controller_vjoy_debug_record_stop") { return true; }
@@ -254,7 +257,8 @@ pub fn is_mutation(name: &str) -> bool {
     matches!(name,"activity_clear"|"activity_settings_save") || super::companion_controls::mutation(name)
         || matches!(
             name,
-            "storage_create"
+            "assistant_turn_start"
+                | "storage_create"
                 | "controller_update"
                 | "storage_cancel_create"
                 | "storage_remove"

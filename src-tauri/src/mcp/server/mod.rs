@@ -34,6 +34,7 @@ mod caller;
 pub(crate) mod assistant_selection;
 pub(crate) mod chat_completions;
 mod execution;
+mod external_turns;
 pub(crate) mod ollama;
 pub(crate) mod provider;
 mod settings_observation;
@@ -46,7 +47,7 @@ const RESPONSE_LIMIT: usize = 4_194_304;
 const MAX_PROVIDER_EXCHANGES: usize = 4;
 pub const VERSIONS: [&str; 2] = ["2025-11-25", "2026-07-28"];
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct Principal {
     credential_hash:String,
     id: String,
@@ -89,6 +90,7 @@ pub struct Server {
     calls: Arc<Semaphore>,
     urgent: Arc<Semaphore>,
     provider_exchanges: Arc<Semaphore>,
+    external_turns: Mutex<external_turns::Turns>,
     subscriptions: Semaphore,
     approval_window: Mutex<Option<tauri::AppHandle>>,
     approval_review: Mutex<Option<approval_review::Review>>,
@@ -148,6 +150,7 @@ impl Server {
             calls: Arc::new(Semaphore::new(12)),
             urgent: Arc::new(Semaphore::new(4)),
             provider_exchanges: Arc::new(Semaphore::new(MAX_PROVIDER_EXCHANGES)),
+            external_turns: Mutex::default(),
             subscriptions: Semaphore::new(8),
             approval_window: Mutex::new(None),
             approval_review: Mutex::new(None),

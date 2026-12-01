@@ -214,6 +214,16 @@ impl Server {
         selection_revision: u64,
         connection_revision: u64,
     ) -> Result<(AssistantRun, Transport, String), String> {
+        self.begin_selected_assistant(request, selection_revision, connection_revision, None)
+    }
+
+    pub(super) fn begin_selected_assistant(
+        &self,
+        request: Uuid,
+        selection_revision: u64,
+        connection_revision: u64,
+        owner: Option<super::Principal>,
+    ) -> Result<(AssistantRun, Transport, String), String> {
         let mut selection = self.lock_assistant_selection()?;
         let (revision, choice) = selection.read()?;
         if revision != selection_revision {
@@ -223,15 +233,17 @@ impl Server {
             Some(Provider::Off) => Err("Enable the assistant first.".into()),
             Some(Provider::ChatCompletions) => {
                 let (model, connection) = self.api_turn_connection(connection_revision)?;
-                let run = self.begin_ollama_generation(
+                let run = self.begin_owned_ollama_generation(
                     request,
                     connection_revision,
                     RunProvider::ApiKey,
+                    owner,
                 )?;
                 Ok((run, Transport::ChatCompletions(connection), model))
             }
             Some(Provider::Ollama) | None => {
-                let (run, connection) = self.begin_saved_ollama(request, connection_revision)?;
+                let (run, connection) =
+                    self.begin_owned_saved_ollama(request, connection_revision, owner)?;
                 Ok((run, Transport::Ollama(connection.port), connection.model))
             }
         }

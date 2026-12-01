@@ -19,6 +19,7 @@ pub(crate) enum RunProvider {
 pub(crate) struct AssistantRun {
     key: String,
     provider: RunProvider,
+    owner: Option<Principal>,
     identity: RunIdentity,
     cancelled: CancellationToken,
     pub(super) provider_calls: Arc<ProviderCallIds>,
@@ -35,6 +36,14 @@ impl AssistantRun {
 
     pub(super) async fn cancelled(&self) {
         self.cancelled.cancelled().await;
+    }
+
+    pub(super) fn owner(&self) -> Option<&Principal> {
+        self.owner.as_ref()
+    }
+
+    pub(super) fn is_retired(&self) -> bool {
+        self.cancelled.is_cancelled()
     }
 }
 
@@ -74,6 +83,10 @@ impl Caller {
     pub(super) fn requester(&self) -> &str {
         match self {
             Self::Http(principal) => &principal.id,
+            Self::Assistant(run) if run.owner.is_some() => run
+                .owner()
+                .map(|owner| owner.id.as_str())
+                .unwrap_or("MCP client"),
             Self::Assistant(run) => match run.provider {
                 RunProvider::Embedded | RunProvider::ApiKey => "Cockpit AI assistant",
                 RunProvider::ManagedAcp => "Cockpit managed agent",
@@ -90,9 +103,10 @@ impl State {
         match caller {
             Caller::Http(principal) => {
                 self.store.settings.enabled
-                    && self.listener.as_ref().is_some_and(|listener| {
-                        listener.generation == principal.generation
-                    })
+                    && self
+                        .listener
+                        .as_ref()
+                        .is_some_and(|listener| listener.generation == principal.generation)
                     && self.store.settings.credentials.iter().any(|credential| {
                         credential.id == principal.id
                             && credential.scope == principal.scope
@@ -100,7 +114,12 @@ impl State {
                             && (!write || credential.scope == "write")
                     })
             }
-            Caller::Assistant(run) => self.assistant_run.as_ref() == Some(run),
+            Caller::Assistant(run) => {
+                self.assistant_run.as_ref() == Some(run)
+                    && run
+                        .owner()
+                        .is_none_or(|owner| self.permits(&Caller::Http(owner.clone()), true))
+            }
         }
     }
 }
@@ -111,7 +130,19 @@ impl Server {
         provider: RunProvider,
         provider_generation: u64,
     ) -> Result<AssistantRun, String> {
-        let _transition = self.assistant_control.lock().unwrap_or_else(|p| p.into_inner());
+        self.start_owned_assistant_run(provider, provider_generation, None)
+    }
+
+    pub(super) fn start_owned_assistant_run(
+        &self,
+        provider: RunProvider,
+        provider_generation: u64,
+        owner: Option<Principal>,
+    ) -> Result<AssistantRun, String> {
+        let _transition = self
+            .assistant_control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let previous = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if state.closed {
@@ -119,6 +150,19 @@ impl Server {
             }
             if !self.manager.mcp_runtime_open() {
                 return Err("Cockpit is stopped for restore.".into());
+            }
+            if let Some(owner) = &owner {
+                self.refresh_credentials(&mut state)?;
+                if !state.permits(&Caller::Http(owner.clone()), true) {
+                    return Err("The MCP caller is no longer authorized.".into());
+                }
+                if state
+                    .assistant_run
+                    .as_ref()
+                    .is_some_and(|run| run.owner() != Some(owner))
+                {
+                    return Err("Another caller owns the current assistant turn.".into());
+                }
             }
             state.assistant_run.take()
         };
@@ -129,6 +173,7 @@ impl Server {
         let run = AssistantRun {
             key: format!("{}{run_id}", mcp_tools::ASSISTANT_RUN_PREFIX),
             provider,
+            owner,
             identity: RunIdentity {
                 run_id,
                 provider_generation,
@@ -137,18 +182,36 @@ impl Server {
             provider_calls: Arc::default(),
         };
         let client = mcp_tools::native_client(&run.key);
-        self.manager.mcp_authorize_client(&client, true);
+        if let Some(owner) = run.owner() {
+            let parent = mcp_tools::native_client(&format!("mcp-{}", owner.id));
+            self.manager
+                .mcp_authorize_assistant_child(&client, &parent)?;
+        } else {
+            self.manager.mcp_authorize_client(&client, true);
+        }
         if !self.manager.mcp_runtime_open() {
             self.manager.mcp_retire_assistant_client(&client);
             return Err("Cockpit is stopped for restore.".into());
         }
         self.tools.start_assistant_run(&run.key);
-        self.state.lock().unwrap_or_else(|p| p.into_inner()).assistant_run = Some(run.clone());
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if run
+            .owner()
+            .is_some_and(|owner| !state.permits(&Caller::Http(owner.clone()), true))
+        {
+            drop(state);
+            self.retire_run(run, false);
+            return Err("The MCP caller is no longer authorized.".into());
+        }
+        state.assistant_run = Some(run.clone());
         Ok(run)
     }
 
     pub(crate) fn retire_assistant_run(&self, run: &AssistantRun) {
-        let _transition = self.assistant_control.lock().unwrap_or_else(|p| p.into_inner());
+        let _transition = self
+            .assistant_control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let retired = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if state.assistant_run.as_ref() != Some(run) {
@@ -170,8 +233,26 @@ impl Server {
         run.cancelled.cancel();
     }
 
+    pub(super) fn retire_revoked_external_run(&self, state: &mut State) {
+        // The native child already fails its parent's epoch check. Clean up the
+        // exact run here without reacquiring the state or transition lock.
+        if state
+            .assistant_run
+            .as_ref()
+            .and_then(AssistantRun::owner)
+            .is_some_and(|owner| !state.permits(&Caller::Http(owner.clone()), true))
+        {
+            if let Some(run) = state.assistant_run.take() {
+                self.retire_run(run, false);
+            }
+        }
+    }
+
     pub(crate) fn runtime_stopped_for_restore(&self) {
-        let _transition = self.assistant_control.lock().unwrap_or_else(|p| p.into_inner());
+        let _transition = self
+            .assistant_control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let run = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             state.approved_token = None;

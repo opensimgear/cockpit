@@ -59,6 +59,9 @@ impl Server {
             );
         }
         let Invocation { name, arguments } = invocation;
+        if super::external_turns::handles(&name) {
+            return self.external_turn_tool(caller, &name, arguments);
+        }
         if !self.manager.mcp_runtime_open()
             && mcp_tools::is_mutation(&name)
             && !matches!(

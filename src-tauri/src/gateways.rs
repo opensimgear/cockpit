@@ -286,7 +286,21 @@ impl McpAuthorization {
         self
     }
 }
-struct McpClientAuthorization { enabled: bool, epoch: u64 }
+struct McpClientAuthorization {
+    enabled: bool,
+    epoch: u64,
+    parent: Option<(String, u64)>,
+}
+
+impl McpClientAuthorization {
+    fn permitted(&self, clients: &BTreeMap<String, Self>) -> bool {
+        self.enabled && self.parent.as_ref().is_none_or(|(parent, epoch)| {
+            clients.get(parent).is_some_and(|parent| {
+                parent.enabled && parent.epoch == *epoch && parent.parent.is_none()
+            })
+        })
+    }
+}
 
 /// One process can keep any number of independently addressed gateways connected.
 /// The session map is held only while selecting an adapter, never during CDC I/O.
@@ -1058,6 +1072,34 @@ impl GatewayManager {
         if !authorized { self.controllers.release_hid_client(client); }
     }
 
+    /// Register a fresh child under the exact current parent authority while
+    /// final native admission excludes a concurrent parent revocation.
+    pub(crate) fn mcp_authorize_assistant_child(&self, child: &str, parent: &str) -> Result<(), String> {
+        if !child.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX)
+            || parent.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX)
+        {
+            return Err("An assistant child requires an authenticated MCP parent.".into());
+        }
+        let _admission = self.profile_admission.write().unwrap_or_else(|p| p.into_inner());
+        let mut clients = self.mcp_clients.lock().unwrap_or_else(|p| p.into_inner());
+        if !self.mcp_runtime_open() {
+            return Err("Cockpit is stopped for restore.".into());
+        }
+        let parent_epoch = clients.get(parent)
+            .filter(|parent| parent.enabled && parent.parent.is_none())
+            .map(|parent| parent.epoch)
+            .ok_or("The requesting MCP client is no longer authorized.")?;
+        if clients.contains_key(child) {
+            return Err("This assistant child is already registered.".into());
+        }
+        clients.insert(child.into(), McpClientAuthorization {
+            enabled: true,
+            epoch: 1,
+            parent: Some((parent.into(), parent_epoch)),
+        });
+        Ok(())
+    }
+
     pub(crate) fn mcp_runtime_open(&self) -> bool {
         !self.closed.load(Ordering::Acquire)
     }
@@ -1110,18 +1152,33 @@ impl GatewayManager {
                 }
             }
             Some(_) => {}
-            None => { clients.insert(client.into(), McpClientAuthorization { enabled: authorized, epoch: 1 }); }
+            None => { clients.insert(client.into(), McpClientAuthorization { enabled: authorized, epoch: 1, parent: None }); }
+        }
+        let mut children = Vec::new();
+        if !authorized {
+            for (id, current) in clients.iter_mut() {
+                if current.parent.as_ref().is_some_and(|(parent, _)| parent == client) {
+                    current.enabled = false;
+                    current.epoch = current.epoch.saturating_add(1);
+                    children.push(id.clone());
+                }
+            }
         }
         drop(clients);
         if !authorized {
             self.companion_host.retire_pairing_intent(Some(client));
             crate::xplane::permissions::cancel_approval_client(client);
+            for child in children {
+                self.controllers.release_hid_client(&child);
+                self.companion_host.retire_pairing_intent(Some(&child));
+                crate::xplane::permissions::cancel_approval_client(&child);
+            }
         }
     }
     fn capture_mcp_authorization(&self, client: &str) -> Result<Option<McpAuthorization>, String> {
         let clients = self.mcp_clients.lock().unwrap_or_else(|p|p.into_inner());
         let current = clients.get(client);
-        if current.is_some_and(|current| !current.enabled)
+        if current.is_some_and(|current| !current.permitted(&clients))
             || (current.is_none() && client.starts_with(crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX))
         {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
@@ -1159,7 +1216,7 @@ impl GatewayManager {
         let clients = clients.lock().unwrap_or_else(|p|p.into_inner());
         match (captured.epoch, clients.get(&captured.client)) {
             (None, None) => Ok(Some(clients)),
-            (Some(epoch), Some(current)) if current.enabled && current.epoch == epoch => Ok(Some(clients)),
+            (Some(epoch), Some(current)) if current.permitted(&clients) && current.epoch == epoch => Ok(Some(clients)),
             _ => Err("MCP authorization was revoked or changed before native admission.".into()),
         }
     }
@@ -2185,6 +2242,10 @@ impl Drop for GatewayManager {
 #[cfg(test)]
 #[path = "gateways/mcp_run_fencing_tests.rs"]
 mod mcp_run_fencing_tests;
+
+#[cfg(test)]
+#[path = "gateways/mcp_child_authorization_tests.rs"]
+mod mcp_child_authorization_tests;
 
 #[cfg(test)]
 mod tests {

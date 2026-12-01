@@ -2,6 +2,123 @@ use super::*;
 use crate::{gateways::GatewayManager, mcp::ollama::readiness::Verified};
 use std::time::{Duration, Instant};
 
+#[tokio::test]
+async fn authenticated_turns_replay_and_settle_only_for_the_owner() {
+    use super::super::tests::{receive, respond};
+    use crate::mcp::SettingsUpdate;
+    use serde_json::json;
+    use std::{net::TcpListener, thread};
+
+    let provider = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = provider.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener_port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    *server.ollama_readiness.lock().unwrap() = Some(Verified {
+        port,
+        model: "fixture".into(),
+        verified_at: Instant::now(),
+    });
+    server
+        .save_ollama_settings(
+            Update {
+                expected_revision: 0,
+                enabled: true,
+                port,
+                model: "fixture".into(),
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let first = server
+        .create_credential("First".into(), "write".into(), 0)
+        .unwrap();
+    let second = server
+        .create_credential("Second".into(), "write".into(), 1)
+        .unwrap();
+    server
+        .configure(SettingsUpdate {
+            expected_settings_revision: 2,
+            enabled: true,
+            port: listener_port,
+        })
+        .unwrap();
+    let generation = server.state.lock().unwrap().generation;
+    let owner = server
+        .authenticate(first["token"].as_str().unwrap(), generation)
+        .unwrap();
+    let other = server
+        .authenticate(second["token"].as_str().unwrap(), generation)
+        .unwrap();
+    let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
+    let (release, wait_for_finish) = std::sync::mpsc::channel();
+    let fixture = thread::spawn(move || {
+        let (mut socket, _) = provider.accept().unwrap();
+        receive(&mut socket);
+        arrived.send(()).unwrap();
+        wait_for_finish
+            .recv_timeout(Duration::from_secs(8))
+            .unwrap();
+        respond(
+            &mut socket,
+            &[json!({"message":{"role":"assistant","content":"late"},"done":true})],
+        );
+    });
+
+    let id = Uuid::new_v4();
+    let args =
+        json!({"operationId":id,"selectionRevision":0,"expectedRevision":1,"prompt":"fixture"});
+    let start =
+        server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args.clone());
+    assert_eq!(start["data"]["state"], "running", "{start}");
+    tokio::time::timeout(Duration::from_secs(5), wait_for_request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        server.external_turn_tool(owner.clone().into(), "assistant_turn_start", args)["data"]
+            ["state"],
+        "running"
+    );
+    let request = json!({"requestId":id});
+    assert_eq!(
+        server.external_turn_tool(
+            other.clone().into(),
+            "assistant_turn_status",
+            request.clone()
+        )["ok"],
+        false
+    );
+    assert_eq!(
+        server.external_turn_tool(other.into(), "assistant_turn_stop", request.clone())["ok"],
+        false
+    );
+    assert_eq!(
+        server.external_turn_tool(owner.clone().into(), "assistant_turn_stop", request.clone())
+            ["data"]["state"],
+        "cancelling"
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let status = server.external_turn_tool(
+                owner.clone().into(),
+                "assistant_turn_status",
+                request.clone(),
+            );
+            if status["data"]["state"] == "cancelled" {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    fixture.join().unwrap();
+    server.shutdown();
+}
+
 fn update(revision: u64, enabled: bool, model: &str) -> Update {
     Update {
         expected_revision: revision,

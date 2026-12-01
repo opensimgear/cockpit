@@ -180,6 +180,10 @@ impl Tools {
         self.run(name, args, client, requires_write_scope, authorize)
     }
 
+    pub(crate) fn validate_turn_call(name: &str, args: &Value, client: &str) -> Result<(), Value> {
+        Self::validate_call(name, args, client).map(|_| ())
+    }
+
     fn validate_call(name: &str, args: &Value, client: &str) -> Result<effects::Effect, Value> {
         if client.is_empty() || client.len() > 256 {
             return Err(failure(
@@ -192,6 +196,15 @@ impl Tools {
             return Err(failure(
                 "access_denied",
                 "Manage the Ollama connection from Cockpit settings or an authenticated MCP client.",
+                false,
+            ));
+        }
+        if matches!(name, "assistant_turn_start" | "assistant_turn_status" | "assistant_turn_stop")
+            && client.starts_with(ASSISTANT_RUN_PREFIX)
+        {
+            return Err(failure(
+                "access_denied",
+                "Embedded assistant identities cannot start, inspect, or stop assistant turns.",
                 false,
             ));
         }
@@ -1004,6 +1017,7 @@ pub(crate) fn is_urgent(name: &str) -> bool {
             | "activation_cancel"
             | "profile_recover"
             | "operation_cancel"
+            | "assistant_turn_stop"
             | "companion_usb_flash_cancel"
             | "companion_pair_cancel"
             | "game_process_monitor_cancel"

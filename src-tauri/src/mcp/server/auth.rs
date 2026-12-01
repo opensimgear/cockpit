@@ -44,6 +44,10 @@ impl Server {
             state.approved_token = None;
             if !was_error {for credential in &previous.credentials {self.native_authorization(&credential.id,false);}}
             state.error=Some(error.clone());
+            if let Some(run) = state.assistant_run.as_ref().filter(|run| run.owner().is_some()).cloned() {
+                state.assistant_run = None;
+                self.retire_run(run, false);
+            }
             self.publish_settings(state);
             return Err(error);
         }
@@ -62,6 +66,7 @@ impl Server {
             if let Some(listener)=state.listener.take(){listener.cancellation.cancel();state.generation=state.generation.wrapping_add(1);}
         }
         if was_error {state.error=None;}
+        self.retire_revoked_external_run(state);
         if was_error || previous_revision != state.store.revision || previous != state.store.settings {
             self.publish_settings(state);
         }
@@ -113,7 +118,8 @@ impl Server {
             return false;
         }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if matches!(caller, Caller::Http(_)) && self.refresh_credentials(&mut state).is_err() {
+        if (matches!(caller, Caller::Http(_)) || matches!(caller, Caller::Assistant(run) if run.owner().is_some()))
+            && self.refresh_credentials(&mut state).is_err() {
             return false;
         }
         state.permits(caller, mutate)

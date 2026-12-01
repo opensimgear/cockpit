@@ -60,7 +60,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   const profileName = 'API assistant acceptance ' + operationId.slice(0, 8);
   const lateName = 'Fenced API assistant ' + lateId.slice(0, 8);
   let page, received, enrollmentResponse, fixtureError, attempts = 0;
-  let chatRequests = 0, finishingResponse, lateResponse, savedProfile;
+  let chatRequests = 0, finishingResponse, lateResponse, savedProfile, ownedResponse, ownedStoppedResponse, ownedRequests = 0;
   const clients = [];
   const fixture = createServer(async (request, response) => {
     try {
@@ -78,6 +78,12 @@ test('running Cockpit tests an API connection using a transient key and a fragme
         const offered = body.tools.map(item => item.function.name);
         assert.ok(offered.includes('cockpit_tools'));
         const prompt = body.messages.findLast(message => message.role === 'user')?.content;
+        if (prompt === 'MCP owned answer' || prompt === 'MCP owned stop') {
+          ownedRequests++;
+          if (prompt === 'MCP owned answer') ownedResponse = response;
+          else ownedStoppedResponse = response;
+          return;
+        }
         switch (++chatRequests) {
           case 1:
             assert.equal(prompt, 'Create an API profile');
@@ -219,23 +225,23 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await until(() => page.evaluate(`document.querySelector('${panel} [role=status]')?.textContent.includes('supports streaming')`));
 
     const credentials = {};
-    for (const scope of ['read', 'write']) {
+    for (const scope of ['read', 'write', 'other']) {
       const { settingsRevision } = await invoke('mcp_settings_get');
       credentials[scope] = await invoke('mcp_credential_create', {
-        name: `API connection acceptance ${scope}`, scope, expectedSettingsRevision: settingsRevision,
+        name: `API connection acceptance ${scope}`, scope: scope === 'other' ? 'write' : scope, expectedSettingsRevision: settingsRevision,
       });
     }
     const { port, settingsRevision } = await invoke('mcp_settings_get');
     const mcp = await invoke('mcp_settings_update', { settings: { enabled: true, port, expectedSettingsRevision: settingsRevision } });
     await until(async () => (await invoke('mcp_settings_get')).running);
-    for (const scope of ['read', 'write']) {
+    for (const scope of ['read', 'write', 'other']) {
       const client = new Client({ name: `API connection ${scope}`, version: '1.0.0' });
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(new URL(mcp.endpoint), {
         requestInit: { headers: { Authorization: `Bearer ${credentials[scope].token}` } },
       }));
     }
-    const [reader, writer] = clients;
+    const [reader, writer, otherWriter] = clients;
     const metadata = await reader.callTool({ name: 'assistant_api_connection_get', arguments: {} });
     assert.deepEqual(metadata.structuredContent.data, saved);
     const probeArgs = { expectedRevision: saved.revision, operationId: randomUUID() };
@@ -312,6 +318,38 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.ok((await profiles()).some(profile => profile.name === profileName), 'Declining an API tool proposal must preserve the native profile.');
     assert.equal(chatRequests, 9);
     await click('#assistant-drawer-toggle');
+
+    await select(writer, { provider: 'off', expectedRevision: selectedViaMcp.selectionRevision, operationId: randomUUID() });
+    const off = (await activeProvider()).structuredContent.data;
+    const ownedSelection = (await select(writer, { provider: 'chatCompletions', expectedRevision: off.selectionRevision, operationId: randomUUID() })).structuredContent.data;
+    const startTurn = (client, args) => client.callTool({ name: 'assistant_turn_start', arguments: args });
+    const turnStatus = (client, requestId) => client.callTool({ name: 'assistant_turn_status', arguments: { requestId } });
+    const stopTurn = (client, requestId) => client.callTool({ name: 'assistant_turn_stop', arguments: { requestId } });
+    const ownedArgs = { operationId: randomUUID(), selectionRevision: ownedSelection.selectionRevision, expectedRevision: ownedSelection.connectionRevision, prompt: 'MCP owned answer' };
+    await assert.rejects(() => startTurn(reader, ownedArgs), /does not permit changes/i);
+    const started = await startTurn(writer, ownedArgs);
+    assert.equal(started.structuredContent.data.requestId, ownedArgs.operationId);
+    await until(() => { if (fixtureError) throw fixtureError; return !!ownedResponse; });
+    assert.equal((await turnStatus(writer, ownedArgs.operationId)).structuredContent.data.state, 'running');
+    assert.equal((await turnStatus(otherWriter, ownedArgs.operationId)).structuredContent.ok, false, 'Another MCP client must not inspect an owned turn.');
+    assert.equal((await stopTurn(otherWriter, ownedArgs.operationId)).structuredContent.ok, false, 'Another MCP client must not stop an owned turn.');
+    assert.equal((await startTurn(writer, ownedArgs)).structuredContent.data.requestId, ownedArgs.operationId);
+    assert.equal(ownedRequests, 1, 'Replaying a running turn must not repeat inference.');
+    completeText(ownedResponse, 'MCP owned answer complete.');
+    const completed = await until(() => turnStatus(writer, ownedArgs.operationId), result => result.structuredContent.data.state === 'completed');
+    assert.equal(completed.structuredContent.data.answer.text, 'MCP owned answer complete.');
+    assert.ok(!JSON.stringify(completed).includes(fixtureKey));
+    await startTurn(writer, ownedArgs);
+    assert.equal(ownedRequests, 1, 'Replaying a completed turn must not repeat inference.');
+    const stoppedArgs = { ...ownedArgs, operationId: randomUUID(), prompt: 'MCP owned stop' };
+    await startTurn(writer, stoppedArgs);
+    await until(() => { if (fixtureError) throw fixtureError; return !!ownedStoppedResponse; });
+    await stopTurn(writer, stoppedArgs.operationId);
+    await until(() => turnStatus(writer, stoppedArgs.operationId), result => result.structuredContent.data.state === 'cancelled', 5000);
+    assert.equal(ownedStoppedResponse.writableEnded, false, 'MCP Stop must settle its owned turn before the provider replies.');
+    completeText(ownedStoppedResponse, 'Late MCP reply.');
+    assert.equal((await turnStatus(writer, stoppedArgs.operationId)).structuredContent.data.state, 'cancelled');
+    assert.equal(ownedRequests, 2);
 
     const remove = (client, args) => client.callTool({ name: 'assistant_api_connection_remove', arguments: args });
     const removeArgs = { expectedRevision: saved.revision, operationId: randomUUID() };
@@ -415,6 +453,8 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     enrollmentResponse?.end();
     finishingResponse?.end();
     lateResponse?.end();
+    ownedResponse?.end();
+    ownedStoppedResponse?.end();
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));
     page?.close();

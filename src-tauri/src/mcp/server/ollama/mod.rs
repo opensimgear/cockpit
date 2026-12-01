@@ -28,7 +28,7 @@ const MAX_HISTORY_TURNS: usize = 12;
 const MAX_HISTORY_ITEM_BYTES: usize = 8 * 1024;
 const MAX_HISTORY_INPUT_BYTES: usize = 64 * 1024;
 const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
-const STOPPED: &str = "The local assistant turn stopped.";
+pub(super) const STOPPED: &str = "The local assistant turn stopped.";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +42,8 @@ pub(crate) struct Operation {
 pub(crate) struct Answer {
     text: String,
     operations: Vec<Operation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +70,16 @@ impl Server {
         revision: u64,
         provider: RunProvider,
     ) -> Result<AssistantRun, String> {
+        self.begin_owned_ollama_generation(request, revision, provider, None)
+    }
+
+    pub(super) fn begin_owned_ollama_generation(
+        &self,
+        request: Uuid,
+        revision: u64,
+        provider: RunProvider,
+        owner: Option<super::Principal>,
+    ) -> Result<AssistantRun, String> {
         let mut current = self.ollama.lock().unwrap_or_else(|p| p.into_inner());
         if self
             .cancelled_ollama_requests
@@ -81,7 +93,10 @@ impl Server {
             .iter().any(|(id, _)| *id == request) {
             return Err("This local assistant request was already started.".into());
         }
-        let run = self.start_assistant_run(provider, revision)?;
+        let run = match owner {
+            Some(owner) => self.start_owned_assistant_run(provider, revision, Some(owner))?,
+            None => self.start_assistant_run(provider, revision)?,
+        };
         let mut associations = self.ollama_approval_runs.lock().unwrap_or_else(|p| p.into_inner());
         if associations.len() == 32 { associations.pop_front(); }
         associations.push_back((request, run.clone()));
@@ -92,7 +107,7 @@ impl Server {
         Ok(run)
     }
 
-    fn stop_ollama(&self, request: Uuid, expected_run: Option<&AssistantRun>) -> bool {
+    pub(super) fn stop_ollama(&self, request: Uuid, expected_run: Option<&AssistantRun>) -> bool {
         self.retire_ollama(request, expected_run, false)
     }
 
@@ -210,7 +225,8 @@ impl Server {
                     operation.state = phase;
                 }
             }
-            answer.text = error;
+            answer.text = error.clone();
+            answer.error = Some(error);
         }
         Ok(answer)
     }
@@ -225,6 +241,18 @@ impl Server {
         match serde_json::to_value(receipt.phase).ok()? {
             Value::String(phase) => Some(phase),
             _ => None,
+        }
+    }
+
+    pub(super) fn reconcile_owned_turn(&self, run: &AssistantRun, answer: &mut Value) {
+        if let Some(operations) = answer["operations"].as_array_mut() {
+            for operation in operations {
+                if matches!(operation["state"].as_str(), Some("pending" | "awaiting-approval" | "executing")) {
+                    if let Some(phase) = self.ollama_receipt_state(run, operation["operationId"].as_str()) {
+                        operation["state"] = json!(phase);
+                    }
+                }
+            }
         }
     }
 

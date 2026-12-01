@@ -171,6 +171,7 @@ fn catalogue_is_explicit_strict_unique_and_annotated_consistently() {
                 "profile_debug_controller_input"=>&["owner","nodeId","streamId","sequence","changes"],
                 "workspace_client_renew"=>&["gatewayId"],
                 "operation_cancel"=>&["operationId"],
+                "assistant_turn_stop"=>&["requestId"],
                 "controller_hid_replay_upload_chunk"=>&["uploadId","offset","chunk"],
                 name=>panic!("Undocumented non-ledger mutation: {name}"),
             };
