@@ -94,6 +94,7 @@ impl Server {
         if !self.caller_authorized(&caller, true) {
             self.tools
                 .retire_proposal(&client, operation, proposal, false);
+            self.notify_ollama_approval_state();
             return;
         }
         self.tools.decide_approval(
@@ -104,6 +105,7 @@ impl Server {
             proposal,
             approved,
             password,
+            || self.notify_ollama_approval_state(),
             |change, target, revision, expires| match change {
                 IntegrationChange::Listener { enabled, port } => self.configure_approved(
                     SettingsUpdate { enabled, port, expected_settings_revision: revision },
@@ -121,5 +123,8 @@ impl Server {
                 ),
             },
         );
+        // The dismissal event precedes the native commit. Reconcile again only
+        // after its receipt has reached the ledger's actual result.
+        self.notify_ollama_approval_state();
     }
 }

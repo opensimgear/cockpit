@@ -10,6 +10,7 @@ use tauri::Manager;
 use uuid::Uuid;
 
 mod progress;
+mod approval_state;
 pub(crate) mod readiness;
 pub(crate) mod settings;
 mod stream;
@@ -74,10 +75,14 @@ impl Server {
         {
             return Err(STOPPED.into());
         }
-        if current.as_ref().is_some_and(|turn| turn.request == request) {
+        if self.ollama_approval_runs.lock().unwrap_or_else(|p| p.into_inner())
+            .iter().any(|(id, _)| *id == request) {
             return Err("This local assistant request was already started.".into());
         }
         let run = self.start_assistant_run(RunProvider::Embedded, revision)?;
+        let mut associations = self.ollama_approval_runs.lock().unwrap_or_else(|p| p.into_inner());
+        if associations.len() == 32 { associations.pop_front(); }
+        associations.push_back((request, run.clone()));
         *current = Some(Turn {
             request,
             run: run.clone(),
@@ -337,6 +342,19 @@ fn require_local(window: &tauri::WebviewWindow) -> Result<(), String> {
     } else {
         Err("Local assistant controls require the Cockpit window.".into())
     }
+}
+
+#[tauri::command]
+pub async fn mcp_ollama_approval_state(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    request_ids: Vec<Uuid>,
+    operations: Vec<approval_state::TrackedOperation>,
+) -> Result<approval_state::ApprovalState, String> {
+    require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || server.ollama_approval_state(&request_ids, &operations))
+        .await.map_err(|_| "Cockpit could not read local assistant approvals.".to_owned())?
 }
 
 #[tauri::command]

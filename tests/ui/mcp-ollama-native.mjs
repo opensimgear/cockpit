@@ -24,10 +24,12 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   const operationId = randomUUID(), lateId = randomUUID();
   const committedId = randomUUID();
+  const approvalIds = [randomUUID(), randomUUID()];
   const savedName = `Ollama acceptance ${operationId.slice(0, 8)}`;
   const lateName = `Stopped Ollama acceptance ${lateId.slice(0, 8)}`;
   const committedName = `Committed before Stop ${committedId.slice(0, 8)}`;
   let requests = 0, modelLists = 0, modelProbes = 0, finishingResponse, pending, committedResponse, fixtureError;
+  let reviewTarget;
   const fixture = createServer(async (request, response) => {
     try {
       if (request.method === 'GET' && request.url === '/api/tags') {
@@ -97,6 +99,25 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
         case 9:
           assert.equal(JSON.parse(last.content).ok, true);
           committedResponse = response;
+          break;
+        case 10:
+        case 13:
+          assert.ok(last.content.startsWith('Request deletion review'));
+          send(response, tool('cockpit_tools', { name: 'profile_delete' }));
+          break;
+        case 11:
+        case 14:
+          assert.ok(offered.includes('profile_delete'));
+          send(response, tool('profile_delete', {
+            id: reviewTarget.id,
+            expectedRevision: reviewTarget.revision,
+            operationId: approvalIds[requests === 11 ? 0 : 1],
+          }));
+          break;
+        case 12:
+        case 15:
+          assert.equal(JSON.parse(last.content).data.state, 'awaiting-approval');
+          send(response, { message: { role: 'assistant', content: 'Cockpit requested a decision.' }, done: true });
           break;
         default:
           assert.fail('Unexpected Ollama request after stopping.');
@@ -271,12 +292,38 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
     send(committedResponse, { message: { role: 'assistant', content: 'Completed.' }, done: true });
     await until(() => page.evaluate(`document.querySelector('[aria-label="Native operations"] li')?.textContent.includes(${JSON.stringify(committedId)})`));
     assert.ok((await profiles()).some(profile => profile.name === committedName));
+    const savedProfile = (await profiles()).find(profile => profile.name === savedName);
+    const reviewDocument = await invoke('gateway_request', {
+      request: { command: 'profile_get', clientId: 'ollama-native-acceptance', id: savedProfile.id },
+    });
+    reviewTarget = reviewDocument.state.profiles.document;
+    assert.equal(reviewTarget.id, savedProfile.id);
+    const phaseVisible = (operationId, phase) => page.evaluate(
+      `!!document.querySelector(${JSON.stringify(`#assistant-drawer [data-operation-id="${operationId}"][data-phase="${phase}"]`)})`,
+    );
+    for (const [index, decision] of ['decline', 'approve'].entries()) {
+      await input(`${drawer} textarea`, `Request deletion review ${index + 1}`);
+      await askReady();
+      await click('#local-assistant-ask');
+      await until(async () => {
+        if (fixtureError) throw fixtureError;
+        return page.evaluate("!!document.querySelector('dialog.approval-review[open]')");
+      });
+      await until(() => page.evaluate(`document.querySelector('#assistant-pending-approval')?.textContent.includes(${JSON.stringify(savedName)})`));
+      assert.equal(await page.evaluate("document.querySelector('#assistant-pending-approval button')"), null);
+      assert.ok((await profiles()).some(profile => profile.id === reviewTarget.id));
+      await click(`dialog.approval-review button[value="${decision}"]`);
+      await until(() => phaseVisible(approvalIds[index], decision === 'approve' ? 'completed' : 'rejected'));
+      assert.equal((await profiles()).some(profile => profile.id === reviewTarget.id), decision === 'decline');
+      await until(() => page.evaluate("!document.querySelector('#assistant-pending-approval')"));
+    }
+    assert.equal(await phaseVisible(approvalIds[0], 'rejected'), true);
     const disabled = await writeSettings(writer, { enabled: false });
     assert.equal(disabled.structuredContent.data.revision, 2);
     assert.equal(disabled.structuredContent.data.settings.enabled, false);
     await assert.rejects(() => invoke('mcp_ollama_ask', { requestId: randomUUID(), expectedRevision: 1, prompt: 'This must not run' }), /Enable the local assistant/);
     await until(() => page.evaluate("!document.querySelector('#assistant-drawer-toggle')"));
-    assert.equal(requests, 9);
+    assert.equal(requests, 15);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));
     page?.close();

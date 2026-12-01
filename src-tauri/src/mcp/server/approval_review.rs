@@ -4,6 +4,7 @@ use std::time::Instant;
 use tauri::{Emitter, Manager};
 
 const REVIEW_EVENT: &str = "mcp-approval-review";
+const OLLAMA_APPROVAL_EVENT: &str = "assistant-ollama-approval-changed";
 const NOT_PENDING: &str = "This Cockpit approval is no longer pending.";
 
 pub(super) struct Review {
@@ -85,7 +86,7 @@ impl Server {
         self.tools.approval_pending(&client, &review.prompt.operation, &review.prompt.proposal)
     }
 
-    fn notify_approval_review(&self, show: bool) {
+    pub(super) fn notify_approval_review(&self, show: bool) {
         let app = self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(app) = app {
             if show {
@@ -95,6 +96,14 @@ impl Server {
                 }
             }
             let _ = app.emit_to("main", REVIEW_EVENT, ());
+            let _ = app.emit_to("main", OLLAMA_APPROVAL_EVENT, ());
+        }
+    }
+
+    pub(super) fn notify_ollama_approval_state(&self) {
+        let app = self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(app) = app {
+            let _ = app.emit_to("main", OLLAMA_APPROVAL_EVENT, ());
         }
     }
 
@@ -127,11 +136,14 @@ impl Server {
         let mut slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
         if slot.as_ref().is_some_and(|review| !self.review_pending(review)) {
             slot.take();
+            drop(slot);
+            self.notify_approval_review(false);
+            return None;
         }
         slot.as_ref().map(|review| review.display.clone())
     }
 
-    fn decide_approval_review(
+    pub(super) fn decide_approval_review(
         self: &Arc<Self>,
         proposal: &str,
         approved: bool,
@@ -161,6 +173,23 @@ impl Server {
             caller, authorization, &prompt.operation, proposal, approved, password,
         );
         Ok(())
+    }
+
+    /// Only native Review details, scoped to its exact, still-authorized run.
+    pub(super) fn ollama_pending_review(&self) -> Option<(AssistantRun, String, String, String, u64)> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
+        let review = slot.as_ref()?;
+        let Caller::Assistant(run) = &review.caller else { return None };
+        if !state.permits(&review.caller, true) || !self.review_pending(review)
+            || review.prompt.expires <= Instant::now() {
+            return None;
+        }
+        let (title, _, _, summary) = approval_dialog::details(
+            review.prompt.action, &review.prompt.name, &review.prompt.target, review.prompt.revision,
+        );
+        Some((run.clone(), review.prompt.operation.clone(), title.into(), summary,
+            review.display["expiresAtMs"].as_u64()?))
     }
 }
 

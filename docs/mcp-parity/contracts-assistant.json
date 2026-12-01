@@ -94,5 +94,15 @@
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onclick={() => { void newConversation(); }}"},
       {"path":"src/lib/assistant/AssistantDrawer.svelte","kind":"ui","anchor":"onkeydown={keydown}"}
     ]
+  },
+  {
+    "workflow": "Observe the assistant's native approval",
+    "tools": ["operation_status"],
+    "tests": [
+      {"path":"tests/ui/mcp-ollama-native.mjs","anchor":"await phaseVisible(approvalIds[0], 'rejected')"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/mcp/server/ollama/mod.rs","kind":"native","anchor":"mcp_ollama_approval_state"}
+    ]
   }
 ]

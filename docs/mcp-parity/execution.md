@@ -423,6 +423,14 @@ timeout to exit, and its response cannot dispatch more tools.
 To recover a mutation outcome, use the native operation ID with
 `operation_status` or the retained run receipt.
 
+The drawer displays the existing native review's title and effect summary for
+its own pending operation. The trusted desktop dialog remains the decision
+surface. A native approval signal refreshes the scoped receipt after a decision
+or dismissal, so the drawer reflects the recorded outcome independently of
+the assistant's response text.
+Each retained request ID remains bound to one run, so a later turn cannot
+replace its receipt ownership.
+
 ## Events and acceptance
 
 Each event carries a run or operation ID, generation, monotonically increasing sequence, kind and

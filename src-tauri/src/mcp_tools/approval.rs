@@ -356,9 +356,11 @@ impl Tools {
         proposal_id: &str,
         approved: bool,
         local_password: Option<String>,
+        on_execute: impl FnOnce(),
         execute_integration: impl FnOnce(IntegrationChange, &str, u64, Instant) -> Result<Value, String>,
     ) {
         self.decide_and_execute_approval(client, operation, proposal_id, approved, |proposal| {
+            on_execute();
             Self::execute_native_approval(manager, authorization, client, proposal, local_password, execute_integration)
         });
     }

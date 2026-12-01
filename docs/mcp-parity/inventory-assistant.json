@@ -50,5 +50,18 @@
     "guard": "The enabled saved settings revision owns the conversation. Prior messages are plain text and carry no native tool authority.",
     "lifecycle": "Conversation state lives in memory until reset, settings change, disablement, or application exit.",
     "scenario": "tests/ui/mcp-ollama-native.mjs closes and reopens the drawer across pages and during a turn, checks continuation, and starts a fresh conversation."
+  },
+  {
+    "workflow": "Observe the assistant's native approval",
+    "ui": "src/lib/assistant/AssistantDrawer.svelte native approval summary and updated operation receipt",
+    "native": "src-tauri/src/mcp/server/ollama/approval_state.rs and src-tauri/src/mcp/server/approval_review.rs",
+    "mcp": "operation_status reads the requesting client's own approval phase.",
+    "status": "supported",
+    "input": "Exact locally issued request and operation identities in the desktop. Authenticated MCP clients use their own operation identity.",
+    "output": "Authoritative operation phase and the pending review's native title and effect summary in the trusted desktop window.",
+    "effect": "Read the pending review and reconcile its committed, rejected, expired, stale or cancelled outcome. The trusted desktop dialog records decisions.",
+    "guard": "The assistant run must own the operation. Native review presentation and decisions remain scoped to the trusted window.",
+    "lifecycle": "A native change signal refreshes the drawer. Retired run associations are bounded and permit receipt readback only.",
+    "scenario": "tests/ui/mcp-ollama-native.mjs verifies exact review details, no early deletion, and rejected and completed phases after trusted desktop decisions."
   }
 ]

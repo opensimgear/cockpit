@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+  import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import Icon from '../Icon.svelte';
   import { observeAssistantConnection, type AssistantConnection } from './connection';
+  import { operationLabel, receiptPhase, scopedApprovalState, type ApprovalIdentity, type ApprovalReceipt, type ApprovalState, type PendingApproval } from './approval-state';
 
   type Operation = { tool: string; operationId: string | null; state: string };
   type Answer = { text: string; operations: Operation[] };
-  type Turn = Answer & { prompt: string; shortened: boolean; stopped: boolean };
+  type Turn = Answer & { requestId: string; prompt: string; shortened: boolean; stopped: boolean };
   type Progress = {
     requestId: string;
     sequence: number;
@@ -37,10 +39,69 @@
   let disposed = false;
   let previousRevision: number | undefined;
   let previousEnabled = false;
+  let pendingApproval = $state<PendingApproval | null>(null);
+  let observedOperations = $state<(ApprovalIdentity & { tool: string })[]>([]);
+  let approvalReceipts = $state<ApprovalReceipt[]>([]);
+  let approvalSequence = 0;
+  let unlistenApproval: UnlistenFn | undefined;
+  const approvalRequestIds = $derived([...new Set([...turns.map(turn => turn.requestId), ...(requestId ? [requestId] : [])])].slice(-12));
+  const approvalOperations = $derived.by(() => {
+    const identities: ApprovalIdentity[] = [];
+    for (const turn of [...turns, ...(requestId ? [{ requestId, operations: toolProgress }] : [])]) {
+      for (const operation of turn.operations) {
+        if (operation.operationId) identities.push({ requestId: turn.requestId, operationId: operation.operationId });
+      }
+    }
+    for (const { requestId, operationId } of observedOperations) identities.push({ requestId, operationId });
+    return identities.filter((identity, index) => approvalRequestIds.includes(identity.requestId)
+      && identities.findIndex(item => item.requestId === identity.requestId && item.operationId === identity.operationId) === index).slice(-128);
+  });
+  const approvalScope = $derived(JSON.stringify({ requestIds: approvalRequestIds, operations: approvalOperations }));
   const promptError = $derived(encoder.encode(draft.trim()).length > 8192 ? 'Keep your prompt within 8,192 bytes.' : '');
   const canAsk = $derived(native && !!connection?.settings.enabled && !!draft.trim() && !promptError && !requestId && !stopping && !resetting);
   const status = $derived(resetting ? 'Starting new conversation…' : stopping ? 'Stopping…' : stopped ? 'Stopped.' : requestId ? 'Working…' : turns.length ? 'Ready for your next message.' : 'Ready.');
   const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
+
+  function operationPhase(id: string, operation: Operation) {
+    return receiptPhase(id, operation.operationId, approvalReceipts);
+  }
+
+  function visibleOperations(id: string, operations: Operation[]): Operation[] {
+    return [...operations, ...observedOperations.filter(operation => operation.requestId === id
+      && !operations.some(item => item.operationId === operation.operationId))
+      .map(operation => ({ tool: operation.tool, operationId: operation.operationId,
+        state: pendingApproval?.requestId === id && pendingApproval.operationId === operation.operationId
+          ? 'awaiting_approval' : 'Status unavailable' }))].slice(-128);
+  }
+
+  async function refreshApproval() {
+    const sequence = ++approvalSequence;
+    const runGeneration = generation;
+    const scope = approvalScope;
+    const { requestIds, operations } = JSON.parse(scope) as { requestIds: string[]; operations: ApprovalIdentity[] };
+    if (!native || disposed || !requestIds.length) { pendingApproval = null; return; }
+    try {
+      const response = await invoke<ApprovalState>('mcp_ollama_approval_state', { requestIds, operations });
+      if (disposed || generation !== runGeneration || sequence !== approvalSequence || scope !== approvalScope) return;
+      const state = scopedApprovalState(response, requestIds, operations);
+      pendingApproval = state.pending;
+      if (state.pending) {
+        const pending = state.pending;
+        if (!observedOperations.some(item => item.requestId === pending.requestId && item.operationId === pending.operationId)) {
+          observedOperations = [...observedOperations.filter(item => requestIds.includes(item.requestId)),
+            { requestId: pending.requestId, operationId: pending.operationId, tool: pending.title }].slice(-128);
+        }
+      }
+      approvalReceipts = state.receipts;
+    } catch {
+      if (!disposed && generation === runGeneration && sequence === approvalSequence) pendingApproval = null;
+    }
+  }
+
+  $effect(() => {
+    approvalScope;
+    untrack(() => { void refreshApproval(); });
+  });
 
   function boundedText(text: string): string {
     let bytes = 0;
@@ -68,6 +129,10 @@
 
   function clearConversation() {
     generation += 1;
+    approvalSequence += 1;
+    pendingApproval = null;
+    observedOperations = [];
+    approvalReceipts = [];
     requestId = null;
     lastRunId = null;
     turns = [];
@@ -124,6 +189,7 @@
     const runGeneration = generation;
     const prompt = draft.trim();
     const history = conversationHistory();
+    turns = turns.slice(-11);
     requestId = id;
     lastRunId = id;
     pendingPrompt = prompt;
@@ -158,16 +224,25 @@
       const result = await invoke<Answer>('mcp_ollama_ask', { requestId: id, expectedRevision: connection.revision, prompt, history, progress });
       if (disposed || runGeneration !== generation || requestId !== id) return;
       const text = boundedText(result.text);
-      turns = [...turns, { prompt, text, operations: result.operations, shortened: text !== result.text, stopped }].slice(-12);
+      turns = [...turns, { requestId: id, prompt, text, operations: result.operations.slice(-64), shortened: text !== result.text, stopped }].slice(-12);
       pendingPrompt = '';
       void tick().then(scrollToLatest);
     } catch (cause) {
-      if (!disposed && runGeneration === generation && requestId === id && !stopped) error = errorMessage(cause);
+      if (!disposed && runGeneration === generation && requestId === id) {
+        // A transport failure can follow a native approval or committed action.
+        if (toolProgress.length || observedOperations.some(operation => operation.requestId === id)) {
+          turns = [...turns, { requestId: id, prompt, text: streamingText, operations: toolProgress,
+            shortened: false, stopped }].slice(-12);
+          pendingPrompt = '';
+        }
+        if (!stopped) error = errorMessage(cause);
+      }
     } finally {
       if (!disposed && runGeneration === generation && requestId === id) {
         requestId = null;
         streamingText = '';
         toolProgress = [];
+        void refreshApproval();
       }
     }
   }
@@ -185,6 +260,7 @@
       if (disposed || runGeneration !== generation || lastRunId !== id) return;
       // Let the ask settle: a stopped request can still return committed receipts.
       stopped = cancelled;
+      void refreshApproval();
       if (requestId === id && !cancelled) progressStopped = false;
     } catch (cause) {
       if (!disposed && runGeneration === generation && lastRunId === id) {
@@ -218,8 +294,18 @@
 
   onMount(() => observeAssistantConnection(current => { connection = current; }));
 
+  onMount(() => {
+    if (!native) return;
+    void listen('assistant-ollama-approval-changed', () => { void refreshApproval(); }).then(stop => {
+      if (disposed) stop();
+      else { unlistenApproval = stop; void refreshApproval(); }
+    }).catch(() => {});
+  });
+
   onDestroy(() => {
     disposed = true;
+    approvalSequence += 1;
+    unlistenApproval?.();
     if (lastRunId) void invoke('mcp_ollama_stop', { requestId: lastRunId }).catch(() => {});
   });
 </script>
@@ -246,8 +332,8 @@
         <article class="turn">
           <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
           <div aria-label="Assistant response"><h3>Assistant</h3><p class="answer">{turn.text}</p>{#if turn.stopped}<p class="shortened">Stopped. Any completed native actions are listed below.</p>{/if}{#if turn.shortened}<p class="shortened">Response shortened to fit the conversation limit.</p>{/if}</div>
-          {#if turn.operations.length}
-            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each turn.operations as operation}<li><strong>{operation.tool}</strong><span>{operation.state.replaceAll('_', ' ')}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul></div>
+          {#if visibleOperations(turn.requestId, turn.operations).length}
+            <div class="receipts" aria-label="Native operations"><h3>Native operations</h3><ul>{#each visibleOperations(turn.requestId, turn.operations) as operation}<li data-operation-id={operation.operationId} data-phase={operationPhase(turn.requestId, operation)}><strong>{operation.tool}</strong><span>{operationLabel(operationPhase(turn.requestId, operation), operation.state)}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul></div>
           {/if}
         </article>
       {/each}
@@ -255,9 +341,15 @@
       {#if requestId}
         <section class="turn" aria-label="Assistant progress" aria-live="off">
           <div><h3>Assistant</h3><p id="assistant-streaming-text" class="answer">{streamingText}</p></div>
-          <div id="assistant-tool-progress" class:receipts={toolProgress.length > 0}>
-            {#if toolProgress.length}<h3>Native actions</h3><ul>{#each toolProgress as operation}<li><strong>{operation.tool}</strong><span>{operation.state === 'running' ? 'Running…' : operation.state.replaceAll('_', ' ')}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul>{/if}
+          <div id="assistant-tool-progress" class:receipts={visibleOperations(requestId, toolProgress).length > 0}>
+            {#if visibleOperations(requestId, toolProgress).length}<h3>Native actions</h3><ul>{#each visibleOperations(requestId, toolProgress) as operation}<li data-operation-id={operation.operationId} data-phase={operationPhase(requestId, operation)}><strong>{operation.tool}</strong><span>{operationLabel(operationPhase(requestId, operation), operation.state)}</span>{#if operation.operationId}<code>{operation.operationId}</code>{/if}</li>{/each}</ul>{/if}
           </div>
+        </section>
+      {/if}
+      {#if pendingApproval}
+        <section id="assistant-pending-approval" class="receipts pending-approval" aria-label="Pending native approval" role="status">
+          <h3>{pendingApproval.title}</h3><p>{pendingApproval.summary}</p>
+          <p class="shortened">Awaiting approval in Cockpit's review dialog.</p>
         </section>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -299,6 +391,7 @@
   .answer,.user-message p { white-space: pre-wrap; }
   .user-message { padding: 12px; background: var(--subtle); border-radius: 6px; }
   .receipts { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+  .pending-approval { display: grid; gap: 8px; white-space: pre-wrap; }
   ul { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--ui-text-size); }
   li span,code { color: var(--muted); }

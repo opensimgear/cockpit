@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-fn receive(socket: &mut TcpStream) -> Value {
+pub(super) fn receive(socket: &mut TcpStream) -> Value {
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -33,19 +33,19 @@ fn receive(socket: &mut TcpStream) -> Value {
     serde_json::from_slice(&body).unwrap()
 }
 
-fn respond(socket: &mut TcpStream, frames: &[Value]) {
+pub(super) fn respond(socket: &mut TcpStream, frames: &[Value]) {
     let payload: String = frames.iter().map(|frame| format!("{frame}\n")).collect();
     write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}", payload.len()).unwrap();
 }
 
-fn calls(calls: &[(&str, Value)]) -> Value {
+pub(super) fn calls(calls: &[(&str, Value)]) -> Value {
     let calls = calls.iter().enumerate().map(|(index, (name, args))| {
         json!({"function":{"index":index,"name":name,"arguments":args}})
     }).collect::<Vec<_>>();
     json!({"message":{"role":"assistant","content":"","tool_calls":calls},"done":true})
 }
 
-fn tool_results(body: &Value) -> Vec<Value> {
+pub(super) fn tool_results(body: &Value) -> Vec<Value> {
     body["messages"]
         .as_array()
         .unwrap()
@@ -322,7 +322,7 @@ fn ollama_stop_records_the_exact_request_before_the_ask_worker_starts() {
 }
 
 #[tokio::test]
-async fn late_cleanup_cannot_retire_a_new_run_with_a_reused_request_id() {
+async fn late_cleanup_cannot_retire_a_new_run_and_retained_ids_cannot_be_reused() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (arrived, wait_for_request) = tokio::sync::oneshot::channel();
@@ -345,11 +345,13 @@ async fn late_cleanup_cannot_retire_a_new_run_with_a_reused_request_id() {
         .unwrap()
         .unwrap();
     assert!(server.stop_ollama(request, None));
-    let replacement = server.begin_ollama(request).unwrap();
+    assert!(server.begin_ollama(request).is_err());
+    let replacement_request = Uuid::new_v4();
+    let replacement = server.begin_ollama(replacement_request).unwrap();
     finish.send(()).unwrap();
     assert!(turn.await.unwrap().is_err());
     assert!(server.check_provider_run(&replacement).is_ok());
-    assert!(server.stop_ollama(request, None));
+    assert!(server.stop_ollama(replacement_request, None));
     fixture.join().unwrap();
     server.shutdown();
 }
