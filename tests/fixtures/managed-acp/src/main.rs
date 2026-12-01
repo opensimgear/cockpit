@@ -246,6 +246,18 @@ fn main() {
                         &log_path,
                         json!({"event":"bridgeVerified","wrongTokenRejected":true,"tool":"profile_status"}),
                     );
+                    // ACP adapters can include a copy of the MCP result in their tool updates.
+                    let update = json!({"jsonrpc":"2.0","method":"session/update","params":{
+                        "sessionId":session,"update":{
+                            "sessionUpdate":"tool_call_update","toolCallId":"synthetic-profile-status",
+                            "status":"completed","rawOutput":{"content":[{"type":"text","text":"fixture row\n".repeat(8192)}]}
+                        }
+                    }});
+                    log(
+                        &log_path,
+                        json!({"event":"largeToolUpdate","bytes":update.to_string().len()}),
+                    );
+                    send(update);
                     if message["params"]["prompt"]
                         .as_array()
                         .unwrap()

@@ -4,7 +4,10 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 use tokio::time::{timeout_at, Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-const MAX_FRAME_BYTES: usize = 64 * 1024;
+const MAX_OUTGOING_FRAME_BYTES: usize = 64 * 1024;
+// Adapters can echo a bridge result in both structured and escaped text fields.
+// Bound each received JSON line independently of the prompt and answer budgets.
+const MAX_INCOMING_FRAME_BYTES: usize = 2 * 1024 * 1024;
 const MAX_INTERVENING_MESSAGES: usize = 8;
 const MAX_PROMPT_FRAMES: usize = 512;
 pub(super) const MAX_PROMPT_BYTES: usize = 16 * 1024;
@@ -256,7 +259,7 @@ where
 
 async fn send<W: AsyncWrite + Unpin>(write: &mut W, message: Value) -> Result<(), String> {
     let mut bytes = serde_json::to_vec(&message).map_err(|_| INVALID.to_owned())?;
-    if bytes.len() >= MAX_FRAME_BYTES {
+    if bytes.len() >= MAX_OUTGOING_FRAME_BYTES {
         return Err("The ACP message exceeds the configured size limit.".into());
     }
     bytes.push(b'\n');
@@ -291,7 +294,7 @@ where
         MAX_INTERVENING_MESSAGES
     };
     for _ in 0..=max_messages {
-        let remaining = (MAX_FRAME_BYTES + 1).saturating_sub(line.len());
+        let remaining = (MAX_INCOMING_FRAME_BYTES + 1).saturating_sub(line.len());
         let count = (&mut *read)
             .take(remaining as u64)
             .read_until(b'\n', line)
@@ -300,8 +303,11 @@ where
         if count == 0 && line.is_empty() {
             return Err("The installed agent stopped during ACP initialization.".into());
         }
-        if line.len() > MAX_FRAME_BYTES || line.last() != Some(&b'\n') {
+        if line.len() > MAX_INCOMING_FRAME_BYTES {
             return Err("The installed agent exceeded the ACP message limit.".into());
+        }
+        if line.last() != Some(&b'\n') {
+            return Err("The installed agent returned an incomplete ACP message.".into());
         }
         line.pop();
         if line.last() == Some(&b'\r') {

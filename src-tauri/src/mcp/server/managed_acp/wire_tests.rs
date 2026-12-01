@@ -160,11 +160,11 @@ async fn rejects_mismatched_response_ids_and_invalid_session_ids() {
 
 #[tokio::test]
 async fn rejects_oversized_frames() {
-    let (client, agent) = tokio::io::duplex(MAX_FRAME_BYTES + 4096);
+    let (client, agent) = tokio::io::duplex(MAX_INCOMING_FRAME_BYTES + 4096);
     let (client_read, client_write) = split(client);
     let (_agent_read, mut agent_write) = split(agent);
     let worker = tokio::spawn(async move {
-        let oversized = vec![b' '; MAX_FRAME_BYTES + 1];
+        let oversized = vec![b' '; MAX_INCOMING_FRAME_BYTES + 1];
         agent_write.write_all(&oversized).await.unwrap();
         agent_write.write_all(b"\n").await.unwrap();
     });
@@ -179,6 +179,36 @@ async fn rejects_oversized_frames() {
     .await
     .unwrap_err();
     assert_eq!(error, "The installed agent exceeded the ACP message limit.");
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn distinguishes_a_truncated_frame_from_an_oversized_frame() {
+    let (client, agent) = tokio::io::duplex(8192);
+    let (client_read, client_write) = split(client);
+    let (agent_read, mut agent_write) = split(agent);
+    let worker = tokio::spawn(async move {
+        receive(&mut BufReader::new(agent_read)).await;
+        agent_write
+            .write_all(b"{\"jsonrpc\":\"2.0\"")
+            .await
+            .unwrap();
+        agent_write.shutdown().await.unwrap();
+    });
+    let error = check(
+        BufReader::new(client_read),
+        client_write,
+        Path::new("C:/cockpit"),
+        None,
+        &CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "The installed agent returned an incomplete ACP message."
+    );
     worker.await.unwrap();
 }
 
@@ -209,6 +239,16 @@ async fn streams_only_text_chunks_for_the_created_session_and_returns_stop_reaso
             prompt["params"]["prompt"],
             json!([{"type":"text","text":"Summarize this fixture."}])
         );
+
+        let payload = json!({"rows":"Fixture value with \"quotes\".\n".repeat(3072)});
+        let update = json!({"jsonrpc":"2.0","method":"session/update","params":{
+            "sessionId":"chosen-session","update":{
+                "sessionUpdate":"tool_call_update","toolCallId":"profile-status","status":"completed",
+                "rawOutput":{"structuredContent":payload,"content":[{"type":"text","text":payload.to_string()}]}
+            }
+        }});
+        assert!(update.to_string().len() > 2 * MAX_OUTGOING_FRAME_BYTES);
+        respond(&mut agent_write, update).await;
 
         for (session_id, kind, text) in [
             ("other-session", "agent_message_chunk", "ignored"),

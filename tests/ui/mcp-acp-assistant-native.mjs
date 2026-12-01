@@ -92,12 +92,17 @@ test('both installed ACP paths use restricted native stdio and authenticated Coc
       await fill('Check the controlled synthetic Cockpit transport.');
       await until(() => page.evaluate(`!!document.querySelector('#local-assistant-ask:not(:disabled)')`));
       await page.evaluate(`document.querySelector('#local-assistant-ask').click()`);
-      await until(() => page.evaluate(`Array.from(document.querySelectorAll('#assistant-drawer [data-turn-outcome="completed"] .answer'))
-        .some(answer => answer.textContent.includes(${JSON.stringify(`SYNTHETIC ${executable}: restricted transport and authenticated Cockpit MCP bridge verified.`)}))`));
+      const result = await until(() => page.evaluate(`(() => {
+        const turn = document.querySelector('#assistant-drawer [data-turn-outcome]:last-of-type');
+        return turn && {outcome:turn.dataset.turnOutcome,text:turn.textContent};
+      })()`));
+      assert.equal(result.outcome, 'completed', result.text);
+      assert.ok(result.text.includes(`SYNTHETIC ${executable}: restricted transport and authenticated Cockpit MCP bridge verified.`));
       const observed = records(provider).slice(before);
       assert.ok(observed.some(record => record.event === 'restricted' && record.mode === requiredMode));
       assert.ok(observed.some(record => record.event === 'effectsDenied'));
       assert.ok(observed.some(record => record.event === 'bridgeVerified' && record.wrongTokenRejected && record.tool === 'profile_status'));
+      assert.ok(observed.some(record => record.event === 'largeToolUpdate' && record.bytes > 64 * 1024));
       const started = observed.find(record => record.event === 'started');
       assert.ok(started);
       assert.notEqual(started.cwd.toLowerCase(), process.cwd().toLowerCase());
