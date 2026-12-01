@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
 import { finishTranscriptCheck, reviewEarlierMessages, verifyReadingPosition } from './mcp-assistant-transcript.mjs';
 import { turnOutcome, verifyFailedTurns } from './mcp-ollama-failure-scenario.mjs';
 
@@ -332,6 +333,7 @@ test('running Cockpit discovers and executes a native tool, then fences a stoppe
       const row = document.querySelector('#assistant-tool-progress [data-operation-id="${operationId}"][data-phase="completed"]');
       return row?.querySelector('strong')?.textContent.trim() === 'profile_create';
     })()`));
+    await verifyAssistantNotifications(page, () => click('#assistant-drawer-toggle'));
     await reviewEarlierMessages(page);
     finishingResponse.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     finishingResponse.write(JSON.stringify({

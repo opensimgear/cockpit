@@ -27,4 +27,18 @@
   @keyframes countdown{from{transform:scaleX(var(--countdown-start))}to{transform:scaleX(0)}}
   @keyframes appear{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
   @media(prefers-reduced-motion:reduce){.toast{animation:none}}@media(max-width:600px){.notifications{right:16px;bottom:16px}}
+  :global(.cockpit:has(#assistant-drawer-toggle[aria-expanded="false"])) > .notifications {
+    bottom: calc(var(--assistant-dock-height) + 16px);
+  }
+  :global(.cockpit:has(#assistant-drawer-toggle[aria-expanded="true"])) > .notifications:has(.toast) {
+    position: relative;
+    inset: auto;
+    align-self: flex-end;
+    flex-shrink: 0;
+    margin: 12px 16px 8px;
+    max-height: min(28dvh, 12rem);
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .toast p { min-width: 0; overflow-wrap: anywhere; }
 </style>

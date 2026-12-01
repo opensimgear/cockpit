@@ -38,6 +38,14 @@ h1, h2, h3, p { margin: 0; }
 }
 .divider { height: 13px; width: 1px; background: var(--line); display: inline-block; }
 .app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
+.cockpit:has(#assistant-drawer-toggle) { --assistant-dock-height: 45px; }
+.cockpit:has(#assistant-drawer-toggle[aria-expanded="true"]):has(> .notifications .toast) {
+  display: flex;
+  flex-direction: column;
+}
+.cockpit:has(#assistant-drawer-toggle[aria-expanded="true"]):has(> .notifications .toast) > .app-shell {
+  flex: 1;
+}
 .sidebar { width: 224px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--line); padding: 0 17px; display: flex; flex-direction: column; }
 .brand { display: flex; gap: 10px; align-items: center; padding: 29px 9px 28px; }
 .brand img { width: 32px; height: 32px; }
