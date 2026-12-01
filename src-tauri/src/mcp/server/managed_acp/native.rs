@@ -138,15 +138,17 @@ pub(crate) async fn ask_native(
     cancellation: &CancellationToken,
     on_text: impl FnMut(&str),
     mcp: Option<&NativeMcpEndpoint>,
+    model: Option<&str>,
 ) -> Result<Probe, String> {
     talk_native(
         provider,
         expected_revision,
-        prompt,
+        Some(prompt),
         cancellation,
         on_text,
         mcp,
-        false,
+        model.map_or(super::model::Selection::Default, super::model::Selection::Exact),
+        mcp.is_none().then_some(Duration::from_secs(120)),
     )
     .await
 }
@@ -156,29 +158,44 @@ pub(crate) async fn ask_validation_native(
     expected_revision: u64,
     prompt: &str,
     cancellation: &CancellationToken,
+    model: Option<&str>,
 ) -> Result<Probe, String> {
     talk_native(
         provider,
         expected_revision,
-        prompt,
+        Some(prompt),
         cancellation,
         |_| {},
         None,
-        true,
+        model.map_or(super::model::Selection::Lightweight, super::model::Selection::Exact),
+        Some(Duration::from_secs(25)),
     )
     .await
+}
+
+pub(crate) async fn discover_models(
+    provider: NativeProvider,
+    expected_revision: u64,
+) -> Result<super::ModelCatalogue, String> {
+    talk_native(provider, expected_revision, None, &CancellationToken::new(), |_| {}, None,
+        super::model::Selection::Default, None)
+        .await
+        .map(|probe| probe.model_catalogue.unwrap_or_default())
 }
 
 async fn talk_native(
     provider: NativeProvider,
     expected_revision: u64,
-    prompt: &str,
+    prompt: Option<&str>,
     cancellation: &CancellationToken,
     on_text: impl FnMut(&str),
     mcp: Option<&NativeMcpEndpoint>,
-    validate: bool,
+    model: super::model::Selection<'_>,
+    prompt_timeout: Option<Duration>,
 ) -> Result<Probe, String> {
-    validate_native_prompt(prompt)?;
+    if let Some(prompt) = prompt {
+        validate_native_prompt(prompt)?;
+    }
     let launch = discovery::installed(provider).ok_or_else(|| format!(
         "Install {} and sign in first. Cockpit looks for {} on PATH or in a supported local npm installation.",
         provider.package(),
@@ -222,22 +239,17 @@ async fn talk_native(
     let result = match (child.stdout.take(), child.stdin.take()) {
         (Some(reader), Some(writer)) => {
             let (started, ready) = tokio::sync::oneshot::channel();
-            let prompt_timeout = if validate {
-                Some(Duration::from_secs(25))
-            } else {
-                mcp.is_none().then_some(Duration::from_secs(120))
-            };
             session_lifetime::wait_session(
                 wire::check_session(
                     BufReader::new(reader),
                     writer,
                     workspace.path(),
-                    Some(prompt),
+                    prompt,
                     cancellation,
                     on_text,
                     provider.mode(),
                     mcp,
-                    validate.then_some(provider),
+                    model,
                     Some(provider),
                     Some(started),
                 ),

@@ -169,6 +169,27 @@
     ]
   },
   {
+    "workflow": "Configure Assistant chat and validation models",
+    "tools": ["assistant_models_get", "assistant_models_save", "assistant_provider_get"],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp/server/assistant_selection_models.rs",
+        "anchor": "model_choices_are_scoped_to_the_adapter_and_survive_reopening"
+      },
+      {
+        "path": "tests/ui/mcp-acp-assistant-native.mjs",
+        "anchor": "Auto uses the saved model in a tool-free session before the main Assistant turn."
+      }
+    ],
+    "actions": [
+      { "path": "src-tauri/src/mcp/server/assistant/commands.rs", "kind": "native", "anchor": "mcp_assistant_models" },
+      { "path": "src-tauri/src/mcp/server/assistant/commands.rs", "kind": "native", "anchor": "mcp_assistant_models_save" },
+      { "path": "src/lib/assistant/AssistantProviderSettings.svelte", "kind": "ui", "anchor": "onchange={event => changeModel('chatModel', event)}" },
+      { "path": "src/lib/assistant/AssistantProviderSettings.svelte", "kind": "ui", "anchor": "onchange={event => changeModel('autoModel', event)}" },
+      { "path": "src/lib/assistant/AssistantProviderSettings.svelte", "kind": "ui", "anchor": "onclick={() => { void loadModels(); }}" }
+    ]
+  },
+  {
     "workflow": "Open, close and reset the assistant conversation",
     "tests": [
       {

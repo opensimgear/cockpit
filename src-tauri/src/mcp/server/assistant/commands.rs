@@ -1,5 +1,5 @@
 //! Native IPC for the built-in Assistant.
-use super::super::assistant_selection::{Provider, Snapshot};
+use super::super::assistant_selection::{ModelSettings, Provider, Snapshot};
 use super::{
     approval_state, validate_history, validate_prompt, Answer, Arc, HistoryTurn, PageContext,
     PermissionMode, Progress, ProgressSink, Server, TurnOptions,
@@ -17,6 +17,34 @@ pub async fn mcp_assistant_settings_get(
     tauri::async_runtime::spawn_blocking(move || server.desktop_assistant_settings())
         .await
         .map_err(|_| "The assistant settings worker stopped.")?
+}
+
+#[tauri::command]
+pub async fn mcp_assistant_models(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    selection_revision: u64,
+    connection_revision: u64,
+) -> Result<super::super::managed_acp::ModelCatalogue, String> {
+    require_local(&window)?;
+    state.desktop_assistant_models(selection_revision, connection_revision).await
+}
+
+#[tauri::command]
+pub async fn mcp_assistant_models_save(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Server>>,
+    selection_revision: u64,
+    model_revision: u64,
+    models: ModelSettings,
+) -> Result<Snapshot, String> {
+    require_local(&window)?;
+    let server = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        server.save_desktop_assistant_models(selection_revision, model_revision, models, || Ok(()))
+    })
+    .await
+    .map_err(|_| "The assistant settings worker stopped.")?
 }
 
 #[tauri::command]
@@ -42,6 +70,7 @@ pub async fn mcp_assistant_ask(
     request_id: Uuid,
     selection_revision: u64,
     expected_revision: u64,
+    model_revision: Option<u64>,
     prompt: String,
     history: Option<Vec<HistoryTurn>>,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
@@ -60,8 +89,8 @@ pub async fn mcp_assistant_ask(
     }
     let server = state.inner().clone();
     let setup = server.clone();
-    let (run, provider) = tauri::async_runtime::spawn_blocking(move || {
-        setup.begin_desktop_assistant(request_id, selection_revision, expected_revision)
+    let (run, provider, models) = tauri::async_runtime::spawn_blocking(move || {
+        setup.begin_desktop_assistant(request_id, selection_revision, expected_revision, model_revision)
     })
     .await
     .map_err(|_| "The assistant settings worker stopped.")??;
@@ -77,6 +106,7 @@ pub async fn mcp_assistant_ask(
             TurnOptions {
                 permission_mode: permission_mode.unwrap_or_default(),
                 page_context,
+                models,
             },
         )
         .await

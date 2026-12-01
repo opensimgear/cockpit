@@ -482,7 +482,7 @@ impl Tools {
             "mcp_settings_get" => self.integration_status(),
             "desktop_autostart_get" => self.desktop_autostart_status(),
             "desktop_autostart_set" => self.desktop_autostart_set(args, authorize),
-            "assistant_provider_get" | "assistant_provider_select" => self.assistant_provider_selection(name, args, authorize),
+            "assistant_provider_get" | "assistant_provider_select" | "assistant_models_get" | "assistant_models_save" => self.assistant_provider_selection(name, args, authorize),
             "companion_listener_get" => self.listener_tool(client),
             "designer_workspace_read" | "designer_workspace_begin" | "designer_workspace_chunk" | "designer_workspace_commit" | "designer_workspace_abort" => self.workspace_tool(name,args,client),
             "widgets_list" => forward("widgets_list", &["offset","limit"], Some("widgetLibrary")),

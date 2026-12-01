@@ -1,5 +1,5 @@
 use super::*;
-use crate::mcp::managed_acp::wire;
+use crate::mcp::managed_acp::{model::Selection, wire};
 use serde_json::{json, Value};
 use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -87,7 +87,7 @@ async fn stopping_a_long_running_protocol_turn_sends_cancel_and_settles() {
         |_| {},
         None,
         None,
-        None,
+        Selection::Default,
         None,
         Some(started),
     );

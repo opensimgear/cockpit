@@ -7,6 +7,9 @@ export type AssistantConnection = {
   selectionRevision: number;
   provider: AssistantProvider;
   connectionRevision: number;
+  modelRevision: number;
+  chatModel: string | null;
+  autoModel: string | null;
   model: string;
   ready: boolean;
 };

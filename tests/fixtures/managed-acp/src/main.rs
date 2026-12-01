@@ -207,7 +207,7 @@ fn main() {
     } else {
         "gpt-5.4-mini"
     };
-    let mut lightweight_selected = false;
+    let mut selected_model = String::from("full");
     let mut bridge = None;
     while let Some(line) = input.next() {
         let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -267,7 +267,8 @@ fn main() {
                 };
                 let mut reply = json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":session,
                     "configOptions":[{"type":"select","id":"model","category":"model","currentValue":"full",
-                        "options":[{"value":"full"},{"value":lightweight}]}],
+                        "options":[{"value":"full","name":"Adapter default"},{"value":lightweight},
+                            {"value":"fixture-chat","name":"Fixture chat"},{"value":"fixture-auto","name":"Fixture validator"}]}],
                     "modes":{"currentModeId":"default","availableModes":available}}});
                 if provider == "opencode" {
                     reply["result"].as_object_mut().unwrap().remove("modes");
@@ -292,15 +293,13 @@ fn main() {
                     ]}}));
                     continue;
                 }
-                assert!(
-                    bridge.is_none(),
-                    "Only a tool-free validation session selects a lightweight model."
-                );
                 assert_eq!(message["params"]["configId"], "model");
-                assert_eq!(message["params"]["value"], lightweight);
-                lightweight_selected = true;
+                let model = message["params"]["value"].as_str().unwrap();
+                assert!(if bridge.is_some() { model == "fixture-chat" } else { matches!(model, "fixture-auto") || model == lightweight });
+                selected_model = model.to_owned();
+                log(&log_path, json!({"event":"modelSelected","model":selected_model,"bridgePresent":bridge.is_some()}));
                 send(json!({"jsonrpc":"2.0","id":id,"result":{"configOptions":[
-                    {"type":"select","id":"model","category":"model","currentValue":lightweight}
+                    {"type":"select","id":"model","category":"model","currentValue":selected_model}
                 ]}}));
             }
             "session/set_mode" => {
@@ -316,10 +315,10 @@ fn main() {
                     "Cockpit must select the restricted mode before prompting"
                 );
                 if prompt.starts_with("Classify the following Cockpit user request only.") {
-                    assert!(lightweight_selected && bridge.is_none());
+                    assert!((selected_model == lightweight || selected_model == "fixture-auto") && bridge.is_none());
                     log(
                         &log_path,
-                        json!({"event":"preflight","model":lightweight,"bridgePresent":false}),
+                        json!({"event":"preflight","model":selected_model,"bridgePresent":false}),
                     );
                     send(
                         json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,

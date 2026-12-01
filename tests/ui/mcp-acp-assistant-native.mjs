@@ -103,6 +103,14 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         await page.evaluate(`document.querySelector('#assistant-provider-test').click()`);
         await until(() => page.evaluate(`Array.from(document.querySelectorAll('.toast[role="status"]'))
           .some(toast => toast.textContent.includes('Claude via ACP passed the connection test.'))`));
+        for (const [id, value, field] of [['assistant-chat-model','fixture-chat','chatModel'], ['assistant-auto-model','fixture-auto','autoModel']]) {
+          await until(() => page.evaluate(`!!document.querySelector('#${id}:not(:disabled) option[value="${value}"]')`));
+          await page.evaluate(`(() => {
+            const select = document.getElementById('${id}');
+            select.value = '${value}'; select.dispatchEvent(new Event('change', {bubbles:true}));
+          })()`);
+          await until(() => invoke('mcp_assistant_settings_get'), valueRead => valueRead[field] === value);
+        }
       }
       await until(() => page.evaluate(`!!document.querySelector('#assistant-drawer-toggle')`));
       await page.evaluate(`(() => {
@@ -115,9 +123,17 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       }
       const mode = 'select[aria-label="Assistant permissions"]';
       await until(() => page.evaluate(`!document.querySelector(${JSON.stringify(mode)}).disabled`));
-      const modes = await page.evaluate(`Array.from(document.querySelector(${JSON.stringify(mode)}).options).map(option => option.textContent)`);
+      const modes = await page.evaluate(`Array.from(document.querySelector(${JSON.stringify(mode)}).options).map(option => option.textContent.trim())`);
       assert.deepEqual(modes, ['Ask', 'Auto', 'Yolo']);
       if (provider === 'claude') {
+        const picker = await page.call('Runtime.evaluate', { userGesture:true, expression:`(() => {
+          const select = document.querySelector(${JSON.stringify(mode)});
+          select.focus(); select.showPicker();
+          return Array.from(select.options, option => option.querySelector('svg path')?.getAttribute('d'));
+        })()`, returnByValue:true });
+        assert.deepEqual(picker.result.value.map(path => path?.split(' ').slice(0, 2).join(' ')), ['M5 10h14v11H5zM8','m14 7','M12 17']);
+        await page.call('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+        await page.call('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
         assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(mode)}).value`), 'ask');
         assert.ok(await page.evaluate(`!!document.querySelector('[title="Current page: Settings · AI integration"]')`));
         const compact = await page.evaluate(`(() => {
@@ -147,7 +163,8 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await pressEnter(true);
       assert.ok(await page.evaluate(`document.querySelector('#assistant-draft').value.endsWith(${JSON.stringify('\n')})`),
         'Shift+Enter inserts a newline without sending.');
-      assert.equal(records(provider).length, before);
+      assert.ok(records(provider).slice(before).every(record => !record.bridgePresent),
+        'Shift+Enter does not open an Assistant turn. Model discovery can finish in the background.');
       await pressEnter();
       const result = await until(() => page.evaluate(`(() => {
         const turn = document.querySelector('#assistant-drawer [data-turn-outcome]:last-of-type');
@@ -226,9 +243,10 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await until(() => records(provider).slice(beforeWait).some(record => record.event === 'cancelled'));
       const waitRecords = records(provider).slice(beforeWait);
       if (provider === 'claude') {
-        const preflight = waitRecords.findIndex(record => record.event === 'preflight' && record.model === 'haiku' && !record.bridgePresent);
+        const preflight = waitRecords.findIndex(record => record.event === 'preflight' && record.model === 'fixture-auto' && !record.bridgePresent);
         assert.ok(preflight >= 0 && preflight < waitRecords.findIndex(record => record.event === 'bridgeVerified'),
-          'Auto validates with a lightweight tool-free session before the main Assistant turn.');
+          'Auto uses the saved model in a tool-free session before the main Assistant turn.');
+        assert.ok(waitRecords.some(record => record.event === 'modelSelected' && record.model === 'fixture-chat' && record.bridgePresent));
         assert.ok(waitRecords.some(record => record.event === 'autoRoutineComplete'));
       }
       const stopped = waitRecords.findLast(record => record.event === 'started');
@@ -270,7 +288,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
     assert.equal((await invoke('mcp_assistant_settings_get')).provider, 'off');
     originalMcp = await invoke('mcp_settings_get');
     const credential = await invoke('mcp_credential_create', {
-      name: 'Synthetic ACP acceptance external reader', scope: 'read',
+      name: 'Synthetic ACP acceptance external operator', scope: 'write',
       expectedSettingsRevision: originalMcp.settingsRevision,
     });
     credentialId = credential.credential.id;
@@ -308,6 +326,26 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
     assert.ok(requests.every(request => request.tool !== 'assistant_turn_start'));
     assert.deepEqual(agents.map(([provider]) => records(provider).length), beforeDirect,
       'Direct external MCP tools must not launch either ACP provider.');
+
+    const disabled = await invoke('mcp_assistant_settings_get');
+    const claude = await invoke('mcp_assistant_settings_select', { expectedRevision: disabled.selectionRevision, provider: 'acpClaude' });
+    assert.deepEqual([claude.chatModel, claude.autoModel], ['fixture-chat','fixture-auto']);
+    const discoveryStart = records('claude').length;
+    const models = await directClient.callTool({ name: 'assistant_models_get', arguments: {
+      selectionRevision: claude.selectionRevision, connectionRevision: claude.connectionRevision,
+    } });
+    const discovered = models.structuredContent ?? JSON.parse(models.content.find(part => part.type === 'text').text);
+    assert.ok(discovered.data?.options.some(option => option.id === 'fixture-auto'), JSON.stringify(discovered));
+    const discoveryRecords = records('claude').slice(discoveryStart);
+    assert.ok(discoveryRecords.some(record => record.event === 'session' && !record.bridgePresent));
+    assert.ok(discoveryRecords.every(record => !['modelSelected', 'preflight', 'effectsDenied'].includes(record.event)));
+    const reset = await directClient.callTool({ name: 'assistant_models_save', arguments: {
+      operationId: crypto.randomUUID(), selectionRevision: claude.selectionRevision, modelRevision: claude.modelRevision,
+      models: { chatModel: null, autoModel: null },
+    } });
+    const resetResult = reset.structuredContent ?? JSON.parse(reset.content.find(part => part.type === 'text').text);
+    assert.equal(resetResult.data?.chatModel, null, JSON.stringify(resetResult));
+    assert.equal(resetResult.data?.autoModel, null, JSON.stringify(resetResult));
   } finally {
     for (const marker of markers) rmSync(marker, { force: true });
     if (directClient) await directClient.close();

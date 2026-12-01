@@ -112,6 +112,8 @@ The UI calls native `set_autostart` from `DesktopPreferences.svelte` with the fi
 
 Use `assistant_provider_get` and `assistant_provider_select` for the desktop provider selection. Supported values are `off`, `acpClaude`, `acpCodex`, `acpGemini`, `acpOpenCode`, and `acpPi`. Desktop settings list all supported ACP agents and disable options whose adapters Cockpit cannot detect. An external Codex client operates Cockpit through native MCP tools and manages its own conversation.
 
+Use the revisions from `assistant_provider_get` with `assistant_models_get` to discover the selected adapter's models. `assistant_models_save` accepts `chatModel` and `autoModel` separately and stores them for that adapter. Set either field to `null` to restore its default. Pi stays on the adapter default because switching can change the adapter's own configuration.
+
 ## Availability, not absence
 
 - Mobile: `crates/companion-service/src/client.rs:795-822` derives authentication availability from protected-store status and the native platform. Android/iOS auth is refused unless both debug assertions and feature `mobile-qualification` are enabled. The reason explicitly names native protected-store and lifecycle qualification (#55/#56); local preview and protected-store probing remain available. Locked/missing store and saved credential open failures are separate native errors. Local Network denial also has a separate `check_network_access` error. Host `companion_pair_offer(kind:"mobile")` existing does not prove iOS authentication works or a physical phone is qualified.

@@ -310,6 +310,7 @@
       const result = await invoke<Answer>('mcp_assistant_ask', {
         requestId: id,
         selectionRevision: selectedConnection.selectionRevision,
+        modelRevision: selectedConnection.modelRevision,
         expectedRevision: selectedConnection.connectionRevision,
         prompt,
         history,

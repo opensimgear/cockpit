@@ -59,9 +59,9 @@
       <select aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
         title={permission.description} disabled={active || !permissionReady}
         value={permissionMode} onchange={choosePermission}>
-        <option value="ask">Ask</option>
-        <option value="auto">Auto</option>
-        <option value="yolo">Yolo</option>
+        <option value="ask"><Icon name="lock" size={13} />Ask</option>
+        <option value="auto"><Icon name="wand" size={13} />Auto</option>
+        <option value="yolo"><Icon name="rocket" size={13} />Yolo</option>
       </select>
     </label>
     <span id="assistant-permissions-description" class="sr-only">{permission.description}</span>
@@ -84,6 +84,8 @@
   .composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .permissions { position: relative; display: inline-grid; flex-shrink: 0; color: var(--soft); }
   .permissions :global(.permission-icon) { position: absolute; inset-inline-start: 7px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
+  .permissions option { align-items: center; gap: 7px; }
+  .permissions option :global(svg) { flex-shrink: 0; }
   select { width: 80px; min-height: 26px; align-items: center; gap: 4px; padding: 3px 6px 3px 25px; background: var(--input-bg); font-size: var(--ui-action-size); line-height: 1.2; }
   select:enabled { cursor: pointer; }
   .page-context { min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--ui-text-size); color: var(--soft); }

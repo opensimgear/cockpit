@@ -3,6 +3,7 @@ use std::path::Path;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{timeout_at, Duration, Instant};
 use tokio_util::sync::CancellationToken;
+use super::model::{self, Selection};
 #[path = "session_contract.rs"]
 mod session_contract;
 
@@ -58,7 +59,7 @@ where
         on_text,
         required_mode,
         mcp,
-        None,
+        Selection::Default,
         None,
         None,
     )
@@ -74,7 +75,7 @@ pub(super) async fn check_session<R, W>(
     mut on_text: impl FnMut(&str),
     required_mode: Option<&str>,
     mcp: Option<&super::NativeMcpEndpoint>,
-    validator: Option<super::NativeProvider>,
+    model_selection: Selection<'_>,
     provider: Option<super::NativeProvider>,
     started: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<super::Probe, String>
@@ -210,20 +211,24 @@ where
             return Err("The ACP adapter did not select the required restricted mode.".into());
         }
     }
-    if let Some(provider) = validator {
-        if let Some(change) = super::model::select(&session, session_id, provider)? {
+    if let Some(provider) = provider {
+        if let Some(change) = model::select_model(&session, session_id, provider, model_selection)? {
             let request =
                 json!({"jsonrpc":"2.0","id":5,"method":change.method,"params":change.params});
             let configured = tokio::select! {
                 _ = cancellation.cancelled() => return Err(CANCELLED.into()),
                 result = async {
                     send(&mut write, request).await?;
-                    response(&mut read, &mut write, 5, None, &mut ignored_answer,
-                        &mut on_text, &mut line, cancellation, None, None).await
+                    response(&mut read, &mut write, 5, Some(session_id), &mut ignored_answer,
+                        &mut |_| {}, &mut line, cancellation, required_mode, None).await
                 } => result?,
             };
+            if required_mode.is_some_and(|mode| session_contract::elevated_mode(
+                &json!({"sessionUpdate":"config_option_update","configOptions":configured["configOptions"]}), mode)) {
+                return Err("The ACP adapter left the required restricted mode.".into());
+            }
             if !change.confirmed(&configured) {
-                return Err(super::model::UNAVAILABLE.into());
+                return Err("The ACP adapter did not select the requested model.".into());
             }
         }
     }
@@ -280,6 +285,7 @@ where
                     protocol_version: 1,
                     agent_name,
                     answer: Some(super::PromptAnswer { text, stop_reason: "cancelled".into() }),
+                    model_catalogue: None,
                 });
             }
             result = response(
@@ -314,6 +320,7 @@ where
         protocol_version: 1,
         agent_name,
         answer,
+        model_catalogue: provider.filter(|_| prompt.is_none()).map(|provider| model::catalogue(&session, provider)),
     })
 }
 

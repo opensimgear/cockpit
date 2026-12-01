@@ -476,6 +476,8 @@ pub fn run() {
             mcp::assistant::commands::mcp_assistant_ask,
             mcp::assistant::commands::mcp_assistant_settings_get,
             mcp::assistant::commands::mcp_assistant_settings_select,
+            mcp::assistant::commands::mcp_assistant_models,
+            mcp::assistant::commands::mcp_assistant_models_save,
             mcp::managed_acp::mcp_managed_acp_probe,
             mcp::managed_acp::mcp_managed_acp_providers,
             mcp::managed_acp::mcp_managed_acp_stop,

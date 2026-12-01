@@ -39,10 +39,10 @@ fn explicit_off_is_persisted_and_retires_the_exact_desktop_request() {
         1,
     );
     assert!(server
-        .begin_desktop_assistant(Uuid::new_v4(), 0, 0)
+        .begin_desktop_assistant(Uuid::new_v4(), 0, 0, None)
         .is_err());
     assert!(server
-        .begin_desktop_assistant(Uuid::new_v4(), 1, 0)
+        .begin_desktop_assistant(Uuid::new_v4(), 1, 0, None)
         .is_err());
     server.shutdown();
 
@@ -66,7 +66,7 @@ fn unconfigured_selection_requires_setup_before_any_turn_can_start() {
         assert_eq!(selected.provider, provider);
         assert_eq!(selected.selection_revision, revision + 1);
         let error = server
-            .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 0, |acp| {
+            .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 0, None, |acp| {
                 assert_eq!(Some(acp), provider.acp());
                 None
             })
@@ -86,7 +86,7 @@ fn saved_connection_requires_an_explicit_provider_choice() {
     let available = Available {
         connections: vec![(Provider::AcpClaude, (8, "Claude ACP".into()))],
     };
-    let default = available.snapshot(0, None);
+    let default = available.snapshot(0, None, 0, ModelSettings::default());
     assert_eq!(
         (default.provider, default.connection_revision),
         (Provider::Off, 0)
@@ -94,9 +94,9 @@ fn saved_connection_requires_an_explicit_provider_choice() {
     assert!(!default.ready);
     assert!(default.model.is_empty());
     assert!(available
-        .snapshot(5, Some(Provider::AcpClaude))
+        .snapshot(5, Some(Provider::AcpClaude), 0, ModelSettings::default())
         .ready_for(5, 8));
-    assert!(!available.snapshot(6, Some(Provider::AcpCodex)).ready);
+    assert!(!available.snapshot(6, Some(Provider::AcpCodex), 0, ModelSettings::default()).ready);
 }
 
 #[test]
@@ -124,11 +124,12 @@ fn all_installed_acp_provider_ids_roundtrip_and_admit_only_the_selected_agent() 
         let selected = server
             .select_desktop_assistant(revision as u64, provider, || Ok(()))
             .unwrap();
-        let (run, admitted) = server
+        let (run, admitted, _) = server
             .begin_desktop_assistant_with(
                 Uuid::new_v4(),
                 selected.selection_revision,
                 42,
+                None,
                 |requested| {
                     assert_eq!(requested, native);
                     Some((42, id.to_owned()))
@@ -152,14 +153,14 @@ fn acp_admission_pins_the_selected_agent_and_exact_installation_revision() {
         Some((42, "Codex ACP".to_owned()))
     };
     assert!(server
-        .begin_desktop_assistant_with(Uuid::new_v4(), 0, 42, connection)
+        .begin_desktop_assistant_with(Uuid::new_v4(), 0, 42, None, connection)
         .is_err());
     assert!(server
-        .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 41, connection)
+        .begin_desktop_assistant_with(Uuid::new_v4(), selected.selection_revision, 41, None, connection)
         .is_err());
     let id = Uuid::new_v4();
-    let (run, provider) = server
-        .begin_desktop_assistant_with(id, selected.selection_revision, 42, connection)
+    let (run, provider, _) = server
+        .begin_desktop_assistant_with(id, selected.selection_revision, 42, None, connection)
         .unwrap();
     assert_eq!(provider, NativeProvider::Codex);
     assert!(server.check_provider_run(&run).is_ok());

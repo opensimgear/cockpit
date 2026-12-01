@@ -8,7 +8,7 @@
     "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Exact desktop request and configured adapter revision. Ask keeps native confirmations. Auto validates with an advertised lightweight ACP model in a tool-free session before allowing routine configuration. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
+    "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask keeps native confirmations. Auto validates in a tool-free session using the saved ACP model or an advertised lightweight default. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
     "lifecycle": "Ordinary turns keep waiting after ACP startup. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
@@ -50,6 +50,19 @@
     "guard": "Trusted desktop or write scope, exact revision and shared native run retirement. Turn admission still requires a ready connection.",
     "lifecycle": "Defaults to Off until explicitly selected, including when a provider connection is already saved. Switching retires the old request and its pending approvals. An unconfigured selection shows setup instructions in the drawer.",
     "scenario": "The native ACP fixture selects each adapter in Settings and reads back the exact provider."
+  },
+  {
+    "workflow": "Configure Assistant chat and validation models",
+    "ui": "Settings → AI integration offers separate Model and Auto validation model dropdowns for the selected ACP adapter.",
+    "native": "src-tauri/src/mcp/server/assistant_selection_models.rs discovers and saves model choices. The ACP wire applies them before sending the prompt.",
+    "mcp": "assistant_models_get discovers model options, and assistant_models_save stores both choices for the current desktop adapter. assistant_provider_get returns the saved choices and revisions.",
+    "status": "supported",
+    "input": "Exact provider and connection revisions for discovery, and provider and model revisions plus nullable model IDs for saving.",
+    "output": "Advertised model IDs and labels, current adapter model, selection support, and persisted choices.",
+    "effect": "The chat and tool-free Auto validation sessions apply the corresponding model chosen for that adapter.",
+    "guard": "Discovery sends no prompt and exposes no Cockpit tools. Saves use approved desktop or authenticated MCP authority and accept only advertised IDs. Pi uses its adapter default because switching can change the adapter's own settings.",
+    "lifecycle": "Choices survive restart and apply to subsequent turns. Default chat uses the adapter's model. Default Auto uses an advertised lightweight model and falls back to Ask if validation fails.",
+    "scenario": "The live fixture verifies independent model selection for chat and Auto, tool-free discovery, and external MCP discovery and saving. The native store test verifies choices after reopening the database."
   },
   {
     "workflow": "Open, close and reset the assistant conversation",

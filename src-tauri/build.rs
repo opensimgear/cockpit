@@ -111,6 +111,8 @@ fn main() {
             "mcp_assistant_ask",
             "mcp_assistant_settings_get",
             "mcp_assistant_settings_select",
+            "mcp_assistant_models",
+            "mcp_assistant_models_save",
             "mcp_managed_acp_probe",
             "mcp_managed_acp_providers",
             "mcp_managed_acp_stop",

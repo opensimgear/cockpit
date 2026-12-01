@@ -107,6 +107,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "controller_hid_get" => Read,
 
         "assistant_provider_select"
+        | "assistant_models_save"
         | "controller_update"
         | "ui_preferences_save"
         | "desktop_autostart_set"

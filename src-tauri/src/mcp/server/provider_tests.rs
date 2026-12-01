@@ -106,7 +106,7 @@ fn assistant_catalogue_pages_reach_every_callable_native_schema() {
     let run = server
         .start_assistant_run(RunProvider::Embedded, 1)
         .unwrap();
-    let operator_tools = ["assistant_provider_select"];
+    let operator_tools = ["assistant_provider_select", "assistant_models_get", "assistant_models_save"];
     let mut expected = mcp_tools::catalogue();
     for name in operator_tools {
         assert!(expected.iter().any(|tool| tool["name"] == name));

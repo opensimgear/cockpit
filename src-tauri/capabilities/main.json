@@ -37,6 +37,8 @@
     "allow-mcp-assistant-ask",
     "allow-mcp-assistant-settings-get",
     "allow-mcp-assistant-settings-select",
+    "allow-mcp-assistant-models",
+    "allow-mcp-assistant-models-save",
     "allow-mcp-managed-acp-probe",
     "allow-mcp-managed-acp-providers",
     "allow-mcp-managed-acp-stop",

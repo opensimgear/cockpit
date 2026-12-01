@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::MutexGuard};
 use tauri::Emitter;
 use uuid::Uuid;
+#[path = "assistant_selection_models.rs"]
+mod models;
+pub(crate) use models::ModelSettings;
 
 const STALE: &str = "The assistant connection changed. Refresh its settings first.";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Provider {
     #[default]
@@ -52,6 +55,9 @@ pub(crate) struct Snapshot {
     connection_revision: u64,
     model: String,
     ready: bool,
+    model_revision: u64,
+    #[serde(flatten)]
+    models: ModelSettings,
 }
 
 impl Snapshot {
@@ -63,6 +69,7 @@ impl Snapshot {
 pub(super) struct Store {
     repository: Option<Result<Repository<Provider>, String>>,
     selection: (u64, Option<Provider>),
+    models: models::ModelStore,
 }
 
 impl Store {
@@ -78,6 +85,7 @@ impl Store {
                 )
             }),
             selection: (0, None),
+            models: models::ModelStore::open(path),
         }
     }
 
@@ -114,7 +122,7 @@ impl Available {
             .find_map(|(available, connection)| (*available == provider).then_some(connection))
     }
 
-    fn snapshot(&self, selection_revision: u64, choice: Option<Provider>) -> Snapshot {
+    fn snapshot(&self, selection_revision: u64, choice: Option<Provider>, model_revision: u64, models: ModelSettings) -> Snapshot {
         let provider = choice.unwrap_or_default();
         let connection = self.connection(provider);
         let (connection_revision, model) = connection.cloned().unwrap_or_default();
@@ -122,8 +130,10 @@ impl Available {
             selection_revision,
             provider,
             connection_revision,
-            model,
+            model: models.chat_model.clone().unwrap_or(model),
             ready: connection.is_some(),
+            model_revision,
+            models,
         }
     }
 }
@@ -170,9 +180,10 @@ impl Server {
     pub(crate) fn desktop_assistant_settings(&self) -> Result<Snapshot, String> {
         let mut selection = self.lock_assistant_selection()?;
         let (revision, provider) = selection.read()?;
+        let (model_revision, models) = selection.models.read(provider.unwrap_or_default())?;
         Ok(self
             .available_assistant_connections()
-            .snapshot(revision, provider))
+            .snapshot(revision, provider, model_revision, models))
     }
 
     pub(crate) fn select_desktop_assistant<Guard>(
@@ -187,25 +198,30 @@ impl Server {
             return Err(STALE.into());
         }
         let available = self.available_assistant_connections();
+        let (model_revision, models) = selection.models.read(provider)?;
         let saved_revision = {
             let _authority = authorize()?;
             let _restore = self.manager.mcp_settings_admission()?;
             if choice == Some(provider) {
-                return Ok(available.snapshot(revision, choice));
+                return Ok(available.snapshot(revision, choice, model_revision, models));
             }
             selection.save(provider)?
         };
         self.retire_desktop_provider(None);
         drop(selection);
+        self.emit_assistant_settings_change(saved_revision);
+        Ok(available.snapshot(saved_revision, Some(provider), model_revision, models))
+    }
+
+    fn emit_assistant_settings_change(&self, revision: u64) {
         let app = self
             .approval_window
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone();
         if let Some(app) = app {
-            let _ = app.emit_to("main", "assistant-selection-changed", saved_revision);
+            let _ = app.emit_to("main", "assistant-selection-changed", revision);
         }
-        Ok(available.snapshot(saved_revision, Some(provider)))
     }
 
     pub(super) fn begin_desktop_assistant(
@@ -213,11 +229,13 @@ impl Server {
         request: Uuid,
         selection_revision: u64,
         connection_revision: u64,
-    ) -> Result<(AssistantRun, NativeProvider), String> {
+        model_revision: Option<u64>,
+    ) -> Result<(AssistantRun, NativeProvider, ModelSettings), String> {
         self.begin_desktop_assistant_with(
             request,
             selection_revision,
             connection_revision,
+            model_revision,
             managed_acp::native_connection,
         )
     }
@@ -227,14 +245,16 @@ impl Server {
         request: Uuid,
         selection_revision: u64,
         connection_revision: u64,
+        model_revision: Option<u64>,
         connect: impl FnOnce(NativeProvider) -> Option<(u64, String)>,
-    ) -> Result<(AssistantRun, NativeProvider), String> {
+    ) -> Result<(AssistantRun, NativeProvider, ModelSettings), String> {
         let mut selection = self.lock_assistant_selection()?;
         let (revision, choice) = selection.read()?;
         if revision != selection_revision {
             return Err(STALE.into());
         }
-        let Some(acp) = choice.unwrap_or_default().acp() else {
+        let provider = choice.unwrap_or_default();
+        let Some(acp) = provider.acp() else {
             return Err("Enable the assistant first.".into());
         };
         let (revision, _) =
@@ -242,8 +262,12 @@ impl Server {
         if revision != connection_revision {
             return Err(STALE.into());
         }
+        let (current_model_revision, models) = selection.models.read(provider)?;
+        if model_revision.is_some_and(|expected| expected != current_model_revision) {
+            return Err(STALE.into());
+        }
         let run = self.begin_assistant_generation(request, revision, RunProvider::ManagedAcp)?;
-        Ok((run, acp))
+        Ok((run, acp, models))
     }
 }
 

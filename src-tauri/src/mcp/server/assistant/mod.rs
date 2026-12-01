@@ -29,6 +29,7 @@ pub(super) const STOPPED: &str = "The local assistant turn stopped.";
 pub(in crate::mcp) struct TurnOptions {
     permission_mode: PermissionMode,
     page_context: Option<PageContext>,
+    models: super::assistant_selection::ModelSettings,
 }
 
 #[derive(Serialize)]

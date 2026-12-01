@@ -5,7 +5,7 @@ use super::*;
 /// client. Use the same rule for provider discovery and dispatch.
 pub(crate) fn assistant_tool_denial(name: &str) -> Option<&'static str> {
     match name {
-        "assistant_provider_select" => Some(
+        "assistant_provider_select" | "assistant_models_get" | "assistant_models_save" => Some(
             "Manage assistant providers from Cockpit settings or an authenticated MCP client.",
         ),
         _ => None,
@@ -39,17 +39,29 @@ impl Tools {
     ) -> Result<Value, Value> {
         let server = self.integration.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| failure("unavailable", "The running assistant is unavailable.", false))?;
-        let result = if name == "assistant_provider_get" {
-            server.desktop_assistant_settings()
-        } else {
-            let revision = args["expectedRevision"].as_u64()
-                .ok_or_else(|| failure("invalid_arguments", "Provide the exact assistant selection revision.", false))?;
-            let provider = serde_json::from_value(args["provider"].clone())
-                .map_err(|_| failure("invalid_arguments", "Choose an assistant provider.", false))?;
-            server.select_desktop_assistant(revision, provider, authorize)
+        let revision = |key| args[key].as_u64()
+            .ok_or_else(|| failure("invalid_arguments", "Provide the exact Assistant revision.", false));
+        let result = match name {
+            "assistant_provider_get" => server.desktop_assistant_settings().map(|value| json!(value)),
+            "assistant_models_get" => {
+                tauri::async_runtime::block_on(server.desktop_assistant_models(
+                    revision("selectionRevision")?, revision("connectionRevision")?,
+                )).map(|catalogue| json!(catalogue))
+            }
+            "assistant_models_save" => {
+                let models = serde_json::from_value(args["models"].clone())
+                    .map_err(|_| failure("invalid_arguments", "Choose the chat and Auto validation models.", false))?;
+                server.save_desktop_assistant_models(revision("selectionRevision")?, revision("modelRevision")?, models, authorize)
+                    .map(|value| json!(value))
+            }
+            _ => {
+                let provider = serde_json::from_value(args["provider"].clone())
+                    .map_err(|_| failure("invalid_arguments", "Choose an assistant provider.", false))?;
+                server.select_desktop_assistant(revision("expectedRevision")?, provider, authorize)
+                    .map(|value| json!(value))
+            }
         };
-        result.map(|snapshot| json!(snapshot))
-            .map_err(|error| failure("provider_settings_failed", &error, false))
+        result.map_err(|error| failure("provider_settings_failed", &error, false))
     }
 
     pub(super) fn integration_status(&self) -> Result<Value, Value> {

@@ -272,6 +272,7 @@ impl Server {
                 revision,
                 &validation_prompt(prompt, &context),
                 run.cancellation(),
+                options.models.auto_model.as_deref(),
             )
             .await;
             self.check_provider_run(run).map_err(|_| STOPPED)?;
@@ -307,6 +308,7 @@ impl Server {
                 let _ = progress.text(&text, false);
             },
             Some(&bridge.endpoint),
+            options.models.chat_model.as_deref(),
         )
         .await;
         drop(bridge);

@@ -179,7 +179,7 @@ async fn gemini_uses_an_ephemeral_server_name_and_denies_host_requests() {
         |_| {},
         Some("plan"),
         Some(&endpoint),
-        None,
+        super::super::model::Selection::Default,
         Some(super::super::NativeProvider::Gemini),
         None,
     )
@@ -257,7 +257,7 @@ async fn selects_and_fences_config_option_modes() {
         |_| {},
         Some("plan"),
         None,
-        None,
+        super::super::model::Selection::Default,
         Some(super::super::NativeProvider::OpenCode),
         None,
     )
@@ -310,7 +310,7 @@ async fn pi_requires_delegation_and_an_enforced_cwd_only_boundary() {
             |_| {},
             None,
             None,
-            None,
+            super::super::model::Selection::Default,
             Some(super::super::NativeProvider::Pi),
             None,
         )

@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 mod model;
+pub(crate) use model::ModelCatalogue;
 mod native;
 #[cfg(windows)]
 mod windows_child;
@@ -22,7 +23,7 @@ pub(crate) use native::{
     __cmd__mcp_managed_acp_providers, __tauri_command_name_mcp_managed_acp_providers,
     mcp_managed_acp_providers,
 };
-pub(crate) use native::{ask_native, ask_validation_native, native_connection, NativeMcpEndpoint, NativeProvider};
+pub(crate) use native::{ask_native, ask_validation_native, discover_models, native_connection, NativeMcpEndpoint, NativeProvider};
 
 #[cfg(windows)]
 struct AgentChild {
@@ -285,6 +286,8 @@ pub(crate) struct Probe {
     pub(crate) agent_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) answer: Option<PromptAnswer>,
+    #[serde(skip)]
+    pub(crate) model_catalogue: Option<ModelCatalogue>,
 }
 
 #[derive(Debug, Serialize)]
@@ -401,6 +404,7 @@ pub async fn mcp_managed_acp_probe(
                     let _ = channel.send(chunk.to_owned());
                 }
             },
+            None,
             None,
         )
         .await;
