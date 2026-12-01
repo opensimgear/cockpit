@@ -404,7 +404,11 @@ dispatcher. See
 and [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 The development callback fixture binds the loopback listener before preparing
-an authorization request. It generates an independent state, nonce, and
+an authorization request. A random host ID is created once in the local
+Cockpit configuration directory and reused after restart. Concurrent first
+attempts use the same saved ID. An invalid existing ID stops authorization
+so an existing account registration keeps its identity. The ID is outside
+the SQLite snapshot used for managed backups. The fixture generates a fresh state, nonce, and
 S256 verifier for each attempt, and checks the callback's host, path, state,
 and optional client ID before consuming the code. Completion, cancellation,
 and expiry close the listener. The fixture uses synthetic input and contacts

@@ -35,6 +35,11 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
     assert.equal(callback.pathname, '/auth/callback');
     assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
     assert.match(authorization.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+    const host = authorization.searchParams.get('ext_agent_host_id');
+    assert.match(host, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    if (process.env.OSG_DEV_CHATGPT_EXPECT_HOST_ID) {
+      assert.equal(host, process.env.OSG_DEV_CHATGPT_EXPECT_HOST_ID);
+    }
     assert.match(state, /^[A-Za-z0-9_-]{43}$/);
     assert.notEqual(state, authorization.searchParams.get('nonce'));
     assert.equal(authorization.searchParams.has('code_verifier'), false);
@@ -44,7 +49,7 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
       return fetch(url);
     };
     const result = () => page.evaluate('window.__chatgptFixtureResult');
-    return {requestId, callback, state, reply, result};
+    return {requestId, callback, state, host, reply, result};
   };
   try {
     await until(() => page.evaluate("!!document.querySelector('.cockpit') && typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
@@ -61,11 +66,13 @@ test('dev Cockpit accepts only the matching ChatGPT loopback attempt', {
 
     const cancelled = await start();
     assert.notEqual(cancelled.state, active.state);
+    assert.equal(cancelled.host, active.host);
     assert.equal(await stop(cancelled.requestId), true);
     assert.deepEqual(await cancelled.result(), {state:'cancelled'});
     await assert.rejects(() => cancelled.reply());
 
     const denied = await start();
+    assert.equal(denied.host, active.host);
     assert.equal((await denied.reply({error:'access_denied'})).status, 200);
     assert.deepEqual(await denied.result(), {state:'denied'});
   } finally {

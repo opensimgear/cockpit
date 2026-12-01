@@ -1,4 +1,6 @@
 //! Native OAuth callback plumbing. The development fixture never contacts OpenAI.
+#[path = "chatgpt_auth/host_id.rs"]
+mod host_id;
 #[path = "chatgpt_auth/loopback.rs"]
 mod loopback;
 
@@ -82,13 +84,8 @@ pub async fn mcp_chatgpt_callback_fixture(
         });
         FixtureLease(request_id)
     };
-    let attempt = Attempt::bind(
-        FIXTURE_CLIENT,
-        Uuid::new_v4(),
-        FIXTURE_TIMEOUT,
-        cancellation,
-    )
-    .await?;
+    let host = host_id::load().await?;
+    let attempt = Attempt::bind(FIXTURE_CLIENT, host, FIXTURE_TIMEOUT, cancellation).await?;
     let authorization_uri = attempt.authorize_uri.clone();
     let channel = on_ready.channel_on(window.as_ref().clone());
     channel
