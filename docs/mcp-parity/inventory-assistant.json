@@ -81,14 +81,14 @@
     "workflow": "Test an API-key-backed assistant connection",
     "ui": "src/lib/assistant/ApiConnectionProbe.svelte in Settings AI integration",
     "native": "src-tauri/src/mcp/server/chat_completions/mod.rs validates the endpoint and reads an authenticated Chat Completions tool stream.",
-    "mcp": "assistant_api_connection_probe tests the saved connection at its exact revision. An unsaved key can be tested from the trusted desktop.",
-    "status": "partial",
-    "input": "Saved revision and operation identity, or an endpoint base URL, model, and one-use key from the trusted desktop window.",
+    "mcp": "assistant_api_connection_probe tests the saved connection at its exact revision. assistant_api_connection_probe_draft requests a desktop review for a draft endpoint and model, with the key entered in Cockpit.",
+    "status": "supported",
+    "input": "Exact saved revision and operation identity. A draft also includes an endpoint base URL and model, with its one-use key entered in the trusted desktop window.",
     "output": "Model and verified streaming and function-tool capability, or a sanitized error.",
     "effect": "Send a bounded synthetic chat request to the configured endpoint and require the expected harmless tool call.",
-    "guard": "Allow HTTPS or literal loopback HTTP. Reject redirects, URL credentials, and remote error details. The key is used only as transport authorization.",
-    "lifecycle": "The input clears on submission or navigation. Saved MCP tests require write scope and same-operation replay does not repeat provider usage.",
-    "scenario": "tests/ui/mcp-chat-completions-native.mjs verifies fragmented tool calls, safe key rejection, write scope and saved-revision replay."
+    "guard": "Require write scope. The draft review binds the exact endpoint, model, and saved revision. Allow HTTPS or literal loopback HTTP and reject redirects, URL credentials, and remote error details.",
+    "lifecycle": "The draft key is used as transport authorization for one synthetic request. The input clears on submission or navigation. Both MCP actions return retained receipts on replay.",
+    "scenario": "The live API fixture verifies fragmented tool calls, protected key entry, a distinct draft endpoint and model, saved-state isolation, write scope, decline, and replay."
   },
   {
     "workflow": "Manage the saved API-key provider",

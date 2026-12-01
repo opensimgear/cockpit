@@ -174,6 +174,7 @@ pub fn catalogue() -> Vec<Value> {
         tool("assistant_conversation_get","Read up to twelve retained turns of an owned conversation for the exact currently enabled provider revisions. Use each requestId with assistant_turn_status for live progress and native receipts.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
         tool("assistant_conversation_clear","Stop an owned conversation's exact turn and forget its context and progress. Native effect receipts remain available by requestId. The exact conversationId and revisions make retries idempotent while those requests are retained.",assistant_conversation_fields(),&["conversationId","selectionRevision","expectedRevision"]),
         tool("assistant_api_connection_probe","Verify the exact saved API connection with a synthetic streamed function call. The request uses the configured credential and may incur provider usage. The test sends no Cockpit context and executes no tool.",vec![("expectedRevision",integer(1,9007199254740991))],&["expectedRevision"]),
+        tool("assistant_api_connection_probe_draft","Request a trusted desktop test of an unsaved endpoint and model at the exact saved connection revision. Enter the one-use API key in the Cockpit review. The synthetic streamed function call sends no Cockpit context and leaves saved settings unchanged. Poll operation_status using the original operationId.",vec![("expectedRevision",integer(0,9007199254740991)),("endpoint",string(2048)),("model",string(128))],&["expectedRevision","endpoint","model"]),
         tool("mcp_settings_update","Request desktop approval to save local MCP enablement and port at exact expectedSettingsRevision. A port change requires reconnecting at the approved port.",vec![("enabled",json!({"type":"boolean"})),("port",integer(1024,65535)),("expectedSettingsRevision",integer(0,9007199254740991))],&["enabled","port","expectedSettingsRevision"]),
         tool("mcp_credential_create","Request desktop approval to create a named read/write credential at the exact settings revision. After approval, show its token in the desktop AI integration settings.",vec![("name",string(80)),("scope",choice(&["read","write"])),("expectedSettingsRevision",integer(0,9007199254740991))],&["name","scope","expectedSettingsRevision"]),
         tool("mcp_credential_rotate","Request desktop approval to replace a credential at exact expectedSettingsRevision while retaining its name and scope. After approval, show the replacement token in the desktop AI integration settings.",vec![("id",string(36)),("expectedSettingsRevision",integer(0,9007199254740991))],&["id","expectedSettingsRevision"]),
@@ -280,6 +281,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "assistant_api_connection_probe"
                 | "assistant_api_connection_remove"
                 | "assistant_api_connection_enroll"
+                | "assistant_api_connection_probe_draft"
                 | "assistant_provider_select"
                 | "assistant_ollama_settings_save"
                 | "mcp_credential_create"

@@ -363,6 +363,37 @@ impl Server {
         Ok(result)
     }
 
+    pub(in crate::mcp) fn probe_draft_chat_completions<Guard>(
+        &self,
+        expected_revision: u64,
+        endpoint: &str,
+        model: &str,
+        key: &str,
+        authorize: impl Fn() -> Result<Guard, String>,
+    ) -> Result<Probe, String> {
+        let _permit = super::PROBE_SLOT
+            .try_acquire()
+            .map_err(|_| "An API connection test is already running.")?;
+        let verify_revision = || {
+            if self.chat_completions_settings()?.revision != expected_revision {
+                return Err("API connection changed. Reload before testing.".to_owned());
+            }
+            Ok(())
+        };
+        let verify_authority = || {
+            let _authority = authorize()?;
+            let _admission = self.manager.mcp_settings_admission()?;
+            Ok::<_, String>(())
+        };
+        validate_provider_binding(endpoint, model)?;
+        verify_revision()?;
+        verify_authority()?;
+        let result = probe(endpoint, model, key);
+        verify_revision()?;
+        verify_authority()?;
+        result
+    }
+
     fn api_connection_changed(&self, revision: u64) {
         if let Some(app) = self
             .approval_window

@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 import { checkConversationProviderInput, handleOwnedAnswer, verifyOwnedConversation } from './mcp-assistant-conversation.mjs';
+import { verifyApiDraftProbe } from './mcp-api-draft-probe.mjs';
 
 const tool = 'cockpit_connection_check';
 const panel = '.api-connection';
@@ -57,6 +58,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
 }, async () => {
   assert.ok(process.env.OSG_SQLITE_DATABASE, 'Use an isolated native database.');
   const fixtureKey = `loopback-fixture-${randomUUID()}`;
+  const draftKey = `loopback-draft-${randomUUID()}`, draftModel = 'unsaved-draft-model';
   const operationId = randomUUID(), lateId = randomUUID(), approvalId = randomUUID();
   const profileName = 'API assistant acceptance ' + operationId.slice(0, 8);
   const lateName = 'Fenced API assistant ' + lateId.slice(0, 8);
@@ -67,15 +69,17 @@ test('running Cockpit tests an API connection using a transient key and a fragme
   const fixture = createServer(async (request, response) => {
     try {
       assert.equal(request.method, 'POST');
-      assert.equal(request.url, '/v1/chat/completions');
-      assert.equal(request.headers.authorization, `Bearer ${fixtureKey}`);
+      const testingDraft = request.url === '/draft/chat/completions';
+      assert.equal(request.url, testingDraft ? '/draft/chat/completions' : '/v1/chat/completions');
+      assert.equal(request.headers.authorization, `Bearer ${testingDraft ? draftKey : fixtureKey}`);
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const modelInput = Buffer.concat(chunks).toString();
-      assert.ok(!modelInput.includes(fixtureKey));
+      assert.ok(!modelInput.includes(fixtureKey) && !modelInput.includes(draftKey));
       const body = JSON.parse(modelInput);
-      assert.equal(body.model, model);
+      assert.equal(body.model, testingDraft ? draftModel : model);
       assert.equal(body.stream, true);
+      if (testingDraft) assert.deepEqual(body.tools.map(item => item.function.name), [tool]);
       if (!body.tools.some(item => item.function.name === tool)) {
         const offered = body.tools.map(item => item.function.name);
         assert.ok(offered.includes('cockpit_tools'));
@@ -463,6 +467,9 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     assert.equal((await operationState(approvedRemovalArgs.operationId)).structuredContent.data.state, 'completed');
     assert.deepEqual(await settings(), replacement, 'Replaying approved removal must preserve a replacement provider.');
     assert.equal(await page.evaluate("Boolean(document.querySelector('dialog.approval-review[open]'))"), false);
+    assert.ok((await writer.listTools()).tools.some(tool => tool.name === 'assistant_api_connection_probe_draft'), 'MCP must offer a trusted test for an unsaved API connection.');
+    await verifyApiDraftProbe({ writer, reader, page, endpoint: new URL('/draft', endpoint).href, model: draftModel,
+      fixtureKey: draftKey, settings, click, fill, attempts: () => attempts, operationState });
     const { DatabaseSync } = await import('node:sqlite');
     const database = new DatabaseSync(databasePath, { timeout: 5000 });
     try {
@@ -477,7 +484,7 @@ test('running Cockpit tests an API connection using a transient key and a fragme
     await until(() => page.evaluate(`document.querySelector('${panel}')?.textContent.includes('Saved API connection unavailable')`));
     await click('#api-connection-remove');
     assert.deepEqual(await until(settings, value => value.revision === 4), { revision: 4, provider: null });
-    assert.equal(attempts, 6, 'Recovering a damaged credential must not contact the provider.');
+    assert.equal(attempts, 7, 'Recovering a damaged credential must not contact the provider.');
     assert.ifError(fixtureError);
   } finally {
     await Promise.allSettled(clients.map(client => client.close()));

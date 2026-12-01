@@ -97,9 +97,11 @@
   },
   {
     "workflow": "Test an API-key-backed assistant connection",
-    "tools": ["assistant_api_connection_probe"],
+    "tools": ["assistant_api_connection_probe", "assistant_api_connection_probe_draft", "operation_status"],
     "tests": [
       {"path":"tests/ui/mcp-chat-completions-native.mjs","anchor":"Replaying the operation must not invoke the provider again."},
+      {"path":"tests/ui/mcp-api-draft-probe.mjs","anchor":"Approval must perform one synthetic provider test."},
+      {"path":"src-tauri/src/mcp/server/chat_completions/settings_removal_tests.rs","anchor":"approved_draft_probe_keeps_saved_provider_and_rechecks_authorization"},
       {"path":"src-tauri/src/mcp/server/chat_completions/probe_tests.rs","anchor":"refuses_redirects_to_other_destinations"}
     ],
     "actions": [

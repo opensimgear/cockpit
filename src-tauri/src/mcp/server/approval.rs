@@ -61,7 +61,9 @@ impl Server {
             drop(active);
             let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
                 && args["mode"] == "wifi" && args["keepWifiPassword"] != true
-                || matches!(action, ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll));
+                || matches!(action, ApprovalAction::Integration(
+                    IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft
+                ));
             if let Err(error) = self.show_approval_review(caller, authorization, prompt, needs_password) {
                 return error;
             }
@@ -126,6 +128,12 @@ impl Server {
                     self.remove_api_provider_approved(revision, &caller, expires),
                 IntegrationChange::ApiProviderEnroll { endpoint, model } =>
                     self.enroll_api_provider_approved(endpoint, model, revision, &caller, expires, secret),
+                IntegrationChange::ApiProviderProbeDraft { endpoint, model } => {
+                    let key = zeroize::Zeroizing::new(secret.ok_or("Enter an API key in the trusted Cockpit review.")?);
+                    self.probe_draft_chat_completions(revision, &endpoint, &model, &key, || {
+                        self.api_provider_authority(&caller, expires)
+                    }).map(|probe| json!(probe))
+                }
             },
         );
         // The dismissal event precedes the native commit. Reconcile again only
@@ -139,15 +147,23 @@ impl Server {
         caller: &Caller,
         expires: std::time::Instant,
     ) -> Result<Value, String> {
+        self.remove_chat_completions_settings_before(revision, Some(expires), || {
+            self.api_provider_authority(caller, expires)
+        }).map(|snapshot| json!(snapshot))
+    }
+
+    fn api_provider_authority(
+        &self,
+        caller: &Caller,
+        expires: std::time::Instant,
+    ) -> Result<std::sync::MutexGuard<'_, State>, String> {
         if !matches!(caller, Caller::Http(_)) {
             return Err("Manage the API connection from Cockpit settings or an authenticated MCP client.".into());
         }
-        self.remove_chat_completions_settings_before(revision, Some(expires), || {
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            self.refresh_credentials(&mut state)?;
-            self.check_admin_approval(&state, Some((caller, expires)))?;
-            Ok(state)
-        }).map(|snapshot| json!(snapshot))
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        self.refresh_credentials(&mut state)?;
+        self.check_admin_approval(&state, Some((caller, expires)))?;
+        Ok(state)
     }
 
     fn enroll_api_provider_approved(
@@ -160,15 +176,7 @@ impl Server {
         secret: Option<String>,
     ) -> Result<Value, String> {
         let mut key = zeroize::Zeroizing::new(secret.ok_or("Enter an API key in the trusted Cockpit review.")?);
-        if !matches!(caller, Caller::Http(_)) {
-            return Err("Manage the API connection from Cockpit settings or an authenticated MCP client.".into());
-        }
-        let authorize = || {
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            self.refresh_credentials(&mut state)?;
-            self.check_admin_approval(&state, Some((caller, expires)))?;
-            Ok(state)
-        };
+        let authorize = || self.api_provider_authority(caller, expires);
         let update = chat_completions::settings::Update {
             expected_revision: revision,
             endpoint,

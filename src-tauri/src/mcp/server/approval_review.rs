@@ -42,7 +42,13 @@ impl Server {
             "requester":caller.requester(), "approveLabel":approve, "declineLabel":decline,
             "needsPassword":needs_password, "expiresAtMs":expires_at
         });
-        if matches!(prompt.action, mcp_tools::ApprovalAction::Integration(mcp_tools::IntegrationAction::ApiProviderEnroll)) {
+        if matches!(
+            prompt.action,
+            mcp_tools::ApprovalAction::Integration(
+                mcp_tools::IntegrationAction::ApiProviderEnroll
+                    | mcp_tools::IntegrationAction::ApiProviderProbeDraft
+            )
+        ) {
             display["secretKind"] = json!("api-key");
         }
         let expiry = CancellationToken::new();

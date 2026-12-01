@@ -8,6 +8,7 @@ pub(crate) enum IntegrationAction {
     Rotate,
     ApiProviderRemove,
     ApiProviderEnroll,
+    ApiProviderProbeDraft,
 }
 
 impl IntegrationAction {
@@ -19,6 +20,7 @@ impl IntegrationAction {
             Self::Rotate => "mcp_credential_rotate",
             Self::ApiProviderRemove => "assistant_api_connection_remove",
             Self::ApiProviderEnroll => "assistant_api_connection_enroll",
+            Self::ApiProviderProbeDraft => "assistant_api_connection_probe_draft",
         }
     }
 }
@@ -31,6 +33,7 @@ pub(crate) enum IntegrationChange {
     Rotate,
     ApiProviderRemove,
     ApiProviderEnroll { endpoint: String, model: String },
+    ApiProviderProbeDraft { endpoint: String, model: String },
 }
 
 impl IntegrationChange {
@@ -42,6 +45,7 @@ impl IntegrationChange {
             Self::Rotate => IntegrationAction::Rotate,
             Self::ApiProviderRemove => IntegrationAction::ApiProviderRemove,
             Self::ApiProviderEnroll { .. } => IntegrationAction::ApiProviderEnroll,
+            Self::ApiProviderProbeDraft { .. } => IntegrationAction::ApiProviderProbeDraft,
         }
     }
 }
@@ -58,7 +62,7 @@ impl Tools {
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok((reply, None));
         }
-        let (revision, status) = if matches!(action, IntegrationAction::ApiProviderRemove | IntegrationAction::ApiProviderEnroll) {
+        let (revision, status) = if matches!(action, IntegrationAction::ApiProviderRemove | IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft) {
             let revision = args["expectedRevision"].as_u64()
                 .ok_or_else(|| failure("invalid_arguments", "Provide the exact saved API connection revision.", false))?;
             let status = self.api_connection("assistant_api_connection_get", &json!({}), || Ok(()))?;
@@ -83,15 +87,20 @@ impl Tools {
             (revision, status)
         };
         let (target, name, change) = match action {
-            IntegrationAction::ApiProviderEnroll => {
+            IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft => {
                 let endpoint = text(args, "endpoint")?;
                 let model = text(args, "model")?;
                 let destination = crate::mcp::chat_completions::validate_provider_binding(endpoint, model)
                     .map_err(|error| failure("invalid_arguments", &error, false))?;
+                let change = if matches!(action, IntegrationAction::ApiProviderEnroll) {
+                    IntegrationChange::ApiProviderEnroll { endpoint: endpoint.into(), model: model.into() }
+                } else {
+                    IntegrationChange::ApiProviderProbeDraft { endpoint: endpoint.into(), model: model.into() }
+                };
                 (
                     "assistant-api-provider".into(),
                     format!("Endpoint: {destination}\nModel: {model}"),
-                    IntegrationChange::ApiProviderEnroll { endpoint: endpoint.into(), model: model.into() },
+                    change,
                 )
             }
             IntegrationAction::ApiProviderRemove => {

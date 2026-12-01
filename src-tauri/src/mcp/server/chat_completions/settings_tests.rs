@@ -192,7 +192,7 @@ fn actual_native_protection_keeps_key_bytes_out_of_sqlite() {
         .any(|part| part == FIXTURE_KEY.as_bytes()));
 }
 
-fn provider_fixture() -> (String, std::thread::JoinHandle<()>) {
+fn provider_fixture(calls: usize, key: &'static str) -> (String, std::thread::JoinHandle<()>) {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
@@ -200,13 +200,14 @@ fn provider_fixture() -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let worker = std::thread::spawn(move || {
-        for _ in 0..3 {
+        for _ in 0..calls {
             let (mut socket, _) = listener.accept().unwrap();
             socket
                 .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
             let mut reader = BufReader::new(&mut socket);
             let mut length = 0;
+            let mut authorization = false;
             loop {
                 let mut line = String::new();
                 assert!(reader.read_line(&mut line).unwrap() > 0);
@@ -216,11 +217,16 @@ fn provider_fixture() -> (String, std::thread::JoinHandle<()>) {
                 if let Some((name, value)) = line.split_once(':') {
                     if name.eq_ignore_ascii_case("content-length") {
                         length = value.trim().parse::<usize>().unwrap();
+                    } else if name.eq_ignore_ascii_case("authorization") {
+                        assert_eq!(value.trim(), format!("Bearer {key}"));
+                        authorization = true;
                     }
                 }
             }
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
+            assert!(authorization);
+            assert!(!String::from_utf8_lossy(&body).contains(key));
             let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(
                 body["tools"][0]["function"]["name"],
@@ -251,7 +257,7 @@ fn saved_provider_commands_validate_probe_authorization_and_revision() {
     );
     *server.chat_completions_settings.lock().unwrap() =
         store(&path, Arc::new(FixtureSealer::default()));
-    let (endpoint, fixture) = provider_fixture();
+    let (endpoint, fixture) = provider_fixture(3, FIXTURE_KEY);
     let update = |revision, key: &str| Update {
         expected_revision: revision,
         endpoint: endpoint.clone(),

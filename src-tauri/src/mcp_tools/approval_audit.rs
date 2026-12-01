@@ -53,7 +53,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "mcp-listener".into()
     } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::Create { .. })) {
         "mcp-credentials".into()
-    } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::ApiProviderRemove | IntegrationChange::ApiProviderEnroll { .. })) {
+    } else if matches!(proposal.evidence, TargetEvidence::Integration(IntegrationChange::ApiProviderRemove | IntegrationChange::ApiProviderEnroll { .. } | IntegrationChange::ApiProviderProbeDraft { .. })) {
         "assistant-api-provider".into()
     } else if matches!(proposal.evidence, TargetEvidence::Game | TargetEvidence::GameArtworkReset | TargetEvidence::GameIntegrationRemoval { .. } | TargetEvidence::TagDefinitions { .. }) {
         osg_profiles::activation::valid_game_id(&proposal.target).then(|| proposal.target.clone())?
@@ -105,6 +105,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
                 IntegrationChange::Rotate => "MCP credential rotation",
                 IntegrationChange::ApiProviderRemove => "Saved API connection removal",
                 IntegrationChange::ApiProviderEnroll { .. } => "Saved API connection enrollment",
+                IntegrationChange::ApiProviderProbeDraft { .. } => "Unsaved API connection test",
             },
         ),
         TargetEvidence::Backup { action: BackupAction::Remove, .. } => (

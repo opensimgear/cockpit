@@ -101,6 +101,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
 
         "assistant_ollama_probe"
         | "assistant_api_connection_probe"
+        | "assistant_api_connection_probe_draft"
         | "assistant_turn_start"
         | "assistant_turn_stop"
         | "assistant_conversation_clear" => LiveDevice,

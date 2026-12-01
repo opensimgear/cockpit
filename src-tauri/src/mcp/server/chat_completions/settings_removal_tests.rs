@@ -159,3 +159,47 @@ fn enrollment_requires_local_key_and_stale_review_sends_no_request() {
     );
     server.shutdown();
 }
+
+#[test]
+fn approved_draft_probe_keeps_saved_provider_and_rechecks_authorization() {
+    let _test_control = TEST_CONTROL.lock().unwrap();
+    const DRAFT_KEY: &str = "one-use-draft-provider-key";
+    let root = crate::test_directory();
+    let path = root.path().join("mcp-v1.json");
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), Some(path.clone()));
+    *server.chat_completions_settings.lock().unwrap() =
+        store(&path, Arc::new(FixtureSealer::default()));
+    let saved = server.chat_completions_settings.lock().unwrap().save(0, &record()).unwrap();
+    let caller = authenticated_writer(&server);
+    let client = caller.client_key().into_owned();
+    let authorization = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let (endpoint, fixture) = provider_fixture(2, DRAFT_KEY);
+    let id = Uuid::new_v4();
+    let args = json!({"expectedRevision":1,"endpoint":endpoint,"model":"fixture-model","operationId":id});
+    let tool = "assistant_api_connection_probe_draft";
+    let action = mcp_tools::ApprovalAction::for_call(tool, &args).unwrap();
+    let (pending, review) = server.tools.prepare_approval(&server.manager, &authorization, action, &args, &client).unwrap();
+    assert_eq!(pending["data"]["state"], "awaiting-approval");
+    let review = review.unwrap();
+    let proposal = review.proposal.clone();
+    server.show_approval_review(caller.clone(), authorization, review, true).unwrap();
+    assert!(server.decide_approval_review(&proposal, true, None).is_err());
+    server.decide_approval_review(&proposal, true, Some(DRAFT_KEY.into())).unwrap();
+    let receipt = server.tools.call("operation_status", json!({"operationId":id}), &client);
+    assert_eq!(receipt["data"]["state"], "completed", "{receipt}");
+    assert_eq!(receipt["data"]["result"]["data"], json!({"model":"fixture-model","streaming":true,"tools":true}));
+    assert!(!receipt.to_string().contains(DRAFT_KEY));
+    assert_eq!(server.request_approval(caller, action, args)["ok"], true);
+    assert_eq!(server.chat_completions_settings().unwrap(), saved);
+    assert!(server.probe_draft_chat_completions(0, &endpoint, "fixture-model", DRAFT_KEY, || Ok(())).is_err());
+    assert!(server.probe_draft_chat_completions(1, &endpoint, "fixture-model", DRAFT_KEY, || Err::<(), _>("revoked".into())).is_err());
+    let checks = std::cell::Cell::new(0);
+    let result = server.probe_draft_chat_completions(1, &endpoint, "fixture-model", DRAFT_KEY, || {
+        checks.set(checks.get() + 1);
+        if checks.get() == 1 { Ok(()) } else { Err("revoked".into()) }
+    });
+    assert_eq!(result.err().as_deref(), Some("revoked"));
+    fixture.join().unwrap();
+    assert_eq!(server.chat_completions_settings().unwrap(), saved);
+    server.shutdown();
+}

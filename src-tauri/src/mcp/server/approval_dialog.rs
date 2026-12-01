@@ -106,6 +106,11 @@ pub(super) fn details(
             "Saved revision",
             "Cockpit will send a test request to the displayed endpoint using the key you enter. On success, Cockpit will save this connection and its protected key.",
         ),
+        ApprovalAction::Integration(IntegrationAction::ApiProviderProbeDraft) => (
+            "Approve testing this API connection?", "Test connection", "Decline", "API connection draft",
+            "Saved revision",
+            "Cockpit uses the entered key once to check streamed function-tool support at the displayed endpoint and model. This synthetic request may incur provider usage.",
+        ),
         ApprovalAction::Backup(BackupAction::Remove) => (
             "Approve backup removal?", "Remove backup", "Keep backup", "Backup", "Inventory revision",
             "Cockpit will remove this saved backup. It will no longer be available to restore.",
@@ -151,7 +156,12 @@ pub(super) fn details(
             "Cockpit will save the connection settings on this USB device.",
         ),
     };
-    let summary = if matches!(action, ApprovalAction::Integration(IntegrationAction::ApiProviderEnroll)) {
+    let summary = if matches!(
+        action,
+        ApprovalAction::Integration(
+            IntegrationAction::ApiProviderEnroll | IntegrationAction::ApiProviderProbeDraft
+        )
+    ) {
         name.to_owned()
     } else if matches!(action, ApprovalAction::GameIntegrationRemove) {
         name.lines().take(2).map(|line| {
