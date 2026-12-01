@@ -276,10 +276,10 @@ function crosses(a:DiagramPoint,b:DiagramPoint,box:Box){
 
 /** Shared compressed visibility grid; search only visits the channels an edge needs. */
 type DiagramRoute={binding:DeepReadonly<ProfileBinding>;points:DiagramPoint[];path:string;cornerRadius:number;manual:boolean;customBlocked:boolean};
-export function diagramRoutes(nodes:readonly DiagramNode[],bindings:readonly DeepReadonly<ProfileBinding>[],width:number,height:number,options:DiagramRouteOptions={}):DiagramRoute[]{
-  return routeDiagram(nodes,bindings,width,height,options);
+export function diagramRoutes(nodes:readonly DiagramNode[],bindings:readonly DeepReadonly<ProfileBinding>[],width:number,height:number,options:DiagramRouteOptions={},diagnostics?:{gridSearches:number}):DiagramRoute[]{
+  return routeDiagram(nodes,bindings,width,height,options,[],diagnostics);
 }
-function routeDiagram(nodes:readonly DiagramNode[], bindings:readonly DeepReadonly<ProfileBinding>[],width:number,height:number,options:DiagramRouteOptions={},retained:readonly DiagramRoute[]=[]):DiagramRoute[]{
+function routeDiagram(nodes:readonly DiagramNode[], bindings:readonly DeepReadonly<ProfileBinding>[],width:number,height:number,options:DiagramRouteOptions={},retained:readonly DiagramRoute[]=[],diagnostics?:{gridSearches:number}):DiagramRoute[]{
   const requestedRadius=Number.isFinite(options.cornerRadius)?Math.max(0,options.cornerRadius!):24;
   const minimumClearance=Number.isFinite(options.clearance)?Math.max(20,options.clearance!):20;
   const expanded=options.style==='orthogonal'?Math.max(minimumClearance,Math.ceil(requestedRadius*(1-Math.SQRT1_2))+1):minimumClearance;
@@ -433,6 +433,7 @@ function routeDiagram(nodes:readonly DiagramNode[], bindings:readonly DeepReadon
     return best;
   }
   function route(start:DiagramPoint,end:DiagramPoint):DiagramPoint[]{
+    if(diagnostics)diagnostics.gridSearches++;
     const columns=[...xs].sort((a,b)=>a-b),rows=[...ys].sort((a,b)=>a-b);
     const xIndex=new Map(columns.map((x,index)=>[x,index])),yIndex=new Map(rows.map((y,index)=>[y,index]));
     const point=(index:number)=>({x:columns[index%columns.length],y:rows[Math.floor(index/columns.length)]});

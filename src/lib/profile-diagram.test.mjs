@@ -225,17 +225,14 @@ test('Feature Lab geometry preserves every route and block clearance in both sty
 
 test('a moved block burying ports does not search every lane in the dense graph',async()=>{
   const {nodes,bindings,wireRoutes}=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/feature-lab-moved-geometry.json',import.meta.url),'utf8'));
-  const started=performance.now();
-  const results=['smooth','orthogonal'].map(style=>({style,routes:diagramRoutes(nodes,bindings,width,height,{style,wireRoutes})}));
-  const routingMs=performance.now()-started;
-  // Measure the router itself; SVG sampling and assertion overhead below are
-  // correctness checks rather than endpoint-search work.
+  const diagnostics={gridSearches:0};
+  const results=['smooth','orthogonal'].map(style=>({style,routes:diagramRoutes(nodes,bindings,width,height,{style,wireRoutes},diagnostics)}));
   for(const {style,routes}of results){
     assert.equal(routes.length,71);
     assert.deepEqual(bindings.filter(binding=>!routes.some(route=>route.binding.id===binding.id)).map(binding=>binding.id),['route-2','route-80'],'Only the two buried ports remain unrouted');
     if(style==='orthogonal')for(const route of routes)assertClearSamples(nodes,route.path);
   }
-  assert.ok(routingMs<1500,'An impossible endpoint must not trigger repeated whole-grid searches');
+  assert.equal(diagnostics.gridSearches,0,'Buried endpoints must be rejected before whole-grid search');
 });
 
 test('endpoint rejection preserves a valid lane exactly on an obstacle boundary',()=>{
