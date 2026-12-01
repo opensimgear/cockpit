@@ -1,5 +1,19 @@
 [
   {
+    "workflow": "Discover and invoke standalone module actions",
+    "tools": ["device_actions_list", "device_actions_state"],
+    "tests": [
+      {
+        "path": "tests/ui/mcp-controller-reassign-native.mjs",
+        "anchor": "A read credential must discover standalone module action catalogues"
+      },
+      {
+        "path": "src-tauri/src/gateways/standalone_actions.rs",
+        "anchor": "standalone_action_tools_page_the_exact_native_read"
+      }
+    ]
+  },
+  {
     "workflow": "Enable/disable/update/register gateway USB controller and apply layout",
     "tools": ["gateway_controller_preview", "gateway_controller_change", "gateway_layout_preview", "gateway_layout_apply"],
     "actions": [

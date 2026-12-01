@@ -225,6 +225,44 @@ pub fn states(
     Ok(states)
 }
 
+pub(crate) fn standalone_descriptors(value: &Value) -> Vec<Value> {
+    value.as_array().into_iter().flatten().map(|action| {
+        let mut projected = action_fields(action, &["id", "label", "endpoint", "semantics", "readable"]);
+        let parameters: Vec<_> = action["parameters"].as_array().into_iter().flatten()
+            .map(|parameter| {
+                let mut projected = action_fields(parameter, &["id", "label", "type"]);
+                let constraints: &[&str] = match parameter["type"].as_str() {
+                    Some("integer") => &["minimum", "maximum"],
+                    Some("enum") => &["options"],
+                    Some("string") => &["maxBytes"],
+                    _ => &[],
+                };
+                for field in constraints {
+                    projected[*field] = parameter[*field].clone();
+                }
+                projected
+            })
+            .collect();
+        projected["parameters"] = json!(parameters);
+        if let Some(display) = action.get("display") {
+            projected["display"] = action_fields(display, &["columns", "rows", "encoding"]);
+        }
+        projected
+    }).collect()
+}
+
+pub(crate) fn standalone_states(value: &Value) -> Vec<Value> {
+    value.as_array().into_iter().flatten()
+        .map(|state| action_fields(state, &["id", "values"]))
+        .collect()
+}
+
+fn action_fields(value: &Value, fields: &[&str]) -> Value {
+    Value::Object(fields.iter().filter_map(|field| {
+        value.get(*field).map(|property| ((*field).to_owned(), property.clone()))
+    }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +270,18 @@ mod tests {
         json!({"id":"output.set","label":"Output","endpoint":"output","semantics":"setter","readable":true,"parameters":[
         {"id":"enabled","label":"Enabled","type":"boolean"}, {"id":"level","label":"Level","type":"integer","minimum":-1,"maximum":100},
         {"id":"mode","label":"Mode","type":"enum","options":["auto","on","off"]}, {"id":"color","label":"Color","type":"rgb"}]})
+    }
+
+    #[test]
+    fn standalone_action_exports_only_validated_firmware_fields() {
+        let mut descriptor = action();
+        descriptor["secret"] = json!("extra envelope");
+        descriptor["parameters"][0]["maxBytes"] = json!({"unvalidated":true});
+        descriptor["parameters"][2]["extra"] = json!("not a choice");
+        let sanitized = standalone_descriptors(&json!([descriptor]));
+        assert_eq!(sanitized, vec![action()]);
+        let supplied = json!([{"id":"output.set","values":[false],"leaseToken":"internal"}]);
+        assert_eq!(standalone_states(&supplied), vec![json!({"id":"output.set","values":[false]})]);
     }
     #[test]
     fn display_geometry_encoding_and_applied_text_are_bounded() {

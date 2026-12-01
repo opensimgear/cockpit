@@ -32,6 +32,7 @@ mod gateway_module_forget;
 pub(crate) use gateway_module_forget::GatewayModuleForget;
 mod controller_lifecycle;
 pub(crate) use controller_lifecycle::ControllerLifecyclePlan;
+mod standalone_actions;
 pub(crate) use controller_reassignment::{ControllerIdentityEdit, ControllerIdentityPlan};
 mod usb_configuration_approval;
 mod can_configuration_approval;
@@ -116,12 +117,18 @@ trait Adapter: Send + Sync {
     fn prepare_controller_lifecycle(&self, _action: &str, _module: Option<&str>) -> Result<Value, String> {
         Err("This gateway does not support the requested controller layout action.".into())
     }
+    fn standalone_action_read(&self, _module: &str, _expected: Option<(&str, u64)>) -> Result<Value, String> {
+        Err("This gateway does not support standalone action discovery.".into())
+    }
     fn apply_controller_lifecycle(&self, _action: &str, _module: Option<&str>, _hash: &str, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<Value, String> {
         Err("This gateway does not support the requested controller layout action.".into())
     }
     fn shutdown(&self);
 }
 impl Adapter for PicoService {
+    fn standalone_action_read(&self, module: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
+        PicoService::standalone_action_read(self, module, expected)
+    }
     fn prepare_controller_lifecycle(&self, action: &str, module: Option<&str>) -> Result<Value, String> {
         PicoService::prepare_controller_lifecycle(self, action, module)
     }
@@ -147,6 +154,9 @@ impl Adapter for PicoService {
     }
 }
 impl Adapter for Stm32Service {
+    fn standalone_action_read(&self, module: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
+        Stm32Service::standalone_action_read(self, module, expected)
+    }
     fn prepare_controller_lifecycle(&self, action: &str, module: Option<&str>) -> Result<Value, String> {
         Stm32Service::prepare_controller_lifecycle(self, action, module)
     }
@@ -1529,6 +1539,15 @@ impl GatewayManager {
             return self.error("MCP backup removal and restore require an explicit approved request.", None);
         }
         if matches!(command,"storage_status"|"storage_create"|"storage_cancel_create"|"storage_remove"|"storage_restore"|"storage_restart"){return self.storage_request(&request,native_authorization.as_ref());}
+        if matches!(command, "device_actions_list" | "device_actions_state") {
+            if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) {
+                return self.error(&error, None);
+            }
+            return match self.standalone_actions_request(&request) {
+                Ok(evidence) => json!({"ok":true,"state":{"deviceActions":evidence}}),
+                Err(error) => self.error(&error, None),
+            };
+        }
         if matches!(command, "gateway_controller_preview" | "gateway_layout_preview") {
             if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) {
                 return self.error(&error, None);

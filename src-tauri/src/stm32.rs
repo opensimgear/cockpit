@@ -44,6 +44,7 @@ mod inventory_service;
 mod configuration_approval;
 mod module_forget;
 mod controller_lifecycle;
+mod standalone_actions;
 pub(crate) use controller_lifecycle::CONTROLLER_LIFECYCLE_OUTCOME_UNCERTAIN;
 pub(crate) use module_forget::MODULE_FORGET_OUTCOME_UNCERTAIN;
 pub(crate) use configuration_approval::{CanConfigurationApproval, CAN_CONFIGURATION_OUTCOME_UNCERTAIN};
@@ -2431,6 +2432,7 @@ enum Message {
     ApplyModuleForget(String,String,Arc<dyn Fn()->Result<(),String>+Send+Sync>,mpsc::Sender<Result<Value,String>>),
     PrepareControllerLifecycle(String,Option<String>,mpsc::Sender<Result<Value,String>>),
     ApplyControllerLifecycle(String,Option<String>,String,controller_lifecycle::Admission,mpsc::Sender<Result<Value,String>>),
+    StandaloneActionRead(String,Option<(String,u64)>,mpsc::Sender<Result<Value,String>>),
     RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
     RetireDebugInputs(String, u64),
     Shutdown,
@@ -2600,6 +2602,12 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
+                        Ok(Message::StandaloneActionRead(module,expected,response)) => {
+                            seen = Instant::now();
+                            let result=gateway.standalone_action_read(&module,expected.as_ref().map(|(hash,revision)|(hash.as_str(),*revision)));
+                            gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
+                            let _=response.send(result);
+                        }
                         Ok(Message::RenewWorkspace(client, response)) => {
                             let result = gateway.renew_workspace(&client);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
@@ -2626,6 +2634,7 @@ impl Stm32Service {
                         Message::ApplyModuleForget(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::PrepareControllerLifecycle(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::ApplyControllerLifecycle(_,_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
+                        Message::StandaloneActionRead(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
@@ -3841,6 +3850,61 @@ mod tests {
         drop(mock);
         (gateway, context)
     }
+    #[test]
+    fn standalone_action_reads_bind_route_and_revision_and_strip_private_fields() {
+        let (mut gateway, context) = action_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        context.lock().unwrap().action_replies.push_back(json!({"ok":true,"schemaVersion":1,"catalogueRevision":1,
+            "ownership":{"schemaVersion":1,"scope":"endpoint","maxLeaseMs":5000,"secret":"hidden"},"total":1,"next":null,
+            "actions":[{"id":"led.set_enabled","label":"LED","endpoint":"led","semantics":"setter","readable":true,"secret":"hidden",
+                "parameters":[{"id":"enabled","label":"Enabled","type":"boolean","secret":"hidden"}]}]}));
+        let discovered = gateway.standalone_action_read(MODULE, None).unwrap();
+        assert_eq!(discovered["status"], "ready");
+        assert_eq!(discovered["boot"], 100);
+        assert_eq!(discovered["catalogueRevision"], 1);
+        assert_eq!(discovered["states"][0]["values"], json!([false]));
+        assert!(!discovered.to_string().contains("hidden"));
+        assert!(discovered.get("route").is_none());
+        let hash = discovered["expectedRouteHash"].as_str().unwrap();
+        let current = gateway.standalone_action_read(MODULE, Some((hash,1))).unwrap();
+        assert_eq!(current["expectedRouteHash"], hash);
+        assert!(gateway.standalone_action_read(MODULE, Some((hash,2))).unwrap_err().contains("changed"));
+        context.lock().unwrap().action_replies.push_back(json!({"ok":true,"schemaVersion":1,"catalogueRevision":1,
+            "ownership":{"schemaVersion":1,"scope":"endpoint","maxLeaseMs":5000},"total":1,"next":null,
+            "actions":[{"id":"led.set_enabled","label":"Replaced LED","endpoint":"led","semantics":"setter","readable":true,
+                "parameters":[{"id":"enabled","label":"Enabled","type":"boolean"}]}]}));
+        assert!(gateway.standalone_action_read(MODULE, Some((hash,1))).unwrap_err().contains("changed"));
+        context.lock().unwrap().state["modules"][0]["lease"] = json!(65539);
+        let count = context.lock().unwrap().writes.iter().filter(|line| line.contains(" action ")).count();
+        assert!(gateway.standalone_action_read(MODULE, Some((hash,1))).unwrap_err().contains("changed"));
+        assert_eq!(context.lock().unwrap().writes.iter().filter(|line| line.contains(" action ")).count(),count);
+    }
+
+    #[test]
+    fn standalone_action_discovery_preserves_explicit_unsupported_and_observation_loss() {
+        let (mut gateway, context) = action_harness();
+        assert_eq!(connect(&mut gateway)["ok"], true);
+        context.lock().unwrap().action_error = Some("unknownCommand");
+        let unsupported = gateway.standalone_action_read(MODULE, None).unwrap();
+        assert_eq!(unsupported["status"], "unsupported");
+        assert_eq!(unsupported["actions"], json!([]));
+        assert_eq!(unsupported["ownership"], Value::Null);
+        context.lock().unwrap().action_error = None;
+        context.lock().unwrap().timeout = Some("action".into());
+        assert!(gateway.standalone_action_read(MODULE, None).is_err());
+    }
+
+    #[test]
+    fn standalone_action_reads_worker_and_closed_service_fence() {
+        let (_, context) = action_harness();
+        let service = Stm32Service::with_factory(Box::new(MockFactory(context)), timing());
+        assert_eq!(service.request(json!({"command":"connect","clientId":CLIENT,"port":PATH}))["ok"],true);
+        let discovered = service.standalone_action_read(MODULE,None).unwrap();
+        assert_eq!(service.standalone_action_read(MODULE,Some((discovered["expectedRouteHash"].as_str().unwrap(),1))).unwrap()["status"],"ready");
+        service.shutdown();
+        assert_eq!(service.standalone_action_read(MODULE,None).unwrap_err(),CLOSED);
+    }
+
     #[test]
     fn actions_route_without_hid_or_writer_and_validate_before_sending() {
         let (mut gateway, context) = action_harness();

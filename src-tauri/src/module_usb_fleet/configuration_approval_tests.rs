@@ -18,6 +18,13 @@ impl Endpoint for NativeEndpoint {
     fn shutdown(&self) {
         self.service.shutdown();
     }
+    fn standalone_action_read(&self, key: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
+        let result = self.service.standalone_action_read(key, expected);
+        if let Some(hook) = self.after.lock().unwrap().take() {
+            hook();
+        }
+        result
+    }
     fn prepare_configuration_approval(
         &self,
         key: &str,
@@ -45,6 +52,26 @@ impl Endpoint for NativeEndpoint {
         }
         result
     }
+}
+
+#[test]
+fn standalone_action_fleet_reads_native_worker_and_rejects_lost_topology() {
+    let (fleet, key, _, endpoint, writes) = native_fixture();
+    let evidence = fleet.standalone_action_read(&key, None).unwrap();
+    let hash = evidence["expectedRouteHash"].as_str().unwrap();
+    let revision = evidence["catalogueRevision"].as_u64().unwrap();
+    assert_eq!(evidence["status"], "ready");
+    assert_eq!(fleet.standalone_action_read(&key, Some((hash, revision))).unwrap(), evidence);
+    let state = fleet.state.clone();
+    let changed_key = key.clone();
+    *endpoint.after.lock().unwrap() = Some(Box::new(move || {
+        state.lock().unwrap().slots.get_mut(&changed_key).unwrap().present = false;
+    }));
+    assert!(fleet.standalone_action_read(&key, Some((hash, revision))).unwrap_err().contains("changed"));
+    assert!(fleet.standalone_action_read(&key, None).unwrap_err().contains("changed"));
+    assert_eq!(writes(), 0);
+    fleet.shutdown();
+    assert!(fleet.standalone_action_read(&key, None).unwrap_err().contains("changed"));
 }
 fn native_fixture() -> (
     Arc<Fleet>,

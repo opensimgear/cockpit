@@ -4,18 +4,12 @@ use crate::gateways::McpAuthorization;
 pub(super) fn validate_arguments(name: &str, args: &Value) -> Result<(), Value> {
     let gateway = text(args, "gatewayId")?;
     let layout = matches!(name, "gateway_layout_preview" | "gateway_layout_apply");
-    let valid_gateway = gateway.split_once(':').is_some_and(|(backend, serial)| match backend {
-        "stm32" => crate::gateways::canonical_id(backend, serial).as_deref() == Some(gateway),
-        "pico" if !layout => serial.strip_prefix("OSG-PICO-").is_some_and(|id|
-            id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) && id.bytes().any(|byte| byte != b'0')),
-        _ => false,
-    });
-    if !valid_gateway {
+    if !canonical_gateway_id(gateway, !layout) {
         return Err(failure("invalid_arguments", "Provide a canonical gateway ID for this action.", false));
     }
     if matches!(name, "gateway_controller_preview" | "gateway_controller_change") {
         let module = text(args, "moduleId")?;
-        if !lower_hex(module, 32) || module.bytes().all(|byte| byte == b'0') || module.bytes().all(|byte| byte == b'f') {
+        if !canonical_module_id(module) {
             return Err(failure("invalid_arguments", "Provide a canonical CAN module ID.", false));
         }
     }
@@ -25,11 +19,28 @@ pub(super) fn validate_arguments(name: &str, args: &Value) -> Result<(), Value> 
         _ => None,
     };
     if let Some(field) = hash_field {
-        if !text(args, field)?.strip_prefix("sha256:").is_some_and(|digest| lower_hex(digest, 64)) {
+        if !native_sha256(text(args, field)?) {
             return Err(failure("invalid_arguments", "Use the SHA-256 fingerprint returned by the gateway preview.", false));
         }
     }
     Ok(())
+}
+
+pub(super) fn canonical_gateway_id(gateway: &str, allow_pico: bool) -> bool {
+    gateway.split_once(':').is_some_and(|(backend, serial)| match backend {
+        "stm32" => crate::gateways::canonical_id(backend, serial).as_deref() == Some(gateway),
+        "pico" if allow_pico => serial.strip_prefix("OSG-PICO-").is_some_and(|id|
+            id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) && id.bytes().any(|byte| byte != b'0')),
+        _ => false,
+    })
+}
+
+pub(super) fn canonical_module_id(module: &str) -> bool {
+    lower_hex(module, 32) && module.bytes().any(|byte| byte != b'0') && module.bytes().any(|byte| byte != b'f')
+}
+
+pub(super) fn native_sha256(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(|digest| lower_hex(digest, 64))
 }
 
 fn lower_hex(value: &str, length: usize) -> bool {

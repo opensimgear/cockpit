@@ -107,6 +107,15 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     const picoTarget = {...gatewayTarget,gatewayId:'pico:OSG-PICO-0123456789abcdef'};
     assert.equal((await call(reader, 'gateway_controller_preview', {...picoTarget,action:'enable'})).error.code, 'revision_conflict');
     assert.equal((await call(reader, 'gateway_layout_preview', {gatewayId:picoTarget.gatewayId})).error.code, 'invalid_arguments');
+    const actionTarget = {kind:'gateway',...gatewayTarget};
+    assert.ok(readers.some(tool => tool.name === 'device_actions_list' && tool.annotations.readOnlyHint),
+      'A read credential must discover standalone module action catalogues');
+    assert.ok(readers.some(tool => tool.name === 'device_actions_state' && tool.annotations.readOnlyHint));
+    assert.equal((await call(reader, 'device_actions_list', {target:actionTarget})).error.code, 'revision_conflict');
+    const stateArgs = {target:{kind:'usb',key:'absent-usb-action-fixture'},
+      expectedRouteHash:`sha256:${'a'.repeat(64)}`,expectedCatalogueRevision:1};
+    assert.equal((await call(reader, 'device_actions_state', stateArgs)).error.code, 'revision_conflict');
+    assert.equal((await call(reader, 'device_actions_state', {...stateArgs,expectedRouteHash:`sha256:${'x'.repeat(64)}`})).error.code, 'invalid_arguments');
     assert.ok(readers.some(tool => tool.name === 'device_history_preview' && tool.annotations.readOnlyHint),
       'Read credentials discover local device history preview');
     assert.ok(!readers.some(tool => tool.name === 'device_history_remove'));
@@ -138,7 +147,7 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
-      gatewayCleanupScoped:true,gatewayLifecycleScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
+      gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,historyApprovalScoped:true,noPhysicalControllerRequired:true}));
   } finally {
     try {
       await Promise.allSettled(clients.map(client => client.close()));

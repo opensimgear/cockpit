@@ -16,6 +16,7 @@ use std::sync::{
 mod input_observations;
 mod inventory_observation;
 mod configuration_approval;
+mod standalone_actions;
 #[path="module_usb_fleet/metadata_observations.rs"]
 pub(crate) mod metadata_observations;
 #[cfg(test)]
@@ -29,6 +30,9 @@ const MAX_PRESENT: usize = 32;
 const MAX_RETAINED: usize = 128;
 const MAX_REPLY_BYTES: usize = 110_000;
 trait Endpoint: Send + Sync {
+    fn standalone_action_read(&self, _key: &str, _expected: Option<(&str, u64)>) -> Result<Value, String> {
+        Err("The standalone USB action route changed or is unavailable.".into())
+    }
     fn prepare_configuration_approval(&self, _key: &str, _route: UsbRouteToken, _requester: &str, _reset: bool) -> Result<module_usb::UsbConfigurationApproval, String> { Err("Native USB configuration approvals are unavailable.".into()) }
     fn apply_configuration_approval(&self, _plan: &module_usb::UsbConfigurationApproval, _admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<UsbSnapshot, String> { Err("Native USB configuration approvals are unavailable.".into()) }
     fn metadata_snapshot(&self)->UsbSnapshot{self.snapshot()}
@@ -41,6 +45,9 @@ trait Endpoint: Send + Sync {
     fn shutdown(&self);
 }
 impl Endpoint for ModuleUsbService {
+    fn standalone_action_read(&self, key: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
+        self.standalone_action_read(key, expected)
+    }
     fn prepare_configuration_approval(&self, key: &str, route: UsbRouteToken, requester: &str, reset: bool) -> Result<module_usb::UsbConfigurationApproval, String> { self.prepare_configuration_approval(key, route, requester, reset) }
     fn apply_configuration_approval(&self, plan: &module_usb::UsbConfigurationApproval, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>) -> Result<UsbSnapshot, String> { self.apply_configuration_approval(plan, admit) }
     fn metadata_snapshot(&self)->UsbSnapshot{self.metadata_snapshot()}

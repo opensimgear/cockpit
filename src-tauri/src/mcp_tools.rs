@@ -67,6 +67,8 @@ mod controller_reassignment;
 mod gateway_module_forget;
 #[path = "mcp_tools/controller_lifecycle.rs"]
 mod controller_lifecycle;
+#[path = "mcp_tools/standalone_actions.rs"]
+mod standalone_actions;
 mod usb_configuration_approval;
 mod can_configuration_approval;
 mod game_artwork_approval;
@@ -259,6 +261,9 @@ impl Tools {
         if matches!(name, "controller_reassign" | "controller_reassign_preview" | "controller_forget" | "controller_forget_preview") {
             controller_reassignment::validate_arguments(name, args)?;
         }
+        if matches!(name, "device_actions_list" | "device_actions_state") {
+            standalone_actions::validate_arguments(name, args)?;
+        }
         if matches!(name, "gateway_controller_preview" | "gateway_controller_change" | "gateway_layout_preview" | "gateway_layout_apply") {
             controller_lifecycle::validate_arguments(name, args)?;
         }
@@ -413,6 +418,10 @@ impl Tools {
             }
             "controller_reassign_preview" => forward(name, &["sourceId", "observedId"], Some("controllers")),
             "controller_forget_preview" => forward(name, &["sourceId"], Some("controllers")),
+            "device_actions_list" | "device_actions_state" => {
+                let result = forward(name, &["target", "expectedRouteHash", "expectedCatalogueRevision"], Some("deviceActions"))?;
+                standalone_actions::page(result, name, args)
+            }
             "gateway_controller_preview" => forward(name, &["gatewayId", "moduleId", "action"], Some("gatewayControllerLifecycle")),
             "gateway_layout_preview" => forward(name, &["gatewayId"], Some("gatewayControllerLifecycle")),
             "gateway_module_forget_preview" => forward(name, &["gatewayId", "moduleId"], Some("gatewayModuleForget")),

@@ -110,8 +110,17 @@ pub fn catalogue() -> Vec<Value> {
         ("action", choice(&["enable","disable","update-profile","register","unregister"])),
     ];
     let gateway_hash = || json!({"type":"string","minLength":71,"maxLength":71,"pattern":"^sha256:[a-f0-9]{64}$"});
+    let action_target = json!({"oneOf":[
+        {"type":"object","additionalProperties":false,"required":["kind","gatewayId","moduleId"],
+            "properties":{"kind":{"const":"gateway"},"gatewayId":gateway_action[0].1,"moduleId":gateway_module[1].1}},
+        {"type":"object","additionalProperties":false,"required":["kind","key"],
+            "properties":{"kind":{"const":"usb"},"key":string(256)}}
+    ]});
+    let action_page = || vec![("offset",integer(0,crate::actions::MAX_ACTIONS as u64)),("limit",integer(1,crate::actions::MAX_ACTIONS as u64))];
     let mut tools=vec![
         tool("controller_update","Set the saved local name and role of a host controller. Discover its source ID in the controllers.inventory observation.",vec![("sourceId",json!({"type":"string","format":"uuid","minLength":36,"maxLength":36})),("name",string(80)),("role",choice(&["controller","joystick","wheelbase","pedals","throttle","panel"]))],&["sourceId","name","role"]),
+        tool("device_actions_list","Discover the bounded firmware-advertised actions of a connected CAN or direct USB module. Returns its catalogue revision and route fingerprint for state reads.",fields(vec![("target",action_target.clone())],action_page()),&["target"]),
+        tool("device_actions_state","Read current values for the readable actions on the exact module route and catalogue returned by device_actions_list.",fields(vec![("target",action_target),("expectedRouteHash",gateway_hash()),("expectedCatalogueRevision",integer(1,u32::MAX as u64))],action_page()),&["target","expectedRouteHash","expectedCatalogueRevision"]),
         tool("gateway_controller_preview","Review an exact gateway controller action and its firmware capabilities. Use the returned fingerprint for the change.",gateway_action.clone(),&["gatewayId","moduleId","action"]),
         tool("gateway_controller_change","Request desktop approval to change one gateway controller. Automatic STM32 and Pico firmware publish their layouts. Legacy STM32 registration stages it. Poll operation_status with the original operationId.",fields(gateway_action,vec![("expectedStateHash",gateway_hash()),("expectedActiveOwner",owner())]),&["gatewayId","moduleId","action","expectedStateHash","expectedActiveOwner"]),
         tool("gateway_layout_preview","Review the pending USB controller layout of a connected legacy STM32 gateway.",vec![("gatewayId",stm32_gateway())],&["gatewayId"]),

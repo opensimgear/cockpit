@@ -119,7 +119,7 @@ impl ModuleUsbService {
         reset: bool,
     ) -> Result<UsbConfigurationApproval, String> {
         let (reply, receiver) = mpsc::channel();
-        self.send_configuration(Message::PrepareConfiguration(
+        self.send_worker(Message::PrepareConfiguration(
             key.into(),
             route,
             requester.into(),
@@ -134,20 +134,7 @@ impl ModuleUsbService {
         admit: Admission,
     ) -> Result<UsbSnapshot, String> {
         let (reply, receiver) = mpsc::channel();
-        self.send_configuration(Message::ApplyConfiguration(plan.clone(), admit, reply))?;
+        self.send_worker(Message::ApplyConfiguration(plan.clone(), admit, reply))?;
         receiver.recv().map_err(|_| CLOSED.to_owned())?
-    }
-    fn send_configuration(&self, message: Message) -> Result<(), String> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(CLOSED.into());
-        }
-        self.sender.try_send(message).map_err(|error| match error {
-            mpsc::TrySendError::Full(_) => {
-                "The USB module is busy; wait for the current request.".to_owned()
-            }
-            mpsc::TrySendError::Disconnected(_) => CLOSED.to_owned(),
-        })?;
-        self.wake.notify();
-        Ok(())
     }
 }

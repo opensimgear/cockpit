@@ -11,6 +11,8 @@ mod configuration_approval;
 mod recovery_wait;
 #[path = "module_usb/recovery_topology_tests.rs"]
 mod recovery_topology;
+#[path = "module_usb/standalone_action_tests.rs"]
+mod standalone_actions;
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},

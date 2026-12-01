@@ -24,6 +24,7 @@ mod metadata_binding;
 mod metadata_control;
 mod recovery;
 mod configuration_approval;
+mod standalone_actions;
 pub(crate) use configuration_approval::UsbConfigurationApproval;
 pub(crate) const USB_CONFIGURATION_OUTCOME_UNCERTAIN: &str = "The USB configuration command outcome is uncertain. Read the current draft and applied settings before making another change.";
 pub(crate) use crate::transport::notifications::recovery::RecoverySource;
@@ -998,6 +999,7 @@ impl Worker {
 
 enum Message {
     Request(UsbRequest, mpsc::Sender<Result<UsbSnapshot, String>>),
+    StandaloneActionRead(String, Option<(String, u64)>, mpsc::Sender<Result<Value, String>>),
     PrepareConfiguration(String, UsbRouteToken, String, bool, mpsc::Sender<Result<UsbConfigurationApproval, String>>),
     ApplyConfiguration(UsbConfigurationApproval, Arc<dyn Fn() -> Result<(), String> + Send + Sync>, mpsc::Sender<Result<UsbSnapshot, String>>),
     Shutdown,
@@ -1013,6 +1015,18 @@ pub(crate) struct ModuleUsbService {
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 impl ModuleUsbService {
+    fn send_worker(&self, message: Message) -> Result<(), String> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CLOSED.into());
+        }
+        self.sender.try_send(message).map_err(|error| match error {
+            mpsc::TrySendError::Full(_) => "The USB module is busy; wait for the current request.".to_owned(),
+            mpsc::TrySendError::Disconnected(_) => CLOSED.to_owned(),
+        })?;
+        self.wake.notify();
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::with_factory(Box::new(NativeFactory), Timing::default())
     }
@@ -1050,6 +1064,12 @@ impl ModuleUsbService {
                         Ok(false)=>{},
                     }
                     match receiver.try_recv() {
+                        Ok(Message::StandaloneActionRead(key, expected, reply)) => {
+                            let result = module.standalone_action_read(&key, expected.as_ref().map(|(hash, revision)| (hash.as_str(), *revision)));
+                            module.snapshot.error = result.as_ref().err().cloned();
+                            publish(&module);
+                            let _ = reply.send(result);
+                        }
                         Ok(Message::PrepareConfiguration(key, route, requester, reset, reply)) => {
                             let result = module.prepare_configuration(key, route, requester, reset);
                             module.snapshot.error = result.as_ref().err().cloned();
@@ -1079,6 +1099,7 @@ impl ModuleUsbService {
                     match message {
                         Message::Request(_, reply) | Message::ApplyConfiguration(_, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
                         Message::PrepareConfiguration(_, _, _, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
+                        Message::StandaloneActionRead(_, _, reply) => { let _ = reply.send(Err(CLOSED.into())); }
                         Message::Shutdown => {}
                     }
                 }

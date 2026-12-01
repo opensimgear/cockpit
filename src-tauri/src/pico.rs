@@ -70,18 +70,22 @@ impl Default for PicoService {
 }
 impl PicoService {
     pub(crate) fn prepare_controller_lifecycle(&self, action: &str, module: Option<&str>) -> Result<Value, String> {
-        self.controller_lifecycle_service()?
+        self.selected_service()?
             .prepare_controller_lifecycle(action, module)
     }
 
     pub(crate) fn apply_controller_lifecycle(
         &self, action: &str, module: Option<&str>, hash: &str, admit: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
     ) -> Result<Value, String> {
-        self.controller_lifecycle_service()?
+        self.selected_service()?
             .apply_controller_lifecycle(action, module, hash, admit)
     }
 
-    fn controller_lifecycle_service(&self) -> Result<Arc<crate::stm32::Stm32Service>, String> {
+    pub(crate) fn standalone_action_read(&self, module: &str, expected: Option<(&str, u64)>) -> Result<Value, String> {
+        self.selected_service()?.standalone_action_read(module, expected)
+    }
+
+    fn selected_service(&self) -> Result<Arc<crate::stm32::Stm32Service>, String> {
         let service = self.selected.lock().unwrap_or_else(|p| p.into_inner()).clone();
         service.ok_or_else(|| "The Pico gateway session changed or is unavailable.".into())
     }
