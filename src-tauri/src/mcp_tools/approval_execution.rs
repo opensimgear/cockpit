@@ -192,6 +192,10 @@ impl Tools {
                 manager.mcp_approved_designer_discard(&proposal.target, proposal.revision, authorization),
                 "designerEditor",
             ),
+            TargetEvidence::ProfileEditorDiscard => (
+                manager.mcp_approved_profile_discard(&proposal.target, proposal.revision, authorization),
+                "profileEditor",
+            ),
             TargetEvidence::ControllerIdentity { plan, .. } => (
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",

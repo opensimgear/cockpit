@@ -37,7 +37,7 @@
   import { gameCatalogue as registeredGames, isGameId, gameHasIntegration, type Game, type GameId } from './games';
   import { observeGamesState, observeGameDetails, type GameModelState, type GamesSummaryState } from './game-read-models/shared';
   let { editorStore: suppliedStore, resourceClient: suppliedResources, runtimeClient: suppliedRuntime, libraryClient:suppliedLibrary, companionClient:suppliedCompanion, openGameSettings, active=true, onNavigate }: { editorStore?: ProfileEditorStore; resourceClient?: ProfileInventoryClient; runtimeClient?: ProfileRuntimeClient;libraryClient?:ProfileLibraryClient;companionClient?:Pick<ProfileCompanionAuthoringClient,'catalogue'|'inspect'>; openGameSettings?: (gameId: GameId, returnState?: unknown) => void; active?:boolean; onNavigate?: (profileId:string|null)=>void } = $props();
-  type ProfileEditorMutation={editorId:string;expectedEditorRevision:number;action:{kind:'replace';document:ProfileDocument;assignments:ProfileLocalAssignment[]}|{kind:'undo'|'redo'|'save'}};
+  type ProfileEditorMutation={editorId:string;expectedEditorRevision:number;action:{kind:'replace';document:ProfileDocument;assignments:ProfileLocalAssignment[]}|{kind:'undo'|'redo'|'save'}|{kind:'discard';allowDirty:boolean}};
   const supplied = untrack(() => suppliedStore);
   const resources = untrack(() => suppliedResources) ?? new ProfileInventoryClient(async request => { const result=(await gatewayRequest(request)).profileResources;if(!result)throw new Error('Resource inventory is unavailable. Reconnect the native service.');return result; });
   const profiles = new ProfilesClient(async request => { const result=(await gatewayRequest(request)).profiles;if(!result)throw new Error('Profiles are unavailable. Reconnect the native service.');return result; });
@@ -139,8 +139,15 @@
         const current=store.state,snapshot=snapshotFor(current,claimed.editorId,false);
         if(!current.editor||!snapshot||snapshot.editorRevision!==claimed.expectedEditorRevision)throw new Error('The mounted profile editor changed before the request could be applied.');
         if(snapshot.busy)throw new Error('The profile editor is busy.');
-        if(snapshot.readOnly)throw new Error('The profile library is read-only.');
         const action=claimed.action;
+        if(action.kind==='discard'){
+          if(snapshot.dirty&&!action.allowDirty)throw new Error('Discarding this unsaved Profiles draft requires desktop approval.');
+          cancel();
+          if(getNavigation()!==null)throw new Error('The Profiles draft is still open.');
+          await finish(null);
+          return;
+        }
+        if(snapshot.readOnly)throw new Error('The profile library is read-only.');
         if(action.kind==='replace'){
           if(!action.document||action.document.id!==current.editor.document.id||action.document.revision!==current.editor.document.revision||!Array.isArray(action.assignments))throw new Error('The replacement draft does not match the mounted profile.');
           report(()=>history.edit(action.document,action.assignments,'Edit profile graph'));

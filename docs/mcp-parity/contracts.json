@@ -487,6 +487,7 @@
       "profile_editor_read",
       "profile_editor_release",
       "profile_editor_change",
+      "profile_editor_discard",
       "profile_editor_history",
       "profile_editor_save"
     ],
@@ -499,6 +500,9 @@
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can observe the open Profiles editor"},
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can edit the open Profiles draft"},
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"const savedDraft = await call(writer, 'profile_editor_save'"},
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can discard the exact mounted Profiles draft"},
+      {"path":"src-tauri/src/profile_editor/discard.rs","anchor":"profile_editor_discard_preview_pins_the_visible_owned_idle_revision"},
+      {"path":"src-tauri/src/profile_editor/mutation/tests.rs","anchor":"profile_editor_discard_claims_the_exact_draft_and_retires_its_session"},
       {"path":"src-tauri/src/profile_editor/mutation/tests.rs","anchor":"profile_editor_save_commits_only_the_captured_draft_with_a_native_receipt"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"axis range and neutral edits are bounded and keep the same logical input"},
       {"path":"src/lib/profile-virtual-layout-editor-ui.test.mjs","anchor":"count growth uses the existing graph layout mutation and protects connected inputs on shrink"},
@@ -515,6 +519,7 @@
       {"path":"src-tauri/src/profile_editor/mutation.rs","kind":"native","anchor":"profile_editor_commit_save"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"profile_editor_change"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"profile_editor_history"},
+      {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"profile_editor_discard"},
       {"path":"src-tauri/src/gateways.rs","kind":"dispatch","anchor":"profile_mounted_save"},
       {
         "path": "src/lib/ProfileProcessingEditor.svelte",

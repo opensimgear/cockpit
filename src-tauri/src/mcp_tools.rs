@@ -440,6 +440,7 @@ impl Tools {
             "profile_editor_release" => forward(name, &["sessionId"], Some("profileEditor")),
             "profile_editor_change" => forward(name, &["sessionId","expectedEditorRevision","edits","document","assignments"], Some("profileEditor")),
             "profile_editor_history" => forward(name, &["sessionId","expectedEditorRevision","action"], Some("profileEditor")),
+            "profile_editor_discard" => forward(name, &["sessionId","expectedEditorRevision"], Some("profileEditor")),
             "profile_editor_save" => forward("profile_mounted_save", &["sessionId","editorId","expectedEditorRevision","expectedSavedRevision","expectedActiveOwner","apply"], Some("profileEditor")),
             "controller_vjoy_debug_inspect" | "controller_vjoy_debug_open" | "controller_vjoy_debug_close"
             | "controller_vjoy_debug_read" | "controller_vjoy_debug_record_start" | "controller_vjoy_debug_record_stop"

@@ -58,7 +58,7 @@ fn profile_editor_mutation_requires_exact_claim_and_acknowledgement() {
     };
     let receipt = bridge
         .mutate_with(
-            "profile_editor_change",
+            Mutation::Change,
             &args,
             authorization.clone(),
             || Ok(()),
@@ -116,7 +116,7 @@ fn profile_editor_mutation_requires_exact_claim_and_acknowledgement() {
     let undo = json!({"sessionId":args["sessionId"],"expectedEditorRevision":7,"action":"undo"});
     let result = bridge
         .mutate_with(
-            "profile_editor_history",
+            Mutation::History,
             &undo,
             authorization,
             || Ok(()),
@@ -151,7 +151,7 @@ fn profile_editor_save_commits_only_the_captured_draft_with_a_native_receipt() {
     let bridge = &gateway.profile_editor;
     let result = bridge
         .mutate_with(
-            "profile_mounted_save",
+            Mutation::Save,
             &args,
             authorization,
             || Ok(()),
@@ -193,12 +193,63 @@ fn profile_editor_save_commits_only_the_captured_draft_with_a_native_receipt() {
 }
 
 #[test]
+fn profile_editor_discard_claims_the_exact_draft_and_retires_its_session() {
+    for dirty in [false, true] {
+        let (gateway, authorization, editor, profile, args) = fixture();
+        let bridge = &gateway.profile_editor;
+        let sample = |_: Uuid, include: bool| {
+            assert!(!include);
+            let mut observed = snapshot(editor, profile, 7, false);
+            observed.dirty = dirty;
+            Ok((0, observed))
+        };
+        if dirty {
+            assert!(bridge
+                .mutate_with(
+                    Mutation::Discard { allow_dirty: false },
+                    &args,
+                    authorization.clone(),
+                    || Ok(()),
+                    sample,
+                    |_| panic!("dirty needs approval")
+                )
+                .is_err());
+        }
+        let result = bridge.mutate_with(
+            Mutation::Discard { allow_dirty: dirty }, &args, authorization.clone(), || Ok(()), sample,
+            |id| {
+                assert!(!bridge.finish_mutation(id, None, None));
+                let ticket = gateway.take_profile_editor_mutation(id).unwrap().unwrap();
+                assert!(matches!(ticket.action, Action::Discard { allow_dirty } if allow_dirty == dirty));
+                assert!(!bridge.finish_mutation(id, Some(snapshot(editor, profile, 7, false)), None));
+                assert!(bridge.finish_mutation(id, None, None));
+                assert!(!bridge.finish_mutation(id, None, None));
+                true
+            }
+        ).unwrap();
+        assert_eq!(result["discarded"], true);
+        assert_eq!(result["editorId"], json!(editor));
+        assert_eq!(result["effects"], json!({"saved":false,"applied":false}));
+        assert!(bridge
+            .mutate_with(
+                Mutation::Discard { allow_dirty: false },
+                &args,
+                authorization,
+                || Ok(()),
+                |_, _| panic!("the lease was retired"),
+                |_| false
+            )
+            .is_err());
+    }
+}
+
+#[test]
 fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() {
     let (gateway, authorization, editor, profile, args) = fixture();
     let bridge = &gateway.profile_editor;
     assert!(bridge
         .mutate_with(
-            "profile_editor_change",
+            Mutation::Change,
             &args,
             authorization.clone(),
             || Ok(()),
@@ -208,7 +259,7 @@ fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() 
         .is_err());
     assert!(bridge
         .mutate_with(
-            "profile_editor_change",
+            Mutation::Change,
             &args,
             authorization.clone(),
             || Ok(()),
@@ -224,7 +275,7 @@ fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() 
     let sample = |_, include| Ok((0, snapshot(editor, profile, 7, include)));
     assert!(bridge
         .mutate_with(
-            "profile_editor_history",
+            Mutation::History,
             &redo,
             authorization.clone(),
             || Ok(()),
@@ -234,7 +285,7 @@ fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() 
         .is_err());
     assert!(bridge
         .mutate_with(
-            "profile_editor_change",
+            Mutation::Change,
             &args,
             authorization.clone(),
             || Err::<(), _>("revoked".into()),
@@ -244,7 +295,7 @@ fn profile_editor_mutation_fences_stale_busy_unavailable_and_revoked_requests() 
         .is_err());
     assert!(bridge
         .mutate_with(
-            "profile_editor_change",
+            Mutation::Change,
             &args,
             authorization,
             || Ok(()),
@@ -271,7 +322,7 @@ fn profile_editor_mutation_reports_renderer_failure_and_release_cancels_unclaime
     };
     let error = bridge
         .mutate_with(
-            "profile_editor_history",
+            Mutation::History,
             &redo,
             authorization.clone(),
             || Ok(()),
@@ -297,7 +348,7 @@ fn profile_editor_mutation_reports_renderer_failure_and_release_cancels_unclaime
     assert_eq!(error, "renderer rejected the edit");
     let error = bridge
         .mutate_with(
-            "profile_editor_history",
+            Mutation::History,
             &redo,
             authorization,
             || Ok(()),

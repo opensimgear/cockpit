@@ -398,6 +398,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "profile_editor_release"
                 | "profile_editor_change"
                 | "profile_editor_history"
+                | "profile_editor_discard"
                 | "profile_editor_save"
                 | "profile_apply"
                 | "game_launch"

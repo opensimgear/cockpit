@@ -22,6 +22,47 @@ fn designer_discard_routes_through_conditional_review_with_exact_editor_identity
 }
 
 #[test]
+fn profile_discard_routes_through_conditional_review_with_exact_editor_identity() {
+    let action = ApprovalAction::for_call("profile_editor_discard", &json!({})).unwrap();
+    assert!(matches!(action, ApprovalAction::ProfileEditorDiscard));
+    assert!(action.is_conditional());
+    assert_eq!(action.tool(), "profile_editor_discard");
+    let session = "32345678-1234-4234-8234-123456789abc";
+    let (title, approve, deny, description) = approval_dialog::details(action, "Profile editor", session, 42);
+    assert!(title.contains("discarding the profile draft"));
+    assert_eq!(approve, "Discard draft");
+    assert_eq!(deny, "Keep draft");
+    assert!(description.contains("Profile editor"));
+    assert!(description.contains(&format!("Profile editor ID: {session}")));
+    assert!(description.contains("Editor revision: 42"));
+    assert!(description.contains("unsaved changes"));
+}
+
+#[test]
+fn profile_discard_requires_canonical_session_and_exact_revision_before_preview() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.into();
+    let client = caller.client_key();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let mut args = json!({
+        "sessionId":"32345678-1234-4234-8234-123456789ABC", "expectedEditorRevision":42,
+        "operationId":uuid::Uuid::new_v4()
+    });
+    let rejected = |args: &Value| match server.tools.prepare_conditional_approval(
+        &server.manager, &authority, ApprovalAction::ProfileEditorDiscard, args, &client,
+    ) {
+        Err(error) => error,
+        Ok(_) => panic!("Invalid profile editor identity or revision must not reach native preview"),
+    };
+    assert_eq!(rejected(&args)["error"]["code"], "invalid_arguments");
+    args["sessionId"] = json!("32345678-1234-4234-8234-123456789abc");
+    args.as_object_mut().unwrap().remove("expectedEditorRevision");
+    assert_eq!(rejected(&args)["error"]["code"], "invalid_arguments");
+    server.shutdown();
+}
+
+#[test]
 fn designer_discard_requires_canonical_session_and_exact_revision_before_preview() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
     let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();

@@ -229,5 +229,94 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(copy.data.dirty, true);
   assert.notEqual(copy.data.profileId, reopened.data.profileId);
   assert.notEqual(copy.data.editorId, reopened.data.editorId);
+  await page.evaluate(`document.querySelector('input[aria-label="Profile name"]')
+    .dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+  await until(() => page.evaluate(`!document.querySelector('input[aria-label="Profile name"]')`));
+  const discardTool = 'profile_editor_discard';
+  assert.ok((await writer.listTools()).tools.some(item => item.name === discardTool),
+    'MCP can discard the exact mounted Profiles draft');
+  assert.ok(!(await reader.listTools()).tools.some(item => item.name === discardTool));
+  const libraryBeforeDiscard = await call(writer, 'profiles_list', {});
+  const runtimeBeforeDiscard = await runtime();
+  const attachDiscard = async state => call(writer, 'profile_editor_attach', mutation({
+    editorId:state.editorId, expectedEditorRevision:state.editorRevision,
+  }));
+  const discardArgs = (state, sessionId) => mutation({
+    sessionId, expectedEditorRevision:state.editorRevision,
+  });
+  const decideDiscard = async (proposal, approved) => {
+    assert.equal(proposal.data.state, 'awaiting-approval', JSON.stringify(proposal));
+    await until(() => page.evaluate('window.__TAURI_INTERNALS__.invoke("mcp_approval_review")'),
+      current => current?.proposalId === proposal.data.proposalId);
+    const selector = `dialog.approval-review[open] button[value="${approved ? 'approve' : 'decline'}"]:not(:disabled)`;
+    await until(() => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`));
+    assert.equal(await page.evaluate(`document.querySelector('#mcp-approval-title')?.textContent`), 'Approve discarding the profile draft?');
+    await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  };
+  const discardReceipt = async args => until(() => call(writer, 'operation_status', {operationId:args.operationId}),
+    current => !['awaiting-approval', 'executing'].includes(current?.data?.state));
+  const dirtyState = await call(reader, tool, {});
+  assert.equal(dirtyState.data.dirty, true);
+  const dirtyLease = await attachDiscard(dirtyState.data);
+  assert.equal(dirtyLease.ok, true, JSON.stringify(dirtyLease));
+  const dirtyDiscardArgs = discardArgs(dirtyState.data, dirtyLease.data.sessionId);
+  await assert.rejects(() => call(reader, discardTool, dirtyDiscardArgs), /does not permit changes/i);
+  assert.equal((await call(outsider, discardTool, {...dirtyDiscardArgs, operationId:randomUUID()})).ok, false);
+  assert.equal((await call(writer, discardTool, {...dirtyDiscardArgs,
+    operationId:randomUUID(), expectedEditorRevision:dirtyState.data.editorRevision-1})).ok, false);
+  const spoofed = await call(writer, discardTool, {...dirtyDiscardArgs, approvedDirty:true});
+  assert.equal(spoofed.error.code, 'invalid_arguments', JSON.stringify(spoofed));
+  const rejectedArgs = discardArgs(dirtyState.data, dirtyLease.data.sessionId);
+  await decideDiscard(await call(writer, discardTool, rejectedArgs), false);
+  assert.equal((await discardReceipt(rejectedArgs)).data.state, 'rejected');
+  assert.equal((await call(reader, tool, {})).data.editorId, dirtyState.data.editorId);
+
+  const staleReview = await call(writer, discardTool, dirtyDiscardArgs);
+  const changedDraft = await call(writer, 'profile_editor_change', mutation({
+    sessionId:dirtyLease.data.sessionId, expectedEditorRevision:dirtyState.data.editorRevision,
+    edits:[{kind:'set_name',name:'Changed after discard review'}],
+  }));
+  assert.equal(changedDraft.ok, true, JSON.stringify(changedDraft));
+  await decideDiscard(staleReview, true);
+  assert.equal((await discardReceipt(dirtyDiscardArgs)).data.state, 'stale');
+  assert.equal(await title(), 'Changed after discard review');
+
+  const approvedArgs = discardArgs(changedDraft.data, dirtyLease.data.sessionId);
+  await decideDiscard(await call(writer, discardTool, approvedArgs), true);
+  const completedDiscard = await discardReceipt(approvedArgs);
+  assert.equal(completedDiscard.data.state, 'completed', JSON.stringify(completedDiscard));
+  const dirtyReceipt = completedDiscard.data.result;
+  assert.equal(dirtyReceipt.data.discarded, true);
+  assert.deepEqual(dirtyReceipt.data.effects, {saved:false, applied:false});
+  assert.deepEqual(await call(writer, discardTool, approvedArgs), dirtyReceipt);
+  assert.equal((await call(writer, 'profile_editor_read', {sessionId:dirtyLease.data.sessionId})).ok, false);
+  assert.equal((await call(reader, tool, {})).ok, false);
+  assert.deepEqual(await call(writer, 'profiles_list', {}), libraryBeforeDiscard);
+  assert.deepEqual(await runtime(), runtimeBeforeDiscard);
+
+  await page.evaluate(`document.querySelector('section.profiles-workspace button[aria-label="Edit Default"]').click()`);
+  await until(() => page.evaluate(`!!document.querySelector('section.profiles-workspace [aria-label="Export saved profile"]')`));
+  const cleanState = await call(reader, tool, {});
+  assert.equal(cleanState.ok, true, JSON.stringify(cleanState));
+  assert.equal(cleanState.data.dirty, false);
+  const cleanLease = await attachDiscard(cleanState.data);
+  assert.equal(cleanLease.ok, true, JSON.stringify(cleanLease));
+  const cleanDiscardArgs = discardArgs(cleanState.data, cleanLease.data.sessionId);
+  const cleanDiscard = await call(writer, discardTool, cleanDiscardArgs);
+  assert.equal(cleanDiscard.ok, true, JSON.stringify(cleanDiscard));
+  assert.equal(cleanDiscard.data.discarded, true);
+  assert.deepEqual(cleanDiscard.data.effects, {saved:false, applied:false});
+  assert.deepEqual(await call(writer, discardTool, cleanDiscardArgs), cleanDiscard);
+  assert.equal(await page.evaluate('window.__TAURI_INTERNALS__.invoke("mcp_approval_review")'), null);
+  assert.equal((await call(writer, 'profile_editor_read', {sessionId:cleanLease.data.sessionId})).ok, false);
+  assert.equal((await call(reader, tool, {})).ok, false);
+  assert.deepEqual(await call(writer, 'profiles_list', {}), libraryBeforeDiscard);
+  assert.deepEqual(await runtime(), runtimeBeforeDiscard);
+
+  await page.evaluate(`document.querySelector('section.profiles-workspace button[aria-label="Edit Default"]').click()`);
+  await until(() => page.evaluate(`!!document.querySelector('section.profiles-workspace [aria-label="Export saved profile"]')`));
+  await page.evaluate(`[...document.querySelectorAll('section.profiles-workspace .editor-save-actions button')]
+    .find(button=>button.textContent.trim()==='Duplicate').click()`);
+  await until(() => page.evaluate(`!!document.querySelector('input[aria-label="Profile name"]')`));
   await verifyMountedProfileOpen({page, writer, reader, outsider, call});
 }

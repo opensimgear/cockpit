@@ -1444,6 +1444,21 @@ impl GatewayManager {
             || self.mcp_authorization_guard(Some(authorization)))
     }
 
+    pub(crate) fn mcp_profile_discard_preview(&self, session: &str, revision: u64, authorization: &McpAuthorization) -> Result<Option<&'static str>, String> {
+        self.profile_editor.discard_preview(&authorization.client, session, revision,
+            || self.mcp_authorization_guard(Some(authorization)))
+    }
+
+    pub(crate) fn mcp_approved_profile_discard(&self, session: &str, revision: u64, authorization: McpAuthorization) -> Value {
+        use crate::profile_editor::mutation::Mutation;
+        let request = json!({"sessionId":session,"expectedEditorRevision":revision});
+        let authorize = || self.mcp_authorization_guard(Some(&authorization));
+        match self.profile_editor.mutate(Mutation::Discard { allow_dirty: true }, &request, authorization.clone(), authorize) {
+            Ok(data) => json!({"ok":true,"state":{"profileEditor":data}}),
+            Err(error) => self.error(&error,None),
+        }
+    }
+
     pub(crate) fn mcp_approved_designer_discard(&self, session: &str, revision: u64, authorization: McpAuthorization) -> Value {
         let request = json!({"sessionId":session,"expectedEditorRevision":revision});
         match self.designer_discard(&request, &authorization, true) {
@@ -1606,14 +1621,17 @@ impl GatewayManager {
         let reviewed_profile_selection =
             command == "profile_select" && (passive_profile_reads || native_authorization.is_some());
         if crate::profile_editor::EditorBridge::handles(command) {
+            use crate::profile_editor::mutation::Mutation;
             let Some(authorization) = native_authorization.as_ref().filter(|_| passive_profile_reads) else {
                 return self.error("Profiles editor tools require an authenticated MCP requester.", None);
             };
             let authorize = || self.mcp_authorization_guard(Some(authorization));
             let result = match command {
                 "profile_editor_begin" => self.profile_editor.open(&request, authorization.clone(), authorize),
-                "profile_editor_change" | "profile_editor_history" | "profile_mounted_save" =>
-                    self.profile_editor.mutate(command, &request, authorization.clone(), authorize),
+                "profile_editor_change" => self.profile_editor.mutate(Mutation::Change, &request, authorization.clone(), authorize),
+                "profile_editor_history" => self.profile_editor.mutate(Mutation::History, &request, authorization.clone(), authorize),
+                "profile_mounted_save" => self.profile_editor.mutate(Mutation::Save, &request, authorization.clone(), authorize),
+                "profile_editor_discard" => self.profile_editor.mutate(Mutation::Discard { allow_dirty: false }, &request, authorization.clone(), authorize),
                 _ => self.profile_editor.request(command, &authorization.client, &request, authorize),
             };
             if let Err(error) = self.check_mcp_authorization(Some(authorization)) {

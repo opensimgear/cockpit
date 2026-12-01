@@ -37,6 +37,7 @@ pub(super) enum TargetEvidence {
     StorageRestart(crate::persistence::backup::RestartApproval),
     HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
     DesignerDiscard,
+    ProfileEditorDiscard,
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
     DeviceHistoryRemove { client: String },
     GatewayHistoryRemove { client: String },
@@ -227,7 +228,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::DesignerDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::DesignerDiscard | ApprovalAction::ProfileEditorDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
@@ -273,6 +274,22 @@ impl Tools {
             let proposal = Proposal {
                 id: uuid::Uuid::new_v4().to_string(), target: session.into(), revision,
                 evidence: TargetEvidence::DesignerDiscard,
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            return self.submit_approval(client, operation, signature, action, name.into(), proposal).map(Some);
+        }
+        if matches!(action, ApprovalAction::ProfileEditorDiscard) {
+            let session = text(args, "sessionId")?;
+            if !canonical_uuid(session) {
+                return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for sessionId.", false));
+            }
+            let revision = args["expectedEditorRevision"].as_u64()
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact profile editor revision.", false))?;
+            let Some(name) = manager.mcp_profile_discard_preview(session, revision, authorization)
+                .map_err(|error| super::native_error(&error))? else { return Ok(None); };
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(), target: session.into(), revision,
+                evidence: TargetEvidence::ProfileEditorDiscard,
                 expires: Instant::now() + Duration::from_secs(120),
             };
             return self.submit_approval(client, operation, signature, action, name.into(), proposal).map(Some);

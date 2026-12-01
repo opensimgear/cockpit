@@ -42,5 +42,8 @@ pub(super) fn catalogue() -> Vec<Value> {
                 ("expectedActiveOwner",super::definitions::owner()),
                 ("apply",json!({"enum":["save-only","replace-own-active"]}))],
             &["sessionId","editorId","expectedEditorRevision","expectedSavedRevision","expectedActiveOwner","apply"]),
+        tool("profile_editor_discard", "Close the exact attached Profiles draft. Dirty drafts require approval in the Cockpit review dialog. Poll operation_status using the original operationId. Saved and applied profiles are preserved.",
+            vec![("sessionId",uuid()),("expectedEditorRevision",revision())],
+            &["sessionId","expectedEditorRevision"]),
     ]
 }

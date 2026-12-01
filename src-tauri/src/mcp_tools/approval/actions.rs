@@ -39,6 +39,7 @@ pub(crate) enum ApprovalAction {
     StorageRestart,
     HidRecordingDiscard,
     DesignerDiscard,
+    ProfileEditorDiscard,
     ControllerIdentity(ControllerIdentityEdit),
     DeviceHistoryRemove,
     GatewayHistoryRemove,
@@ -100,6 +101,7 @@ impl ApprovalAction {
             "storage_restart" => Some(Self::StorageRestart),
             "controller_hid_record_discard" => Some(Self::HidRecordingDiscard),
             "designer_editor_discard" => Some(Self::DesignerDiscard),
+            "profile_editor_discard" => Some(Self::ProfileEditorDiscard),
             "controller_reassign" => Some(Self::ControllerIdentity(ControllerIdentityEdit::Reassign)),
             "controller_forget" => Some(Self::ControllerIdentity(ControllerIdentityEdit::Forget)),
             "device_history_remove" => Some(Self::DeviceHistoryRemove),
@@ -114,7 +116,7 @@ impl ApprovalAction {
     }
 
     pub(crate) fn is_conditional(self) -> bool {
-        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention | Self::DesignerDiscard)
+        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention | Self::DesignerDiscard | Self::ProfileEditorDiscard)
     }
 
     pub(crate) fn tool(self) -> &'static str {
@@ -150,6 +152,7 @@ impl ApprovalAction {
             Self::StorageRestart => "storage_restart",
             Self::HidRecordingDiscard => "controller_hid_record_discard",
             Self::DesignerDiscard => "designer_editor_discard",
+            Self::ProfileEditorDiscard => "profile_editor_discard",
             Self::ControllerIdentity(edit) => edit.command(),
             Self::DeviceHistoryRemove => "device_history_remove",
             Self::GatewayHistoryRemove => "gateway_history_remove",

@@ -60,3 +60,8 @@ exact editor and saved base revisions, and the observed active owner. The
 caller chooses `save-only` or `replace-own-active`. The latter follows desktop
 Save when the profile owns the active run. The same mounted editor adopts the
 committed base, and the receipt reports persistence and application separately.
+
+`profile_editor_discard` closes the exact editor revision and releases its
+session. Dirty drafts require approval in the Cockpit review dialog. Read
+`operation_status` with the original operation ID to recover the decision
+and receipt. Discard preserves both saved and applied state.

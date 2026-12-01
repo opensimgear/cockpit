@@ -147,6 +147,10 @@ pub(super) fn details(
             "Approve discarding the designer draft?", "Discard draft", "Keep draft", "Designer", "Editor revision",
             "Cockpit will discard the unsaved changes in this widget or panel editor and close it. Saved widgets and panels stay in the workspace.",
         ),
+        ApprovalAction::ProfileEditorDiscard => (
+            "Approve discarding the profile draft?", "Discard draft", "Keep draft", "Profile editor", "Editor revision",
+            "Cockpit will discard the unsaved changes in this profile editor and close it. Saved profiles stay in the workspace.",
+        ),
         ApprovalAction::ControllerIdentity(crate::gateways::ControllerIdentityEdit::Reassign) => (
             "Approve reassigning this controller connection?", "Reassign connection", "Keep both identities", "", "",
             "Cockpit will keep the remembered identity and retire the connected controller's current identity. Profiles assigned to the retired identity may need to be updated.",

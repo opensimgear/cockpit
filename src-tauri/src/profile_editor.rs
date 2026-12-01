@@ -8,6 +8,7 @@ use std::time::Instant;
 use tauri::{Manager, WebviewWindow};
 use uuid::Uuid;
 
+mod discard;
 pub(crate) mod mutation;
 pub(crate) mod open;
 
@@ -168,6 +169,7 @@ impl EditorBridge {
                 | "profile_editor_release"
                 | "profile_editor_change"
                 | "profile_editor_history"
+                | "profile_editor_discard"
                 | "profile_editor_begin"
                 | "profile_mounted_save"
         )

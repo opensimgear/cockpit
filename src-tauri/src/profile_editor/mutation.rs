@@ -9,6 +9,14 @@ const EVENT: &str = "profile-editor-mutate";
 const EDIT_TIMEOUT: Duration = Duration::from_secs(8);
 const SAVE_TIMEOUT: Duration = Duration::from_secs(90);
 
+#[derive(Clone, Copy)]
+pub(crate) enum Mutation {
+    Change,
+    History,
+    Save,
+    Discard { allow_dirty: bool },
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Action {
@@ -19,6 +27,10 @@ enum Action {
     Undo,
     Redo,
     Save,
+    Discard {
+        #[serde(rename = "allowDirty")]
+        allow_dirty: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -39,10 +51,11 @@ pub(super) struct PendingMutation {
     authorization: McpAuthorization,
     deadline: Instant,
     task: Option<MutationTask>,
+    discard: bool,
     saved_revision: Option<u64>,
     save_request: Option<Value>,
     save_application: Option<Value>,
-    reply: mpsc::SyncSender<Result<(Snapshot, Option<Value>), String>>,
+    reply: mpsc::SyncSender<Result<Option<(Snapshot, Option<Value>)>, String>>,
 }
 
 impl PendingMutation {
@@ -62,7 +75,7 @@ impl PendingMutation {
 impl EditorBridge {
     pub(crate) fn mutate<G>(
         &self,
-        command: &str,
+        mutation: Mutation,
         request: &Value,
         authorization: McpAuthorization,
         authorize: impl FnOnce() -> Result<G, String>,
@@ -72,7 +85,7 @@ impl EditorBridge {
             .get()
             .ok_or("The local Profiles window is unavailable.")?;
         self.mutate_with(
-            command,
+            mutation,
             request,
             authorization,
             authorize,
@@ -90,7 +103,7 @@ impl EditorBridge {
 
     fn mutate_with<G>(
         &self,
-        command: &str,
+        mutation: Mutation,
         request: &Value,
         authorization: McpAuthorization,
         authorize: impl FnOnce() -> Result<G, String>,
@@ -108,8 +121,9 @@ impl EditorBridge {
             Instant::now(),
         )?
         .editor_id;
-        let replace = command == "profile_editor_change";
-        let save = command == "profile_mounted_save";
+        let replace = matches!(mutation, Mutation::Change);
+        let save = matches!(mutation, Mutation::Save);
+        let discard = matches!(mutation, Mutation::Discard { .. });
         if save && canonical_id(request, "editorId")? != editor {
             return Err("The Profiles editor attachment changed.".into());
         }
@@ -119,7 +133,7 @@ impl EditorBridge {
                 "The mounted Profiles editor revision changed. Read the draft again.".into(),
             );
         }
-        if snapshot.busy || snapshot.read_only {
+        if snapshot.busy || (!discard && snapshot.read_only) {
             return Err("The mounted Profiles editor is busy or read-only.".into());
         }
         let save_request = if save {
@@ -152,7 +166,14 @@ impl EditorBridge {
         } else {
             None
         };
-        let (action, delta) = if save {
+        let (action, delta) = if let Mutation::Discard { allow_dirty } = mutation {
+            if snapshot.dirty && !allow_dirty {
+                return Err(
+                    "Discarding this unsaved Profiles draft requires desktop approval.".into(),
+                );
+            }
+            (Action::Discard { allow_dirty }, None)
+        } else if save {
             (Action::Save, None)
         } else if replace {
             let draft = snapshot
@@ -214,6 +235,7 @@ impl EditorBridge {
                     expected_editor_revision: revision,
                     action,
                 }),
+                discard,
                 saved_revision: save.then(|| {
                     snapshot
                         .base_revision
@@ -236,9 +258,16 @@ impl EditorBridge {
             state.mutation = None;
         }
         drop(state);
-        let (confirmed, application) = result.ok_or(
+        let Some((confirmed, application)) = result.ok_or(
             "The Profiles edit was not confirmed. Inspect the active draft before another edit.",
-        )??;
+        )??
+        else {
+            return Ok(
+                json!({"binding":"visible-editor","editorId":editor,"editorRevision":revision,
+                "profileId":snapshot.profile_id,"sessionId":session,"discarded":true,
+                "effects":{"saved":false,"applied":false}}),
+            );
+        };
         let mut result = confirmed.metadata();
         result["sessionId"] = json!(session);
         result["changed"] = json!(confirmed.editor_revision != revision);
@@ -342,7 +371,8 @@ impl EditorBridge {
         };
         let response = match (snapshot, error) {
             (Some(snapshot), None)
-                if snapshot.editor_id == pending.editor
+                if !pending.discard
+                    && snapshot.editor_id == pending.editor
                     && snapshot.profile_id == pending.profile
                     && snapshot.editor_revision >= pending.revision
                     && snapshot.base_revision
@@ -352,7 +382,17 @@ impl EditorBridge {
                             && snapshot.editor_revision > pending.revision))
                     && snapshot.draft.is_none() =>
             {
-                Ok((snapshot, pending.save_application.clone()))
+                Ok(Some((snapshot, pending.save_application.clone())))
+            }
+            (None, None) if pending.discard => {
+                if state
+                    .lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.session_id == pending.session)
+                {
+                    state.lease = None;
+                }
+                Ok(None)
             }
             (None, Some(error)) => Err(error.chars().take(320).collect()),
             _ => return false,
