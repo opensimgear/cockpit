@@ -23,6 +23,7 @@
   import { CompiledWorkspaceStore, emptyCompiledWorkspace, newCompiledDraft, blankWidgetSource, mergeWidgetSources, replaceWorkspaceSources, validateCompiledDraft, compilePanelDraft, designerId, observeBrowserDesignerCommits, type CompiledDraft, type CompiledWorkspace } from './compiled-companion-library';
   import { desktopDesignerStorage } from './persistence/designer-storage';
   import { MountedEditor } from './designer-compiler/mounted-editor';
+  import { PendingDesignerInputs } from './designer-compiler/pending-inputs';
   import { connectDesignerEditor } from './designer-compiler/editor-bridge';
   import { openDesignerDraft, type DesignerOpenTicket, type EditorMetadata } from './designer-compiler/open-editor';
 
@@ -75,7 +76,8 @@
   function redo() { if (!draft || saving || !future.length) return; past = [...past, draft]; draft = future[0]; future = future.slice(1); dirty = true; invalidate(); }
   function leave(): boolean { return (widgetDesigner?.canLeave()??true) && !busy && (!dirty || window.confirm('Discard unsaved panel changes?')); }
   export function getNavigation(): CompanionNavigation { return widgetEditor ? {kind:'widget',id:widgetEditor.id} : draft ? { kind: 'panel', id: draft.id } : connections?.getCompanionId() ? { kind: 'companion', id: connections.getCompanionId() } : { kind: 'main' }; }
-  export function showMain(): boolean { if (!leave() || connections && !connections.showMain(false)) return false; widgetEditor=undefined;editingInstance='';draft = undefined; dirty = false; details = false; invalidate(); onNavigate?.({ kind: 'main' }); return true; }
+  function closePanel() { draft = undefined; mountedPanel = undefined; dirty = false; details = false; invalidate(); onNavigate?.({ kind: 'main' }); }
+  export function showMain(): boolean { if (!leave() || connections && !connections.showMain(false)) return false; widgetEditor=undefined;editingInstance='';closePanel();return true; }
   export function requestNavigation(proceed: () => void, cancel?: () => void) { if (!leave()) { cancel?.(); return; } const done = () => { trying = false; player?.reset(); proceed(); }; connections ? connections.requestNavigation(done, cancel) : done(); }
   export async function restoreNavigation(target: CompanionNavigation): Promise<void> {
     await tick(); await libraryLoad; if (disposed || !active) return;
@@ -85,6 +87,7 @@
     else { draft = undefined; dirty = false; invalidate(); if (target.kind === 'companion') { details = true; connections?.showCompanion(target.id); } else { details = false; connections?.showMain(false); } }
   }
   let libraryLoad = Promise.resolve();
+  const pendingInputs = new PendingDesignerInputs();
   let mountedPanel: MountedEditor<CompiledDraft> | undefined;
   function inspectEditor():EditorMetadata|undefined { return widgetEditor?widgetDesigner?.inspectDraft(false):draft?mountedPanel?.inspect(false):undefined; }
   export async function openDraft(ticket:DesignerOpenTicket, confirm:(ids:string[])=>Promise<boolean>, route:()=>unknown, activate:()=>void):Promise<EditorMetadata> {
@@ -115,7 +118,7 @@
   }
   function trackPanel() {
     mountedPanel = new MountedEditor('panel', () => ({
-      draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy: busy || saving || !!drag, history: [past, future],
+      draft: draft!, dirty, canUndo: !!past.length, canRedo: !!future.length, busy: busy || saving || !!drag || pendingInputs.busy, history: [past, future, assignmentEdits],
     }));
   }
   async function send(command: CompanionCommand, companion: Record<string, unknown> = {}, current?: () => boolean) {
@@ -160,7 +163,7 @@
       return draft ? mountedPanel?.apply(ticket, {
         validate: input => validateCompiledDraft(input, workspace.sources),
         replace(next) { past=[...past.slice(-49),structuredClone(draft!)];future=[];draft=next;dirty=true;error='';invalidate(); },
-        undo, redo,
+        undo, redo, discard: closePanel,
       }) : undefined;
     });
     const visibility = () => { shown = !document.hidden; };
@@ -302,7 +305,7 @@
 </script>
 
 <svelte:window onkeydown={keyboard}/>
-<section class="compiled-designer" aria-label="Companion panel designer">
+<section class="compiled-designer" aria-label="Companion panel designer" oninputcapture={pendingInputs.input} onchangecapture={pendingInputs.change}>
   <div hidden={!!draft||!!widgetEditor}><CompanionConnections bind:this={connections} {publications} {openSettings} {initialCompanionId} active={active&&!draft&&!widgetEditor} onViewChange={value => details = value} onNavigate={id => onNavigate?.(id ? { kind: 'companion', id } : { kind: 'main' })}/></div>
   {#if error || libraryError}<Notification message={error || libraryError} kind="error"/>{/if}
   {#if conflict}<p role="status">{conflict}</p>{/if}

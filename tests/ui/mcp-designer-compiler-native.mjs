@@ -18,7 +18,7 @@ async function unusedPort() {
 }
 
 test('native MCP compiles browser widgets and panels into private immutable artifacts', {
-  skip: process.env.OSG_MCP_DESIGNER_COMPILER_NATIVE !== '1', timeout: 90_000,
+  skip: process.env.OSG_MCP_DESIGNER_COMPILER_NATIVE !== '1', timeout: 120_000,
 }, async () => {
   const page = await nativePage();
   const invoke = (name,args = {}) => page.evaluate(
@@ -55,6 +55,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.ok(tools.some(tool => tool.name === 'designer_editor_attach'),'MCP exposes mounted designer inspection');
     assert.ok(tools.some(tool => tool.name === 'designer_editor_edit'),'MCP exposes mounted designer editing');
     assert.ok(tools.some(tool => tool.name === 'designer_editor_open'),'MCP opens the real designer for blank and saved drafts');
+    assert.ok(tools.some(tool => tool.name === 'designer_editor_discard'),'MCP can discard exact designer drafts through trusted review');
     await assert.rejects(() => invoke('designer_compiler_take'),/not allowed|cannot operate/i);
     await assert.rejects(() => invoke('designer_try_take'),/not allowed|cannot operate/i);
     const target = {kind:'browser',motion:false,audio:false};
@@ -124,6 +125,20 @@ test('native MCP compiles browser widgets and panels into private immutable arti
       operationId:randomUUID(),sessionId:state.sessionId,expectedEditorRevision:state.editorRevision,edit,
     });
     const editDraft = (client,args) => call(client,'designer_editor_edit',args);
+    const discardArgs = state => ({
+      operationId:randomUUID(),sessionId:state.sessionId,expectedEditorRevision:state.editorRevision,
+    });
+    const discard = (client,args) => call(client,'designer_editor_discard',args);
+    const decideDiscard = async (proposal,approved) => {
+      assert.equal(proposal.data?.state,'awaiting-approval',JSON.stringify(proposal));
+      const review = await until(() => invoke('mcp_approval_review'),
+        current => current?.proposalId === proposal.data.proposalId);
+      await invoke('mcp_approval_respond',{proposalId:review.proposalId,approved,password:null});
+    };
+    const discardStatus = args => until(
+      () => call(writer,'operation_status',{operationId:args.operationId}),
+      current => !['awaiting-approval','executing'].includes(current?.data?.state),
+    );
     const editorValue = label => page.evaluate(`document.querySelector(${JSON.stringify('[aria-label="'+label+'"]')}).value`);
     const click = async selector => {
       await until(() => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`));
@@ -265,12 +280,58 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const undonePanel = await editDraft(writer,editArgs(changedPanel.data,{kind:'undo'}));
     assert.equal(undonePanel.ok,true,JSON.stringify(undonePanel));
     assert.equal(await editorValue('Panel name'),'Unsaved panel inspection fixture');
-    await back('.compiled-designer button.header-back');
+    await page.evaluate(`window.designerDiscardPrompts=0; window.confirm=()=>{window.designerDiscardPrompts++;return false;}`);
+    const rejectedDiscard = discardArgs(undonePanel.data);
+    await assert.rejects(() => discard(reader,rejectedDiscard),/does not permit changes/i);
+    assert.equal((await discard(outsider,rejectedDiscard)).ok,false);
+    const spoofedDiscard = await discard(writer,{...rejectedDiscard,approvedDirty:true});
+    assert.equal(spoofedDiscard.error.code,'invalid_arguments',JSON.stringify(spoofedDiscard));
+    assert.equal(await invoke('mcp_approval_review'),null);
+    await decideDiscard(await discard(writer,rejectedDiscard),false);
+    assert.equal((await discardStatus(rejectedDiscard)).data.state,'rejected');
+    assert.equal(await editorValue('Panel name'),'Unsaved panel inspection fixture');
+    const staleDiscard = discardArgs(undonePanel.data);
+    const staleReview = await discard(writer,staleDiscard);
+    await changeTitle('Panel name','Changed while under review');
+    await decideDiscard(staleReview,true);
+    assert.equal((await discardStatus(staleDiscard)).data.state,'stale');
+    assert.equal(await editorValue('Panel name'),'Changed while under review');
+    const latestPanel = await readEditor(writer,panelEditor.sessionId);
+    const approvedDiscard = discardArgs(latestPanel.data);
+    const pendingDiscard = await discard(writer,approvedDiscard);
+    assert.equal(pendingDiscard.data.state,'awaiting-approval',JSON.stringify(pendingDiscard));
+    assert.equal(await editorValue('Panel name'),'Changed while under review');
+    await decideDiscard(pendingDiscard,true);
+    const discardedPanel = await discardStatus(approvedDiscard);
+    assert.equal(discardedPanel.data.state,'completed',JSON.stringify(discardedPanel));
+    assert.equal(discardedPanel.data.result.data.discarded,true);
+    assert.equal(discardedPanel.data.result.data.revision,before.data.revision);
+    assert.equal(discardedPanel.data.result.data.libraryRevision,before.data.libraryRevision);
+    assert.deepEqual(await discard(writer,approvedDiscard),discardedPanel.data.result);
     assert.equal((await readEditor(writer,panelEditor.sessionId)).ok,false);
+    assert.equal(await page.evaluate(`!!document.querySelector('[aria-label="Panel configuration"]')`),false);
     const blankWidget = await openEditor(writer,openArgs('widget',{kind:'blank'}));
     assert.equal(blankWidget.ok,true,JSON.stringify(blankWidget));
     assert.notEqual(draftOf(await readEditor(writer,blankWidget.data.sessionId)).id,source.id);
-    await back('section.generic-designer button.header-back');
+    const originalTitle = await editorValue('Widget name');
+    await page.evaluate(`(() => {
+      const input=document.querySelector('[aria-label="Widget name"]');
+      input.focus(); input.value='Typed before blur';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    const blockedDiscard = await discard(writer,discardArgs(blankWidget.data));
+    assert.equal(blockedDiscard.ok,false,JSON.stringify(blockedDiscard));
+    assert.match(JSON.stringify(blockedDiscard),/busy/i);
+    assert.equal(await editorValue('Widget name'),'Typed before blur');
+    await changeTitle('Widget name',originalTitle);
+    const cleanWidget = await readEditor(writer,blankWidget.data.sessionId);
+    assert.equal(cleanWidget.data.dirty,false);
+    const cleanDiscard = await discard(writer,discardArgs(cleanWidget.data));
+    assert.equal(cleanDiscard.ok,true,JSON.stringify(cleanDiscard));
+    assert.equal(cleanDiscard.data.discarded,true);
+    assert.equal(await invoke('mcp_approval_review'),null);
+    assert.equal(await page.evaluate('window.designerDiscardPrompts'),0);
+    assert.equal(await page.evaluate(`!!document.querySelector('section.generic-designer')`),false);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
     const begin = async (result, pageId) => {
       const args = {operationId:randomUUID(),artifactId:result.artifactId,expectedHash:result.artifactHash,
@@ -354,7 +415,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     assert.equal(cancelled.data.state,'cancelled');
     assert.equal(cancelled.data.result,undefined);
     assert.deepEqual(await call(writer,'designer_workspace_read',{}),before);
-    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,mountedEditsVerified:true,mountedOpenVerified:true,
+    console.log(JSON.stringify({widgetCompiled:true,panelUploadedAndCompiled:true,artifactHashVerified:true,mountedDraftsVerified:true,mountedEditsVerified:true,mountedOpenVerified:true,designerDiscardVerified:true,
       ownershipVerified:true,exactReplayVerified:true,cancelledWithoutArtifact:true,workspaceUnchanged:true,
       widgetTryVerified:true,panelPageSelectionVerified:true,rejectedStepRetainedState:true}));
   } finally {

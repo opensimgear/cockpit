@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, WebviewWindow};
 use uuid::Uuid;
 
+mod discard;
 pub(crate) mod edit;
 pub(crate) mod open;
 
@@ -240,6 +241,7 @@ impl EditorBridge {
                 | "designer_editor_inspect"
                 | "designer_editor_release"
                 | "designer_editor_edit"
+                | "designer_editor_discard"
                 | "designer_editor_open"
                 | "designer_editor_upload_begin"
                 | "designer_editor_upload_chunk"

@@ -376,6 +376,7 @@ pub fn is_mutation(name: &str) -> bool {
                 | "designer_editor_open"
                 | "designer_editor_release"
                 | "designer_editor_edit"
+                | "designer_editor_discard"
                 | "designer_editor_upload_begin"
                 | "profile_duplicate"
                 | "profile_rename"

@@ -29,6 +29,8 @@ pub(super) fn catalogue() -> Vec<Value> {
             vec![("sessionId",uuid())], &["sessionId"]),
         tool("designer_editor_edit", "Replace, undo, or redo the exact revision of your attached unsaved widget or panel. Replacement preserves the draft identity and uses the mounted editor validators. Inspect the new revision to read the draft.",
             vec![("sessionId",uuid()),("expectedEditorRevision",revision()),("edit",edit)], &["sessionId","expectedEditorRevision","edit"]),
+        tool("designer_editor_discard", "Discard the exact revision of your attached widget or panel draft. Clean drafts close directly. Dirty drafts require approval in the Cockpit review dialog. The saved workspace keeps its existing revisions.",
+            vec![("sessionId",uuid()),("expectedEditorRevision",revision())], &["sessionId","expectedEditorRevision"]),
         tool("designer_editor_upload_begin", "Reserve a private upload of up to 8 MiB for a replacement designer draft JSON document.",
             vec![("byteLength",bytes(1)),("expectedHash",json!({"type":"string","pattern":"^sha256:[a-f0-9]{64}$","minLength":71,"maxLength":71}))], &["byteLength","expectedHash"]),
         tool("designer_editor_upload_chunk", "Append at most 48 KiB of base64 to your designer draft upload. An exact repeated chunk returns the current offset.",

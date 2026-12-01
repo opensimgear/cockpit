@@ -15,7 +15,7 @@ bounded bytes and an atomic database commit. Reuse it for persisted authoring. T
 operations below cover the unsaved panel or widget in the mounted editor.
 
 The desktop exposes `designer_editor_open`, `designer_editor_status`, `designer_editor_attach`,
-`designer_editor_inspect`, `designer_editor_edit` and `designer_editor_release`. Status reads the visible editor's ID,
+`designer_editor_inspect`, `designer_editor_edit`, `designer_editor_discard` and `designer_editor_release`. Status reads the visible editor's ID,
 revision and edit flags. Attachment requires an exact ID and revision and a write credential.
 The owner's inspection reads JSON in 32 KiB base64-encoded chunks, with an exact revision for
 later offsets. The attachment expires after two minutes idle and is retired when its credential
@@ -41,9 +41,15 @@ If an admitted edit is still pending, release returns busy. Inspect the result a
 with a new operation UUID. If delivery cannot be confirmed, inspect the draft before issuing
 another edit.
 
+Discard takes the owned session UUID, exact editor revision, and operation UUID. A clean
+draft closes directly. A dirty draft opens the native Cockpit review for that exact
+revision. Edits made during the review, including panel assignment changes, cause the approval to go stale.
+Discard is blocked while a focused field has pending input. A successful
+discard closes the draft and retires the session. The response includes the observed
+saved workspace and library revisions. Discard performs no saved workspace or assignment writes.
+
 | Proposed operation | Typed request | Readback and admission |
 | --- | --- | --- |
-| Discard | Session UUID, operation UUID and exact editor revision. | Retire the owned session. Dirty discard uses trusted review. Return the saved base revision. Neither library revision nor panel selection advances. |
 | Save | Session UUID, operation UUID, expected editor, workspace and library revisions. Panel Save additionally binds the compiler result hash, target and observed host selection token. | Delegate to existing workspace/widget storage and guarded publication. Return authoring commit, publication hash and selection outcome separately. Reconcile a committed authoring save before retrying host selection. |
 
 Open an unsaved widget in the mounted UI, edit it through the attached session and confirm that

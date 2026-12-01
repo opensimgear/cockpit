@@ -143,6 +143,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         TargetEvidence::HidRecordingDiscard(_) => (
             ApprovalAction::HidRecordingDiscard, "devices", "HID recording discard",
         ),
+        TargetEvidence::DesignerDiscard => (
+            ApprovalAction::DesignerDiscard, "configuration", "Designer draft discard",
+        ),
         TargetEvidence::ControllerIdentity { action, .. } => (
             *action, "devices", if action.tool() == "controller_forget" { "Offline controller removal" } else { "Controller identity reassignment" },
         ),
@@ -196,6 +199,7 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
     let revision_label = match action {
         ApprovalAction::RetiredOutputAcknowledge => "Owner generation",
         ApprovalAction::HidRecordingDiscard => "Archived entries",
+        ApprovalAction::DesignerDiscard => "Editor revision",
         ApprovalAction::ControllerIdentity(_) => "Controller connection generation",
         ApprovalAction::UsbConfiguration { .. } => "Configuration generation",
         ApprovalAction::CanConfiguration { .. } => "Configuration revision",

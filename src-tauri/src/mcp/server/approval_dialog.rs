@@ -143,6 +143,10 @@ pub(super) fn details(
             "Approve discarding the HID recording?", "Discard recording", "Keep recording", "HID interface", "Archived entries",
             "Cockpit will release this sealed recording. It will no longer be available to export.",
         ),
+        ApprovalAction::DesignerDiscard => (
+            "Approve discarding the designer draft?", "Discard draft", "Keep draft", "Designer", "Editor revision",
+            "Cockpit will discard the unsaved changes in this widget or panel editor and close it. Saved widgets and panels stay in the workspace.",
+        ),
         ApprovalAction::ControllerIdentity(crate::gateways::ControllerIdentityEdit::Reassign) => (
             "Approve reassigning this controller connection?", "Reassign connection", "Keep both identities", "", "",
             "Cockpit will keep the remembered identity and retire the connected controller's current identity. Profiles assigned to the retired identity may need to be updated.",

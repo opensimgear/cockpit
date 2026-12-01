@@ -27,10 +27,16 @@ fn renderer_can_claim_and_finish_only_the_exact_live_edit_once() {
     let bridge = &gateway.designer_editor;
     let request = json!({"sessionId":session,"expectedEditorRevision":7,"edit":{"kind":"undo"}});
     let (id, _, response) = bridge
-        .enqueue_edit("designer-test", &request, authorization.clone(), || Ok(()))
+        .enqueue_edit(
+            "designer-test",
+            &request,
+            authorization.clone(),
+            None,
+            || Ok(()),
+        )
         .unwrap();
     assert!(bridge
-        .enqueue_edit("designer-test", &request, authorization, || Ok(()))
+        .enqueue_edit("designer-test", &request, authorization, None, || Ok(()))
         .is_err());
     assert!(!bridge.finish_edit(id, Some(report(editor, 8)), None));
     assert!(gateway
@@ -70,10 +76,16 @@ fn revoked_expired_and_unowned_edits_cannot_be_claimed() {
     let bridge = &gateway.designer_editor;
     let request = json!({"sessionId":session,"expectedEditorRevision":0,"edit":{"kind":"redo"}});
     assert!(bridge
-        .enqueue_edit("other", &request, authorization.clone(), || Ok(()))
+        .enqueue_edit("other", &request, authorization.clone(), None, || Ok(()))
         .is_err());
     let (id, _, response) = bridge
-        .enqueue_edit("designer-test", &request, authorization.clone(), || Ok(()))
+        .enqueue_edit(
+            "designer-test",
+            &request,
+            authorization.clone(),
+            None,
+            || Ok(()),
+        )
         .unwrap();
     bridge.lock().edit.as_mut().unwrap().deadline = Instant::now();
     assert!(gateway.take_designer_edit(id).unwrap().is_none());
@@ -85,7 +97,7 @@ fn revoked_expired_and_unowned_edits_cannot_be_claimed() {
         .unwrap();
     let request = json!({"sessionId":session,"expectedEditorRevision":0,"edit":{"kind":"undo"}});
     let (id, _, response) = bridge
-        .enqueue_edit("designer-test", &request, authorization, || Ok(()))
+        .enqueue_edit("designer-test", &request, authorization, None, || Ok(()))
         .unwrap();
     gateway.mcp_authorize_client("designer-test", false);
     assert!(gateway.take_designer_edit(id).is_err() || bridge.edit_authorization(id).is_none());
@@ -151,6 +163,7 @@ fn renderer_validation_failure_and_failed_delivery_leave_the_ticket_slot_availab
             "designer-test",
             &request,
             authorization.clone(),
+            None,
             || Ok(()),
             |id| complete(bridge, id, editor),
         )
@@ -168,4 +181,70 @@ fn renderer_validation_failure_and_failed_delivery_leave_the_ticket_slot_availab
     .unwrap();
     assert_eq!(completed["editorRevision"], 1);
     assert_eq!(completed["sessionId"], session.to_string());
+}
+
+#[test]
+fn discard_ticket_and_acknowledgement_are_exact_and_retire_the_matched_lease() {
+    let (gateway, authorization, editor, session) = fixture();
+    let bridge = &gateway.designer_editor;
+    let request = json!({"sessionId":session,"expectedEditorRevision":4,
+        "edit":{"kind":"discard","approvedDirty":true}});
+    assert!(bridge
+        .decode_edit("designer-test", &request["edit"])
+        .is_err());
+    let (id, _, response) = bridge
+        .enqueue_edit("designer-test", &request, authorization, Some(true), || {
+            Ok(())
+        })
+        .unwrap();
+    let task = gateway.take_designer_edit(id).unwrap().unwrap();
+    assert_eq!(
+        serde_json::to_value(task).unwrap()["edit"],
+        json!({"kind":"discard","approvedDirty":true})
+    );
+    assert!(!bridge.finish_edit(id, Some(report(editor, 5)), None));
+    assert!(bridge
+        .lock()
+        .owned("designer-test", session, Instant::now())
+        .is_ok());
+    assert!(bridge.finish_edit(id, Some(report(editor, 4)), None));
+    assert_eq!(response.try_recv().unwrap().unwrap().editor_revision, 4);
+    assert!(bridge
+        .lock()
+        .owned("designer-test", session, Instant::now())
+        .is_err());
+}
+
+#[test]
+fn unconfirmed_discard_keeps_its_session_and_expired_approval_cannot_be_claimed() {
+    let (gateway, authorization, _editor, session) = fixture();
+    let bridge = &gateway.designer_editor;
+    let request = json!({"sessionId":session,"expectedEditorRevision":0});
+    let (id, _, response) = bridge
+        .enqueue_edit(
+            "designer-test",
+            &request,
+            authorization.clone(),
+            Some(false),
+            || Ok(()),
+        )
+        .unwrap();
+    let task = gateway.take_designer_edit(id).unwrap().unwrap();
+    assert!(matches!(
+        task.edit,
+        Edit::Discard {
+            approved_dirty: false
+        }
+    ));
+    assert!(bridge.finish_edit(id, None, Some("Dirty draft requires review".into())));
+    assert!(response.try_recv().unwrap().is_err());
+    assert!(bridge
+        .lock()
+        .owned("designer-test", session, Instant::now())
+        .is_ok());
+    let expired = authorization.valid_until(Instant::now());
+    let (id, _, _) = bridge
+        .enqueue_edit("designer-test", &request, expired, Some(true), || Ok(()))
+        .unwrap();
+    assert!(gateway.take_designer_edit(id).is_err());
 }

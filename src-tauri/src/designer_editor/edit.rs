@@ -7,9 +7,16 @@ const EDIT_TIMEOUT: Duration = Duration::from_secs(8);
 #[derive(Deserialize, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub(crate) enum Edit {
-    Replace { draft: Value },
+    Replace {
+        draft: Value,
+    },
     Undo,
     Redo,
+    #[serde(skip_deserializing)]
+    Discard {
+        #[serde(rename = "approvedDirty")]
+        approved_dirty: bool,
+    },
 }
 
 #[derive(serde::Serialize)]
@@ -26,6 +33,7 @@ pub(super) struct PendingEdit {
     session: Uuid,
     editor_id: Uuid,
     expected_revision: u64,
+    discard: bool,
     authorization: McpAuthorization,
     deadline: Instant,
     task: Option<EditTask>,
@@ -115,18 +123,36 @@ impl EditorBridge {
         authorization: McpAuthorization,
         authorize: impl FnOnce() -> Result<G, String>,
     ) -> Result<Value, String> {
+        self.desktop_edit_request(owner, request, authorization, None, authorize)
+    }
+
+    pub(super) fn desktop_edit_request<G>(
+        &self,
+        owner: &str,
+        request: &Value,
+        authorization: McpAuthorization,
+        approved_discard: Option<bool>,
+        authorize: impl FnOnce() -> Result<G, String>,
+    ) -> Result<Value, String> {
         let app = self
             .desktop
             .get()
             .ok_or("The local designer window is unavailable.")?;
-        self.exchange_edit(owner, request, authorization, authorize, |id| {
-            app.emit_to(
-                tauri::EventTarget::webview_window("main"),
-                EDIT_EVENT,
-                json!({"requestId":id}),
-            )
-            .is_ok()
-        })
+        self.exchange_edit(
+            owner,
+            request,
+            authorization,
+            approved_discard,
+            authorize,
+            |id| {
+                app.emit_to(
+                    tauri::EventTarget::webview_window("main"),
+                    EDIT_EVENT,
+                    json!({"requestId":id}),
+                )
+                .is_ok()
+            },
+        )
     }
 
     fn exchange_edit<G>(
@@ -134,11 +160,12 @@ impl EditorBridge {
         owner: &str,
         request: &Value,
         authorization: McpAuthorization,
+        approved_discard: Option<bool>,
         authorize: impl FnOnce() -> Result<G, String>,
         emit: impl FnOnce(Uuid) -> bool,
     ) -> Result<Value, String> {
         let (id, session, response) =
-            self.enqueue_edit(owner, request, authorization, authorize)?;
+            self.enqueue_edit(owner, request, authorization, approved_discard, authorize)?;
         let result = emit(id)
             .then(|| response.recv_timeout(EDIT_TIMEOUT).ok())
             .flatten();
@@ -159,13 +186,17 @@ impl EditorBridge {
         owner: &str,
         request: &Value,
         authorization: McpAuthorization,
+        approved_discard: Option<bool>,
         authorize: impl FnOnce() -> Result<G, String>,
     ) -> Result<(Uuid, Uuid, mpsc::Receiver<Result<Snapshot, String>>), String> {
         let session = canonical_id(request, "sessionId")?;
         let expected_revision = request["expectedEditorRevision"]
             .as_u64()
             .ok_or("Provide the exact designer editor revision.")?;
-        let edit = self.decode_edit(owner, &request["edit"])?;
+        let edit = match approved_discard {
+            Some(approved_dirty) => Edit::Discard { approved_dirty },
+            None => self.decode_edit(owner, &request["edit"])?,
+        };
         let _authorized = authorize()?;
         let now = Instant::now();
         let mut state = self.lock();
@@ -181,6 +212,7 @@ impl EditorBridge {
             session,
             editor_id,
             expected_revision,
+            discard: approved_discard.is_some(),
             authorization,
             deadline: now + EDIT_TIMEOUT,
             task: Some(EditTask {
@@ -225,10 +257,13 @@ impl EditorBridge {
         else {
             return false;
         };
+        let discarded_session = pending.discard.then_some(pending.session);
         let response = match (snapshot, error) {
             (Some(snapshot), None)
                 if snapshot.editor_id == pending.editor_id
                     && snapshot.editor_revision >= pending.expected_revision
+                    && (!pending.discard
+                        || snapshot.editor_revision == pending.expected_revision)
                     && snapshot.draft.is_none() =>
             {
                 Ok(snapshot)
@@ -236,6 +271,14 @@ impl EditorBridge {
             (None, Some(error)) => Err(error.chars().take(320).collect()),
             _ => return false,
         };
+        if response.is_ok()
+            && state
+                .lease
+                .as_ref()
+                .is_some_and(|lease| Some(lease.session_id) == discarded_session)
+        {
+            state.lease = None;
+        }
         state
             .edit
             .take()

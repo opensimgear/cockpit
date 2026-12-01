@@ -354,13 +354,13 @@
     "workflow": "Unsaved panel/widget editor state versus saved workspace",
     "ui": "src/lib/CompiledCompanionDesigner.svelte openPanel/createPanel/change; src/lib/GenericWidgetDesigner.svelte source history",
     "native": "src-tauri/src/companion/storage/workspace.rs owns saved data. src-tauri/src/designer_editor.rs binds private editor access to the current mounted UI draft.",
-    "mcp": "designer_editor_open mounts a blank or saved draft. designer_editor_status/attach/inspect/release and designer_editor_edit operate on a mounted draft. designer_editor_upload_begin/chunk stage larger replacements.",
+    "mcp": "designer_editor_open mounts a blank or saved draft. designer_editor_status/attach/inspect/release, designer_editor_edit and designer_editor_discard operate on a mounted draft. designer_editor_upload_begin/chunk stage larger replacements.",
     "status": "partial",
     "input": "Kind, blank or saved source, and expected workspace and library revisions to open. Exact visible editor ID and revision to replace a clean editor. Owner session UUID and exact editor revision to edit.",
     "output": "New editor and session UUID, saved base revisions, mounted draft JSON chunks, and edit metadata with revision, dirty state and undo/redo availability.",
-    "effect": "Open a draft in the running designer and edit it through the UI history. MCP discard and Save remain open.",
+    "effect": "Open, edit, or discard a draft in the running designer. A dirty discard requires native approval and preserves saved content. MCP Save remains open.",
     "guard": "Owner-only access, exact workspace and editor revisions, protection for dirty or busy editors, and authorization immediately before the local main window opens the draft.",
     "lifecycle": "New panel is local until saved; import persists source then opens dirty; panel Save commits workspace then separately synchronizes host publication/selection.",
-    "scenario": "tests/ui/mcp-designer-compiler-native.mjs exercises blank and saved openings, stale revisions, dirty-draft protection, local edits, undo/redo, upload, owner isolation, and unchanged workspace."
+    "scenario": "tests/ui/mcp-designer-compiler-native.mjs exercises openings, edits, client isolation, clean discard, rejected and stale approvals, approved dirty discard, and unchanged workspace."
   }
 ]

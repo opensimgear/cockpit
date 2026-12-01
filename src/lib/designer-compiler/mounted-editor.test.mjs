@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSourceHistory, editSource, undoSource, redoSource } from '../generic-widget-editor.ts';
+import { createSourceHistory, editSource, undoSource, redoSource, sourceIdentity } from '../generic-widget-editor.ts';
 import { MountedEditor } from './mounted-editor.ts';
 import { validateWidgetSource } from '../../../packages/widget-compiler/src/index.ts';
 import { blankWidgetSource, newCompiledDraft, validateCompiledDraft } from '../compiled-companion-library.ts';
 
 function editingFixture(kind = 'widget') {
   const saved = kind === 'widget' ? blankWidgetSource() : newCompiledDraft();
-  let history = createSourceHistory(saved), busy = false;
+  let history = createSourceHistory(saved), busy = false, closed = false;
   const mounted = new MountedEditor(kind, () => ({
-    draft: history.present, dirty: history.present !== saved,
+    draft: history.present, dirty: sourceIdentity(history.present) !== sourceIdentity(saved),
     canUndo: !!history.past.length, canRedo: !!history.future.length, busy, history: [history],
   }));
   const actions = {
@@ -21,10 +21,39 @@ function editingFixture(kind = 'widget') {
     },
     replace(next) { history = editSource(history, next); },
     undo() { history = undoSource(history); }, redo() { history = redoSource(history); },
+    discard() { closed = true; },
   };
   const ticket = edit => { const s = mounted.inspect(false); return { editorId: s.editorId, expectedEditorRevision: s.editorRevision, edit }; };
-  return { mounted, actions, ticket, getHistory: () => history, setBusy: value => busy = value };
+  return { mounted, actions, ticket, getHistory: () => history, setBusy: value => busy = value, get closed() { return closed; } };
 }
+
+for (const kind of ['widget', 'panel']) test(`discard closes only the fenced idle ${kind} and returns pre-close metadata`, () => {
+  const f = editingFixture(kind), before = f.mounted.inspect(false), history = f.getHistory();
+  const result = f.mounted.apply(f.ticket({kind: 'discard', approvedDirty: false}), {
+    ...f.actions, discard() { f.actions.discard(); f.actions.replace({...history.present, title: 'Closed'}); },
+  });
+  assert.equal(f.closed, true);
+  assert.deepEqual(result, before);
+  assert.equal(Object.hasOwn(result, 'draft'), false);
+});
+
+test('dirty discard requires strict native approval and rejects stale, wrong and busy targets', () => {
+  const f = editingFixture();
+  f.actions.replace({...f.mounted.inspect(true).draft, title: 'Unsaved'});
+  const request = f.ticket({kind: 'discard', approvedDirty: true}), history = f.getHistory();
+  for (const approvedDirty of [false, undefined, 'true', 1]) {
+    assert.throws(() => f.mounted.apply(f.ticket({kind: 'discard', approvedDirty}), f.actions), /approval/i);
+    assert.equal(f.closed, false); assert.equal(f.getHistory(), history);
+  }
+  assert.throws(() => f.mounted.apply({...request, editorId: 'other'}, f.actions), /editor/i);
+  f.setBusy(true); assert.throws(() => f.mounted.apply(request, f.actions), /busy/i); f.setBusy(false);
+  f.actions.replace({...history.present, title: 'New local edit'});
+  assert.throws(() => f.mounted.apply(request, f.actions), /revision/i);
+  assert.equal(f.closed, false);
+  const before = f.mounted.inspect(false);
+  assert.deepEqual(f.mounted.apply(f.ticket({kind: 'discard', approvedDirty: true}), f.actions), before);
+  assert.equal(f.closed, true);
+});
 
 for (const kind of ['widget', 'panel']) test(`remote replacement, undo and redo use the same mounted ${kind} history`, () => {
   const f = editingFixture(kind), initial = f.mounted.inspect(true);

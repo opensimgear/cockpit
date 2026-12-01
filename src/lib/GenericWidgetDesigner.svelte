@@ -14,6 +14,7 @@
   import { createBehaviorState, evaluateExpression, type Expression, type Scalar, type BehaviorSignal, type BehaviorState, type BehaviorFeedback } from '../../packages/widget-runtime/src/behavior.ts';
   import { createSourceHistory, editSource, undoSource, redoSource, sourceIdentity, CompilationFence, moveLayer, resizeSelection, type ResizeHandle, type SelectionBounds, type LayerPlacement, type SourceHistory } from './generic-widget-editor.ts';
   import { MountedEditor, type DesignerEditTicket } from './designer-compiler/mounted-editor';
+  import { PendingDesignerInputs } from './designer-compiler/pending-inputs';
   let { source, onsave, oncancel, active=true, saveConflict='' }: { active?:boolean; source: WidgetSource; onsave: (source: WidgetSource, bundle: CompiledWidgetBundle) => Promise<void>; oncancel: () => void; saveConflict?:string } = $props();
   let history = $state.raw(untrack(() => createSourceHistory(source)));
   const draft = $derived(history.present);
@@ -191,9 +192,10 @@
   }
   async function save(){if(!compiled||fence.get(compileIdentity())!==compiled)return; saving=true;error='';try{await onsave(structuredClone(draft),compiled);}catch(e){error=e instanceof Error?e.message:String(e);}finally{saving=false;}}
   export function canLeave(){return !saving&&(sourceIdentity(draft)===sourceIdentity(source)||window.confirm('Discard unsaved design changes?'));}
+  const pendingInputs = new PendingDesignerInputs();
   const mountedEditor = new MountedEditor('widget', () => ({
     draft, dirty: sourceIdentity(draft) !== sourceIdentity(source),
-    canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving || !!drag, history: [history],
+    canUndo: !!history.past.length, canRedo: !!history.future.length, busy: busy || saving || !!drag || !!canvasPress || !!draggedLayer || pendingInputs.busy, history: [history],
   }));
   export function inspectDraft(includeDraft: boolean) { return mountedEditor.inspect(includeDraft); }
   export function editDraft(ticket: DesignerEditTicket) {
@@ -201,6 +203,7 @@
     return mountedEditor.apply(ticket, {
       validate(input) { const result=validateWidgetSource(input);if(!result.ok)throw new Error(result.error);return result.value; },
       replace(next) { history=editSource(history,next);invalidate();error=''; }, undo, redo,
+      discard() { invalidate();oncancel(); },
     });
   }
   function cancel(){if(!canLeave())return;invalidate();oncancel();}
@@ -214,7 +217,7 @@
 </script>
 
 <svelte:window onkeydown={keyboard}/>
-<section class="generic-designer" aria-label="Generic widget designer">
+<section class="generic-designer" aria-label="Generic widget designer" oninputcapture={pendingInputs.input} onchangecapture={pendingInputs.change}>
   <PageHeader title={draft.title} eyebrow="WIDGET DESIGNER" subtitle="Design visuals, configure behavior, compile finished pixels." onback={cancel} backDisabled={saving}>{#snippet titleContent()}<input class="title" aria-label="Widget name" disabled={saving} value={draft.title} onchange={e=>mutate(next=>next.title=e.currentTarget.value)}/>{/snippet}{#snippet actions()}<button title="Undo" aria-label="Undo" disabled={!history.past.length||saving} onclick={undo}><Icon name="undo" size={16}/></button><button title="Redo" aria-label="Redo" disabled={!history.future.length||saving} onclick={redo}><Icon name="redo" size={16}/></button><span class="save-action" title={saveDisabledReason||undefined}><button onclick={save} disabled={!!saveDisabledReason} title={saveDisabledReason||undefined}><Icon name="save" size={16}/>{saving?'Saving…':'Save'}</button></span>{/snippet}</PageHeader>
   <nav aria-label="Designer workspaces">{#each tabs as workspace}<button class:active={tab===workspace} aria-pressed={tab===workspace} onclick={()=>openWorkspace(workspace)}><Icon name={({Design:'pencil',States:'layout',Signals:'network',Motion:'play',Sound:'activity',Preview:'monitor'} as Record<string,string>)[workspace]} size={16}/>{workspace}</button>{/each}</nav>
   <div class="buildbar" inert={saving}><label>Target width<input aria-label="Compiled width" type="number" min="1" max="2048" value={targetWidth} onchange={e=>{targetWidth=e.currentTarget.valueAsNumber;invalidate();}}/></label><label>Height<input aria-label="Compiled height" type="number" min="1" max="2048" value={targetHeight} onchange={e=>{targetHeight=e.currentTarget.valueAsNumber;invalidate();}}/></label><label class="check"><input type="checkbox" bind:checked={motion} onchange={invalidate}/>Animation</label><label class="check"><input type="checkbox" bind:checked={audioEnabled} onchange={invalidate}/>Audio</label><button class="primary" onclick={()=>void compile()} disabled={busy||saving}><Icon name="zap" size={16}/>Compile</button>{#if busy}<button onclick={invalidate}><Icon name="stop" size={16}/>Cancel</button>{/if}<button onclick={download} disabled={!compiled||busy}><Icon name="download" size={16}/>Export</button><span role="status">{progress||(!compiled?'Compile required':'Compiled')}</span></div>

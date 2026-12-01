@@ -36,6 +36,7 @@ pub(super) enum TargetEvidence {
     Backup { action: BackupAction, epoch: String },
     StorageRestart(crate::persistence::backup::RestartApproval),
     HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
+    DesignerDiscard,
     ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
     DeviceHistoryRemove { client: String },
     GatewayHistoryRemove { client: String },
@@ -226,7 +227,7 @@ impl Tools {
             | ApprovalAction::RetiredOutputAcknowledge | ApprovalAction::CompanionPairing
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
-            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
+            | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::DesignerDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
@@ -259,6 +260,22 @@ impl Tools {
         let signature = digest(&json!([tool, args]));
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok(Some((reply, None)));
+        }
+        if matches!(action, ApprovalAction::DesignerDiscard) {
+            let session = text(args, "sessionId")?;
+            if !canonical_uuid(session) {
+                return Err(failure("invalid_arguments", "Use a canonical lowercase UUID for sessionId.", false));
+            }
+            let revision = args["expectedEditorRevision"].as_u64()
+                .ok_or_else(|| failure("invalid_arguments", "Provide the exact designer editor revision.", false))?;
+            let Some(name) = manager.mcp_designer_discard_preview(session, revision, authorization)
+                .map_err(|error| super::native_error(&error))? else { return Ok(None); };
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(), target: session.into(), revision,
+                evidence: TargetEvidence::DesignerDiscard,
+                expires: Instant::now() + Duration::from_secs(120),
+            };
+            return self.submit_approval(client, operation, signature, action, name.into(), proposal).map(Some);
         }
         if matches!(action, ApprovalAction::ActivityRetention) {
             let days = args["retentionDays"].as_u64().and_then(|days| u32::try_from(days).ok())

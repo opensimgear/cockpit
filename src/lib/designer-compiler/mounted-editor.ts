@@ -2,13 +2,15 @@ export type DesignerKind = 'panel' | 'widget';
 export type DesignerEditTicket = {
   editorId: string;
   expectedEditorRevision: number;
-  edit: { kind: 'replace'; draft: unknown } | { kind: 'undo' } | { kind: 'redo' };
+  edit: { kind: 'replace'; draft: unknown } | { kind: 'undo' } | { kind: 'redo' }
+    | { kind: 'discard'; approvedDirty: boolean };
 };
 type EditActions<T> = {
   validate: (input: unknown) => T;
   replace: (draft: T) => void;
   undo: () => void;
   redo: () => void;
+  discard: () => void;
 };
 
 type MountedState<T> = {
@@ -38,7 +40,12 @@ export class MountedEditor<T extends { id: string }> {
     if (ticket.editorId !== current.editorId) throw new Error('The mounted editor has changed. Inspect it again.');
     if (ticket.expectedEditorRevision !== current.editorRevision) throw new Error('The editor revision has changed. Inspect it again.');
     if (current.busy) throw new Error('The editor is busy. Wait before editing.');
-    if (ticket.edit.kind === 'replace') {
+    if (ticket.edit.kind === 'discard') {
+      if (current.dirty && ticket.edit.approvedDirty !== true) throw new Error('Discarding dirty changes requires native approval.');
+      actions.discard();
+      // The exact editor may already be unmounted. Acknowledge the fenced pre-close state.
+      return current;
+    } else if (ticket.edit.kind === 'replace') {
       const next = actions.validate(ticket.edit.draft);
       if (next.id !== this.snapshot().draft.id) throw new Error('The replacement draft must keep the same ID.');
       actions.replace(next);

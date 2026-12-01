@@ -1,6 +1,50 @@
 use super::*;
 use crate::mcp_tools::ApprovalAction;
 
+#[test]
+fn designer_discard_routes_through_conditional_review_with_exact_editor_identity() {
+    let action = ApprovalAction::for_call("designer_editor_discard", &json!({})).unwrap();
+    assert!(matches!(action, ApprovalAction::DesignerDiscard));
+    assert!(action.is_conditional());
+    assert_eq!(action.tool(), "designer_editor_discard");
+    let session = "32345678-1234-4234-8234-123456789abc";
+    for kind in ["Widget editor", "Panel editor"] {
+        let (title, approve, deny, description) = approval_dialog::details(action, kind, session, 42);
+        assert!(title.contains("discarding the designer draft"));
+        assert_eq!(approve, "Discard draft");
+        assert_eq!(deny, "Keep draft");
+        assert!(description.contains(kind));
+        assert!(description.contains(&format!("Designer ID: {session}")));
+        assert!(description.contains("Editor revision: 42"));
+        assert!(description.contains("unsaved changes"));
+        assert!(description.contains("Saved widgets and panels stay in the workspace"));
+    }
+}
+
+#[test]
+fn designer_discard_requires_canonical_session_and_exact_revision_before_preview() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.into();
+    let client = caller.client_key();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    let mut args = json!({
+        "sessionId":"32345678-1234-4234-8234-123456789ABC", "expectedEditorRevision":42,
+        "operationId":uuid::Uuid::new_v4()
+    });
+    let rejected = |args: &Value| match server.tools.prepare_conditional_approval(
+        &server.manager, &authority, ApprovalAction::DesignerDiscard, args, &client,
+    ) {
+        Err(error) => error,
+        Ok(_) => panic!("Invalid designer identity or revision must not reach native preview"),
+    };
+    assert_eq!(rejected(&args)["error"]["code"], "invalid_arguments");
+    args["sessionId"] = json!("32345678-1234-4234-8234-123456789abc");
+    args.as_object_mut().unwrap().remove("expectedEditorRevision");
+    assert_eq!(rejected(&args)["error"]["code"], "invalid_arguments");
+    server.shutdown();
+}
+
 fn profile_review(server: &Server, caller: &Caller, authority: &McpAuthorization) -> ApprovalPrompt {
     let client = caller.client_key();
     let created = server.tools.call("profile_create", json!({

@@ -224,6 +224,7 @@ pub(super) fn policy(name: &str) -> Option<Policy> {
         | "companion_prune"
         | "companion_usb_flash"
         | "companion_usb_forget"
+        | "designer_editor_discard"
         | "controller_hid_record_discard" => Destructive,
         "profile_reset" | "controller_reassign" | "controller_forget" | "device_history_remove" | "gateway_history_remove" | "gateway_module_forget" | "devices_cleanup_apply" => Destructive,
         "assistant_api_connection_remove" => Destructive,

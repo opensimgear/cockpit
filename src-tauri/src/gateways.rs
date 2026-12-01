@@ -1328,6 +1328,30 @@ impl GatewayManager {
         Ok(self.designer_editor.take_edit(id))
     }
 
+    pub(crate) fn mcp_designer_discard_preview(&self, session: &str, revision: u64, authorization: &McpAuthorization) -> Result<Option<&'static str>, String> {
+        self.designer_editor.discard_preview(&authorization.client, session, revision,
+            || self.mcp_authorization_guard(Some(authorization)))
+    }
+
+    pub(crate) fn mcp_approved_designer_discard(&self, session: &str, revision: u64, authorization: McpAuthorization) -> Value {
+        let request = json!({"sessionId":session,"expectedEditorRevision":revision});
+        match self.designer_discard(&request, &authorization, true) {
+            Ok(data) => json!({"ok":true,"state":{"designerEditor":data}}),
+            Err(error) => self.error(&error,None),
+        }
+    }
+
+    fn designer_discard(&self, request: &Value, authorization: &McpAuthorization, approved_dirty: bool) -> Result<Value, String> {
+        let (revision, library_revision) = self.widget_library.with_workspace_revisions(|workspace, library| (workspace, library))?;
+        let mut data = self.designer_editor.discard_request(
+            &authorization.client, request, authorization.clone(), approved_dirty,
+            || self.mcp_authorization_guard(Some(authorization)),
+        )?;
+        data["revision"] = json!(revision);
+        data["libraryRevision"] = json!(library_revision);
+        Ok(data)
+    }
+
     pub(crate) fn take_designer_open(&self, id: uuid::Uuid) -> Result<Option<crate::designer_editor::open::OpenTask>, String> {
         let Some(authorization) = self.designer_editor.open_authorization(id) else { return Ok(None); };
         let _authorized = self.mcp_authorization_guard(Some(&authorization))?;
@@ -1478,6 +1502,7 @@ impl GatewayManager {
             let result = match command {
                 "designer_editor_open" => self.designer_editor.open_request(&authorization.client, &request, authorization.clone(), authorize),
                 "designer_editor_edit" => self.designer_editor.edit_request(&authorization.client, &request, authorization.clone(), authorize),
+                "designer_editor_discard" => self.designer_discard(&request, authorization, false),
                 "designer_editor_upload_begin" | "designer_editor_upload_chunk" =>
                     self.designer_editor.edit_upload(command, &authorization.client, &request, authorize),
                 _ => self.designer_editor.request(command, &authorization.client, &request, authorize),

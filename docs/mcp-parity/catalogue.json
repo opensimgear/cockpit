@@ -62,6 +62,7 @@
   "designer_compile_upload_chunk",
   "designer_compiled_read",
   "designer_editor_attach",
+  "designer_editor_discard",
   "designer_editor_edit",
   "designer_editor_inspect",
   "designer_editor_open",

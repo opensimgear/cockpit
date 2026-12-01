@@ -188,6 +188,10 @@ impl Tools {
                 manager.mcp_approved_hid_recording_discard(plan, authorization),
                 "controllers",
             ),
+            TargetEvidence::DesignerDiscard => (
+                manager.mcp_approved_designer_discard(&proposal.target, proposal.revision, authorization),
+                "designerEditor",
+            ),
             TargetEvidence::ControllerIdentity { plan, .. } => (
                 manager.mcp_approved_controller_identity_edit(&plan, authorization),
                 "controllers",
