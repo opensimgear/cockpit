@@ -12,7 +12,7 @@ const MAX_OUTGOING_FRAME_BYTES: usize = 64 * 1024;
 // Bound each received JSON line independently of the prompt and answer budgets.
 const MAX_INCOMING_FRAME_BYTES: usize = 2 * 1024 * 1024;
 const MAX_INTERVENING_MESSAGES: usize = 8;
-const MAX_PROMPT_FRAMES: usize = 512;
+const MAX_PROMPT_CONTROL_MESSAGES: usize = 512;
 pub(super) const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_ANSWER_BYTES: usize = 32 * 1024;
 const MAX_SESSION_ID_BYTES: usize = 256;
@@ -356,12 +356,12 @@ where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let max_messages = if update_session.is_some() {
-        MAX_PROMPT_FRAMES
+    let mut remaining_messages = if update_session.is_some() {
+        MAX_PROMPT_CONTROL_MESSAGES
     } else {
         MAX_INTERVENING_MESSAGES
     };
-    for _ in 0..=max_messages {
+    loop {
         let remaining = (MAX_INCOMING_FRAME_BYTES + 1).saturating_sub(line.len());
         let count = (&mut *read)
             .take(remaining as u64)
@@ -388,12 +388,20 @@ where
         }
 
         if let Some(method) = message["method"].as_str() {
+            let current_update = method == "session/update" && message.get("id").is_none()
+                && update_session.is_some_and(|session| message["params"]["sessionId"].as_str() == Some(session))
+                && message["params"]["update"]["sessionUpdate"].as_str()
+                    .is_some_and(|kind| !kind.is_empty() && kind.len() <= MAX_AGENT_NAME_BYTES);
+            // Progress for the active session is streamed, not retained as frames. Counting it
+            // against control traffic can fail a healthy turn even after a tool has committed.
+            if !current_update {
+                remaining_messages = remaining_messages.checked_sub(1)
+                    .ok_or("The installed agent sent too many control messages during ACP communication.")?;
+            }
             if let (Some(bridge), Some(session)) = (&mut bridge_permissions, update_session) {
                 bridge.observe(&message, session);
             }
-            if method == "session/update"
-                && update_session
-                    .is_some_and(|session| message["params"]["sessionId"].as_str() == Some(session))
+            if current_update
                 && required_mode.is_some_and(|mode| {
                     session_contract::elevated_mode(&message["params"]["update"], mode)
                 })
@@ -422,12 +430,9 @@ where
                 send(write, reply).await?;
                 continue;
             }
-            if method == "session/update"
-                && update_session.is_some_and(|session_id| {
-                    message["params"]["sessionId"].as_str() == Some(session_id)
-                        && message["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
-                        && message["params"]["update"]["content"]["type"] == "text"
-                })
+            if current_update
+                && message["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+                && message["params"]["update"]["content"]["type"] == "text"
             {
                 if let Some(text) = message["params"]["update"]["content"]["text"].as_str() {
                     if cancellation.is_cancelled() {
@@ -463,7 +468,6 @@ where
             .cloned()
             .ok_or_else(|| INVALID.into());
     }
-    Err("The installed agent sent too many messages during ACP communication.".into())
 }
 
 #[cfg(test)]

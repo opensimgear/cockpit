@@ -66,7 +66,12 @@ fn desktop_readiness_and_requirements_are_independent_of_controller_drivers() {
 #[test]
 fn desktop_exact_actions_reject_wrong_contracts_duplicates_unsupported_keys_and_second_endpoint() {
     let source=document();
-    let mut wrong=source.clone();wrong.desktop_outputs[0].ports[0].contract=wrong.desktop_outputs[0].ports[1].contract.clone();assert!(validate_document(&wrong).is_err());
+    let mut wrong = source.clone();
+    let output = &mut wrong.desktop_outputs[0];
+    output.ports[0].contract = output.ports[1].contract.clone();
+    let expected = serde_json::to_string(&output.actions[0].action.contract()).unwrap();
+    let message = format!("Desktop output {} port {} needs direction \"input\" and contract {expected} for its action.", output.id, output.ports[0].id);
+    assert_eq!(validate_document(&wrong).unwrap_err(), message);
     let mut duplicate=source.clone();duplicate.desktop_outputs[0].actions[1].port_id="hold".into();assert!(validate_document(&duplicate).is_err());
     let mut key=source.clone();key.desktop_outputs[0].actions[0].action=osg_mapping::desktop::Action::KeyHold{key:osg_mapping::desktop::Key(0xffff)};assert!(validate_document(&key).is_err());
     let mut second=source.clone();let mut output=second.desktop_outputs[0].clone();output.id="second-desktop".into();second.desktop_outputs.push(output);assert!(validate_document(&second).is_err());

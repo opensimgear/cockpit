@@ -183,6 +183,37 @@ async fn rejects_oversized_frames() {
 }
 
 #[tokio::test]
+async fn long_session_progress_does_not_consume_the_control_message_budget() {
+    let update = |session: &str| json!({
+        "jsonrpc":"2.0", "method":"session/update", "params":{
+            "sessionId":session, "update":{"sessionUpdate":"agent_thought_chunk",
+                "content":{"type":"text","text":"Preparing the profile"}}
+        }
+    });
+    for session in ["active", "other"] {
+        let frame = format!("{}\n", update(session));
+        let mut frames = frame.repeat(MAX_PROMPT_CONTROL_MESSAGES + 128);
+        frames.push_str(&format!("{}\n{}\n",
+            json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":"active","update":{"sessionUpdate":"agent_message_chunk",
+                    "content":{"type":"text","text":"Profile saved."}}
+            }}),
+            json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}),
+        ));
+        let mut answer = String::new();
+        let result = response(&mut BufReader::new(frames.as_bytes()), &mut tokio::io::sink(), 3,
+            Some("active"), &mut answer, &mut |_| {}, &mut Vec::new(), &CancellationToken::new(), None, None).await;
+        if session == "active" {
+            assert_eq!(result.unwrap()["stopReason"], "end_turn");
+            assert_eq!(answer, "Profile saved.");
+        } else {
+            assert!(result.unwrap_err().contains("too many control messages"));
+            assert!(answer.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn distinguishes_a_truncated_frame_from_an_oversized_frame() {
     let (client, agent) = tokio::io::duplex(8192);
     let (client_read, client_write) = split(client);

@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 const MAX_REPLY_BYTES: usize = 96 * 1024;
-const INSTRUCTIONS: &str = "You are the OpenSimGear Cockpit assistant. Use only the Cockpit MCP tools for Cockpit actions. Report pending approvals and uncertain outcomes clearly. Use fresh operation IDs and read back changes.\n\n";
+const INSTRUCTIONS: &str = "You are the OpenSimGear Cockpit assistant. Use only Cockpit MCP for Cockpit actions. Report pending approvals and uncertain outcomes clearly. Use fresh operation IDs and read back changes.\nFor profile authoring, read cockpit://guide/configuration and cockpit://schemas/profile. The profile schema's typedEdits examples show exact action input contracts, including the replace_desktop_outputs example for key holds. When binding hardware, also read cockpit://schemas/local-assignment and inspect the exact device port and contract hash. Validate and save the draft without activating it unless the user asks for activation.\n\n";
 
 #[derive(Clone)]
 struct Handler {
@@ -41,15 +41,54 @@ impl Handler {
     }
 }
 
+fn is_reference(uri: &str) -> bool {
+    uri.starts_with("cockpit://guide/") || uri.starts_with("cockpit://schemas/")
+}
+
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
-            Implementation::new("opensimgear-cockpit", env!("CARGO_PKG_VERSION")),
-        )
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().build())
+            .with_server_info(Implementation::new("opensimgear-cockpit", env!("CARGO_PKG_VERSION")))
     }
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
         Cow::Borrowed(ProtocolVersion::KNOWN_VERSIONS)
+    }
+
+    async fn list_resources(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        self.admit()?;
+        if request.and_then(|request| request.cursor).is_some() {
+            return Err(ErrorData::invalid_params("The reference catalogue fits one page; omit cursor.", None));
+        }
+        let resources: Vec<_> = crate::mcp_tools::resources().into_iter()
+            .filter(|item| item["uri"].as_str().is_some_and(is_reference)).collect();
+        serde_json::from_value(json!({"resources":resources}))
+            .map_err(|_| ErrorData::internal_error("Invalid Cockpit reference catalogue.", None))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        self.admit()?;
+        let uri = request.uri;
+        if !is_reference(&uri) {
+            return Err(ErrorData::invalid_params("Unknown Cockpit reference URI.", None));
+        }
+        let caller = super::super::Caller::Assistant(self.run.clone());
+        let value = self.server.tools.read_resource(&uri, &caller.client_key());
+        if value["ok"] != true {
+            return Err(ErrorData::invalid_params("Unknown Cockpit reference URI.", None));
+        }
+        let result: ReadResourceResult = serde_json::from_value(json!({"contents":[{
+            "uri":uri, "mimeType":"application/json", "text":value.to_string()
+        }]})).map_err(|_| ErrorData::internal_error("Invalid Cockpit reference content.", None))?;
+        Ok(result.into())
     }
 
     async fn list_tools(

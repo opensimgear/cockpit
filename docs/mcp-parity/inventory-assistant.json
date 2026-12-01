@@ -2,14 +2,14 @@
   {
     "workflow": "Start and stop a local assistant turn",
     "ui": "The Assistant composer switches one button between Send and Stop. Enter sends and Shift+Enter adds a line.",
-    "native": "assistant_selection starts the exact installed ACP selection. The per-turn loopback MCP bridge invokes shared native tools.",
+    "native": "assistant_selection starts the exact installed ACP selection. The per-turn loopback MCP bridge serves Cockpit reference guides and schemas and invokes shared native tools.",
     "mcp": "External Codex calls Cockpit tools directly. It does not launch a built-in chat turn.",
     "status": "supported",
     "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
     "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask keeps native confirmations. Auto validates in a tool-free session using the saved ACP model or an advertised lightweight default. Yolo skips Cockpit confirmations for the exact prepared operation. Native validation and required input still apply. Page context carries no authority.",
-    "lifecycle": "Ordinary turns keep waiting after ACP startup. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
+    "lifecycle": "Ordinary turns keep waiting after ACP startup, and active-session progress updates do not consume the control message budget. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
   {

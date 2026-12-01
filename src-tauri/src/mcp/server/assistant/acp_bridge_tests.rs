@@ -90,7 +90,24 @@ async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
         assert!(matches!(post("wrong", "", init.clone()), Err(ureq::Error::Status(401, _))));
         let initial = post(&token, "", init).unwrap();
         let session = initial.header("Mcp-Session-Id").unwrap().to_owned();
+        assert!(rpc_body(initial)["result"]["capabilities"]["resources"].is_object());
         post(&token, &session, json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+        let resources = rpc_body(post(&token, &session, json!({"jsonrpc":"2.0","id":5,"method":"resources/list"})).unwrap());
+        let listed = resources["result"]["resources"].as_array().unwrap();
+        assert!(listed.iter().all(|item| is_reference(item["uri"].as_str().unwrap())));
+        let read = |uri| json!({"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":uri}});
+        for uri in ["cockpit://guide/configuration", "cockpit://schemas/profile", "cockpit://schemas/local-assignment"] {
+            assert!(listed.iter().any(|entry| entry["uri"] == uri));
+            let reply = rpc_body(post(&token, &session, read(uri)).unwrap());
+            let content = &reply["result"]["contents"][0];
+            assert_eq!(content["uri"], uri);
+            let document: Value = serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
+            assert_eq!(document["ok"], true);
+            assert!(document["data"].is_object());
+        }
+        for uri in ["cockpit://status", "cockpit://schemas/unknown", "file:///local-reference"] {
+            assert!(rpc_body(post(&token, &session, read(uri)).unwrap())["error"].is_object());
+        }
         let listed = rpc_body(post(&token, &session, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap());
         let tools = listed["result"]["tools"].as_array().unwrap();
         assert!(tools.iter().any(|tool| tool["name"] == "profiles_list"));

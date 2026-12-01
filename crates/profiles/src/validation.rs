@@ -320,7 +320,15 @@ fn validate_graph_document(document: &ProfileDocument) -> Result<(), String> {
             check(actions.insert(&definition.port_id), "Duplicate desktop action port.")?;
             definition.action.validate()?;
             let port = declared.iter().find(|port| port.id == definition.port_id).ok_or("Desktop action references a missing exact port.")?;
-            check(port.direction == Direction::Input && port.contract == definition.action.contract(), "Desktop input contract does not match its explicit action.")?;
+            let expected = definition.action.contract();
+            if port.direction != Direction::Input || port.contract != expected {
+                let contract = serde_json::to_string(&expected)
+                    .map_err(|_| "Could not describe the required desktop input contract.")?;
+                return Err(format!(
+                    "Desktop output {} port {} needs direction \"input\" and contract {contract} for its action.",
+                    output.id, port.id,
+                ));
+            }
         }
         check(nodes.insert(&output.id, declared).is_none(), "Duplicate graph node identifier.")?;
     }
