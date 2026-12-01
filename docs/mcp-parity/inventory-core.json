@@ -10,14 +10,14 @@
     "scenario": "List profiles, open one and compare saved revision and assignments in UI/MCP."
   },
   {
-    "workflow": "Create, rename and duplicate profile", "status": "partial",
+    "workflow": "Create, rename and duplicate profile", "status": "supported",
     "ui": "src/lib/ProfilesPanel.svelte; ProfilesClient.create/rename/duplicate in src/lib/profiles.ts",
     "native": "profile_create; profile_rename; profile_duplicate",
     "mcp": "profile_create; profile_rename; profile_duplicate; profile_editor_begin opens blank, copied and saved drafts in the mounted editor",
     "input": "name; existing id and expectedRevision for MCP rename/duplicate; operationId", "output": "Saved profile identity and revision",
     "effect": "Persist library change without applying outputs", "guard": "Configure access; native profile limits, name validation and revision admission",
     "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. profile_editor_save persists the mounted draft. profile_editor_discard closes it and requires desktop approval when dirty.",
-    "scenario": "tests/ui/mcp-mounted-profile-open.mjs verifies blank, saved and copied drafts against the live Profiles editor, including exact saved revision, fresh copy identity, caller ownership and unchanged library."
+    "scenario": "The mounted Profiles SDK fixture checks blank and copied drafts, exact source revision, fresh copy identity, and an unchanged library until Save. It saves the copy, reads it back and verifies the source is unchanged. The session fixture compares UI and MCP rename, undo/redo and saved readback."
   },
   {
     "workflow": "Delete saved profile", "status": "supported",
@@ -47,7 +47,7 @@
     "input": "Full typed ProfileDocument or bounded typed edits; expectedRevision; separate local assignments. replace_desktop_outputs configures repeat delay/interval; upsert_processing_node configures tap edge/repeat frequency; replace_virtual_outputs configures label/required/counts/axis range/fallback/removal. remove_processing_node plus replacement bindings represents transform deletion. profile_get reads saved route endpoints for inspection.", "output": "draftId, deterministic diff, validation, compiler report; saved revision after commit",
     "effect": "MCP preparation is ephemeral and prepared save persists only. Mounted Save offers persistence alone or the UI's replacement of its own active run after committing. It reports persistence and application independently.", "guard": "Prepared save uses strict types, native compiler, client-owned draft and optimistic revision. Mounted Save pins the editor, saved base, and native active owner.",
     "lifecycle": "Prepared drafts expire after 30 minutes or restart. A mounted attachment expires after two minutes idle or on revocation or reload. Mounted changes use the editor's undo history. Discard requires desktop approval for dirty drafts and retires the attachment after the exact editor closes.",
-    "scenario": "Compare prep/save-only with editor Save on its active profile. Verify saved and applied revisions independently, including persistence success followed by failed application. Presentation-only tooltip hover/focus/Escape and middle-press gesture suppression do not introduce an MCP mutation. Behavioral evidence and exact typed edit mapping are documented in profile-actions.md; unsaved visible-editor parity remains partial."
+    "scenario": "Compare prep/save-only with editor Save on its active profile. Verify saved and applied revisions independently, including persistence success followed by failed application. The mounted SDK fixture checks desktop repeat and virtual controller layout in the editor and saved profile, including atomic rejection and undo/redo. Presentation-only tooltip hover/focus/Escape and middle-press gesture suppression do not introduce an MCP mutation. Remaining authoring variants and their evidence are recorded in profile-actions.md."
   },
   {
     "workflow": "Discover profile resource ports and processing operations", "status": "supported",

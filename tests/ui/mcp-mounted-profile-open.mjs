@@ -90,7 +90,26 @@ export async function verifyMountedProfileOpen({page, writer, reader, outsider, 
   assert.equal(copyDraft.data.busy, false);
   assert.equal((await call(writer, 'profile_editor_read', {sessionId:openedSaved.data.sessionId})).ok, false);
   assert.deepEqual(await call(writer, 'profiles_list', {}), before);
-  await closeNew(page);
+  const sourceBefore = await call(reader, 'profile_get', {id:saved.id});
+  assert.equal(sourceBefore.ok, true, JSON.stringify(sourceBefore));
+  const profileStatus = await call(reader, 'profile_status', {});
+  assert.equal(profileStatus.ok, true, JSON.stringify(profileStatus));
+  const savedCopy = await call(writer, 'profile_editor_save', {
+    operationId:randomUUID(), sessionId:copied.data.sessionId, editorId:copied.data.editorId,
+    expectedEditorRevision:copyDraft.data.editorRevision, expectedSavedRevision:null,
+    expectedActiveOwner:profileStatus.data.profileSession.owner, apply:'save-only',
+  });
+  assert.equal(savedCopy.ok, true, JSON.stringify(savedCopy));
+  assert.deepEqual(savedCopy.data.effects, {saved:true, applied:false});
+  const copy = await call(reader, 'profile_get', {id:copied.data.profileId});
+  assert.equal(copy.ok, true, JSON.stringify(copy));
+  assert.deepEqual(copy.data.document, {...decoded(copyDraft).document, revision:savedCopy.data.baseRevision});
+  assert.deepEqual(await call(reader, 'profile_get', {id:saved.id}), sourceBefore);
+  const closedCopy = await call(writer, 'profile_editor_discard', {
+    operationId:randomUUID(), sessionId:copied.data.sessionId, expectedEditorRevision:savedCopy.data.editorRevision,
+  });
+  assert.equal(closedCopy.ok, true, JSON.stringify(closedCopy));
+  assert.equal(closedCopy.data.discarded, true);
   const workspace = await call(writer, 'designer_workspace_read', {});
   const panel = await call(writer, 'designer_editor_open', {
     operationId:randomUUID(), kind:'panel', source:{kind:'blank'},

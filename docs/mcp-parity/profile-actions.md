@@ -1,9 +1,7 @@
 # Profile action registrations
 
-The post-baseline profile handlers are registered under the existing authoring
-and copy workflows in `contracts.json`. The baseline and discovery rules are
-unchanged. Registration records existing support and acknowledged gaps; it
-does not upgrade either partial workflow to supported.
+The profile handlers are registered under the authoring and copy workflows in
+`contracts.json`. The inventory records the current coverage of each workflow.
 
 ## Typed authoring behavior
 
@@ -37,8 +35,8 @@ change routes, save a document, activate a profile or invoke a control.
 `onpointerdown={middlePress}` likewise suppresses browser behavior; deletion
 occurs separately through `onauxclick` as mapped above. No new MCP tooltip or
 pointer-gesture tool is needed. The underlying saved endpoint graph is
-available through `profile_get`; unsaved changes retain the documented
-visible-editor lifecycle gap.
+available through `profile_get`. An authorized session with the mounted editor
+can inspect its unsaved document through `profile_editor_read`.
 
 `tests/ui/profile-control-connections-native.mjs` verifies actual tooltip
 labels, focus/Enter/Escape, hover retention, viewport bounds and immediate
@@ -54,8 +52,9 @@ Profiles Duplicate button and starts with empty local assignments. The existing
 `profile_duplicate` operation persists a copy immediately.
 
 `tests/ui/mcp-mounted-profile-open.mjs` checks blank and copied identities,
-saved base revisions, editor ownership and an unchanged library in the live
-Cockpit. `profile_editor_save` takes the mounted session and editor IDs, the
+saved base revisions, editor ownership and an unchanged library before Save.
+The live test saves the copy, reads it back and checks that the original
+profile is unchanged. `profile_editor_save` takes the mounted session and editor IDs, the
 exact editor and saved base revisions, and the observed active owner. The
 caller chooses `save-only` or `replace-own-active`. The latter follows desktop
 Save when the profile owns the active run. The same mounted editor adopts the
@@ -65,3 +64,18 @@ committed base, and the receipt reports persistence and application separately.
 session. Dirty drafts require approval in the Cockpit review dialog. Read
 `operation_status` with the original operation ID to recover the decision
 and receipt. Discard preserves both saved and applied state.
+
+## Mounted desktop and virtual output authoring
+
+`tests/ui/mcp-mounted-profile-outputs.mjs` uses the real MCP client and mounted
+Profiles editor. One typed edit sets keyboard repeat delay and interval and a
+virtual controller's label, required flag, control counts, axis range and
+neutral value. The editor displays the values from the draft. A rejected
+subminimum interval leaves the entire draft unchanged, and undo and redo
+restore the exact draft hashes. The session fixture then saves the profile and
+reads both output definitions through `profile_get`, with the prior runtime
+owner unchanged.
+
+This scenario qualifies editing and persistence. Virtual output activation
+still requires an eligible backend slot with the exact layout. The separate
+activation scenario uses a profile with no workstation-specific outputs.
