@@ -33,6 +33,47 @@ The Games scenario uses fresh installation metadata with an inert `DCS.exe` fixt
 
 The independent DCS-BIOS radio peer scenario retains named command handling, bounded diagnostics, complete/fragmented/frozen export counters and malformed-frame rejection. It supplies a transport/decoder oracle without reviving a standalone DCS runtime.
 
+## Composed DCS altitude and module output
+
+The standard runner also invokes `run_dcs_module.py --prepared-manifest launch.json`
+after the existing scenarios. It reuses their exact C builds and Cargo target.
+The dedicated native test is `cfg(test)` and ignored in ordinary library runs;
+the runner selects its exact name and requires one passing test, so an unmatched
+filter cannot produce a successful receipt. Evidence goes under the manifest's
+`artifacts/dcs-module` directory, inside the existing CI artifact upload.
+
+To run only this software proof, without Node or the desktop UI:
+
+```sh
+python3 tests/e2e/run_dcs_module.py --sanitize --output-dir .tmp/dcs-module-e2e
+```
+
+`--source NAME=/path/to/repository` can supply local Git mirrors for the three
+firmware repositories; this runner checks out their committed dependency pins.
+`--cargo-target-dir /existing/build/target` reuses a native Cargo cache.
+When running from a Windows checkout through WSL, use `--state-root` on a private
+Linux filesystem: the production flash-store ownership checks correctly reject
+NTFS files whose Unix permissions cannot be made private. Runtime evidence is
+copied back into the requested output directory; no firmware guard is disabled.
+
+An explicitly labelled process fixture and official-format CommonData UDP exports
+feed the production DCS provider. The unified profile interprets raw feet,
+converts to metres, applies hysteresis, and calls an explicit SetOnChange node
+bound to the actual simulated module's advertised boolean LED Setter. Production
+C firmware readback must match low, high, hysteresis and below-release values.
+Continuing packets with a frozen export counter must withdraw native samples and
+restore the captured output fallback. Advancing exports recover native samples
+under the same owner while the revoked physical lease stays neutral. An explicit
+fresh Apply and low-to-high transition must restore physical delivery. Stop must
+restore the captured fallback without persistent configuration changes.
+
+The receipt hashes the executing native test, C gateway, C device, catalogue
+fixture and test sources, and retains resolved dependency revisions. Each run
+uses a fresh namespace and state directory. This is composed software protocol
+evidence: it does not claim an actual DCS process, Lua exporter, physical OSG
+board, electrical LED response, or platform/driver qualification. The existing
+constant-RGB and crash/recovery scenarios remain separate and unchanged.
+
 The three repository-owned native acceptance scripts exercise saved unified Profile CRUD/compile/Apply/Stop, immutable applied revisions and old-owner rejection, plus real pinned-CA WSS pairing and isolation. Companion tests use exact native observed port hashes, actual reducer values and local/host feedback provenance, including 64-output chunked transfer and per-peer freshness. Retired standalone authoring/start/feedback namespaces fail without replacing the applied owner. Private feeder startup, unavailable optional backend checks and platform qualification gates remain unchanged.
 
 Native C simulation executes production configuration, flash journals, Cyphal, registry, endpoint actions and descriptors. Loopback TCP carries CDC bytes and UDP carries CAN frames. It does not enumerate OS USB/HID devices, qualify electrical hardware, confirm game delivery, or enable virtual/script/HidHide qualification.

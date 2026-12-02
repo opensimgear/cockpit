@@ -4252,3 +4252,7 @@ mod read_model_tests;
 #[cfg(test)]
 #[path="gateways/game_cache_tests.rs"]
 mod game_cache_tests;
+
+#[cfg(test)]
+#[path = "../../tests/e2e/dcs-module-fixture.rs"]
+mod dcs_module_fixture;

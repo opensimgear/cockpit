@@ -42,6 +42,8 @@ def main():
     if not args.prepare_only:
         command(['node', '--test', root / 'tests/e2e/acceptance.mjs'],
                 env=dict(environment, OSG_E2E_MANIFEST=str(manifest)))
+        command([sys.executable, root / 'tests/e2e/run_dcs_module.py',
+                 '--prepared-manifest', manifest], env=environment)
 
 
 if __name__ == '__main__':
