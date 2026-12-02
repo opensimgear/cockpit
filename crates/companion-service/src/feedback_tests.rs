@@ -17,10 +17,11 @@ fn sample(d: &FeedbackDescriptor) -> FeedbackSample {
     FeedbackSample {
         channel_id: d.channel_id.clone(),
         output_id: d.output_ids[0].clone(),
-        value: Some(match d.kind {
+        value: Some(match &d.kind {
             FeedbackKind::Boolean => FeedbackValue::Boolean(true),
             FeedbackKind::Number => FeedbackValue::Number(42.),
             FeedbackKind::Text => FeedbackValue::Text(String::new()),
+            FeedbackKind::Enum {values} => FeedbackValue::Text(values[0].clone()),
         }),
         status: FeedbackStatus::Fresh,
         provenance: FeedbackProvenance::GameConfirmed,
@@ -158,7 +159,7 @@ fn published_types_units_ranges_outputs_and_provenance_are_authoritative() {
                 7 => bad.status = FeedbackStatus::Unknown,
                 8 => bad.status = FeedbackStatus::Disconnected,
                 9 => {
-                    bad.value = Some(if d.kind == FeedbackKind::Text {
+                    bad.value = Some(if d.kind.is_textual() {
                         FeedbackValue::Boolean(false)
                     } else {
                         FeedbackValue::Text("wrong".into())
@@ -200,6 +201,22 @@ fn published_types_units_ranges_outputs_and_provenance_are_authoritative() {
     let mut bad = sample(text);
     bad.value = Some(FeedbackValue::Text("x".repeat(257)));
     assert!(validate_feedback_samples(&schema, &bindings, &[bad]).is_err());
+}
+#[test]
+fn compiled_enum_feedback_rejects_values_outside_the_published_domain() {
+    let schema = vec![FeedbackDescriptor {
+        channel_id: "caption".into(),
+        output_ids: vec!["caption-output".into()],
+        kind: FeedbackKind::Enum { values: vec!["local".into(), "blank".into()] },
+        unit: None,
+        range: None,
+    }];
+    let bindings = bindings(&schema);
+    let valid = sample(&schema[0]);
+    validate_feedback_samples(&schema, &bindings, &[valid.clone()]).unwrap();
+    let mut invalid = valid;
+    invalid.value = Some(FeedbackValue::Text("ALT 159.7 m".into()));
+    assert!(validate_feedback_samples(&schema, &bindings, &[invalid]).is_err());
 }
 #[test]
 fn snapshots_deltas_age_each_source_independently_and_never_refresh_omitted_data() {

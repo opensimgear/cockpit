@@ -84,9 +84,10 @@ pub(crate) fn companion(
     }).collect::<Vec<_>>();
     for item in feedback {
         use osg_companion_service::FeedbackKind;
-        let schema=match item.kind {
+        let schema=match &item.kind {
             FeedbackKind::Boolean=>ScalarSchema::Boolean {},
             FeedbackKind::Text=>ScalarSchema::Text {max_bytes:256,encoding:TextEncoding::Utf8},
+            FeedbackKind::Enum {values}=>ScalarSchema::Enum {values:values.clone()},
             FeedbackKind::Number=>{
                 let range=item.range.as_ref().ok_or("Published feedback numeric range is missing.")?;
                 ScalarSchema::Number {min:range.min,max:range.max,unit:item.unit.clone()}

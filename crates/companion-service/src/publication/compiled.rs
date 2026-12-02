@@ -598,7 +598,20 @@ pub(crate) fn feedback_descriptors(doc: &Value) -> Result<Vec<crate::FeedbackDes
                     max: port["max"].as_f64().ok_or("Missing feedback maximum.")?,
                 }),
             ),
-            Some("enum") => (crate::FeedbackKind::Text, None),
+            Some("enum") => {
+                let values = port["values"]
+                    .as_array()
+                    .ok_or("Missing compiled enum feedback values.")?
+                    .iter()
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .ok_or("Invalid compiled enum feedback value.")
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                (crate::FeedbackKind::Enum { values }, None)
+            }
             _ => return Err("Invalid compiled feedback kind.".into()),
         };
         result.push(crate::FeedbackDescriptor {

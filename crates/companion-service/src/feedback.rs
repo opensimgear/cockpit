@@ -83,6 +83,13 @@ pub enum FeedbackKind {
     Boolean,
     Number,
     Text,
+    /// Compiled text widgets can expose a finite enum rather than arbitrary text.
+    Enum { values: Vec<String> },
+}
+impl FeedbackKind {
+    pub fn is_textual(&self) -> bool {
+        matches!(self, Self::Text | Self::Enum { .. })
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FeedbackDescriptor {
@@ -240,6 +247,9 @@ pub fn validate_feedback_samples(
                 match (&descriptor.kind, value) {
                     (FeedbackKind::Boolean, FeedbackValue::Boolean(_)) => true,
                     (FeedbackKind::Text, FeedbackValue::Text(v)) => text(v, 256),
+                    (FeedbackKind::Enum { values }, FeedbackValue::Text(v)) => {
+                        text(v, 256) && values.iter().any(|allowed| allowed == v)
+                    }
                     (FeedbackKind::Number, FeedbackValue::Number(v)) => {
                         v.is_finite()
                             && descriptor
@@ -340,7 +350,7 @@ impl FeedbackBook {
             source_kind: FeedbackSource::Host,
             source_age_ms: 0,
             unit: d.unit.clone().unwrap_or_else(|| {
-                if d.kind == FeedbackKind::Text {
+                if d.kind.is_textual() {
                     "text".into()
                 } else {
                     "state".into()

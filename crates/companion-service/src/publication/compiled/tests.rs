@@ -81,6 +81,35 @@ fn compiled_publication_admits_actual_typescript_compiler_fixture_and_semantic_i
 }
 
 #[test]
+fn compiled_enum_feedback_retains_its_published_value_domain() {
+    let upload = mutate_artifact(|artifact| {
+        let signal = artifact["behavior"]["signals"]
+            .as_array_mut().unwrap()
+            .iter_mut().find(|signal| signal["id"] == "confirmed").unwrap();
+        signal["type"] = json!("enum");
+        signal["initial"] = json!("local");
+        signal["values"] = json!(["local", "blank"]);
+        artifact["outputs"][0]["type"] = json!("enum");
+        artifact["outputs"][0]["values"] = json!(["local", "blank"]);
+        let domain = artifact["domains"]
+            .as_array_mut().unwrap()
+            .iter_mut().find(|domain| domain["signal"] == "confirmed").unwrap();
+        domain["values"] = json!(["local", "blank"]);
+        for frame in artifact["frames"].as_array_mut().unwrap() {
+            if let Some(value) = frame["selector"]["values"]["confirmed"].as_bool() {
+                frame["selector"]["values"]["confirmed"] = json!(if value { "local" } else { "blank" });
+            }
+        }
+    });
+    let mut doc = document(&upload);
+    doc["ui"]["feedbackWidgets"][0]["kind"] = json!("text");
+    let publication = Publication::validate(rehash(upload, doc)).unwrap();
+    assert_eq!(publication.feedback.len(), 1);
+    assert_eq!(publication.feedback[0].kind, crate::FeedbackKind::Enum { values: vec!["local".into(), "blank".into()] });
+    assert!(publication.feedback[0].kind.is_textual());
+}
+
+#[test]
 fn compiled_publication_rejects_hashes_offsets_pixel_payloads_missing_selectors_and_resource_lies()
 {
     let mutations: Vec<Box<dyn Fn(&mut Value)>> = vec![

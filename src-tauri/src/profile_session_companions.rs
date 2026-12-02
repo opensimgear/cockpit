@@ -8,7 +8,7 @@ mod pending;
 mod scheduling;
 use osg_companion_service::{
     profile::{AssignmentReceipt, Preparation},
-    FeedbackBinding, FeedbackDescriptor, FeedbackKind, FeedbackMode, FeedbackProvenance,
+    FeedbackBinding, FeedbackDescriptor, FeedbackMode, FeedbackProvenance,
     FeedbackSample, FeedbackSource, FeedbackStatus, FeedbackValue, Hub,
 };
 use osg_desktop_output::audit::{self, AliasKind, Kind as AuditKind};
@@ -1245,7 +1245,7 @@ fn feedback_sample(
         source_kind: FeedbackSource::Host,
         source_age_ms: 0,
         unit: output.feedback.unit.clone().unwrap_or_else(|| {
-            if output.feedback.kind == FeedbackKind::Text {
+            if output.feedback.kind.is_textual() {
                 "text".into()
             } else {
                 "state".into()

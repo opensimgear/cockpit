@@ -64,6 +64,13 @@ fn actual_and_prospective_companion_contracts_preserve_native_ranges_and_declare
             range: None,
         },
         FeedbackDescriptor {
+            channel_id: "caption".into(),
+            output_ids: vec!["caption-enum".into()],
+            kind: FeedbackKind::Enum {values:vec!["local".into(),"blank".into()]},
+            unit: None,
+            range: None,
+        },
+        FeedbackDescriptor {
             channel_id: "height".into(),
             output_ids: vec!["gauge".into()],
             kind: FeedbackKind::Number,
@@ -75,7 +82,7 @@ fn actual_and_prospective_companion_contracts_preserve_native_ranges_and_declare
         },
     ];
     let ports = companion(&definition, &feedback).unwrap();
-    assert_eq!(ports.len(), 6);
+    assert_eq!(ports.len(), 7);
     assert!(matches!(
         ports[1].contract,
         PortContract::State {
@@ -98,11 +105,29 @@ fn actual_and_prospective_companion_contracts_preserve_native_ranges_and_declare
             ..
         }
     ));
-    assert_eq!(ports[5].id, "feedback:height:gauge");
+    let text = ports.iter().find(|port| port.id == "feedback:label:text").unwrap();
+    assert!(matches!(
+        text.contract,
+        PortContract::State { schema: ScalarSchema::Text { max_bytes: 256, .. }, .. }
+    ));
+    let caption = ports.iter().find(|port| port.id == "feedback:caption:caption-enum").unwrap();
+    assert!(matches!(
+        &caption.contract,
+        PortContract::State { schema: ScalarSchema::Enum { values }, .. }
+            if values == &["local", "blank"]
+    ));
+    let enum_hash = caption.contract_hash().unwrap();
+    assert_ne!(enum_hash, text.contract_hash().unwrap());
+    let mut expanded_domain = feedback.clone();
+    if let FeedbackKind::Enum {values} = &mut expanded_domain[2].kind { values.push("other".into()); }
+    let expanded = companion(&definition, &expanded_domain).unwrap();
+    let expanded_hash = expanded.iter().find(|port| port.id == caption.id).unwrap().contract_hash().unwrap();
+    assert_ne!(enum_hash, expanded_hash, "the exact enum domain participates in the provider contract hash");
+    let height = ports.iter().find(|port| port.id == "feedback:height:gauge").unwrap();
     assert!(
-        matches!(&ports[5].contract,PortContract::State{schema:ScalarSchema::Number{unit:Some(unit),..},fallback:None,..} if unit=="m")
+        matches!(&height.contract,PortContract::State{schema:ScalarSchema::Number{unit:Some(unit),..},fallback:None,..} if unit=="m")
     );
-    feedback[2].range = None;
+    feedback.iter_mut().find(|port| port.channel_id == "height").unwrap().range = None;
     assert!(companion(&definition, &feedback).is_err());
     feedback.pop();
     feedback.push(feedback[0].clone());
