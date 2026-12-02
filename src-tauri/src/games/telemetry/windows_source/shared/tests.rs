@@ -72,8 +72,10 @@ fn process_monitor_proof_exists_before_the_first_capture_and_retires_on_loss() {
     assert_eq!(watch.process_current(), Some(true));
     let observed = wake.observed();
     drop(monitor);
-    assert_eq!(watch.process_current(), Some(false));
+    // The capture worker may temporarily retain an upgraded monitor while
+    // checking terminal_error. Observe retirement before asserting its proof.
     wait_for(|| wake.observed() != observed && watch.is_closed());
+    assert_eq!(watch.process_current(), Some(false));
     assert_eq!(source.poll().unwrap_err(), "Process monitor stopped.");
 }
 
