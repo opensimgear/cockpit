@@ -53,6 +53,22 @@ mod projection;
 mod samples;
 mod version;
 
+pub(crate) fn logical_maximum(row: &HIDP_VALUE_CAPS) -> i64 {
+    let maximum = row.LogicalMax;
+    if row.LogicalMin < 0 || maximum >= 0 {
+        return i64::from(maximum);
+    }
+    // HidP may return an unsigned logical bound sign-extended into a LONG.
+    // Keep only the bits of the reported field, including all 32 for wide values.
+    let bits = row.BitSize;
+    let maximum = maximum as u32;
+    if (1..32).contains(&bits) {
+        i64::from(maximum & (u32::MAX >> (32 - bits)))
+    } else {
+        i64::from(maximum)
+    }
+}
+
 pub(crate) unsafe fn snapshot_with(api: &Api, pp: isize) -> Snapshot {
     let mut snapshot = Snapshot {
         provenance: "windows-hidp-preparsed-capabilities".into(),

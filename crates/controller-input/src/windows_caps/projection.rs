@@ -49,7 +49,7 @@ pub(super) fn value(row: &HIDP_VALUE_CAPS) -> Value {
         physical_min_raw: row.PhysicalMin,
         physical_max_raw: row.PhysicalMax,
         logical_min: i64::from(row.LogicalMin),
-        logical_max: maximum(row.LogicalMin, row.LogicalMax),
+        logical_max: logical_maximum(row),
         physical_min: i64::from(row.PhysicalMin),
         physical_max: maximum(row.PhysicalMin, row.PhysicalMax),
     }

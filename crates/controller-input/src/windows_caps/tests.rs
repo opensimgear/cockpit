@@ -265,7 +265,8 @@ fn all_report_kinds_aliases_and_complete_numeric_metadata_are_retained() {
     assert_eq!(projection.reports[1].report_ids, vec![2]);
     assert_eq!(projection.reports[2].report_ids, vec![3]);
     let v = &projection.reports[0].value_caps[0];
-    assert_eq!(v.logical_max, 4294967295);
+    assert_eq!(v.logical_max_raw, -1);
+    assert_eq!(v.logical_max, 255);
     assert_eq!(v.physical_max, 4294967295);
     assert_eq!(v.unit_exponent, -2);
     assert_eq!(v.units_exp_raw, 0xffff_fffe);

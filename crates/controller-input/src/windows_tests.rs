@@ -427,6 +427,13 @@ fn native_descriptor_ranges_aliases_arrays_and_diagnostics() {
         assert_eq!(d.controls[0].kind, Kind::Diagnostic);
         assert_eq!(d.controls[1].max, 4294967295);
         assert_eq!(d.controls[3].kind, Kind::Diagnostic);
+
+        FIXTURE.with(|f| f.borrow_mut().values[0].BitSize = 16);
+        let (_, d) = device(&api(), 1usize as HANDLE).unwrap().unwrap();
+        let xbox_axis = &d.controls[1];
+        assert_eq!((xbox_axis.min, xbox_axis.max), (0, 65535));
+        assert_eq!(xbox_axis.decode(32768).unwrap().normalized, Some(16383));
+        assert_eq!(xbox_axis.decode(65535).unwrap().normalized, Some(32767));
     }
 }
 #[test]

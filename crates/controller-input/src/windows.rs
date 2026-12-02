@@ -328,11 +328,7 @@ unsafe fn parse_caps(api: &Api, pp: isize, caps: &HIDP_CAPS) -> Result<Vec<Contr
             );
             control.bits = c.BitSize;
             control.min = i64::from(c.LogicalMin);
-            control.max = if c.LogicalMin < 0 {
-                i64::from(c.LogicalMax)
-            } else {
-                i64::from(c.LogicalMax as u32)
-            };
+            control.max = crate::windows_caps::logical_maximum(c);
             control.has_null = c.HasNull;
             if !c.IsAbsolute || (!c.IsRange && c.ReportCount > 1) {
                 control.kind = Kind::Diagnostic;
