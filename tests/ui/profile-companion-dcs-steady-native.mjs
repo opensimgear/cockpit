@@ -144,8 +144,23 @@ test('real DCS altitude remains known and browser indicator feedback stays fresh
       return value;
     }.toString()})(${JSON.stringify({document:profile,inventory:resources,source,altitude,nodes:graphNodes,lamp,panelResourceId:panelResource.id,publicationHash:publication.publicationHash})})`);
     profile=(await request('profile_editor_save',{document:draft.document,assignments:draft.assignments,expectedRevision:profile.revision})).profiles.document;
-    const appliedResult=await request('profile_apply',{id:profile.id,expectedRevision:profile.revision,gameId:'dcs',expectedActiveOwner:null});
-    const session=appliedResult.profiles.profileSession;
+    // Keep the session from this activation when the gateway rejects takeover.
+    // A thrown CDP evaluation would otherwise discard the recovery receipt.
+    const application=await cockpit.evaluate(`(async()=>{
+      const {gatewayRequest}=await import('/src/lib/gateway.ts');
+      try{
+        const state=await gatewayRequest(${JSON.stringify({command:'profile_apply',id:profile.id,expectedRevision:profile.revision,gameId:'dcs',expectedActiveOwner:null})});
+        return {session:state.profiles.profileSession};
+      }catch(error){
+        const status=error.state?.profiles?.profileSession??(await gatewayRequest({command:'profile_status'})).profiles.profileSession;
+        return {error:error.message,session:status};
+      }
+    })()`);
+    const session=application.session;
+    if(application.error){
+      if(session?.state==='recovery-needed'&&session.owner===null&&session.fault===application.error)recoverySession=session;
+      throw new Error(application.error);
+    }
     if(session.state==='recovery-needed'){
       recoverySession=session;
       throw new Error(`DCS activation did not reach a steady session: ${session.fault??'native profile recovery is required'}`);

@@ -776,13 +776,14 @@ impl NativeProfileHost {
             &snapshot,
             &preparations,
         );
-        let plan = report
-            .plan
-            .clone()
-            .ok_or("The profile compiler did not produce an executable plan.")?;
+        let blockers = admission_diagnostics::blockers(&report, &candidate.document);
+        let plan = report.plan.clone().ok_or_else(|| {
+            blockers.first().map(|blocker| blocker.message.clone())
+                .unwrap_or_else(|| "The profile compiler did not produce an executable plan.".into())
+        })?;
         let publication=crate::profile_session_overrides::Staged::prepare(&plan,&snapshot)?;
         let mut admission = Admission::default();
-        admission.blockers = admission_diagnostics::blockers(&report, &candidate.document);
+        admission.blockers = blockers;
         admission.blockers.extend(Self::blockers(&plan, Some(source_candidate)));
         admission.waiting_baselines = plan
             .sources
