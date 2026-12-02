@@ -129,6 +129,8 @@
   const committedRouteNodes=$derived(overview?canvasOverviewRouteNodes(canvasRouteNodes(committedNodes),routingBindings):canvasRouteNodes(committedNodes));
   const routeNodes=$derived(overview?canvasOverviewRouteNodes(canvasRouteNodes(renderedNodes),routingBindings):canvasRouteNodes(renderedNodes));
   const committedRoutes=$derived((overview?overviewRouter:router)(committedRouteNodes,routingBindings,PROFILE_BLOCK_WIDTH,PROFILE_BLOCK_HEIGHT,{style:wireStyle,cornerRadius,wireRoutes:overview?undefined:committedDocument.editor.wireRoutes,clearance:overview?36:undefined}));
+  const unroutedOverviewBundles=$derived(overview?overviewBundles.filter(bundle=>!committedRoutes.some(route=>route.binding.id===bundle.id)):[]);
+  const showUnroutedOverviewFallback=$derived(unroutedOverviewBundles.length>0&&!layoutBusy&&!cameraAnimating&&!drag&&!segmentDrag&&!wire&&!groupPreview&&!palettePreview&&!paletteDrag&&!overviewBundleId&&!connectionOpen);
   const routes=$derived.by(()=>{
     if(segmentPreview&&segmentDrag){const preview=diagramRoutes(routeNodes,visibleDocument.bindings.filter(binding=>binding.id===segmentDrag!.bindingId),PROFILE_BLOCK_WIDTH,PROFILE_BLOCK_HEIGHT,{style:wireStyle,cornerRadius,wireRoutes:visibleDocument.editor.wireRoutes})[0];return preview?committedRoutes.map(route=>route.binding.id===preview.binding.id?preview:route):committedRoutes;}
     return dragged||groupPreview?canvasPreviewRoutes(committedRoutes,routeNodes,PROFILE_BLOCK_WIDTH,PROFILE_BLOCK_HEIGHT,wireStyle,cornerRadius):committedRoutes;
@@ -470,6 +472,18 @@
   </div>
   {#if layoutBusy}<p class="canvas-help" role="status">Arranging blocks and connections…</p>{/if}
   <p class="canvas-help" id="profile-canvas-help">{#if overview}Drag between blocks to connect. Thicker arrows carry more signals; click an arrow to edit its transform chains. Click the selected arrow again, press Escape, or click the canvas to dismiss.{:else}Drop components, then drag between ports or input/output boxes. Full inputs cannot receive another connection. Choose arrow style and corner radius in Settings → Styling. Double-click a wire to add a draggable reroute point; select a point and press Delete to remove it. With horizontal/vertical arrows, select a wire to drag its straight segments. Select a block to configure it or a wire to manage its connection. Drag a wire endpoint to reconnect it. Escape or blank canvas cancels. Drag the background to pan. Mouse wheel {$canvasNavigation.wheelAction==='zoom'?'zooms':'scrolls'}; Ctrl/⌘ + wheel {$canvasNavigation.wheelAction==='zoom'?'scrolls':'zooms'}. Configure this in Settings → General. Ctrl/⌘ + Z undoes; Shift + Z redoes.{/if}</p>
+  {#if showUnroutedOverviewFallback}
+    <section class="canvas-unrouted-routes" aria-label="Connections without visible routes">
+      <p role="status"><Icon name="info" size={14}/><span>{unroutedOverviewBundles.length} {unroutedOverviewBundles.length===1?'connection is':'connections are'} not visible at this layout. Auto-layout may make the routes visible.</span></p>
+      <div class="canvas-unrouted-list">
+        {#each unroutedOverviewBundles as bundle (bundle.id)}
+          {@const from=nodesById.get(bundle.binding.from.nodeId)?.name??bundle.binding.from.nodeId}
+          {@const to=nodesById.get(bundle.binding.to.nodeId)?.name??bundle.binding.to.nodeId}
+          <button class="secondary-button" data-missing-overview-route={bundle.id} aria-label={`Inspect signals from ${from} to ${to}`} onclick={()=>openOverview(bundle.id)}><Icon name="link" size={14}/><span>{from} → {to}</span></button>
+        {/each}
+      </div>
+    </section>
+  {/if}
   <div class="canvas-layout">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas is a keyboard pan/zoom application with instructions.) -->
     <div class="canvas-stage" data-view={overview?'overview':'detailed'} class:node-dragging={!!dragged||!!groupPreview} class:wire-blocked={!!wireRejectedReason||segmentBlocked} class:segment-dragging={!!segmentDrag} class:palette-dropping={!!palettePreview} role="application" aria-label="Profile canvas" aria-describedby="profile-canvas-help" tabindex="0" bind:this={stage} onpointerdown={event=>begin(event)} onpointermove={scheduleMove} onpointerup={event=>finish(event)} onpointercancel={event=>finish(event,true)} onlostpointercapture={lostPointer} onwheel={wheel} onkeydown={keyboard} ondragover={overPalette} ondragleave={leavePalette} ondrop={dropPalette}>
@@ -620,6 +634,7 @@
   .block-heading{position:relative;padding-left:46px!important}.block-icon{position:absolute;left:17px;top:50%;display:grid;place-items:center;transform:translateY(-50%);color:var(--accent)}.block-status{position:absolute;top:12px;right:12px;display:block;width:12px;height:12px;border-radius:50%;background:var(--muted)}.block-status.accent{background:var(--accent)}.block-status.warning{background:var(--warning,#dfb653)}
   .resource-block>.block-port-groups{margin-top:auto;}
   .block-status{position:absolute;top:12px;right:12px;display:block;width:16px;height:16px;border-radius:50%;background:var(--muted);}.block-status.accent{background:var(--accent);}.block-status.warning{background:var(--warning,#dfb653);}
+  .canvas-unrouted-routes{display:grid;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface-raised);}.canvas-unrouted-routes>p{display:flex;align-items:center;gap:7px;margin:0;color:var(--muted);font-size:10px;line-height:1.5;}.canvas-unrouted-list{display:flex;flex-wrap:wrap;gap:6px;}.canvas-unrouted-list button{display:inline-flex;align-items:center;gap:6px;min-height:30px;font-size:10px;}.canvas-unrouted-list button span{overflow-wrap:anywhere;}
 
   .resource-block.broken{border-color:var(--danger,#e67979)}
   .canvas-world.route-focused .signal-edge:not(.selected):not(.drop-target){opacity:.12}.canvas-world.route-focused .resource-block:not(.route-related),.canvas-world.route-focused .editor-group-frame{opacity:.2;filter:saturate(.2)}

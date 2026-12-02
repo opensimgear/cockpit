@@ -74,6 +74,13 @@ try{
  assert.ok(imported,'UI import should create a saved profile in the native library.');
  profileId=imported.id;profileRevision=(await saved(profileId)).revision;
 
+ // At this tight spacing, some paths need the accessible route buttons.
+ const compactRoutes=await until(()=>evaluate(`[...document.querySelectorAll('.signal-edge-hit,[data-missing-overview-route]')].map(e=>e.getAttribute('aria-label')).filter(s=>s?.startsWith('Inspect signals from ')).sort()`),labels=>labels.length===routeLabels.length);
+ assert.deepEqual(compactRoutes,routeLabels.slice().sort());
+ await click(`document.querySelector('button[data-missing-overview-route][aria-label="Inspect signals from DCS game data and commands to Companion panel"]')`);
+ await until(()=>evaluate(`!!document.querySelector('button[data-transform-id="altitude-format"]')`));
+ assert.equal(await evaluate(`document.body.textContent.includes('Unsaved changes.')`),false);
+
  // The fixture is intentionally densely packed. Run the production canvas
  // Auto-layout, then open the DCS-to-companion route in the signal overview.
  await click(`document.querySelector('button[aria-label="Auto-layout"]')`);
