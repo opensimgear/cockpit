@@ -120,9 +120,14 @@ had a complete baseline. Each gateway delivered listening at revision 2,
 retired the exact reader, then reopened at revision 3 after an independent
 cancellation. The exact capture was stopped with no candidates and the
 profile runtime stayed stopped. Fifteen focused client, controller and
-component tests passed. The existing controller editor exposes its port
-catalogue. Its former learning panel has had no portal caller since
-`2013ce62`, which predates R7.
+component tests passed. The Profiles editor now mounts the learning panel in
+the selected assigned physical HID controller inspector. Native capture stays
+passive; explicit candidate choice adds the exact port and assignment pin to
+the ordinary unsaved graph history. Existing MCP tools expose the same
+start/status/cancel operations and mounted editor change/history/discard
+workflow. The focused editor and controller tests cover that path. The
+hardware acceptance harness remains operator-run and is not part of this
+offline code check.
 
 [Settings Devices and Backups](../verification/2026-11-08-settings-reader-lifetimes.md)
 retire their readers while the document is hidden. Devices reopens on

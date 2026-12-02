@@ -22,7 +22,6 @@ inside interval callbacks. An interval may have more than one responsibility.
 | Browser companion `connection-worker.ts` | Renew the panel lease and release held inputs if the page stalls | Keep the watchdog and heartbeat with the connection owner. Qualify feedback delivery separately. |
 | Native companion `App.svelte` | Poll native status and renew the active panel lease on separate timers | Replace the status timer with native notifications. Keep the lease timer with the current ownership checks. |
 | Cockpit `ProfileDesktopControls.svelte` | Former desktop output status interval | Removed with the unreferenced component. Settings and Debug subscribe to committed desktop state. |
-| Cockpit `ProfileInputLearning.svelte` | Refresh capture status in an unreferenced component | No live caller found. The native learning commands remain separate from this dormant UI. |
 
 The wider R0 inventory still requires confirming the remaining native and
 firmware timer owners and purposes.
@@ -31,8 +30,8 @@ Run `node scripts/reactive/audit.mjs --check-ui-timers` to check direct
 `setInterval`, `setTimeout` and `requestAnimationFrame` calls in Cockpit, the
 companion apps and shared frontend packages. This includes direct
 self-scheduling timeouts and frame callbacks. The guard
-requires review when a timer's callback or delay changes and rejects production
-references to the two dormant timer components. The reviewed timeouts cover
+requires review when a timer's callback or delay changes and rejects unclassified
+direct timer calls. The reviewed timeouts cover
 connection retries and protocol deadlines, local QR detection, authored actions,
 feedback expiry, compiler yields, user-initiated firmware workflows, debounce,
 dismissal and resource disposal. The static check covers direct calls. Runtime
@@ -58,7 +57,7 @@ use the following sources.
 | Device Visibility and Devices inventory | Native topology, visibility and ownership invalidations plus existing provider subscriptions. External HidHide or vJoy changes can be inspected explicitly. |
 | Telemetry inspector | Selected integration observation and exact paged reads when the selection or observation changes. |
 | Applied debug controls | Exact runtime owner and committed debug-input revision. |
-| Physical input learning | Active editor subscribes to the native learning revision. The native learner wakes on reports, catalogue changes and its expiry. |
+| Physical input learning | Selected physical HID controller inspector reads the exact capture after native `profiles.learning` revisions. It stops while hidden, inactive, owned, or read-only; explicit exact candidate choice enters the ordinary unsaved graph history. Native learning wakes on reports, catalogue changes and its expiry. |
 | Retained recovery | Native recovery revision, including provisioning job transitions. |
 | `ProfileDesktopControls.svelte` | Retired. The active desktop views use separate settings and runtime observations. |
 

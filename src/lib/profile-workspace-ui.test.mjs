@@ -9,6 +9,9 @@ modules.get('./games').updateGameCatalogue(discoveredGames);
 modules.set('./profile-read-models/shared',readModelFixture());
 modules.set('./profile-resources-shared',{observeProfileResources:()=>()=>{}});
 modules.set('./profile-activation-observation',{observeProfileActivation:()=>()=>{}});
+modules.set('./streams/shared',{SharedObservations:class {
+  constructor(){throw new Error('Server rendering must not open an observation.');}
+}});
 await installGameReadModelFixture(modules);
 modules.set('./profile-samples/shared',{observeProfileNodeSamples(_owner,_nodeId,listener){listener({status:'connecting'});return()=>{};}});
 modules.set('./notifications',{notify:()=>{throw new Error('Rendering must not replay save notifications.');}});

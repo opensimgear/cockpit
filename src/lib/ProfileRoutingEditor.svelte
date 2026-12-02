@@ -16,12 +16,14 @@
   import type {ProfileDesktopOutput}from'./profile-desktop';
   import {graphSetDesktop}from'./profile-graph';
   import ProfileControllerInputs from './ProfileControllerInputs.svelte';
+  import ProfileInputLearning from './ProfileInputLearning.svelte';
   import ProfileResourceSettings from './profile-inspector/ProfileResourceSettings.svelte';
   import ProfileIntegrationPorts from './profile-inspector/ProfileIntegrationPorts.svelte';
   import ProfileIntegrationAssignment from './profile-inspector/ProfileIntegrationAssignment.svelte';
   import {profileGameIntegrationSource} from './profile-game-context';
   import ProfileCompanionEditor from './ProfileCompanionEditor.svelte';
   import type{ProfileLearningClient}from'./profile-learning';
+  import{ProfileLearningController}from'./profile-learning-controller';
   import {canvasNodes,portContractLabel,integrationCataloguePorts,type CanvasNode,type CanvasPoint} from './profile-canvas';
   import {profilePaletteCanAdd,profilePlaceComponent,type ProfilePaletteComponent,type ProfilePaletteDrag} from './profile-palette';
   import {profileVehicleScopesOverlap,profileRouteVehicleScope} from './profile-integration-scope';
@@ -82,6 +84,14 @@
     return destinations;
   });
   const graph=$derived({document,assignments});
+  const learningControllers=new Map<string,ProfileLearningController>();
+  function learningController(nodeId:string){
+    if(!learningClient)return undefined;
+    let controller=learningControllers.get(nodeId);
+    if(!controller){controller=new ProfileLearningController(learningClient);learningControllers.set(nodeId,controller);}
+    return controller;
+  }
+  onDestroy(()=>{for(const controller of learningControllers.values())controller.dispose();learningControllers.clear();});
   const connectionBinding=$derived(pendingConnection?{id:'',from:{nodeId:fromNode,portId:fromPort},to:{nodeId:toNode,portId:toPort}}:visibleDocument.bindings.find(binding=>binding.id===connectionRoute));
   const connectionChoices=$derived.by(()=>connectionBinding?PROCESSING_PRESETS.filter(([kind])=>{try{processingInsertion(connectionBinding.id||null,kind);return true;}catch{return false;}}):[]);
   const catalogueSources=$derived(new Map(nodes.map(node=>[node.id,node.resource?.kind==='game'?profileGameIntegrationSource(document,node.id,inventory):node.observation])));
@@ -372,6 +382,9 @@
         {@const controllerResource=assignmentSource?assignmentResources.find(item=>item.id===assignmentSource):node.observation}
         {@const showingDraftControls=!assignmentSource||node.assignment?.sourceId===assignmentSource}
         <ProfileControllerInputs nodeId={showingDraftControls?node.id:''} resource={controllerResource} ports={assignmentPage&&assignmentPage.resource.id===controllerResource?.id?assignmentPage.ports.map(port=>port.descriptor):discoveries[controllerResource?.id??'']?.details?.ports.map(port=>port.descriptor)??node.resource?.ports??[]} assignment={showingDraftControls?node.assignment:undefined} {active}/>
+        {#if learningClient&&controllerResource?.resourceType==='host-controller'}
+          {#key node.id}<ProfileInputLearning controller={learningController(node.id)!} resource={controllerResource} context={`${editorContext}/${document.id}/${document.revision}/${node.id}`} {active} runtimeIdle={runtimeIdle&&showingDraftControls} disabled={readOnly||!showingDraftControls||assignmentBusy} choose={candidate=>{if(!apply(()=>graphSelectProviderPort(graph,node.id,controllerResource.id,candidate),'Add learned input port'))throw new Error(message||'The learned input was not added to this draft.');}}/>{/key}
+        {/if}
       {/if}
       {#if node.resource?.kind==='game'}
         {@const catalogueSource=catalogueSources.get(node.id)}

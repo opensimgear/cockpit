@@ -577,13 +577,14 @@ test('exact provider selection adds one logical declaration with an exact local 
   const next=plain(h.edits[0].next);assert.deepEqual(next.document.resources.map(node=>node.ports.length),[1,1]);assert.equal(next.assignments[0].ports[0].observedPortId,nativeId);assert.equal(next.assignments[1].ports[0].observedPortId,target.descriptor.id);assert.ok(!JSON.stringify(next.document).includes(nativeId));assert.deepEqual(plain(value),before);
 });
 
-test('physical controller settings contain only label, required, visibility, removal and simple live inputs',async()=>{
+test('physical controller settings add passive learning for the exact current HID source',async()=>{
   const value=draft(),hash=`sha256:${'1'.repeat(64)}`,physical='22222222-2222-4222-8222-222222222222';value.assignments=[{resourceId:'third-party-a',sourceId:'native:controller',ports:[]}];value.document.resources[0].ports=[];
   const observed={id:'native:controller',name:'Controller',resourceType:'host-controller',availability:'online',generation:'1',capabilityRevision:hash,portCount:2,cachedPortCount:2,connections:[{scope:'host-controllers',key:physical,route:{id:'hid:'+physical,transport:'hid',providerGeneration:'1',attributes:{},baselineReady:true,writable:false,priority:1}}],attributes:{},diagnostics:[]},props={selectedId:'third-party-a',inventory:[observed],learningClient:{start:noRequest,status:noRequest,cancel:noRequest},runtimeIdle:true,editorContext:'exact-editor/1'};
   const h=await harness(value,{},props),inspector=h.body.match(/<aside[^>]*aria-label="Selected block inspector"[^]*?<\/aside>/)[0];
-  for(const label of ['Label','Required','Visibility','Remove','aria-label="Live inputs"'])assert.ok(inspector.includes(label),label);
-  for(const label of ['Selected graph ports','Provider catalogue','Connection metadata','Resource assignment and policy','Controller publication policy','Inventory resource','Learn physical input','Remove block and its routes','Optional resource'])assert.ok(!inspector.includes(label),label);
-  assert.equal((inspector.match(/<input\b/g)||[]).length,2);assert.equal((inspector.match(/<select\b/g)||[]).length,1);assert.equal((inspector.match(/<button\b/g)||[]).length,1,'Remove is the only action.');assert.ok(!inspector.includes('Close component settings'));
+  for(const label of ['Label','Required','Visibility','Remove','aria-label="Live inputs"','Learn physical input','Learn input without output','Cancel learning'])assert.ok(inspector.includes(label),label);
+  for(const label of ['Selected graph ports','Provider catalogue','Connection metadata','Resource assignment and policy','Controller publication policy','Inventory resource','Remove block and its routes','Optional resource'])assert.ok(!inspector.includes(label),label);
+  assert.equal((inspector.match(/<input\b/g)||[]).length,2);assert.equal((inspector.match(/<select\b/g)||[]).length,1);assert.equal((inspector.match(/<button\b/g)||[]).length,3,'Learning and remove are the only actions.');assert.ok(!inspector.includes('Close component settings'));
+  assert.ok([...inspector.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].every(match=>match[0].includes('<svg')),'Every inspector action includes an icon.');
   const node=modules.get('./profile-canvas').canvasNodes(value.document,value.assignments,[observed])[0];
   h.handlers.resourcePolicy(node,'name','Stick');assert.equal(h.edits[0].next.document.resources[0].name,'Stick');h.handlers.resourcePolicy(node,'required',true);assert.equal(h.edits[1].next.document.resources[0].required,true);
   h.handlers.removeNode(node.id);assert.ok(!h.edits[2].next.document.resources.some(resource=>resource.id===node.id));assert.ok(!h.edits[2].next.assignments.length);
