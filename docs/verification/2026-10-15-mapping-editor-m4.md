@@ -35,3 +35,44 @@ and UI production build. Portable mapping coverage passes all nine modules
 (minimum 92.72%); the rules module has 97.87%. Windows mapping-host coverage also
 passes all six modules (minimum 72.99%). These automated checks cover the delivered
 editor, transformations, inspector, recording path and ownership boundaries.
+
+## Windows vJoy follow-up, 2 December 2026
+
+The operator held and released A three times on the Xbox Bluetooth Gamepad.
+The running dev Cockpit used a private database. The profile routed the same
+physical button (`hid:0009:0001:0:0:5`) directly to vJoy button 1 and through
+a 250 ms pulse to button 2. Slot 2 had eight buttons, two axes (0–32767)
+and one continuous hat. A synchronous loop occupied the main WebView thread
+for 45,000 ms, measured with `performance.now()`.
+
+A separate Windows process running the repository's `RawInputProbe.cs`
+captured slot 2 with `--vjoy-trace`. Times below are milliseconds from the
+receiver's capture start on its 10 MHz clock. Each press set both buttons,
+the pulse deadline released button 2, and the physical release cleared button 1.
+
+| A hold | Both pressed | Pulse released | Direct released | Pulse width |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16825.053 | 17075.151 | 19266.095 | 250.098 |
+| 2 | 20717.664 | 20967.930 | 23744.994 | 250.267 |
+| 3 | 24791.364 | 25041.974 | 27051.377 | 250.611 |
+
+The receiver decoded a neutral baseline and all nine expected state changes
+without overflow, missing transitions or extra transitions. Bracketing probe
+startup and the WebView call placed all nine changes inside the occupied
+interval. The same profile owner survived the load. Stop cleared the owner,
+slot 2 returned to free, and the temporary profile was deleted. An earlier
+restart with the Xbox baseline pending correctly refused activation. A fresh
+stick report and explicit recovery preceded the measured run.
+
+Local checks passed for all 222 portable mapping tests, all 186 Windows
+mapping-host tests and the ten controller timing and axis-range diagnostics.
+Both mapping coverage scripts passed their per-module production-line gates.
+
+This closes the busy-UI acceptance in [#51](https://github.com/opensimgear/cockpit/issues/51).
+Broader Windows mapping qualification continues in [#54](https://github.com/opensimgear/cockpit/issues/54).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Dev Cockpit executable | `139a754e6f69b8258efe2f619518363031750f9dd60cf29b17c322abfac9615f` |
+| Independent receiver executable | `92a121608d515cc6a22eda214aac1365ceec54e91cea44f8c15e72510cbf07b2` |
+| Slot 2 binary receipt trace | `4be03ef866f6ae9985e06514883ae07fc86e0d814ba7ecc4788e1146c7f795dc` |
