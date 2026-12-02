@@ -57,3 +57,29 @@ entries. An offline read verified the backup. Driver readback verified all
 130 retained application entries in order, and the original device list,
 active flag and inverse flag. The restarted Cockpit then registered and
 verified its own executable through normal startup. Backups remain local.
+
+### Combined panel lighting, formatted altitude and mission exit
+
+One applied AH-6J profile routed hidden T-Rudder X and Gladiator Y to vJoy
+slot 2. A separate Gladiator X route controlled panel brightness through
+hysteresis and a DCS-BIOS setter. The compiler rejected an earlier draft
+that used pedal X for both vJoy and the direct simulator command.
+
+An independent Windows process received access denied opening the pedal HID
+interface during the run. Its vJoy capture recorded 1,251 reports, with X
+from 519 to 32,199 and Y from 0 to 32,767. Separate DCS telemetry confirmed
+two brightness cycles from 0 to 65,535 and back to 0. The second bright
+interval lasted about 2.1 seconds between polling observations.
+
+The paired browser displayed `ALT 159.7 m`. Both canvases matched expected
+RGBA pixels in 22 fresh observations over five seconds. Over the subsequent
+587-second window, 2,484 paired observations were fresh. One observation
+showed both channels stale, followed by fresh values 244 ms later. The
+capture does not identify the cause of that brief interruption.
+
+On mission exit, the native formatter lost its value, both browser channels
+became nonfresh, and the canvas hashes matched blank text and an unlit
+indicator. The indicator was already unlit at the parked altitude. Cleanup
+removed the temporary profile and pairing. A fresh Windows read-open of the
+pedals succeeded. Cockpit reported a stopped session with no owner, slot 2
+free, the pedal preference set to visible and the listener disabled.

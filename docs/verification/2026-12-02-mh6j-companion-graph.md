@@ -55,3 +55,14 @@ On the rebuilt dev Cockpit, the compiled browser feedback test passed with
 five eligible feedback frames. The altitude regression used controlled native
 frames. The full native library suite passed with 2,941 tests passing and
 19 ignored. The earlier real mission observations are recorded separately above.
+
+### Formatted altitude in the paired browser
+
+In the parked AH-6J, a compiled panel accepted the formatter's bounded
+ASCII text and a separate boolean indicator. Over five seconds the native
+test compared 22 fresh observations against both browser canvases. The text
+read `ALT 159.7 m`. Each canvas matched the expected RGBA pixels for its
+current value. The native graph and the browser agreed at every observation.
+
+The opt-in test is `tests/ui/profile-companion-dcs-text-native.mjs`.
+This run used live DCS-BIOS telemetry and a paired Edge browser.
