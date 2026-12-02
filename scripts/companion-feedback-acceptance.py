@@ -238,6 +238,31 @@ def unused_port():
     with socket.socket() as probe:probe.bind(('127.0.0.1',0));return probe.getsockname()[1]
 
 
+def feedback_fixture_value(schema, compiled, large):
+    kind = schema['type']
+    if kind == 'boolean':
+        return False
+    if kind == 'enum':
+        # The large scenario also keeps the original second peer's domain.
+        value = 'local'
+        if large and 'L' * 64 in schema['values']:
+            value = 'L' * 64
+        assert value in schema['values'], 'The compiled acceptance caption must be an admitted enum value'
+        return value
+    if kind == 'text':
+        if large:
+            value = 'L' * schema['maxBytes']
+        elif compiled:
+            value = 'local'
+        else:
+            value = 'Profile local'
+        assert len(value.encode('ascii' if schema['encoding'] == 'ascii' else 'utf8')) <= schema['maxBytes']
+        assert schema.get('characters') is None or all(character in schema['characters'] for character in value)
+        return value
+    assert kind in ['number', 'integer'], f'Unsupported feedback fixture schema: {schema}'
+    return 42
+
+
 def feedback_profile(service,configurations,large=False):
     document,assignments,models=c4.companion_profile(service,configurations,read_inputs=not large)
     document['name']='Unified profile feedback'
@@ -251,7 +276,7 @@ def feedback_profile(service,configurations,large=False):
                 source=dict(nodeId=resource['id'],portId='button')
             else:
                 compiled=json.loads(publication['canonicalDocument'])['schemaVersion']==4
-                value=False if kind=='boolean' else ('L'*(64 if compiled else 256) if large else 'local' if compiled else 'Profile local') if kind=='text' else 42
+                value=feedback_fixture_value(schema,compiled,large)
                 key=json.dumps([contract,value],sort_keys=True)
                 if key not in constants:
                     node=f'constant{index}-{len(constants)}';constants[key]=node

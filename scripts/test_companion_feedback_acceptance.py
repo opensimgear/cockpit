@@ -32,6 +32,26 @@ def frame(mode='snapshot', sequence='1', generation='1', values=None):
 
 
 class FeedbackAcceptanceTests(unittest.TestCase):
+    def test_enum_fixture_values_preserve_both_peer_domains_in_large_mode(self):
+        original = dict(type='enum', values=['local', 'blank'])
+        bounded = dict(type='enum', values=['L' * 64, 'blank'])
+        self.assertEqual(acceptance.feedback_fixture_value(original, True, False), 'local')
+        self.assertEqual(acceptance.feedback_fixture_value(original, True, True), 'local')
+        self.assertEqual(acceptance.feedback_fixture_value(bounded, True, True), 'L' * 64)
+        for schema in [dict(type='enum', values=['blank']), dict(type='unsupported')]:
+            with self.assertRaises(AssertionError):
+                acceptance.feedback_fixture_value(schema, True, False)
+
+    def test_bounded_text_constants_respect_exact_length_and_glyph_alphabet(self):
+        schema = dict(type='text', maxBytes=8, encoding='ascii', characters='localL')
+        for large, expected in [(False, 'local'), (True, 'L' * 8)]:
+            self.assertEqual(acceptance.feedback_fixture_value(schema, True, large), expected)
+        for invalid in [dict(schema, maxBytes=4), dict(schema, characters='L')]:
+            with self.assertRaises(AssertionError):
+                acceptance.feedback_fixture_value(invalid, True, False)
+        self.assertFalse(acceptance.feedback_fixture_value(dict(type='boolean'), True, True))
+        self.assertEqual(acceptance.feedback_fixture_value(dict(type='number'), True, False), 42)
+
     def test_reconnect_is_ready_only_after_the_real_neutral_baseline_acknowledgement(self):
         peer = acceptance.FeedbackPeer.__new__(acceptance.FeedbackPeer)
         peer.name = 'instance'
