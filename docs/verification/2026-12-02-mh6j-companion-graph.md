@@ -66,3 +66,13 @@ current value. The native graph and the browser agreed at every observation.
 
 The opt-in test is `tests/ui/profile-companion-dcs-text-native.mjs`.
 This run used live DCS-BIOS telemetry and a paired Edge browser.
+
+On the final dev build, a second run set the hysteresis threshold to light
+the indicator at the parked altitude. The paired browser showed the lit
+indicator and `ALT 159.7 m` for 22 fresh observations over five seconds.
+The operator then exited to the DCS main menu. The native formatter lost its
+value, both browser channels became nonfresh, and both canvas hashes matched
+their neutral pixels (blank text and an unlit indicator). The test passed in
+38.5 seconds and removed the temporary profile and pairing. A separate
+readback confirmed a stopped session, no owner, a disabled listener and free
+vJoy slot 2.

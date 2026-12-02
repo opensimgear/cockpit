@@ -9,6 +9,7 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import * as artifactApi from '../../../packages/widget-runtime/src/artifact.ts';
 import * as playerApi from '../../../packages/widget-runtime/src/player.ts';
+import * as textRunsApi from '../../../packages/widget-runtime/src/text-runs.ts';
 import * as panelApi from '../../../packages/widget-runtime/src/panel.ts';
 import { createToggleSource } from '../../../packages/widget-compiler/src/seeds.ts';
 import { compileWidget } from '../../../packages/widget-compiler/src/compiler.ts';
@@ -20,7 +21,11 @@ function load(source,imports){const{js}=compile(source,{generate:'server'}),expo
 test('production compiled panel reserves finished-pixel surfaces without authoring layer markup',async()=>{
  const widgetSource=await readFile(new URL('../../../packages/companion-ui/src/CompiledWidget.svelte',import.meta.url),'utf8');
  const panelSource=await readFile(new URL('../../../packages/companion-ui/src/CompiledPanel.svelte',import.meta.url),'utf8');
- const Widget=load(widgetSource,{'../../widget-runtime/src/artifact.ts':artifactApi,'../../widget-runtime/src/player.ts':playerApi});
+ const Widget=load(widgetSource,{
+  '../../widget-runtime/src/artifact.ts':artifactApi,
+  '../../widget-runtime/src/player.ts':playerApi,
+  '../../widget-runtime/src/text-runs.ts':textRunsApi,
+ });
  const Panel=load(panelSource,{'./CompiledWidget.svelte':{default:Widget},'../../widget-runtime/src/panel.ts':panelApi});
  const html=render(Panel,{props:{publication}}).body;
  assert.match(html,/class="pixel-surface /);assert.ok(html.includes(bundle.artifactHash));assert.ok(html.includes('aria-label="Toggle"'));
