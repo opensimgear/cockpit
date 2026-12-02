@@ -402,3 +402,6 @@ mod desktop_cases;
 
 #[path = "quality_tests.rs"]
 mod quality;
+
+#[path = "presentation_validity_tests.rs"]
+mod presentation_validity;

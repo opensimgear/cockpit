@@ -11,6 +11,9 @@ use super::super::*;
 pub struct SampleObservation<'a> {
     pub sample: &'a SignalSample,
     pub observed_at: Option<Counter>,
+    /// Oldest contributing freshness evidence. A latched native value uses
+    /// its current lease observation without changing its measurement stamp.
+    pub freshness_at: Option<Counter>,
     pub captured_at: Option<Counter>,
     pub captured_sequence: Counter,
     pub timeless: bool,
@@ -34,6 +37,7 @@ impl Phase {
         Some(SampleObservation {
             sample: &state.sample,
             observed_at,
+            freshness_at: state.proof.freshness_at(&self.native).map(Counter).or(observed_at),
             captured_at: has_capture.then_some(Counter(state.captured)),
             captured_sequence: Counter(state.captured_sequence),
             timeless,

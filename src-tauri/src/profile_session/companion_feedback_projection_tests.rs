@@ -1,5 +1,7 @@
 use super::*;
 use osg_companion_service::{FeedbackMode, FeedbackStatus, FeedbackValue};
+#[path = "companion_feedback_latched_tests.rs"]
+mod latched;
 
 fn publish(adapter: &mut CompanionSources, fixture: &Fixture, phase: &Phase) {
     assert!(adapter.publish_feedback_background(&fixture.hub, phase, |_| Ok(()), phase.at_us().0).is_empty());

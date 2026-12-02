@@ -31,6 +31,17 @@ pub(in crate::engine::typed) enum Authority {
     },
 }
 impl NativeProof {
+    pub(super) fn freshness_at(&self, ledger: &Ledger) -> Option<u64> {
+        self.bindings.iter().flat_map(|binding| binding.captures.iter().map(move |(_, capture, authority)| {
+            match authority {
+                Authority::Latched { domain, generation, .. } => ledger.leases
+                    .get(&(binding.endpoint.node_id.clone(), domain.clone(), *generation))
+                    .map_or(capture.captured_us.0, |(observation, _)| observation.captured_us.0),
+                Authority::Sampled(_) | Authority::GuardedSampled { .. } => capture.captured_us.0,
+            }
+        })).min()
+    }
+
     pub(in crate::engine::typed) fn merge(proofs: impl IntoIterator<Item = Self>) -> Self {
         let mut bindings = Vec::new();
         let mut unproven = BTreeSet::new();

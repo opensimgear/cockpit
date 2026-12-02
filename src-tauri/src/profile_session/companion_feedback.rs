@@ -227,7 +227,7 @@ fn projection(instance: &Instance, phase: &Phase, now_us: u64) -> Result<deliver
     let entries = instance.outputs.iter().map(|output| {
         let observed = phase.inspected_observation(&output.from);
         let timeless = observed.as_ref().is_some_and(|value| value.timeless);
-        let age_us = if timeless { 0 } else { observed.as_ref().and_then(|value| value.observed_at)
+        let age_us = if timeless { 0 } else { observed.as_ref().and_then(|value| value.freshness_at)
             .map_or(0, |at| now_us.saturating_sub(at.0)) };
         let sample = feedback_sample(output, observed.as_ref().map(|value| value.sample))?.aged(age_us / 1000);
         let mut signature = sample.clone();

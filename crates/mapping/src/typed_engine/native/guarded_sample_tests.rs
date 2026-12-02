@@ -75,6 +75,7 @@ fn older_guard_renews_without_resampling_or_extending_component_freshness() {
     assert_eq!(sample.sample, &value(false));
     assert_eq!(sample.captured_at, Some(Counter(20)));
     assert_eq!(sample.captured_sequence, Counter(2));
+    assert_eq!(sample.freshness_at, Some(Counter(20)), "A renewed guard cannot refresh sampled measurement age");
     phase.advance(Counter(100_020)).unwrap();
     assert_eq!(phase.sample(&input), Some(&SignalSample::Stale));
 

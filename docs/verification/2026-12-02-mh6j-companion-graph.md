@@ -35,3 +35,23 @@ with a `bindingContract` error. A separate live compiled-panel check still
 delivered the allowed `local` caption and boolean feedback. Cleanup stopped
 the test profile, removed it, revoked the test peers, and disabled the
 loopback listener. The DCS integration stayed configured.
+
+### Steady altitude and lease expiry
+
+The companion previously measured indicator age from the last change in
+altitude. At a constant altitude this could make the indicator stale even
+while DCS continued to confirm the value. The companion now measures age
+from the latest lease observation for latched DCS values. Sampled inputs
+still age from their actual capture, including samples protected by a lease.
+
+A native regression feeds a single altitude measurement through hysteresis
+and renews its lease three times over more than two seconds. It checks that
+the indicator stays fresh, the original measurement and graph revision stay
+intact, and the indicator loses its value once the lease expires. All 224
+mapping tests passed. The mapping coverage gate measured 235 of 237 production
+lines in the proof module and all 22 in the presentation module.
+
+On the rebuilt dev Cockpit, the compiled browser feedback test passed with
+five eligible feedback frames. The altitude regression used controlled native
+frames. The full native library suite passed with 2,941 tests passing and
+19 ignored. The earlier real mission observations are recorded separately above.
