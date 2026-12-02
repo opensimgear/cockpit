@@ -95,6 +95,35 @@ fn callback(worker: &mut TypedWorker, runtime: &mut Runtime) {
         .script_reply(&node, &ticket, reply.unwrap())
         .unwrap();
 }
+fn reject_stale_reply(
+    worker: &mut TypedWorker,
+    runtime: &mut Runtime,
+) -> osg_mapping::engine::typed::ScriptTicket {
+    let (ticket, reply) = result(worker);
+    let transaction = match reply {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            // Stale work may finish or exhaust the unchanged production budget
+            // under host scheduling. Neither outcome may regain runtime authority.
+            assert!(
+                error == "Script terminated"
+                    || error == "Script evaluation exceeded 5 ms."
+                    || error
+                        == "Script helper response exceeded 100 ms; evaluation is limited to 5 ms.",
+                "Unexpected stale helper failure: {error}"
+            );
+            assert!(!worker.alive());
+            assert!(worker.pending().is_none());
+            ScriptTransaction::default()
+        }
+    };
+    assert!(runtime
+        .typed_engine_mut()
+        .unwrap()
+        .script_reply("logic", &ticket, transaction)
+        .is_err());
+    ticket
+}
 #[test]
 fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbacks() {
     let _helpers = NATIVE_HELPERS.lock().unwrap_or_else(|p| p.into_inner());
@@ -147,31 +176,29 @@ fn actual_typed_process_commits_atomic_actions_and_cancels_loss_stop_old_callbac
     worker.submit(late).unwrap();
     assert!(worker.pending().is_some());
     runtime
-        .accept_signal_for(&run, frame(4, 1030, Reason::Disconnect, false), Counter(1030))
+        .accept_signal_for(
+            &run,
+            frame(4, 1030, Reason::Disconnect, false),
+            Counter(1030),
+        )
         .unwrap();
-    let (ticket, reply) = result(&mut worker);
-    assert!(runtime
-        .typed_engine_mut()
-        .unwrap()
-        .script_reply("logic", &ticket, reply.unwrap())
-        .is_err());
+    reject_stale_reply(&mut worker, &mut runtime);
     runtime.advance_for(&run, Counter(2000)).unwrap();
     assert!(!runtime.drain_effects().iter().any(|effect| matches!(
         effect.sample,
         SignalSample::Known(SignalValue::ActionPack(_))
     )));
+    // Stop cancellation is a separate real-worker attempt even when the stale
+    // Disconnect callback exhausted its budget and terminated that worker.
+    worker.terminate();
+    let mut worker = TypedWorker::spawn(helper(), &program.nodes[0]).unwrap();
     runtime
         .accept_signal_for(&run, frame(5, 3000, Reason::Baseline, false), Counter(3000))
         .unwrap();
     let late = request(&mut runtime);
     worker.submit(late).unwrap();
     runtime.stop();
-    let (ticket, reply) = result(&mut worker);
-    assert!(runtime
-        .typed_engine_mut()
-        .unwrap()
-        .script_reply("logic", &ticket, reply.unwrap())
-        .is_err());
+    let ticket = reject_stale_reply(&mut worker, &mut runtime);
     let next = runtime.start_program(program).unwrap();
     assert_ne!(next, run);
     assert!(runtime
