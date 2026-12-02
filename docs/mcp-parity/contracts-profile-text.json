@@ -1,0 +1,141 @@
+[
+  {
+    "workflow": "Set automatic selection and per-game rule/preference",
+    "tools": [
+      "local_settings_get",
+      "local_settings_save"
+    ],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp_tools/game_rule_tests.rs",
+        "anchor": "game_rule_mcp_preserves_priority_revision_replay_and_removal"
+      },
+      {
+        "path": "src/lib/ui-settings-guard.test.mjs",
+        "anchor": "rules and remembered choices use typed guarded edits and independent per-game snapshots"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/GameProfileRule.svelte",
+        "kind": "ui",
+        "anchor": "onclick={removeGameRule}"
+      },
+      {
+        "path": "src/lib/GameProfileRule.svelte",
+        "kind": "ui",
+        "anchor": "onclick={saveGameRule}"
+      },
+      {
+        "path": "src/lib/GameProfileRule.svelte",
+        "kind": "ui",
+        "anchor": "oninput={event=>rulePriority=event.currentTarget.value}"
+      },
+      {
+        "path": "src/lib/ui-settings-guard.ts",
+        "kind": "transport",
+        "anchor": "profile_game_rule_remove"
+      }
+    ]
+  },
+  {
+    "workflow": "List and open saved profiles",
+    "tools": [
+      "profiles_list",
+      "profile_get",
+      "profile_editor_begin"
+    ],
+    "tests": [
+      {
+        "path": "tests/ui/mcp-mounted-profile-open.mjs",
+        "anchor": "export async function verifyMountedProfileOpen"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/ProfileCanvas.svelte",
+        "kind": "ui",
+        "anchor": "onclick={()=>openOverview(bundle.id)}"
+      }
+    ]
+  },
+  {
+    "workflow": "Widget source library creation/edit/import/export",
+    "tools": [
+      "widget_save",
+      "widget_get",
+      "designer_editor_edit"
+    ],
+    "tests": [
+      {
+        "path": "src-tauri/src/mcp_tools/tests.rs",
+        "anchor": "widget_tasks_use_native_validation_persistence_and_mutation_ledger"
+      },
+      {
+        "path": "tests/ui/mcp-bounded-text-scenario.mjs",
+        "anchor": "export async function verifyBoundedTextMcp"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/widget-graph/signals/SignalInspector.svelte",
+        "kind": "ui",
+        "anchor": "onchange={e=>patchOutput({characters:e.currentTarget.value} as Partial<BehaviorOutput>)}"
+      },
+      {
+        "path": "src/lib/widget-graph/signals/SignalInspector.svelte",
+        "kind": "ui",
+        "anchor": "onchange={e=>patchOutput({maxLength:Number(e.currentTarget.value)} as Partial<BehaviorOutput>)}"
+      },
+      {
+        "path": "src/lib/widget-graph/signals/SignalInspector.svelte",
+        "kind": "ui",
+        "anchor": "onchange={e=>patchSignal({characters:e.currentTarget.value} as Partial<BehaviorSignal>)}"
+      },
+      {
+        "path": "src/lib/widget-graph/signals/SignalInspector.svelte",
+        "kind": "ui",
+        "anchor": "onchange={e=>patchSignal({maxLength:Number(e.currentTarget.value)} as Partial<BehaviorSignal>)}"
+      },
+      {
+        "path": "src/lib/widget-graph/signals/SignalInspector.svelte",
+        "kind": "ui",
+        "anchor": "onclick={()=>edit(next=>{const item=next.behavior.signals.find(s=>s.id===port?.signal);if(item){const {initial,id,source:kind,...shape}=item;const typed=shape.type==='number'?{type:shape.type,min:shape.min,max:shape.max}:shape.type==='text'?{type:shape.type,maxLength:shape.maxLength,characters:shape.characters}:shape.type==='enum'?{type:shape.type,values:shape.values}:{type:shape.type};(next.behavior.outputs??=[]).push({id:endpoint,...typed,neutral:initial});}})}"
+      }
+    ]
+  },
+  {
+    "workflow": "Widget/panel compilation, resource diagnostics and local Try simulation",
+    "tools": [
+      "designer_compile_start",
+      "designer_compile_status",
+      "designer_compiled_read",
+      "designer_try_begin",
+      "designer_try_step",
+      "designer_try_end"
+    ],
+    "tests": [
+      {
+        "path": "tests/ui/mcp-bounded-text-scenario.mjs",
+        "anchor": "export async function verifyBoundedTextMcp"
+      }
+    ],
+    "actions": [
+      {
+        "path": "src/lib/GenericWidgetDesigner.svelte",
+        "kind": "ui",
+        "anchor": "onchange={e=>{if(signal.source==='feedback')feedbackValues={...feedbackValues,[signal.id]:e.currentTarget.value};else inputValues={...inputValues,[signal.id]:e.currentTarget.value};}}"
+      },
+      {
+        "path": "src/lib/GenericWidgetDesigner.svelte",
+        "kind": "ui",
+        "anchor": "onchangecapture={pendingInputs.change}"
+      },
+      {
+        "path": "src/lib/GenericWidgetDesigner.svelte",
+        "kind": "ui",
+        "anchor": "oninputcapture={pendingInputs.input}"
+      }
+    ]
+  }
+]

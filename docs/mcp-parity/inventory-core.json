@@ -97,7 +97,7 @@
     "input": "scope, gameId when relevant, exact expectedSettingsRevision and expectedActiveOwner, typed settings", "output": "Revisioned selection policy/rule/preference",
     "effect": "Persists policy; Automatic may activate a matching verified context", "guard": "Eligible profile and game identity, exact settings revision and owner; strict scope fields",
     "lifecycle": "Manual pins selection; explicit Automatic can clear stop pin; rule edits may affect current activation",
-    "scenario": "Save disabled rule, enable Automatic in verified context, observe native activation and stale settings rejection."
+    "scenario": "src-tauri/src/mcp_tools/game_rule_tests.rs checks MCP disabled-rule priority, exact replay, stale revision rejection and removal through the real native manager. src/lib/ui-settings-guard.test.mjs checks typed UI rule removal and per-game snapshots. Automatic activation remains covered by the native automatic-selection scenarios."
   },
   {
     "workflow": "Pin profile virtual controller to local vJoy slot", "status": "supported",

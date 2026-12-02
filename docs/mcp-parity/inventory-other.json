@@ -96,12 +96,12 @@
     "native": "src-tauri/src/companion/storage/widgets.rs request",
     "mcp": "widgets_list, widget_get, widget_save; designer_workspace_*",
     "status": "supported",
-    "input": "Plain WidgetSource or definitions bundle and exact library revision; full source with scene, signals, states, effects and assets",
+    "input": "Plain WidgetSource or definitions bundle and exact library revision; full source with scene, signals, states, effects and assets, including bounded ASCII text maxLength/characters on signals and ports",
     "output": "Latest plain source and revision",
     "effect": "Save shared widget source atomically; import/export uses same JSON data",
     "guard": "Native complete-source admission; no format/revision fields inside source; bounded library",
     "lifecycle": "designer.workspace observation refreshes editor; concurrent edit conflict retained",
-    "scenario": "Save widget through MCP, reopen UI designer and verify layers/behavior/assets; export read source and reimport changed source. Behavioral source: tests/ui/mcp-widgets-native.mjs (not executed by this audit)."
+    "scenario": "Save widget through MCP, reopen UI designer and verify layers/behavior/assets; export read source and reimport changed source. tests/ui/mcp-widgets-native.mjs checks source replacement and revisions; tests/ui/mcp-bounded-text-scenario.mjs checks the shared compiler admission of bounded text source and exact glyph artifacts."
   },
   {
     "workflow": "Widget/panel compilation, resource diagnostics and local Try simulation",
@@ -114,7 +114,7 @@
     "effect": "Frontend compiles and previews; Try inputs stay in simulator",
     "guard": "Compilation fence invalidates on edits; UI save/export requires fresh compiled artifact; no device output from Try Generic designer is Browser target; ESP32 compiled rendering is outside current feature, separate from existing firmware tools.",
     "lifecycle": "Authenticated callers own their jobs, artifacts and Try sessions. A Try step binds the expected sequence and applies atomically. End, expiry or credential retirement discards the session. UI compilation retains its local edit/cancel fence.",
-    "scenario": "tests/ui/mcp-designer-compiler-native.mjs compares widget and panel artifacts with the shared compiler and checks upload replay, owner scope, immutable hashes, widget and panel Try, page selection, synthetic feedback, atomic rejection and unchanged workspace."
+    "scenario": "tests/ui/mcp-designer-compiler-native.mjs compares widget and panel artifacts with the shared compiler and checks upload replay, owner scope, immutable hashes, widget and panel Try, page selection, synthetic feedback, atomic rejection and unchanged workspace. Its tests/ui/mcp-bounded-text-scenario.mjs scenario compiles authored bounded text, compares exact glyph artifacts and checks formatted feedback, undeclared/overlength rejection, exact retry, sequence preservation, read-scope rejection and session retirement."
   },
   {
     "workflow": "Embedded image/audio assets",

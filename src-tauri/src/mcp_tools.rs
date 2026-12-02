@@ -1248,6 +1248,9 @@ mod ui_preferences_tests;
 #[cfg(test)]
 #[path = "mcp_tools/process_monitor_tests.rs"]
 mod process_monitor_tests;
+#[cfg(test)]
+#[path = "mcp_tools/game_rule_tests.rs"]
+mod game_rule_tests;
 
 #[cfg(test)]
 #[path = "mcp_tools/desktop_status_tests.rs"]
