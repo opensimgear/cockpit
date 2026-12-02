@@ -280,13 +280,30 @@ fn child_filter_wakes_for_matching_directories_without_recursive_noise() {
     let directory = crate::test_directory();
     let root = directory.path();
     let (send, receive) = mpsc::channel();
+    let observed_root = comparison_path(root);
     let mut watch = Watch::new(Arc::new(move |change| {
+        // FSEvents can deliver creation of this freshly made root after watch
+        // registration. Root/ancestor topology hints must reach the production
+        // worker to rebaseline, but are not evidence of child-filter noise.
+        // Ignore only those hints here; mixed events, descendants and errors
+        // still reach every assertion below.
+        if change.as_ref().is_ok_and(|event| {
+            matches!(event.kind, EventKind::Create(_) | EventKind::Remove(_)
+                | EventKind::Modify(ModifyKind::Name(_)))
+                && !event.paths.is_empty()
+                && event.paths.iter().all(|path| observed_root.starts_with(comparison_path(path)))
+        }) {
+            return;
+        }
         let _ = send.send(change);
     })).unwrap();
     watch.replace_with_children(&[root.to_path_buf()], Some((root, |kind, name| {
         matches!(kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
             && name.to_str().is_some_and(|name| name.starts_with("dcs.") || name.starts_with("DCS."))
     }))).unwrap();
+    // Reproduce macOS's delayed registration hint on every test platform.
+    (watch.changed)(Ok(Event::new(EventKind::Create(notify::event::CreateKind::Folder))
+        .add_path(root.to_path_buf())));
 
     let unrelated = root.join("Other Game");
     fs::create_dir(&unrelated).unwrap();
@@ -295,13 +312,17 @@ fn child_filter_wakes_for_matching_directories_without_recursive_noise() {
 
     let profile = root.join("DCS.fixture");
     fs::create_dir(&profile).unwrap();
-    changed(&receive);
+    let event = receive.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    assert!(matches!(event.kind, EventKind::Create(_)), "{event:?}");
+    assert!(event.paths.iter().any(|path| comparison_path(path) == comparison_path(&profile)), "{event:?}");
     settled(&receive);
     fs::write(profile.join("unrelated.txt"), b"not recursive").unwrap();
     quiet(&receive);
     fs::remove_file(profile.join("unrelated.txt")).unwrap();
-    fs::remove_dir(profile).unwrap();
-    changed(&receive);
+    fs::remove_dir(&profile).unwrap();
+    let event = receive.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    assert!(matches!(event.kind, EventKind::Remove(_)), "{event:?}");
+    assert!(event.paths.iter().any(|path| comparison_path(path) == comparison_path(&profile)), "{event:?}");
 }
 
 #[test]
