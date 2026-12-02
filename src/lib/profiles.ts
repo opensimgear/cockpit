@@ -10,7 +10,7 @@ export const DEFAULT_PROFILE_ID = '00000000-0000-4000-8000-000000000001';
 export type ProfileValue = boolean | number | string | null;
 export type ProfileScalarSchema = { type: 'boolean' } | { type: 'rgb' }
   | { type: 'integer' | 'number'; min: number; max: number; unit: string | null }
-  | { type: 'text'; maxBytes: number; encoding: 'utf8' | 'ascii' }
+  | { type: 'text'; maxBytes: number; encoding: 'utf8' | 'ascii'; characters?: string }
   | { type: 'enum'; values: string[] };
 export type ProfileActionParameter = { id: string; name: string; schema: ProfileScalarSchema };
 export type ProfileActionSemantics = 'setter' | 'one-shot';
@@ -131,7 +131,13 @@ const scalarValue = (value: unknown): value is Exclude<ProfileValue, null> => ty
 export function profileScalarValid(value: unknown): value is ProfileScalarSchema {
   if (!object(value)) return false;
   if (value.type === 'boolean' || value.type === 'rgb') return exact(value, ['type']);
-  if (value.type === 'text') return exact(value, ['type', 'maxBytes', 'encoding']) && whole(value.maxBytes, 1, 4096) && ['utf8', 'ascii'].includes(String(value.encoding));
+  if (value.type === 'text') {
+    const keys=['type','maxBytes','encoding',...(Object.hasOwn(value,'characters')?['characters']:[])];
+    return exact(value, keys) && whole(value.maxBytes, 1, 4096) && ['utf8', 'ascii'].includes(String(value.encoding))
+      && (!Object.hasOwn(value,'characters') || typeof value.characters==='string' && [...value.characters].length<=160
+        && new Set([...value.characters]).size===[...value.characters].length && !/[\u0000-\u001f\u007f-\u009f]/.test(value.characters)
+        && (value.encoding!=='ascii' || /^[\x00-\x7f]*$/.test(value.characters)));
+  }
   if (value.type === 'enum') return exact(value, ['type', 'values']) && list(value.values, 64) && value.values.length > 0 && value.values.every(item => boundedText(item, 256)) && new Set(value.values).size === value.values.length;
   return ['integer', 'number'].includes(String(value.type)) && exact(value, ['type', 'min', 'max', 'unit']) && finite(value.min) && finite(value.max) && value.min <= value.max && (value.type !== 'integer' || Number.isSafeInteger(value.min) && Number.isSafeInteger(value.max)) && (value.unit === null || boundedText(value.unit, 128));
 }
@@ -139,7 +145,7 @@ export function profileScalarAccepts(schema: ProfileScalarSchema, value: unknown
   if (schema.type === 'boolean') return typeof value === 'boolean';
   if (schema.type === 'rgb') return typeof value === 'string' && /^[0-9a-f]{6}$/i.test(value);
   if (schema.type === 'enum') return typeof value === 'string' && schema.values.includes(value);
-  if (schema.type === 'text') return typeof value === 'string' && bytes(value) <= schema.maxBytes && !/[\u0000-\u001f\u007f-\u009f]/.test(value) && (schema.encoding === 'utf8' || /^[\x00-\x7f]*$/.test(value));
+  if (schema.type === 'text') return typeof value === 'string' && bytes(value) <= schema.maxBytes && !/[\u0000-\u001f\u007f-\u009f]/.test(value) && (schema.encoding === 'utf8' || /^[\x00-\x7f]*$/.test(value)) && (schema.characters===undefined || [...value].every(character=>schema.characters!.includes(character)));
   return finite(value) && value >= schema.min && value <= schema.max && (schema.type !== 'integer' || Number.isSafeInteger(value));
 }
 export function profileContractError(value: unknown, direction: 'input' | 'output', provider = false): string {

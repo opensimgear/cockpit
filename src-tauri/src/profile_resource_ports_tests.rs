@@ -80,9 +80,16 @@ fn actual_and_prospective_companion_contracts_preserve_native_ranges_and_declare
                 max: 10000.0,
             }),
         },
+        FeedbackDescriptor {
+            channel_id: "altitude".into(),
+            output_ids: vec!["formatted-altitude".into()],
+            kind: FeedbackKind::BoundedText { max_length: 16, characters: "ALT -0123456789.m".into() },
+            unit: None,
+            range: None,
+        },
     ];
     let ports = companion(&definition, &feedback).unwrap();
-    assert_eq!(ports.len(), 7);
+    assert_eq!(ports.len(), 8);
     assert!(matches!(
         ports[1].contract,
         PortContract::State {
@@ -109,6 +116,12 @@ fn actual_and_prospective_companion_contracts_preserve_native_ranges_and_declare
     assert!(matches!(
         text.contract,
         PortContract::State { schema: ScalarSchema::Text { max_bytes: 256, .. }, .. }
+    ));
+    let bounded = ports.iter().find(|port| port.id == "feedback:altitude:formatted-altitude").unwrap();
+    assert!(matches!(
+        &bounded.contract,
+        PortContract::State { schema: ScalarSchema::Text { max_bytes: 16, encoding: TextEncoding::Ascii, characters: Some(characters) }, .. }
+            if characters == "ALT -0123456789.m"
     ));
     let caption = ports.iter().find(|port| port.id == "feedback:caption:caption-enum").unwrap();
     assert!(matches!(

@@ -5,6 +5,26 @@ fn fixture() -> PublicationUpload {
     ))
     .unwrap()
 }
+
+#[test]
+fn text_values_cannot_be_published_as_controller_inputs() {
+    let upload = mutate_artifact(|a| {
+        let signal = a["inputs"][0]["signal"].clone();
+        let id = a["inputs"][0]["id"].clone();
+        a["inputs"][0] = json!({"id":id,"label":"Text","signal":signal,"type":"text","maxLength":2,"characters":"01"});
+        for value in a["behavior"]["signals"].as_array_mut().unwrap() {
+            if value["id"] == signal {
+                *value = json!({"id":signal,"source":"local","type":"text","initial":"0","maxLength":2,"characters":"01"});
+            }
+        }
+        a["behavior"]["outputs"] =
+            json!([{"id":id,"type":"text","neutral":"0","maxLength":2,"characters":"01"}]);
+        a["behavior"]["regions"] = json!([]);
+    });
+    assert!(Publication::validate(upload)
+        .unwrap_err()
+        .contains("Text signals cannot publish controller inputs"));
+}
 fn document(upload: &PublicationUpload) -> Value {
     serde_json::from_str(&upload.canonical_document).unwrap()
 }
@@ -84,20 +104,27 @@ fn compiled_publication_admits_actual_typescript_compiler_fixture_and_semantic_i
 fn compiled_enum_feedback_retains_its_published_value_domain() {
     let upload = mutate_artifact(|artifact| {
         let signal = artifact["behavior"]["signals"]
-            .as_array_mut().unwrap()
-            .iter_mut().find(|signal| signal["id"] == "confirmed").unwrap();
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|signal| signal["id"] == "confirmed")
+            .unwrap();
         signal["type"] = json!("enum");
         signal["initial"] = json!("local");
         signal["values"] = json!(["local", "blank"]);
         artifact["outputs"][0]["type"] = json!("enum");
         artifact["outputs"][0]["values"] = json!(["local", "blank"]);
         let domain = artifact["domains"]
-            .as_array_mut().unwrap()
-            .iter_mut().find(|domain| domain["signal"] == "confirmed").unwrap();
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|domain| domain["signal"] == "confirmed")
+            .unwrap();
         domain["values"] = json!(["local", "blank"]);
         for frame in artifact["frames"].as_array_mut().unwrap() {
             if let Some(value) = frame["selector"]["values"]["confirmed"].as_bool() {
-                frame["selector"]["values"]["confirmed"] = json!(if value { "local" } else { "blank" });
+                frame["selector"]["values"]["confirmed"] =
+                    json!(if value { "local" } else { "blank" });
             }
         }
     });
@@ -105,8 +132,53 @@ fn compiled_enum_feedback_retains_its_published_value_domain() {
     doc["ui"]["feedbackWidgets"][0]["kind"] = json!("text");
     let publication = Publication::validate(rehash(upload, doc)).unwrap();
     assert_eq!(publication.feedback.len(), 1);
-    assert_eq!(publication.feedback[0].kind, crate::FeedbackKind::Enum { values: vec!["local".into(), "blank".into()] });
+    assert_eq!(
+        publication.feedback[0].kind,
+        crate::FeedbackKind::Enum {
+            values: vec!["local".into(), "blank".into()]
+        }
+    );
     assert!(publication.feedback[0].kind.is_textual());
+}
+
+#[test]
+fn compiled_text_feedback_projection_preserves_its_length_and_glyph_contract() {
+    let doc = json!({
+        "ui":{"feedbackWidgets":[{"id":"output","channelId":"altitude"}]},
+        "presentation":{
+            "widgets":[{"id":"widget","artifactHash":"artifact","outputBindings":[{"portId":"text","feedbackId":"output"}]}],
+            "artifacts":[{"hash":"artifact","artifact":{
+                "outputs":[{"id":"text","type":"text","signal":"altitude","maxLength":16,"characters":"ALT -0123456789.m"}],
+                "behavior":{"signals":[{"id":"altitude","type":"text","source":"feedback","initial":"","maxLength":16,"characters":"ALT -0123456789.m"}]}
+            }}]
+        }
+    });
+    let descriptors = super::feedback_descriptors(&doc).unwrap();
+    assert_eq!(descriptors.len(), 1);
+    assert_eq!(
+        descriptors[0].kind,
+        crate::FeedbackKind::BoundedText {
+            max_length: 16,
+            characters: "ALT -0123456789.m".into()
+        }
+    );
+
+    let mut invalid = doc.clone();
+    invalid["presentation"]["artifacts"][0]["artifact"]["outputs"][0]["characters"] =
+        json!("ALT 0123456789.m");
+    assert!(
+        super::feedback_descriptors(&invalid).is_err(),
+        "projected output must match the signal declaration"
+    );
+    invalid = doc;
+    invalid["presentation"]["artifacts"][0]["artifact"]["behavior"]["signals"][0]["characters"] =
+        json!("ALT😀");
+    invalid["presentation"]["artifacts"][0]["artifact"]["outputs"][0]["characters"] =
+        json!("ALT😀");
+    assert!(
+        super::feedback_descriptors(&invalid).is_err(),
+        "unsupported non-ASCII glyphs cannot be projected as supported text"
+    );
 }
 
 #[test]
@@ -133,9 +205,12 @@ fn compiled_publication_rejects_hashes_offsets_pixel_payloads_missing_selectors_
             }));
         }),
         Box::new(|a| {
-            a["behavior"]["signals"].as_array_mut().unwrap().push(json!({
-                "id":"rpm","source":"local","type":"number","min":0,"max":8000,"initial":0
-            }));
+            a["behavior"]["signals"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "id":"rpm","source":"local","type":"number","min":0,"max":8000,"initial":0
+                }));
             a["domains"].as_array_mut().unwrap().push(json!({
                 "signal":"rpm","values":[1,8000],"numeric":true,"maxErrorPixels":1,"smoothingMs":0
             }));
@@ -224,7 +299,9 @@ fn compiled_capability_and_cached_asset_claims_are_bounded_and_never_change_auth
     artifact_only["maxResidentBytes"] = a["resources"]["activeCandidateBytes"].clone();
     // A single widget can fit while the enclosing canonical panel and retained
     // candidate cannot. The panel must independently account for its document.
-    assert!(check_capabilities(&p, &artifact_only).unwrap_err().contains("panel exceeds"));
+    assert!(check_capabilities(&p, &artifact_only)
+        .unwrap_err()
+        .contains("panel exceeds"));
     let sha = doc["ui"]["assets"][0]["sha256"].clone();
     assert_eq!(cached_payloads(&p, &json!([sha])).unwrap().len(), 0);
     assert_eq!(
@@ -287,7 +364,8 @@ fn compiled_media_validation_accepts_baked_motion_and_pcm_then_rejects_unsupport
     understated_audio["resources"]["audioWorkingBytes"] = json!(0);
     resize_manifest(&mut understated_audio);
     assert!(artifact::validate(&understated_audio, &bytes, &caps)
-        .unwrap_err().contains("resource report"));
+        .unwrap_err()
+        .contains("resource report"));
     let mut silent = caps.clone();
     silent["audio"] = json!(false);
     assert!(artifact::validate(&a, &bytes, &silent).is_err());
@@ -299,7 +377,8 @@ fn compiled_media_validation_accepts_baked_motion_and_pcm_then_rejects_unsupport
     smoothed["domains"][0]["smoothingMs"] = json!(120);
     resize_manifest(&mut smoothed);
     assert!(artifact::validate(&smoothed, &bytes, &static_only)
-        .unwrap_err().contains("smoothing"));
+        .unwrap_err()
+        .contains("smoothing"));
     for offset in [0usize, 8, 20, 22, 24, 32, 34, 36, 40] {
         let mut invalid = wave.clone();
         invalid[offset] ^= 255;

@@ -21,6 +21,7 @@ fn sample(d: &FeedbackDescriptor) -> FeedbackSample {
             FeedbackKind::Boolean => FeedbackValue::Boolean(true),
             FeedbackKind::Number => FeedbackValue::Number(42.),
             FeedbackKind::Text => FeedbackValue::Text(String::new()),
+            FeedbackKind::BoundedText { .. } => FeedbackValue::Text(String::new()),
             FeedbackKind::Enum {values} => FeedbackValue::Text(values[0].clone()),
         }),
         status: FeedbackStatus::Fresh,

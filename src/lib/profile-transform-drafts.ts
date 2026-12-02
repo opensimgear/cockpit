@@ -1,6 +1,6 @@
 import { profileDocumentError, type DeepReadonly, type ProfileDocument, type ProfileOperation, type ProfilePortContract, type ProfileProcessingNode, type ProfileScalarSchema } from './profiles';
 import { graphConnectionError, graphDraft, graphFreshId, graphSetProcessing, type ProfileGraphDraft } from './profile-graph';
-import { processingNodeError, processingTemplate, processingUnitConversion, type ProcessingPreset } from './profile-processing';
+import { formattedTextSchema, processingNodeError, processingTemplate, processingUnitConversion, type ProcessingPreset } from './profile-processing';
 
 export type ProcessingParameters = Record<string, unknown>;
 type Numeric = Extract<ProfileScalarSchema,{type:'number'|'integer'}>;
@@ -18,7 +18,7 @@ const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 /** Recalculate the declared numeric output when parameters change. No edge
  * conversion or downstream widening happens here: graphSetProcessing checks
  * every existing connection against this new, exact output contract. */
-export function processingDerivedNode(value:DeepReadonly<ProfileProcessingNode>):ProfileProcessingNode {
+export function processingDerivedNode(value:DeepReadonly<ProfileProcessingNode>,previous?:DeepReadonly<ProfileProcessingNode>):ProfileProcessingNode {
   const node=clone<ProfileProcessingNode>(value),op=node.operation,input=scalar(node.inputs.find(port=>port.id==='value')?.contract??node.inputs[0]?.contract),output=node.outputs[0]?.contract;
   if(!numeric(input)||!output||!('schema' in output))return node;
   const setNumeric=(min:number,max:number,unit:string|null=input.unit,type:'number'|'integer'=input.type)=>{
@@ -43,6 +43,15 @@ export function processingDerivedNode(value:DeepReadonly<ProfileProcessingNode>)
     }
     case 'curve':if(op.points.length)setNumeric(Math.min(...op.points.map(point=>point.output)),Math.max(...op.points.map(point=>point.output)),input.unit,numeric(output.schema)?output.schema.type:input.type);break;
     case 'declare-quantity':setNumeric(input.min,input.max,op.unit);break;
+    case 'format':{
+      const schema=formattedTextSchema(input,op),current=output.schema;
+      const oldInput=scalar(previous?.inputs.find(port=>port.id==='value')?.contract??previous?.inputs[0]?.contract),oldOutput=previous?.outputs[0]?.contract;
+      const previousBudgetIsDerived=previous?.operation.kind==='format'&&numeric(oldInput)&&oldOutput&&'schema'in oldOutput&&oldOutput.schema.type==='text'
+        &&formattedTextSchema(oldInput,previous.operation).maxBytes===oldOutput.schema.maxBytes;
+      const deriveBudget=!previous||previousBudgetIsDerived;
+      output.schema={...schema,maxBytes:deriveBudget?schema.maxBytes:current.type==='text'?current.maxBytes:schema.maxBytes};
+      break;
+    }
   }
   return node;
 }
@@ -101,7 +110,7 @@ export function updateProcessingDraft(value:DeepReadonly<ProfileGraphDraft>,node
 /** Keep user parameters configured before wiring, and validate any changed
  * resolved output against all downstream ports in one graph edit. */
 export function graphUpdateProcessing(value:DeepReadonly<ProfileGraphDraft>,edited:DeepReadonly<ProfileProcessingNode>):ProfileGraphDraft {
-  const previous=value.document.processingNodes.find(node=>node.id===edited.id),node=processingDerivedNode(edited);
+  const previous=value.document.processingNodes.find(node=>node.id===edited.id),node=processingDerivedNode(edited,previous);
   if(previous?.draft&&node.draft){
     const before=previous.operation as unknown as Record<string,unknown>,after=node.operation as unknown as Record<string,unknown>;
     const configured=new Set(node.draft.configured??[]);for(const [key,item] of Object.entries(after))if(key!=='kind'&&!equal(item,before[key]))configured.add(key);

@@ -2,15 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadModules} from './test-module-loader.mjs';
-const modules=await loadModules(['./profile-transform-drafts']);
+const modules=await loadModules(['./profile-transform-drafts','./profile-processing']);
 const {createProcessingDraft:create,graphDropProcessing:drop,isProcessingDraft:isDraft,resolveProcessingDraft:resolve,updateProcessingDraft:update,graphUpdateProcessing:configure}=modules.get('./profile-transform-drafts');
 const {PROCESSING_PRESETS,processingNodeError}=modules.get('./profile-processing');
+const {processingTemplate,}=modules.get('./profile-processing');
+const {processingDerivedNode}=modules.get('./profile-transform-drafts');
 const {profileDocumentError}=modules.get('./profiles');
 const {graphConnect,graphRemoveNode,graphSetProcessing}=modules.get('./profile-graph');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const blank=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/blank.json',import.meta.url),'utf8'));
 const state=(min=0,max=100,unit='rpm',type='number')=>({delivery:'state',schema:{type,min,max,unit},freshnessMs:270,fallback:null});
 const graph=()=>({document:plain(blank),assignments:[]});
+
+test('FormatNumber derives affix budgets while preserving deliberately explicit output caps',()=>{
+  const original=processingTemplate('format','format-budget',state(0,99));
+  const node=plain(original);
+  node.operation={...node.operation,decimals:1,prefix:'ALT ',suffix:' m'};
+  const derived=processingDerivedNode(node,original);
+  assert.equal(derived.outputs[0].contract.schema.maxBytes,11);
+  const capped=plain(derived);capped.outputs[0].contract.schema.maxBytes=7;
+  const edit=plain(capped);edit.operation={...edit.operation,suffix:' meters'};
+  const preserved=processingDerivedNode(edit,capped);
+  assert.equal(preserved.outputs[0].contract.schema.maxBytes,7);
+  assert.equal(processingNodeError(preserved),'','an explicit successful-output cap remains a runtime overflow policy');
+});
 
 test('every palette transformation can be dropped and persisted before connection without pretending its contract is resolved',()=>{
   for(const [preset]of PROCESSING_PRESETS){

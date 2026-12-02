@@ -1,4 +1,5 @@
 import { validateBehaviorDefinition, type BehaviorDefinition, type Scalar } from './behavior.ts';
+import { validateTextRuns, type CompiledTextRun } from './text-runs.ts';
 
 export const RASTER_FORMAT = 'osg-raster-widget-1' as const;
 export const TILE_SIZE = 16;
@@ -17,7 +18,7 @@ export interface CompiledTile { assetId: string; offset: number; length: 768; sh
 export interface CompiledSelector { values: Record<string, Scalar>; regions: Record<string, string> }
 export interface CompiledFrame { id: string; tiles: number[]; selector?: CompiledSelector }
 export interface CompiledDomain { signal: string; values: Scalar[]; numeric: boolean; maxErrorPixels: number; smoothingMs: number }
-export interface CompiledPort { id: string; label: string; type: 'boolean' | 'number' | 'enum'; signal: string; min?: number; max?: number; values?: string[] }
+export interface CompiledPort { id: string; label: string; type: 'boolean' | 'number' | 'enum' | 'text'; signal: string; min?: number; max?: number; values?: string[]; maxLength?: number; characters?: string }
 export interface CompiledHitRegion { id: string; x: number; y: number; width: number; height: number; events: Partial<Record<'press' | 'release' | 'activate' | 'cancel', string>> }
 export interface CompiledMotion { id: string; fromFrameId: string; toFrameId: string; frames: string[]; durationMs: number; interruption: 'reverse' | 'restart' | 'snap' }
 export interface CompiledSound { id: string; cue: string; assetId: string; cooldownMs: number; stopOnExit: boolean; volume: number }
@@ -35,6 +36,7 @@ export interface CompiledWidgetArtifact {
   hitRegions: CompiledHitRegion[]; domains: CompiledDomain[];
   frames: CompiledFrame[]; tiles: CompiledTile[]; assets: CompiledAssetDescriptor[];
   motions: CompiledMotion[]; sounds: CompiledSound[];
+  textRuns?: CompiledTextRun[];
   fallbacks: { feature: 'motion' | 'audio'; reason: string }[];
   resources: ResourceReport;
 }
@@ -72,19 +74,22 @@ export function validateWidgetCapabilities(input: unknown): ArtifactValidation<W
 export function validateCompiledArtifact(input: unknown, capabilities: WidgetCapabilities = BROWSER_WIDGET_CAPABILITIES): ArtifactValidation<CompiledWidgetArtifact> {
   try {
     const capability = validateWidgetCapabilities(capabilities); requireThat(capability.ok, capability.ok ? '' : capability.error);
-    const a = object(input, ['format','compiler','rasterizer','id','sourceHash','parameterHash','behaviorHash','capabilityHash','width','height','tileSize','pixelFormat','behavior','inputs','outputs','hitRegions','domains','frames','tiles','assets','motions','sounds','fallbacks','resources']);
+    const a = object(input, ['format','compiler','rasterizer','id','sourceHash','parameterHash','behaviorHash','capabilityHash','width','height','tileSize','pixelFormat','behavior','inputs','outputs','hitRegions','domains','frames','tiles','assets','motions','sounds','fallbacks','resources'], ['textRuns']);
     requireThat(a.format === RASTER_FORMAT && a.compiler === 'osg-widget-compiler-1' && a.rasterizer === 'resvg-wasm-2.6.2', 'Unsupported compiled widget format/compiler'); stable(a.id);
     for (const field of ['sourceHash','parameterHash','behaviorHash','capabilityHash']) hash(a[field]);
     integer(a.width, 1, capabilities.maxWidth); integer(a.height, 1, capabilities.maxHeight); requireThat(a.tileSize === TILE_SIZE && a.pixelFormat === 'rgb565le-a8', 'Unsupported pixel encoding');
     const behavior = validateBehaviorDefinition(a.behavior); requireThat(behavior.ok, behavior.ok ? '' : behavior.error);
     const signals = new Map<string,any>(a.behavior.signals.map((signal: any) => [signal.id, signal]));
     for (const ports of [a.inputs,a.outputs]) { const ids = new Set(); for (const port of list(ports, 16)) {
-      object(port,['id','label','type','signal'],['min','max','values']); stable(port.id); requireThat(!ids.has(port.id), 'Duplicate compiled port'); ids.add(port.id);
+      object(port,['id','label','type','signal'],['min','max','values','maxLength','characters']); stable(port.id); requireThat(!ids.has(port.id), 'Duplicate compiled port'); ids.add(port.id);
       const signal=signals.get(port.signal);requireThat(typeof port.label === 'string' && port.label.length <= 120 && signal && port.type===signal.type, 'Invalid compiled port');
+      requireThat(ports!==a.inputs||signal.type!=='text','Text signals cannot publish controller inputs; use a feedback port.');
+      requireThat(signal.type==='text'||port.maxLength===undefined&&port.characters===undefined,'Unexpected text port domain');
       if(signal.type==='number')requireThat(port.min===signal.min && port.max===signal.max && port.values===undefined,'Compiled port numeric domain mismatch');
       else if(signal.type==='enum')requireThat(canonicalWidget(port.values)===canonicalWidget(signal.values) && port.min===undefined && port.max===undefined,'Compiled port enum domain mismatch');
+      else if(signal.type==='text')requireThat(port.maxLength===signal.maxLength&&port.characters===signal.characters&&port.min===undefined&&port.max===undefined&&port.values===undefined,'Compiled port text domain mismatch');
       else requireThat(port.min===undefined && port.max===undefined && port.values===undefined,'Unexpected compiled port domain');
-      if(ports===a.inputs){const output=a.behavior.outputs?.find((output:any)=>output.id===port.id);requireThat(output && output.type===signal.type && output.neutral===signal.initial,'Compiled input must have a matching declared emit output and neutral');if(output.type==='number')requireThat(output.min===port.min && output.max===port.max,'Compiled emit numeric domain mismatch');if(output.type==='enum')requireThat(canonicalWidget(output.values)===canonicalWidget(port.values),'Compiled emit enum domain mismatch');}
+      if(ports===a.inputs){const output=a.behavior.outputs?.find((output:any)=>output.id===port.id);requireThat(output && output.type===signal.type && output.neutral===signal.initial,'Compiled input must have a matching declared emit output and neutral');if(output.type==='number')requireThat(output.min===port.min && output.max===port.max,'Compiled emit numeric domain mismatch');if(output.type==='text')requireThat(output.maxLength===port.maxLength&&output.characters===port.characters,'Compiled emit text domain mismatch');if(output.type==='enum')requireThat(canonicalWidget(output.values)===canonicalWidget(port.values),'Compiled emit enum domain mismatch');}
     } }
     const events = new Set(a.behavior.events.map((event: any) => event.id));
     const hits = new Set(); for (const region of list(a.hitRegions, 32)) {
@@ -108,6 +113,7 @@ export function validateCompiledArtifact(input: unknown, capabilities: WidgetCap
     requireThat(tiles.length*TILE_BYTES===dictionary,'Pixel dictionary contains unreferenced bytes');
     const frames=list(a.frames,capabilities.maxFrames), ids=new Set<string>(), cells=Math.ceil(a.width/TILE_SIZE)*Math.ceil(a.height/TILE_SIZE); requireThat(frames.length>0,'Compiled widget needs frames');
     for (const frame of frames) { object(frame,['id','tiles'],['selector']); stable(frame.id); requireThat(!ids.has(frame.id),'Duplicate compiled frame'); ids.add(frame.id); requireThat(list(frame.tiles,cells).length===cells,'Incorrect frame tile count'); for(const index of frame.tiles)integer(index,0,tiles.length-1); if(frame.selector!==undefined){object(frame.selector,['values','regions']); const values=object(frame.selector.values,[],a.domains.map((d:any)=>d.signal)); for(const domain of a.domains)requireThat(domain.values.some((value:Scalar)=>value===values[domain.signal]),'Frame selector outside visual domain'); object(frame.selector.regions,a.behavior.regions.map((r:any)=>r.id)); for(const region of a.behavior.regions)requireThat(region.states.includes(frame.selector.regions[region.id]),'Frame selector outside region'); } }
+    validateTextRuns(a.textRuns,a.behavior.signals,frames);
     const selectors=frames.filter(frame=>frame.selector!==undefined).map(frame=>canonicalWidget(frame.selector)),expectedSelectors=a.domains.reduce((count:number,domain:any)=>count*domain.values.length,1)*a.behavior.regions.reduce((count:number,region:any)=>count*region.states.length,1);
     requireThat(expectedSelectors<=capabilities.maxFrames && selectors.length===expectedSelectors && new Set(selectors).size===selectors.length,'Static presentation selector coverage is incomplete or duplicated');
     requireThat(new Set(frames.flatMap(frame=>frame.tiles)).size===tiles.length,'Compiled dictionary contains unused tiles');
@@ -143,12 +149,28 @@ export function validatePcmWave(bytes: Uint8Array): { channels:number; sampleRat
 /** Copy finished pixels only; no layer/tree/vector interpretation occurs here. */
 export type CompiledPixels=Uint8ClampedArray<ArrayBuffer>;
 /** Each decode reuses the same RGBA buffer; its contents change on the next call. */
-export function createCompiledPixelDecoder(artifact: CompiledWidgetArtifact, assets: CompiledAssetPayload[]): { decode(frameId:string):CompiledPixels; dispose():void } {
+export function createCompiledPixelDecoder(artifact: CompiledWidgetArtifact, assets: CompiledAssetPayload[]): { decode(frameId:string,overlays?:string[]):CompiledPixels; dispose():void } {
   const dictionaries=new Set(artifact.tiles.map(tile=>tile.assetId));
   const data=new Map(assets.filter(asset=>dictionaries.has(asset.assetId)).map(asset=>[asset.assetId,decodeWidgetBase64(asset.base64)])),frames=new Map(artifact.frames.map(frame=>[frame.id,frame]));let buffer:CompiledPixels|undefined=new Uint8ClampedArray(artifact.width*artifact.height*4);
-  return {dispose(){buffer=undefined;data.clear();frames.clear();},decode(frameId:string){
+  return {dispose(){buffer=undefined;data.clear();frames.clear();},decode(frameId:string,overlays:string[]=[]){
     const pixels=buffer;requireThat(pixels,'Compiled decoder disposed');const frame=frames.get(frameId);requireThat(frame,'Unknown compiled frame');const columns=Math.ceil(artifact.width/TILE_SIZE);
-    frame.tiles.forEach((index,cell)=>{const tile=artifact.tiles[index];requireThat(tile,'Missing compiled tile');const bytes=data.get(tile.assetId);requireThat(bytes && tile.offset+TILE_BYTES<=bytes.length,'Missing pixel dictionary');const left=(cell%columns)*TILE_SIZE,top=Math.floor(cell/columns)*TILE_SIZE;for(let y=0;y<TILE_SIZE && top+y<artifact.height;y++)for(let x=0;x<TILE_SIZE && left+x<artifact.width;x++){const local=y*TILE_SIZE+x,offset=tile.offset+local*2,rgb=bytes[offset]|bytes[offset+1]<<8,target=((top+y)*artifact.width+left+x)*4;pixels[target]=Math.round(((rgb>>11)&31)*255/31);pixels[target+1]=Math.round(((rgb>>5)&63)*255/63);pixels[target+2]=Math.round((rgb&31)*255/31);pixels[target+3]=bytes[tile.offset+512+local];}});return pixels;
+    function paint(frame:CompiledFrame,overlay:boolean):void{
+      frame.tiles.forEach((index,cell)=>{
+        const tile=artifact.tiles[index];requireThat(tile,'Missing compiled tile');const bytes=data.get(tile.assetId);requireThat(bytes && tile.offset+TILE_BYTES<=bytes.length,'Missing pixel dictionary');
+        const left=(cell%columns)*TILE_SIZE,top=Math.floor(cell/columns)*TILE_SIZE;
+        for(let y=0;y<TILE_SIZE&&top+y<artifact.height;y++)for(let x=0;x<TILE_SIZE&&left+x<artifact.width;x++){
+          const local=y*TILE_SIZE+x,offset=tile.offset+local*2,rgb=bytes[offset]|bytes[offset+1]<<8,target=((top+y)*artifact.width+left+x)*4,alpha=bytes[tile.offset+512+local];
+          if(overlay&&!alpha)continue;
+          const combined=overlay?alpha+pixels![target+3]*(1-alpha/255):alpha;
+          for(let channel=0;channel<3;channel++){
+            const value=channel===0?Math.round(((rgb>>11)&31)*255/31):channel===1?Math.round(((rgb>>5)&63)*255/63):Math.round((rgb&31)*255/31);
+            pixels![target+channel]=overlay&&combined?Math.round((value*alpha+pixels![target+channel]*pixels![target+3]*(1-alpha/255))/combined):value;
+          }
+          pixels![target+3]=Math.round(combined);
+        }
+      });
+    }
+    paint(frame,false);for(const id of overlays){const overlay=frames.get(id);requireThat(overlay,'Unknown compiled overlay frame');paint(overlay,true);}return pixels;
   }};
 }
 export function decodeCompiledFrame(artifact: CompiledWidgetArtifact, assets: CompiledAssetPayload[], frameId: string): CompiledPixels {

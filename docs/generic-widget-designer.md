@@ -103,6 +103,35 @@ hit regions, behavior and optional frame sequences/audio. It contains no authori
 layers, SVG, fonts or drawing commands. A tile is part of a finished appearance.
 The browser copies pixels; it does not draw the authoring scene.
 
+Formatted profile values can drive a **Text** feedback signal and port. Declare
+its maximum length (1–32 characters) and a unique printable ASCII character set
+(at most 64 characters), including any spaces, minus sign, decimal point, prefix
+and units that the formatter can produce. Connect the profile's number formatter
+output to this companion feedback port. A text layer uses a direct reference to
+the signal, for example `text: { "ref": "altitude" }`; ordinary enum captions
+continue to use finite appearance frames.
+Text ports support **From profile** feedback only. **To profile** controls use
+boolean, numeric or enum values; arbitrary text cannot be normalized into a
+controller axis. Local bounded text can still be used inside a widget's behavior
+and artwork without publishing a controller input.
+
+Dynamic text uses left-aligned **mono** typography with literal placement and
+static styling. Put these layers last at the top level, after other artwork.
+Up to eight dynamic text layers are supported. Grouping, transforms, dynamic
+styling and baked motion on these layers are rejected during validation.
+Painted strokes are also rejected: adjacent stroked glyphs can overlap, which
+would change their opacity when composed separately. Use fill styling instead.
+An absent/zero stroke width or a literal `none`/`transparent` stroke remains safe;
+stroke expressions are rejected unless the other setting proves no stroke is drawn.
+The compiler rasterizes every declared character at each permitted position
+using the pinned font. The artifact carries finished pixel fragments and their
+signal/position lookup, without fonts or authoring layers. The browser composes
+these pixels from the current validated string, so values such as `ALT 123.4 m`
+retain the formatter's precision instead of selecting the nearest numeric sample.
+Every fragment counts toward the existing frame, transfer and memory budgets.
+An invalid or unavailable feedback value follows the signal's declared initial
+value and freshness rules; use an empty initial string to clear stale text.
+
 The compiler uses pinned resvg WASM and checked font bytes. Source, parameters,
 behavior, capability profile, compiler and rasterizer identities enter the cache
 contract. Assets and tiles carry SHA-256 hashes. Host and browser independently
@@ -167,6 +196,16 @@ the session and require a neutral baseline before resuming.
 - `pnpm widgets:native:ui`: the actual running dev Cockpit at CDP 9222 and the
   production browser companion. Records screenshots, exact finished-pixel checks,
   interaction, optional media, cache and rendering evidence under `.research/`.
+- `OSG_PROFILE_COMPANION_DCS_TEXT_NATIVE=1 node --test
+  tests/ui/profile-companion-dcs-text-native.mjs`: with a real AH/MH-6J mission,
+  a stopped profile and the loopback companion listener enabled, compiles authored
+  text/indicator widgets, pairs a disposable browser and routes actual CommonData
+  altitude through quantity interpretation, unit conversion and number formatting.
+  Checks native samples, fresh WSS feedback and exact browser canvas pixels for
+  five seconds. `OSG_NATIVE_CDP_URL` selects the running Cockpit (default 9231).
+  Set `OSG_DCS_TEXT_WAIT_FOR_LOSS=1` to also wait up to 60 seconds for an operator
+  to exit the real mission and verify cleared text/neutral indicator pixels.
+  The test removes its profile, assignment and pairing during cleanup.
 
 Legacy source publication validation is isolated behind an explicit test-fixture
 feature for transport regression fixtures. The public admission and publication

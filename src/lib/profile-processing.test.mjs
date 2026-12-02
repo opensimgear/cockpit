@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';import test from 'node:test';import{readFile}from'node:fs/promises';import{loadModules}from'./test-module-loader.mjs';
-const modules=await loadModules(['./profiles','./profile-inventory','./profile-graph','./profile-processing']);
-const {processingTemplate:make,processingNodeError:error,processingActionPack:pack,processingSummary:summary,processingUnitConversion:conversion,PROCESSING_PRESETS}=modules.get('./profile-processing');
+const modules=await loadModules(['./profiles','./profile-inventory','./profile-graph','./profile-processing','./profile-transform-drafts']);
+const {processingTemplate:make,processingNodeError:error,processingActionPack:pack,processingSummary:summary,processingUnitConversion:conversion,formattedTextSchema,PROCESSING_PRESETS}=modules.get('./profile-processing');
+const {processingDerivedNode}=modules.get('./profile-transform-drafts');
 const plain=value=>JSON.parse(JSON.stringify(value));const bool={type:'boolean'};const number=(min=-100,max=100,unit=null)=>({type:'number',min,max,unit});const integer=(min=-32768,max=32767)=>({type:'integer',min,max,unit:null});const state=(schema=bool)=>({delivery:'state',schema,freshnessMs:500,fallback:null});const event=(schema=bool)=>({delivery:'event',schema});
 const action=(parameters=[],semantics='one-shot')=>({delivery:'action',parameters,semantics,endpoint:'device/endpoint',readable:semantics==='setter',display:null,ownership:null});
 const assertValid=node=>assert.equal(error(node),'',node.name);
@@ -32,6 +33,20 @@ test('numeric presets preserve raw ranges and expose every conversion, condition
   const range=make('range-map','axis-normalization',state(number(0,65535)),state(integer(0,32767)));assert.deepEqual(plain(range.operation),{kind:'range-map',inputMin:0,inputMax:65535,outputMin:0,outputMax:32767,rounding:'nearest'});assert.equal(range.outputs[0].contract.schema.type,'integer');assert.ok(summary(range).includes('65535'));
   const units=make('unit-convert','altitude',state(number(0,100000,'ft')),state(number(0,30480,'m')));assert.equal(units.operation.from,'ft');assert.equal(units.operation.to,'m');assert.ok(summary(units).includes('ft → m'));assertValid(units);
   const independent=make('range-map','independent',state(number(0,10)));independent.outputs[0].contract.schema.unit='m';assert.equal(independent.inputs[0].contract.schema.unit,null);assert.equal(make('constant','next').outputs[0].contract.schema.type,'boolean');
+});
+test('FormatNumber derives a provable glyph alphabet and maximum byte bound from its numeric range',()=>{
+  const input={type:'number',min:0,max:65535,unit:null},operation={kind:'format',decimals:1,prefix:'ALT ',suffix:' m',rounding:'nearest',overflow:'reject'};
+  const derived=formattedTextSchema(input,operation),target={type:'text',maxBytes:16,encoding:'ascii',characters:'ALT -0123456789.m'};
+  assert.deepEqual(plain(derived),{type:'text',maxBytes:14,encoding:'ascii',characters:' -.0123456789ALTm'});
+  const node=make('format','altitude',state(input),state(target));node.operation={...node.operation,...operation};
+  const derivedNode=processingDerivedNode(node);
+  assertValid(derivedNode);assert.deepEqual(plain(derivedNode.outputs[0].contract.schema),plain(derived));
+  const {graphScalarFits}=modules.get('./profile-graph');assert.equal(graphScalarFits(derived,target),true);
+  assert.equal(graphScalarFits({type:'text',maxBytes:16,encoding:'utf8'},target),false,'unbounded UTF-8 output cannot promise the ASCII glyph subset');
+  assert.equal(graphScalarFits(derived,{...target,characters:'ALT 0123456789.m'}),false,'the target must support the sign possible for -0.0 at a zero lower bound');
+  const carry=formattedTextSchema({type:'number',min:0,max:999.995,unit:null},{...operation,decimals:2,prefix:'',suffix:''});
+  assert.equal(carry.maxBytes,8,'carry across 999.99 to 1000.00 needs four integer places plus sign, point and decimals');
+  assert.ok(carry.characters.includes('-'));assert.ok(carry.characters.includes('.'));
 });
 
 test('ratio percentage preset uses explicit saturating unit conversion rather than normalizing the advertised source range',()=>{

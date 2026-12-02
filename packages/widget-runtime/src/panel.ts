@@ -88,9 +88,10 @@ export function compiledPanelCapabilityProjection(document: CompiledPanelDocumen
 function accepts(port: CompiledPort, value: Scalar): boolean {
   return port.type === 'boolean' ? typeof value === 'boolean'
     : port.type === 'number' ? typeof value === 'number' && Number.isFinite(value) && value >= port.min! && value <= port.max!
-    : typeof value === 'string' && port.values!.includes(value);
+    : port.type==='enum' && typeof value === 'string' && port.values!.includes(value);
 }
 function normalizedPortValue(port: CompiledPort, value: Scalar): boolean | number {
+  ensure(port.type!=='text','Text signals cannot publish controller inputs; use a feedback port.');
   ensure(accepts(port, value), 'Value outside compiled input domain');
   return port.type === 'boolean' ? value as boolean : port.type === 'number'
     ? ((value as number) - port.min!) / (port.max! - port.min!)

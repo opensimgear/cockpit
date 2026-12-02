@@ -33,8 +33,8 @@ export interface VisualDomain {
   smoothingMs?: number;
 }
 export interface WidgetPort {
-  id: string; label: string; type: 'boolean' | 'number' | 'enum';
-  signal: string; min?: number; max?: number; values?: string[];
+  id: string; label: string; type: 'boolean' | 'number' | 'enum' | 'text';
+  signal: string; min?: number; max?: number; values?: string[]; maxLength?: number; characters?: string;
 }
 export interface WidgetHitRegion {
   id: string; x: number; y: number; width: number; height: number;
@@ -68,7 +68,7 @@ export interface WidgetSource {
   /** Optional authoring graph. Runtime behavior/scene are produced by lowering. */
   design?: WidgetDesign;
 }
-export type SignalDomain = {type:'boolean'} | {type:'number';min:number;max:number} | {type:'enum';values:string[]};
+export type SignalDomain = {type:'boolean'} | {type:'number';min:number;max:number} | {type:'enum';values:string[]} | {type:'text';maxLength:number;characters:string};
 /** References to other nodes are typed value wires; event wires are transitions. */
 export interface SignalNode { id:string; label:string; domain:SignalDomain; expression:Expression }
 export interface StateOwner { region:string; signal:string; values:Record<string,Scalar>; port?:string }

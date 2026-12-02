@@ -86,7 +86,8 @@ pub(crate) fn companion(
         use osg_companion_service::FeedbackKind;
         let schema=match &item.kind {
             FeedbackKind::Boolean=>ScalarSchema::Boolean {},
-            FeedbackKind::Text=>ScalarSchema::Text {max_bytes:256,encoding:TextEncoding::Utf8},
+            FeedbackKind::Text=>ScalarSchema::Text {max_bytes:256,encoding:TextEncoding::Utf8,characters:None},
+            FeedbackKind::BoundedText {max_length,characters}=>ScalarSchema::Text {max_bytes:*max_length as u32,encoding:TextEncoding::Ascii,characters:Some(characters.clone())},
             FeedbackKind::Enum {values}=>ScalarSchema::Enum {values:values.clone()},
             FeedbackKind::Number=>{
                 let range=item.range.as_ref().ok_or("Published feedback numeric range is missing.")?;
@@ -207,6 +208,7 @@ pub(crate) fn actions(cache: &Value) -> Result<Vec<PortDescriptor>, String> {
                     _ => ScalarSchema::Text {
                         max_bytes: p["maxBytes"].as_u64().unwrap() as u32,
                         encoding: display.as_ref().map_or(TextEncoding::Utf8, |d| d.encoding),
+                        characters: None,
                     },
                 };
                 ActionParameter {
@@ -264,6 +266,7 @@ pub(crate) fn integration(catalogue: &Value) -> Result<Vec<PortDescriptor>, Stri
                 Some("string") => ScalarSchema::Text {
                     max_bytes: 256,
                     encoding: TextEncoding::Utf8,
+                    characters: None,
                 },
                 Some("integer") => ScalarSchema::Integer {
                     min: channel["minimum"]
@@ -310,6 +313,7 @@ pub(crate) fn integration(catalogue: &Value) -> Result<Vec<PortDescriptor>, Stri
                         .as_u64()
                         .ok_or("Missing DCS string length.")? as u32,
                     encoding: TextEncoding::Utf8,
+                    characters: None,
                 }
             } else {
                 ScalarSchema::Integer {

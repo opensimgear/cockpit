@@ -4,6 +4,7 @@
   import {prepareCompiledSurface,type PreparedCompiledSurface} from './compiled-surface.ts';
   import { CompiledWidgetPlayer, CompiledSoundPlayer, createBrowserAudioDriver, type AudioAvailability, type PlayerUpdate } from '../../widget-runtime/src/player.ts';
   import type { BehaviorEvent, BehaviorFeedback, BehaviorState, Scalar } from '../../widget-runtime/src/behavior.ts';
+  import { textRunFrames } from '../../widget-runtime/src/text-runs.ts';
   let { bundle, prepared, name = 'Widget', motion = true, muted = false, interactive = true, showAudioControls = false, onoutput, onstate, onerror, onready, onaudio, ontrace }: {
     bundle: CompiledWidgetBundle; name?: string; motion?: boolean; muted?: boolean; interactive?: boolean; showAudioControls?: boolean;
     prepared?:PreparedCompiledSurface;
@@ -29,13 +30,14 @@
     for (const effect of update.effects) if (effect.type === 'emit') onoutput?.({ port: effect.port, value: effect.value });
     const signature = JSON.stringify({ values: update.state.values, regions: update.state.regions });
     if (signature !== stateSignature) { stateSignature = signature; onstate?.(structuredClone(update.state)); }
-    if (update.frameId !== drawn && canvas && player) {
+    const overlays=textRunFrames(bundle.artifact.textRuns,update.state),drawing=JSON.stringify([update.frameId,...overlays]);
+    if (drawing !== drawn && canvas && player) {
       const context = canvas.getContext('2d');
       if (!context) { report('A pixel canvas is unavailable.'); return; }
       try {
-        const rgba = pixels!.decode(update.frameId);
+        const rgba = pixels!.decode(update.frameId,overlays);
         context.putImageData(new ImageData(rgba, bundle.artifact.width, bundle.artifact.height), 0, 0);
-        drawn = frameId = update.frameId;
+        drawn = drawing;frameId = update.frameId;
       } catch (e) { report(e instanceof Error ? e.message : String(e)); }
     }
     for (const effect of update.effects) if (effect.type === 'cue') void audio?.cue(effect.cue, update.state.nowMs).then(() => audioAvailability = audio?.availability ?? 'unsupported');

@@ -89,7 +89,7 @@ fn display_constraints_preserve_byte_character_and_encoding_limits() {
         "text",
         ScalarSchema::Text {
             max_bytes: 8,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
     )]);
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -112,7 +112,7 @@ fn display_constraints_preserve_byte_character_and_encoding_limits() {
         .is_err());
     let ascii = ScalarSchema::Text {
         max_bytes: 8,
-        encoding: TextEncoding::Ascii,
+        encoding: TextEncoding::Ascii, characters: None,
     };
     assert!(!ascii.accepts(&PortValue::Text("é".into())));
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -141,7 +141,7 @@ fn state_event_and_scalar_contracts_are_bounded_and_strict() {
         },
         ScalarSchema::Text {
             max_bytes: 0,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
         ScalarSchema::Enum { values: vec![] },
         ScalarSchema::Enum {
@@ -210,7 +210,7 @@ fn action_descriptors_reject_duplicate_parameters_and_false_capabilities() {
         "text",
         ScalarSchema::Text {
             max_bytes: 8,
-            encoding: TextEncoding::Ascii,
+            encoding: TextEncoding::Ascii, characters: None,
         },
     )]);
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -278,7 +278,7 @@ fn catalogue_hash_ignores_names_order_and_refuses_lossy_port_bindings() {
         "text",
         ScalarSchema::Text {
             max_bytes: 8,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
     )]);
     graph.direction = Direction::Input;
@@ -291,7 +291,7 @@ fn catalogue_hash_ignores_names_order_and_refuses_lossy_port_bindings() {
     if let PortContract::Action { parameters, .. } = &mut graph.contract {
         parameters[0].schema = ScalarSchema::Text {
             max_bytes: 9,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         };
     }
     assert!(!graph_compatible(&constrained, &graph));

@@ -102,7 +102,7 @@ pub(super) fn validate(
             "fallbacks",
             "resources",
         ],
-        &[],
+        &["textRuns"],
     )?;
     ensure(
         a["format"] == "osg-raster-widget-1"
@@ -137,8 +137,9 @@ pub(super) fn validate(
             object(
                 port,
                 &["id", "label", "type", "signal"],
-                &["min", "max", "values"],
+                &["min", "max", "values", "maxLength", "characters"],
             )?;
+            ensure(!input || port["type"] != "text", "Text signals cannot publish controller inputs; use a feedback port.")?;
             ensure(ids.insert(stable(&port["id"])?), "Duplicate compiled port.")?;
             let label = port["label"].as_str().ok_or("Invalid port label.")?;
             ensure(label.encode_utf16().count() <= 120, "Invalid port label.")?;
@@ -149,6 +150,13 @@ pub(super) fn validate(
             ensure(
                 signal["type"] == port["type"],
                 "Compiled port type mismatch.",
+            )?;
+            ensure(
+                signal["type"] == "text"
+                    || ["maxLength", "characters"]
+                        .iter()
+                        .all(|key| port.get(key).is_none()),
+                "Unexpected text port domain.",
             )?;
             match signal["type"].as_str() {
                 Some("number") => ensure(
@@ -163,8 +171,16 @@ pub(super) fn validate(
                         && port.get("max").is_none(),
                     "Compiled enum port domain mismatch.",
                 )?,
+                Some("text") => ensure(
+                    port["maxLength"] == signal["maxLength"]
+                        && port["characters"] == signal["characters"]
+                        && ["min", "max", "values"]
+                            .iter()
+                            .all(|key| port.get(key).is_none()),
+                    "Text port domain mismatch.",
+                )?,
                 _ => ensure(
-                    ["min", "max", "values"]
+                    ["min", "max", "values", "maxLength", "characters"]
                         .iter()
                         .all(|key| port.get(key).is_none()),
                     "Unexpected compiled port domain.",
@@ -179,7 +195,7 @@ pub(super) fn validate(
                     output["type"] == port["type"] && output["neutral"] == signal["initial"],
                     "Compiled emit output neutral mismatch.",
                 )?;
-                for key in ["min", "max", "values"] {
+                for key in ["min", "max", "values", "maxLength", "characters"] {
                     ensure(
                         output.get(key) == port.get(key),
                         "Compiled emit output domain mismatch.",
@@ -282,8 +298,11 @@ pub(super) fn validate(
             "Visual numeric domain mismatch.",
         )?;
         number(&domain["maxErrorPixels"], 0., f64::MAX)?;
-        let smoothing=integer(&domain["smoothingMs"], 0, 60000)?;
-        ensure(smoothing==0||caps["motion"]==true,"Numeric smoothing is not supported by this target.")?;
+        let smoothing = integer(&domain["smoothingMs"], 0, 60000)?;
+        ensure(
+            smoothing == 0 || caps["motion"] == true,
+            "Numeric smoothing is not supported by this target.",
+        )?;
     }
     let assets = list(&a["assets"], 0, 64)?;
     let mut asset_ids = BTreeSet::new();
@@ -431,6 +450,7 @@ pub(super) fn validate(
         used_tiles.len() == tiles.len(),
         "Compiled tile is not referenced by a frame.",
     )?;
+    super::text::validate(a)?;
     let expected = domains
         .iter()
         .map(|d| d["values"].as_array().unwrap().len())
@@ -564,12 +584,20 @@ pub(super) fn validate(
     }
     let manifest = canonical(a)?.len() as u64;
     let maps = frames.len() as u64 * cells * 4;
-    let audio_working = assets.iter()
+    let audio_working = assets
+        .iter()
         .filter(|asset| asset["mime"] == "audio/wav")
         .map(|asset| asset["sizeBytes"].as_u64().unwrap())
-        .max().unwrap_or(0) * 16;
-    let resident = total * 3 + dictionary + manifest * 4 + maps * 2
-        + width * height * 8 + TILE_BYTES + audio_working;
+        .max()
+        .unwrap_or(0)
+        * 16;
+    let resident = total * 3
+        + dictionary
+        + manifest * 4
+        + maps * 2
+        + width * height * 8
+        + TILE_BYTES
+        + audio_working;
     for (key, value) in [
         ("frameCount", frames.len() as u64),
         ("uniqueTiles", tiles.len() as u64),

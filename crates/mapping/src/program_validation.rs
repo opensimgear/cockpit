@@ -28,6 +28,20 @@ pub(crate) fn numeric(schema: &ScalarSchema) -> Option<(f64, f64, Option<&str>)>
         _ => None,
     }
 }
+fn format_domain(min: f64, max: f64, decimals: u8, prefix: &str, suffix: &str) -> (u32, crate::signal::TextEncoding, String) {
+    let negative = min <= 0.0; // A zero bound also admits -0.0.
+    let step = 10f64.powi(-(decimals as i32));
+    let largest = min.abs().max(max.abs()) + 2.0 * step;
+    let integer_digits = if largest <= 1.0 { 1 } else { largest.log10().floor() as usize + 1 };
+    let numeric_length = integer_digits + usize::from(negative) + if decimals == 0 { 0 } else { decimals as usize + 1 };
+    let mut characters = prefix.chars().chain(suffix.chars()).collect::<BTreeSet<_>>();
+    characters.extend("0123456789".chars());
+    if negative { characters.insert('-'); }
+    if decimals > 0 { characters.insert('.'); }
+    let alphabet = characters.into_iter().collect::<String>();
+    let max_bytes = prefix.len() + numeric_length + suffix.len();
+    (max_bytes.min(u32::MAX as usize) as u32, if alphabet.is_ascii() { crate::signal::TextEncoding::Ascii } else { crate::signal::TextEncoding::Utf8 }, alphabet)
+}
 fn port_id(value: &str) -> Result<(), String> {
     crate::signal::text(value, 256)
 }
@@ -442,7 +456,12 @@ pub fn validate_operation(
             && input.and_then(numeric).is_some()
             && matches!(output, Some(ScalarSchema::Text { .. })) =>
         {
-            Ok(())
+            let (min, max, _) = numeric(input.unwrap()).unwrap();
+            let (_, _, alphabet) = format_domain(min, max, *decimals, prefix, suffix);
+            let Some(ScalarSchema::Text { encoding, characters, .. }) = output else { return fail() };
+            let alphabet_fits = characters.as_ref().is_none_or(|allowed| alphabet.chars().all(|character| allowed.contains(character)));
+            let encoding_fits = *encoding != crate::signal::TextEncoding::Ascii || alphabet.is_ascii();
+            if alphabet_fits && encoding_fits { Ok(()) } else { fail() }
         }
         Operation::ActionPack { arguments } | Operation::SetOnChange { arguments }
             if outputs.len() == 1 =>

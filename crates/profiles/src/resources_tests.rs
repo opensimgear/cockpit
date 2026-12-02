@@ -513,7 +513,7 @@ fn assignment_expectations_pin_actual_schema_and_diagnose_retained_offline_bindi
             .valid
     );
     expected.expected_contract_hash = state("button:0").contract_hash().unwrap();
-    logical.ports[0].contract = PortContract::Event {schema:ScalarSchema::Text {max_bytes:8,encoding:TextEncoding::Utf8}};
+    logical.ports[0].contract = PortContract::Event {schema:ScalarSchema::Text {max_bytes:8,encoding:TextEncoding::Utf8,characters:None}};
     assert!(
         !registry
             .check_assignment(&logical, &assignment, &[expected.clone()])

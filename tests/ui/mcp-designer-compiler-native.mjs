@@ -9,6 +9,7 @@ import {compileWidget, createToggleSource} from '../../packages/widget-compiler/
 import {compilePanelDraft, newCompiledDraft} from '../../src/lib/compiled-companion-library.ts';
 import {panelControlValue} from '../../packages/widget-runtime/src/panel.ts';
 import {verifyMountedSaves} from './designer-save-native.mjs';
+import {verifyBoundedTextMcp} from './mcp-bounded-text-scenario.mjs';
 
 async function unusedPort() {
   const server = createServer();
@@ -92,6 +93,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
       assert.equal((await call(reader,'designer_compiled_read',{artifactId,expectedHash:artifactHash,offset:0})).ok,false);
       return {artifact:JSON.parse(artifact.toString('utf8')),compileId,artifactId,artifactHash};
     };
+    await verifyBoundedTextMcp({call,writer,reader,submit,target});
     const savedPanel = newCompiledDraft('Saved panel fixture');
     const nativeWorkspace = await invoke('persistence_workspace',{request:{operation:'read'}});
     const workspaceWithPanel = nativeWorkspace.value ?? {sources:[],drafts:[],publications:{}};

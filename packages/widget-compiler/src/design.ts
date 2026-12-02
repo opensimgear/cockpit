@@ -32,7 +32,7 @@ export function lowerWidgetDesign(source:WidgetSource,parameters:Record<string,S
   for(const node of list(design.nodes,64)){
     exactSource(node,['id','label','domain','expression']);sourceId(node.id);assertSource(typeof node.label==='string'&&node.label.length<=120,'Invalid graph label');
     assertSource(!nodes.has(node.id)&&!reserved.has(node.id),'Duplicate graph value ID: '+node.id);nodes.set(node.id,node);
-    exactSource(node.domain,['type'],node.domain.type==='number'?['min','max']:node.domain.type==='enum'?['values']:[]);
+    exactSource(node.domain,['type'],node.domain.type==='number'?['min','max']:node.domain.type==='enum'?['values']:node.domain.type==='text'?['maxLength','characters']:[]);
   }
   let expansionWork=0;
   function expand(value:any,depth=0):any {
@@ -47,7 +47,7 @@ export function lowerWidgetDesign(source:WidgetSource,parameters:Record<string,S
     assertSource(!visiting.has(id),'Signal graph contains a cycle at '+id);visiting.add(id);
     const node=nodes.get(id)!,expression=expand(node.expression) as Expression;
     // Reuse the bounded runtime type/range checker even for unused graph nodes.
-    const probe=structuredClone(source.behavior);probe.regions=[];probe.events=[{id:'probe'}];probe.outputs=[{id:'probe',...node.domain,neutral:node.domain.type==='boolean'?false:node.domain.type==='number'?node.domain.min:node.domain.values[0]}];
+    const probe=structuredClone(source.behavior);probe.regions=[];probe.events=[{id:'probe'}];probe.outputs=[{id:'probe',...node.domain,neutral:node.domain.type==='boolean'?false:node.domain.type==='number'?node.domain.min:node.domain.type==='text'?'':node.domain.values[0]}];
     probe.regions=source.behavior.regions.map(r=>({...r,transitions:[]}));if(!probe.regions.length)probe.regions.push({id:'graph-probe',initial:'ready',states:['ready'],transitions:[]});probe.regions[0].transitions=[{id:'probe',from:probe.regions[0].initial,event:'probe',actions:[{type:'emit',port:'probe',value:expression}]}];delete probe.timers;
     const checked=validateBehaviorDefinition(probe);assertSource(checked.ok,'Graph '+id+': '+(checked.ok?'':checked.error));
     visiting.delete(id);expanded.set(id,expression);return expression;
@@ -60,7 +60,7 @@ export function lowerWidgetDesign(source:WidgetSource,parameters:Record<string,S
     const region=result.behavior.regions.find(r=>r.id===owner.region),signal=result.behavior.signals.find(s=>s.id===owner.signal);
     assertSource(region&&signal?.source==='local'&&!ownerSignals.has(owner.signal)&&!ownerRegions.has(owner.region),'Invalid or duplicate state owner');
     ownerSignals.add(owner.signal);ownerRegions.add(owner.region);exactSource(owner.values,region.states);
-    for(const value of Object.values(owner.values))assertSource(signal.type==='boolean'?typeof value==='boolean':signal.type==='number'?typeof value==='number'&&value>=signal.min&&value<=signal.max:typeof value==='string'&&signal.values.includes(value),'Owner value outside domain');
+    for(const value of Object.values(owner.values))assertSource(signal.type==='boolean'?typeof value==='boolean':signal.type==='number'?typeof value==='number'&&value>=signal.min&&value<=signal.max:signal.type==='text'?typeof value==='string'&&value.length<=signal.maxLength&&[...value].every(c=>signal.characters.includes(c)):typeof value==='string'&&signal.values.includes(value),'Owner value outside domain');
     assertSource(canonicalWidget(owner.values[region.initial])===canonicalWidget(signal.initial),'Owned signal initial must match initial state');
     for(const other of result.behavior.regions)for(const transition of other.transitions)for(const action of transition.actions??[])assertSource(!(action.type==='set'&&action.signal===owner.signal)&&!(owner.port&&action.type==='emit'&&action.port===owner.port),'State owner has a second writer');
     if(owner.port){assertSource(!ownerPorts.has(owner.port)&&result.inputs.some(p=>p.id===owner.port&&p.signal===owner.signal),'State owner output must match published port');ownerPorts.add(owner.port);}

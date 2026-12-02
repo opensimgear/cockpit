@@ -35,7 +35,12 @@ export function graphPort(document: DeepReadonly<ProfileDocument>, endpoint: Dee
 export function graphScalarFits(from: DeepReadonly<ProfileScalarSchema>, to: DeepReadonly<ProfileScalarSchema>): boolean {
   if(from.type!==to.type)return false;
   if((from.type==='integer'||from.type==='number')&&(to.type==='integer'||to.type==='number'))return from.unit===to.unit&&from.min>=to.min&&from.max<=to.max;
-  if(from.type==='text'&&to.type==='text')return from.maxBytes<=to.maxBytes&&(from.encoding===to.encoding||from.encoding==='ascii');
+  if(from.type==='text'&&to.type==='text'){
+    const fromCharacters=from.characters===undefined?null:[...from.characters],toCharacters=to.characters===undefined?null:new Set([...to.characters]);
+    const alphabetFits=toCharacters===null||fromCharacters!==null&&fromCharacters.every(character=>toCharacters.has(character));
+    const asciiFits=to.encoding!=='ascii'||from.encoding==='ascii'||fromCharacters!==null&&fromCharacters.every(character=>character.codePointAt(0)!<=0x7f);
+    return from.maxBytes<=to.maxBytes&&alphabetFits&&asciiFits;
+  }
   if(from.type==='enum'&&to.type==='enum')return from.values.every(value=>to.values.includes(value));
   return true;
 }

@@ -1153,7 +1153,7 @@ fn priority_is_explicit_and_port_declaration_reorder_does_not_change_hash() {
 fn format_has_explicit_rounding_utf8_boundary_and_failure_policy() {
     let text = state(ScalarSchema::Text {
         max_bytes: 5,
-        encoding: TextEncoding::Utf8,
+        encoding: TextEncoding::Utf8, characters: None,
     });
     let mut engine = phase(unary(
         Operation::Format {
@@ -1173,7 +1173,7 @@ fn format_has_explicit_rounding_utf8_boundary_and_failure_policy() {
     );
     let text = state(ScalarSchema::Text {
         max_bytes: 2,
-        encoding: TextEncoding::Ascii,
+        encoding: TextEncoding::Ascii, characters: None,
     });
     let mut engine = phase(unary(
         Operation::Format {
@@ -1186,17 +1186,51 @@ fn format_has_explicit_rounding_utf8_boundary_and_failure_policy() {
         number_contract(0.0, 100.0, None),
         text,
     ));
-    assert!({ let admitted_frame = frame(
-            "source",
-            1,
-            1,
-            0,
-            Reason::Baseline,
-            vec![("value", sample(100.0))]
-        ); let admitted_now = Counter(engine.at_us().0.max(admitted_frame.captured_us.0)); engine.accept(admitted_frame, admitted_now) }
-        .is_err());
+    assert!({ let admitted_frame = frame("source", 1, 1, 0, Reason::Baseline, vec![("value", sample(100.0))]); let admitted_now = Counter(engine.at_us().0.max(admitted_frame.captured_us.0)); engine.accept(admitted_frame, admitted_now) }.is_err());
     assert!(!engine.active());
     assert!(engine.fault().unwrap().contains("text budget"));
+}
+
+#[test]
+fn bounded_format_contract_covers_negative_zero_and_rounding_carry() {
+    let text = state(ScalarSchema::Text {
+        max_bytes: 16,
+        encoding: TextEncoding::Ascii,
+        characters: Some(" -.0123456789ALTm".into()),
+    });
+    let program = unary(
+        Operation::Format {
+            decimals: 1,
+            prefix: "ALT ".into(),
+            suffix: " m".into(),
+            rounding: Rounding::Nearest,
+            overflow: TextOverflow::Reject,
+        },
+        number_contract(0.0, 100000.0, None),
+        text,
+    );
+    let mut engine = phase(program);
+    feed(&mut engine, 1, 0, sample(-0.0));
+    assert_eq!(output(&engine), SignalSample::scalar(PortValue::Text("ALT -0.0 m".into())));
+
+    let boundary = state(ScalarSchema::Text {
+        max_bytes: 8,
+        encoding: TextEncoding::Ascii,
+        characters: Some("-.0123456789".into()),
+    });
+    let mut engine = phase(unary(
+        Operation::Format {
+            decimals: 2,
+            prefix: "".into(),
+            suffix: "".into(),
+            rounding: Rounding::Nearest,
+            overflow: TextOverflow::Reject,
+        },
+        number_contract(0.0, 999.995, None),
+        boundary,
+    ));
+    feed(&mut engine, 1, 0, sample(999.995));
+    assert_eq!(output(&engine), SignalSample::scalar(PortValue::Text("1000.00".into())));
 }
 
 fn action_program(setter: bool, args: bool) -> Program {
@@ -2586,7 +2620,7 @@ fn script_state_scalars_and_rebound_request_budget_are_validated() {
     // A queued callback's captured inputs can fit alone while the newly committed state makes its envelope exceed IPC_LIMIT.
     let text = state(ScalarSchema::Text {
         max_bytes: 4096,
-        encoding: TextEncoding::Utf8,
+        encoding: TextEncoding::Utf8, characters: None,
     });
     let mut program = unary(
         Operation::Script {

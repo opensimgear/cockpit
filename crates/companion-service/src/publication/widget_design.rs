@@ -4,8 +4,8 @@ use super::*;
 
 #[path = "widget_design/helpers.rs"]
 mod helpers;
-use helpers::*;
 use helpers::expression;
+use helpers::*;
 
 pub(super) fn lower(input: &Value) -> Result<Value, String> {
     object(
@@ -45,6 +45,7 @@ pub(super) fn lower(input: &Value) -> Result<Value, String> {
         let optional = match node["domain"]["type"].as_str() {
             Some("number") => vec!["min", "max"],
             Some("enum") => vec!["values"],
+            Some("text") => vec!["maxLength", "characters"],
             _ => vec![],
         };
         object(&node["domain"], &["type"], &optional)?;
@@ -63,6 +64,7 @@ pub(super) fn lower(input: &Value) -> Result<Value, String> {
         output["neutral"] = match output["type"].as_str() {
             Some("boolean") => json!(false),
             Some("number") => output["min"].clone(),
+            Some("text") => json!(""),
             _ => output["values"][0].clone(),
         };
         probe["outputs"] = json!([output]);

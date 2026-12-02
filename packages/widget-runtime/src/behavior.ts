@@ -10,7 +10,7 @@ export type Expression =
   | { op: 'clamp'; value: Expression; min: Expression; max: Expression }
   | { op: 'if'; condition: Expression; then: Expression; else: Expression };
 
-type Domain = { type: 'boolean' } | { type: 'number'; min: number; max: number } | { type: 'enum'; values: string[] };
+type Domain = { type: 'boolean' } | { type: 'number'; min: number; max: number } | { type: 'enum'; values: string[] } | { type: 'text'; maxLength: number; characters: string };
 export type BehaviorSignal = Domain & {
   id: string; source: 'local' | 'input' | 'feedback'; initial: Scalar;
   /** Feedback age includes its age at the source, rather than arrival alone. */
@@ -61,7 +61,7 @@ export const BEHAVIOR_LIMITS = Object.freeze({
 });
 type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
 type Kind = 'boolean' | 'number' | 'string';
-interface Inference { kind: Kind; min?: number; max?: number; values?: string[] }
+interface Inference { kind: Kind; min?: number; max?: number; values?: string[]; maxLength?: number; characters?: string }
 function ensure(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 function object(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
   ensure(value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype, 'Expected a plain behavior object');
@@ -76,15 +76,16 @@ function list(value: unknown, maximum: number, minimum = 0): unknown[] { ensure(
 function unique(items: { id: string }[]): void { const seen = new Set<string>(); for (const item of items) { id(item.id); ensure(!seen.has(item.id), 'Duplicate behavior ID'); seen.add(item.id); } }
 function scalar(value: unknown): asserts value is Scalar { ensure(typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e9 || typeof value === 'string' && value.length <= 120 && !/[\u0000-\u001f]/.test(value), 'Invalid behavior scalar'); }
 function accepts(domain: Domain, value: unknown): boolean {
-  return domain.type === 'boolean' ? typeof value === 'boolean' : domain.type === 'number' ? typeof value === 'number' && Number.isFinite(value) && value >= domain.min && value <= domain.max : typeof value === 'string' && domain.values.includes(value);
+  return domain.type === 'boolean' ? typeof value === 'boolean' : domain.type === 'number' ? typeof value === 'number' && Number.isFinite(value) && value >= domain.min && value <= domain.max : domain.type === 'text' ? typeof value === 'string' && value.length <= domain.maxLength && [...value].every(c => domain.characters.includes(c)) : typeof value === 'string' && domain.values.includes(value);
 }
 function domain(item: Record<string, unknown>, value: unknown): void {
-  ensure(['boolean', 'number', 'enum'].includes(String(item.type)), 'Invalid behavior signal type');
+  ensure(['boolean', 'number', 'enum', 'text'].includes(String(item.type)), 'Invalid behavior signal type');
+  if (item.type === 'text') { integer(item.maxLength, 1, 32); ensure(typeof item.characters === 'string' && item.characters.length >= 1 && item.characters.length <= 64 && /^[ -~]+$/.test(item.characters) && new Set(item.characters).size === item.characters.length, 'Invalid behavior text alphabet'); }
   if (item.type === 'number') { number(item.min); number(item.max); ensure(item.min < item.max, 'Invalid behavior numeric domain'); }
   if (item.type === 'enum') { const values = list(item.values, 32, 1); values.forEach(id); ensure(new Set(values).size === values.length, 'Repeated behavior enum value'); }
   ensure(accepts(item as unknown as Domain, value), 'Behavior initial/neutral outside domain');
 }
-function domainInference(value: Domain): Inference { return value.type === 'enum' ? { kind: 'string', values: value.values } : value.type === 'number' ? { kind: 'number', min: value.min, max: value.max } : { kind: 'boolean' }; }
+function domainInference(value: Domain): Inference { return value.type === 'text' ? { kind: 'string', maxLength: value.maxLength, characters: value.characters } : value.type === 'enum' ? { kind: 'string', values: value.values } : value.type === 'number' ? { kind: 'number', min: value.min, max: value.max } : { kind: 'boolean' }; }
 function infer(expression: unknown, definition: BehaviorDefinition, budget = { nodes: 0 }, depth = 0): Inference {
   ensure(depth < BEHAVIOR_LIMITS.expressionDepth && ++budget.nodes <= BEHAVIOR_LIMITS.expressionNodes, 'Behavior expression exceeds work bounds');
   ensure(expression !== null && typeof expression === 'object' && !Array.isArray(expression), 'Invalid behavior expression');
@@ -98,7 +99,7 @@ function infer(expression: unknown, definition: BehaviorDefinition, budget = { n
   if (e.op === 'if') {
     object(e, ['op', 'condition', 'then', 'else']); ensure(child(e.condition).kind === 'boolean', 'Boolean expression required');
     const a = child(e.then), b = child(e.else); ensure(a.kind === b.kind, 'Conditional branches have different types');
-    return a.kind === 'number' ? { kind: a.kind, min: Math.min(a.min!, b.min!), max: Math.max(a.max!, b.max!) } : a.kind === 'string' ? { kind: a.kind, values: [...new Set([...a.values!, ...b.values!])] } : a;
+    return a.kind === 'number' ? { kind: a.kind, min: Math.min(a.min!, b.min!), max: Math.max(a.max!, b.max!) } : a.kind === 'string' ? { kind: a.kind, values: a.values && b.values ? [...new Set([...a.values, ...b.values])] : undefined, maxLength: Math.max(a.maxLength ?? Math.max(0,...(a.values??[]).map(v=>v.length)), b.maxLength ?? Math.max(0,...(b.values??[]).map(v=>v.length))), characters: [...new Set((a.characters ?? (a.values??[]).join('')) + (b.characters ?? (b.values??[]).join('')))].join('') } : a;
   }
   if (e.op === 'clamp') {
     object(e, ['op', 'value', 'min', 'max']); const v = child(e.value), low = child(e.min), high = child(e.max);
@@ -121,7 +122,7 @@ function infer(expression: unknown, definition: BehaviorDefinition, budget = { n
   number(min); number(max); return { kind: 'number', min, max };
 }
 function assignable(inference: Inference, target: Domain): boolean {
-  return target.type === 'boolean' ? inference.kind === 'boolean' : target.type === 'number' ? inference.kind === 'number' && inference.min! >= target.min && inference.max! <= target.max : inference.kind === 'string' && inference.values!.every(value => target.values.includes(value));
+  return target.type === 'boolean' ? inference.kind === 'boolean' : target.type === 'number' ? inference.kind === 'number' && inference.min! >= target.min && inference.max! <= target.max : target.type === 'text' ? inference.kind === 'string' && (inference.values ? inference.values.every(value => accepts(target,value)) : inference.maxLength! <= target.maxLength && [...inference.characters!].every(c=>target.characters.includes(c))) : inference.kind === 'string' && !!inference.values && inference.values.every(value => target.values.includes(value));
 }
 
 /** Strictly validates and detaches untrusted imported behavior data. No executable code is accepted. */
@@ -133,7 +134,7 @@ export function validateBehaviorDefinition(input: unknown): Validation<BehaviorD
     list(d.signals, BEHAVIOR_LIMITS.signals); list(d.events, BEHAVIOR_LIMITS.events); list(d.regions, BEHAVIOR_LIMITS.regions); list(d.outputs ?? [], BEHAVIOR_LIMITS.outputs); list(d.timers ?? [], BEHAVIOR_LIMITS.timers);
     unique(d.signals); unique(d.events); unique(d.regions); unique(d.outputs ?? []); unique(d.timers ?? []);
     for (const signal of d.signals) {
-      const keys = signal.type === 'number' ? ['min', 'max'] : signal.type === 'enum' ? ['values'] : [];
+      const keys = signal.type === 'number' ? ['min', 'max'] : signal.type === 'enum' ? ['values'] : signal.type === 'text' ? ['maxLength','characters'] : [];
       object(signal, ['id', 'source', 'type', 'initial', ...keys], ['freshnessMs', 'qualitySignal', 'requireGameConfirmed']); domain(signal as unknown as Record<string, unknown>, signal.initial);
       ensure(['local', 'input', 'feedback'].includes(signal.source), 'Invalid behavior signal source');
       if (signal.source !== 'feedback') ensure(signal.freshnessMs === undefined && signal.qualitySignal === undefined && signal.requireGameConfirmed === undefined, 'Feedback options require a feedback signal');
@@ -143,7 +144,7 @@ export function validateBehaviorDefinition(input: unknown): Validation<BehaviorD
         if (signal.qualitySignal !== undefined) { const quality = d.signals.find(s => s.id === signal.qualitySignal); ensure(quality?.source === 'input' && quality.type === 'enum' && ['fresh', 'unknown', 'stale', 'disconnected'].every(value => quality.values.includes(value)) && quality.initial === 'unknown', 'Invalid feedback quality signal'); ensure(d.signals.filter(s => s.qualitySignal === quality.id).length === 1, 'Shared feedback quality writer'); }
       }
     }
-    for (const output of d.outputs ?? []) { const keys = output.type === 'number' ? ['min', 'max'] : output.type === 'enum' ? ['values'] : []; object(output, ['id', 'type', 'neutral', ...keys]); domain(output as unknown as Record<string, unknown>, output.neutral); }
+    for (const output of d.outputs ?? []) { const keys = output.type === 'number' ? ['min', 'max'] : output.type === 'enum' ? ['values'] : output.type === 'text' ? ['maxLength','characters'] : []; object(output, ['id', 'type', 'neutral', ...keys]); domain(output as unknown as Record<string, unknown>, output.neutral); }
     for (const event of d.events) { object(event, ['id'], ['updates']); const updates = list(event.updates ?? [], BEHAVIOR_LIMITS.signals); ensure(new Set(updates).size === updates.length, 'Repeated event update'); for (const signal of updates) ensure(d.signals.some(s => s.id === signal && s.source !== 'local' && !d.signals.some(f => f.qualitySignal === s.id)), 'Event updates require an external signal'); }
     for (const timer of d.timers ?? []) { object(timer, ['id', 'event', 'delayMs'], ['repeat']); ensure(d.events.some(e => e.id === timer.event), 'Unknown timer event'); integer(timer.delayMs, 1, BEHAVIOR_LIMITS.milliseconds); if (timer.repeat !== undefined) ensure(typeof timer.repeat === 'boolean', 'Invalid timer repetition'); }
     let count = 0;

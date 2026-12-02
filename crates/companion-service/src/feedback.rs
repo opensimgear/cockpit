@@ -85,10 +85,12 @@ pub enum FeedbackKind {
     Text,
     /// Compiled text widgets can expose a finite enum rather than arbitrary text.
     Enum { values: Vec<String> },
+    /// Compiled text outputs have a bounded length and glyph alphabet.
+    BoundedText { max_length: u8, characters: String },
 }
 impl FeedbackKind {
     pub fn is_textual(&self) -> bool {
-        matches!(self, Self::Text | Self::Enum { .. })
+        matches!(self, Self::Text | Self::Enum { .. } | Self::BoundedText { .. })
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -247,6 +249,9 @@ pub fn validate_feedback_samples(
                 match (&descriptor.kind, value) {
                     (FeedbackKind::Boolean, FeedbackValue::Boolean(_)) => true,
                     (FeedbackKind::Text, FeedbackValue::Text(v)) => text(v, 256),
+                    (FeedbackKind::BoundedText { max_length, characters }, FeedbackValue::Text(v)) => {
+                        text(v, *max_length as usize) && v.chars().all(|character| characters.contains(character))
+                    }
                     (FeedbackKind::Enum { values }, FeedbackValue::Text(v)) => {
                         text(v, 256) && values.iter().any(|allowed| allowed == v)
                     }

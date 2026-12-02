@@ -2,6 +2,8 @@
 use super::*;
 #[path = "widget_design.rs"]
 mod design;
+#[path = "widget_source_text.rs"]
+mod text;
 
 fn string(value: &Value, max: usize) -> Result<&str, String> {
     let s = value.as_str().ok_or("Expected widget source text.")?;
@@ -40,6 +42,11 @@ fn accepts(signal: &Value, value: &Value) -> bool {
             v.is_finite()
                 && signal["min"].as_f64().is_some_and(|min| v >= min)
                 && signal["max"].as_f64().is_some_and(|max| v <= max)
+        }),
+        Some("text") => value.as_str().is_some_and(|s| {
+            s.len() <= signal["maxLength"].as_u64().unwrap_or(0) as usize
+                && s.chars()
+                    .all(|c| signal["characters"].as_str().unwrap_or("").contains(c))
         }),
         Some("enum") => signal["values"]
             .as_array()
@@ -422,6 +429,10 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
             domains.insert(stable(&domain["signal"])?),
             "Duplicate visual domain.",
         )?;
+        ensure(
+            signal["type"] != "text",
+            "Text signals render directly without sampling.",
+        )?;
         optional_number(domain, "smoothingMs", 0., 60000., true)?;
         if domain.get("smoothingMs").is_some() {
             ensure(
@@ -480,8 +491,9 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
             object(
                 port,
                 &["id", "label", "type", "signal"],
-                &["min", "max", "values"],
+                &["min", "max", "values", "maxLength", "characters"],
             )?;
+            ensure(direction != "inputs" || port["type"] != "text", "Text signals cannot publish controller inputs; use a feedback port.")?;
             let id = stable(&port["id"])?;
             ensure(ids.insert(id), "Duplicate source port.")?;
             string(&port["label"], 120)?;
@@ -492,6 +504,13 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
             ensure(
                 port["type"] == signal["type"],
                 "Port type differs from signal.",
+            )?;
+            ensure(
+                signal["type"] == "text"
+                    || ["maxLength", "characters"]
+                        .iter()
+                        .all(|key| port.get(key).is_none()),
+                "Unexpected text port domain.",
             )?;
             match signal["type"].as_str() {
                 Some("number") => {
@@ -508,8 +527,16 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
                         && port.get("max").is_none(),
                     "Source port enum mismatch.",
                 )?,
+                Some("text") => ensure(
+                    port["maxLength"] == signal["maxLength"]
+                        && port["characters"] == signal["characters"]
+                        && ["min", "max", "values"]
+                            .iter()
+                            .all(|key| port.get(key).is_none()),
+                    "Text port domain mismatch.",
+                )?,
                 _ => ensure(
-                    ["min", "max", "values"]
+                    ["min", "max", "values", "maxLength", "characters"]
                         .iter()
                         .all(|key| port.get(key).is_none()),
                     "Unexpected boolean source port domain.",
@@ -524,7 +551,7 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
                     output["type"] == port["type"] && output["neutral"] == signal["initial"],
                     "Input emit type/neutral mismatch.",
                 )?;
-                for key in ["min", "max", "values"] {
+                for key in ["min", "max", "values", "maxLength", "characters"] {
                     ensure(
                         output.get(key) == signal.get(key),
                         "Input emit domain mismatch.",
@@ -569,6 +596,7 @@ pub(super) fn source(source: &Value) -> Result<(), String> {
         count: 0,
     };
     scene.nodes(&source["scene"], 0)?;
+    text::validate(source)?;
     ensure(scene.count > 0, "Widget needs source artwork.")?;
     let mut motions = BTreeSet::new();
     for motion in source

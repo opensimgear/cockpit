@@ -7,6 +7,7 @@ pub(super) struct Inference {
     min: f64,
     max: f64,
     values: Vec<String>,
+    text: Option<(usize, String)>,
 }
 fn behavior_id(value: &Value) -> Result<&str, String> {
     let value = stable(value)?;
@@ -46,6 +47,11 @@ pub(super) fn accepts(domain: &Value, value: &Value) -> bool {
                 && domain["min"].as_f64().is_some_and(|min| n >= min)
                 && domain["max"].as_f64().is_some_and(|max| n <= max)
         }),
+        Some("text") => value.as_str().is_some_and(|s| {
+            s.len() <= domain["maxLength"].as_u64().unwrap_or(0) as usize
+                && s.chars()
+                    .all(|c| domain["characters"].as_str().unwrap_or("").contains(c))
+        }),
         Some("enum") => domain["values"]
             .as_array()
             .is_some_and(|values| values.contains(value)),
@@ -59,6 +65,19 @@ fn domain(value: &Value, initial: &Value) -> Result<(), String> {
             let min = number(&value["min"], -1e9, 1e9)?;
             let max = number(&value["max"], -1e9, 1e9)?;
             ensure(min < max, "Invalid behavior numeric domain.")?;
+        }
+        Some("text") => {
+            integer(&value["maxLength"], 1, 32)?;
+            let chars = value["characters"]
+                .as_str()
+                .ok_or("Invalid text alphabet.")?;
+            ensure(
+                !chars.is_empty()
+                    && chars.len() <= 64
+                    && chars.bytes().all(|c| (32..=126).contains(&c))
+                    && chars.chars().collect::<BTreeSet<_>>().len() == chars.len(),
+                "Invalid text alphabet.",
+            )?;
         }
         Some("enum") => {
             let mut seen = BTreeSet::new();
@@ -82,18 +101,31 @@ fn domain_type(value: &Value) -> Inference {
             kind: "boolean",
             min: 0.,
             max: 0.,
+            text: None,
             values: vec![],
         },
         Some("number") => Inference {
             kind: "number",
             min: value["min"].as_f64().unwrap(),
             max: value["max"].as_f64().unwrap(),
+            text: None,
             values: vec![],
+        },
+        Some("text") => Inference {
+            kind: "string",
+            min: 0.,
+            max: 0.,
+            values: vec![],
+            text: Some((
+                value["maxLength"].as_u64().unwrap() as usize,
+                value["characters"].as_str().unwrap().into(),
+            )),
         },
         _ => Inference {
             kind: "string",
             min: 0.,
             max: 0.,
+            text: None,
             values: value["values"]
                 .as_array()
                 .unwrap()
@@ -108,6 +140,7 @@ fn boolean() -> Inference {
         kind: "boolean",
         min: 0.,
         max: 0.,
+        text: None,
         values: vec![],
     }
 }
@@ -134,6 +167,7 @@ fn infer(
                 kind: "number",
                 min: n,
                 max: n,
+                text: None,
                 values: vec![],
             }
         } else if let Some(s) = v.as_str() {
@@ -141,6 +175,7 @@ fn infer(
                 kind: "string",
                 min: 0.,
                 max: 0.,
+                text: None,
                 values: vec![s.into()],
             }
         } else {
@@ -169,6 +204,7 @@ fn infer(
             kind: "string",
             min: 0.,
             max: 0.,
+            text: None,
             values: region["states"]
                 .as_array()
                 .ok_or("Invalid behavior states.")?
@@ -213,6 +249,29 @@ fn infer(
                 kind: a.kind,
                 min: a.min.min(b.min),
                 max: a.max.max(b.max),
+                text: match (&a.text, &b.text) {
+                    (None, None) => None,
+                    _ => Some((
+                        a.text
+                            .as_ref()
+                            .map(|t| t.0)
+                            .unwrap_or_else(|| a.values.iter().map(|s| s.len()).max().unwrap_or(0))
+                            .max(b.text.as_ref().map(|t| t.0).unwrap_or_else(|| {
+                                b.values.iter().map(|s| s.len()).max().unwrap_or(0)
+                            })),
+                        format!(
+                            "{}{}",
+                            a.text
+                                .as_ref()
+                                .map(|t| t.1.clone())
+                                .unwrap_or_else(|| a.values.join("")),
+                            b.text
+                                .as_ref()
+                                .map(|t| t.1.clone())
+                                .unwrap_or_else(|| b.values.join(""))
+                        ),
+                    )),
+                },
                 values: a.values.into_iter().chain(b.values).collect(),
             })
         }
@@ -232,6 +291,7 @@ fn infer(
                 kind: "number",
                 min: low.min,
                 max: high.max,
+                text: None,
                 values: vec![],
             })
         }
@@ -283,6 +343,7 @@ fn infer(
                 kind: "number",
                 min,
                 max,
+                text: None,
                 values: vec![],
             })
         }
@@ -296,8 +357,20 @@ fn assignable(kind: &Inference, target: &Value) -> bool {
                 && kind.min >= target["min"].as_f64().unwrap()
                 && kind.max <= target["max"].as_f64().unwrap()
         }
-        Some("enum") => {
+        Some("text") => {
             kind.kind == "string"
+                && if let Some((length, chars)) = &kind.text {
+                    *length <= target["maxLength"].as_u64().unwrap() as usize
+                        && chars
+                            .chars()
+                            .all(|c| target["characters"].as_str().unwrap().contains(c))
+                } else {
+                    kind.values.iter().all(|v| accepts(target, &json!(v)))
+                }
+        }
+        Some("enum") => {
+            kind.text.is_none()
+                && kind.kind == "string"
                 && kind
                     .values
                     .iter()
@@ -339,6 +412,7 @@ pub(super) fn validate(d: &Value) -> Result<(), String> {
         match signal["type"].as_str() {
             Some("number") => keys.extend(["min", "max"]),
             Some("enum") => keys.push("values"),
+            Some("text") => keys.extend(["maxLength", "characters"]),
             _ => {}
         }
         object(
@@ -399,6 +473,7 @@ pub(super) fn validate(d: &Value) -> Result<(), String> {
         match output["type"].as_str() {
             Some("number") => keys.extend(["min", "max"]),
             Some("enum") => keys.push("values"),
+            Some("text") => keys.extend(["maxLength", "characters"]),
             _ => {}
         }
         object(output, &keys, &[])?;
@@ -662,3 +737,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "behavior_text_tests.rs"]
+mod text_tests;

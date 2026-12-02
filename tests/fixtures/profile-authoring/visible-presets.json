@@ -779,8 +779,9 @@
             "delivery": "state",
             "schema": {
               "type": "text",
-              "maxBytes": 256,
-              "encoding": "utf8"
+              "maxBytes": 4,
+              "encoding": "ascii",
+              "characters": "-0123456789"
             },
             "freshnessMs": 1000,
             "fallback": null
@@ -2528,8 +2529,9 @@
             "delivery": "state",
             "schema": {
               "type": "text",
-              "maxBytes": 256,
-              "encoding": "utf8"
+              "maxBytes": 4,
+              "encoding": "ascii",
+              "characters": "-0123456789"
             },
             "freshnessMs": 1000,
             "fallback": null

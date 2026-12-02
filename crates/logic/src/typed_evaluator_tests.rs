@@ -92,7 +92,7 @@ fn typed_scalar_helpers_preserve_all_scalar_domains() {
             "text",
             ScalarSchema::Text {
                 max_bytes: 32,
-                encoding: TextEncoding::Utf8,
+                encoding: TextEncoding::Utf8, characters: None,
             },
             PortValue::Text("".into()),
         ),

@@ -52,6 +52,8 @@ pub enum ScalarSchema {
         #[serde(rename = "maxBytes")]
         max_bytes: u32,
         encoding: TextEncoding,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        characters: Option<String>,
     },
     Enum {
         values: Vec<String>,
@@ -236,8 +238,15 @@ impl ScalarSchema {
                 }
                 unit
             }
-            Self::Text { max_bytes, .. } => {
-                if !(1..=4096).contains(max_bytes) {
+            Self::Text { max_bytes, encoding, characters } => {
+                if !(1..=4096).contains(max_bytes)
+                    || characters.as_ref().is_some_and(|characters| {
+                        characters.chars().count() > 160
+                            || characters.chars().collect::<BTreeSet<_>>().len() != characters.chars().count()
+                            || characters.chars().any(char::is_control)
+                            || (*encoding == TextEncoding::Ascii && !characters.is_ascii())
+                    })
+                {
                     return Err("Invalid text signal byte limit.".into());
                 }
                 return Ok(());
@@ -278,12 +287,14 @@ impl ScalarSchema {
                 Self::Text {
                     max_bytes,
                     encoding,
+                    characters,
                 },
                 PortValue::Text(value),
             ) => {
                 value.len() <= *max_bytes as usize
                     && !value.chars().any(char::is_control)
                     && (*encoding != TextEncoding::Ascii || value.is_ascii())
+                    && characters.as_ref().is_none_or(|characters| value.chars().all(|character| characters.contains(character)))
             }
             (Self::Enum { values }, PortValue::Text(value)) => values.contains(value),
             (Self::Rgb {}, PortValue::Text(value)) => {
@@ -346,7 +357,7 @@ impl PortDescriptor {
                     {
                         return Err("Invalid display action constraints.".into());
                     }
-                    if !matches!(&parameters[0].schema, ScalarSchema::Text { max_bytes, encoding } if *max_bytes >= display.columns * display.rows && *encoding == display.encoding)
+                    if !matches!(&parameters[0].schema, ScalarSchema::Text { max_bytes, encoding, .. } if *max_bytes >= display.columns * display.rows && *encoding == display.encoding)
                     {
                         return Err("Display constraints do not match its text argument.".into());
                     }
@@ -545,12 +556,21 @@ impl ScalarSchema {
                 Self::Text {
                     max_bytes: a,
                     encoding: u,
+                    characters: source_characters,
                 },
                 Self::Text {
                     max_bytes: b,
                     encoding: v,
+                    characters: target_characters,
                 },
-            ) => a <= b && (u == v || *u == TextEncoding::Ascii),
+            ) => {
+                let alphabet_fits = target_characters.as_ref().is_none_or(|target| {
+                    source_characters.as_ref().is_some_and(|source| source.chars().all(|character| target.contains(character)))
+                });
+                let ascii_fits = *v != TextEncoding::Ascii || *u == TextEncoding::Ascii
+                    || source_characters.as_ref().is_some_and(|source| source.is_ascii());
+                a <= b && alphabet_fits && ascii_fits
+            }
             (Self::Enum { values: a }, Self::Enum { values: b }) => a.iter().all(|v| b.contains(v)),
             _ => self == target,
         }

@@ -371,12 +371,16 @@ impl Phase {
                 let ScalarSchema::Text {
                     max_bytes,
                     encoding,
+                    characters,
                 } = schema(&output.contract).unwrap()
                 else {
                     unreachable!()
                 };
                 if *encoding == crate::signal::TextEncoding::Ascii && !text.is_ascii() {
                     return Err("Formatted value is not ASCII.".into());
+                }
+                if characters.as_ref().is_some_and(|characters| text.chars().any(|character| !characters.contains(character))) {
+                    return Err("Formatted value contains a character outside its declared set.".into());
                 }
                 if text.len() > *max_bytes as usize {
                     if *overflow == TextOverflow::Reject {

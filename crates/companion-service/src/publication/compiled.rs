@@ -2,6 +2,7 @@
 use super::*;
 mod artifact;
 mod behavior;
+mod text;
 
 fn canonical(value: &Value) -> Result<Vec<u8>, String> {
     serde_json_canonicalizer::to_vec(value).map_err(|e| e.to_string())
@@ -611,6 +612,34 @@ pub(crate) fn feedback_descriptors(doc: &Value) -> Result<Vec<crate::FeedbackDes
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 (crate::FeedbackKind::Enum { values }, None)
+            }
+            Some("text") => {
+                let signal = a["behavior"]["signals"]
+                    .as_array()
+                    .and_then(|signals| signals.iter().find(|signal| signal["id"] == port["signal"]))
+                    .ok_or("Missing compiled text signal.")?;
+                let max_length = signal["maxLength"]
+                    .as_u64()
+                    .filter(|length| (1..=32).contains(length))
+                    .ok_or("Invalid compiled text signal length.")?;
+                let characters = signal["characters"]
+                    .as_str()
+                    .ok_or("Missing compiled text signal alphabet.")?
+                    .to_owned();
+                let glyphs=characters.chars().collect::<BTreeSet<_>>();
+                ensure(
+                    characters.is_ascii()
+                        && characters.len() <= 64
+                        && glyphs.len() == characters.chars().count()
+                        && characters.chars().all(|character| (' '..='~').contains(&character)),
+                    "Invalid compiled text signal alphabet.",
+                )?;
+                ensure(
+                    port["maxLength"] == signal["maxLength"]
+                        && port["characters"] == signal["characters"],
+                    "Compiled text output contract differs from its signal.",
+                )?;
+                (crate::FeedbackKind::BoundedText { max_length: max_length as u8, characters }, None)
             }
             _ => return Err("Invalid compiled feedback kind.".into()),
         };

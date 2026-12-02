@@ -98,7 +98,7 @@ fn display_constraints_preserve_byte_character_and_encoding_limits() {
         "text",
         ScalarSchema::Text {
             max_bytes: 8,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
     )]);
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -121,7 +121,7 @@ fn display_constraints_preserve_byte_character_and_encoding_limits() {
         .is_err());
     let ascii = ScalarSchema::Text {
         max_bytes: 8,
-        encoding: TextEncoding::Ascii,
+        encoding: TextEncoding::Ascii, characters: None,
     };
     assert!(!ascii.accepts(&PortValue::Text("é".into())));
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -150,7 +150,7 @@ fn state_event_and_scalar_contracts_are_bounded_and_strict() {
         },
         ScalarSchema::Text {
             max_bytes: 0,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
         ScalarSchema::Enum { values: vec![] },
         ScalarSchema::Enum {
@@ -219,7 +219,7 @@ fn action_descriptors_reject_duplicate_parameters_and_false_capabilities() {
         "text",
         ScalarSchema::Text {
             max_bytes: 8,
-            encoding: TextEncoding::Ascii,
+            encoding: TextEncoding::Ascii, characters: None,
         },
     )]);
     if let PortContract::Action { display, .. } = &mut port.contract {
@@ -354,33 +354,33 @@ fn direct_bindings_preserve_delivery_numeric_units_and_constrained_text() {
         (
             ScalarSchema::Text {
                 max_bytes: 4,
-                encoding: TextEncoding::Ascii,
+                encoding: TextEncoding::Ascii, characters: None,
             },
             ScalarSchema::Text {
                 max_bytes: 8,
-                encoding: TextEncoding::Utf8,
+                encoding: TextEncoding::Utf8, characters: None,
             },
             true,
         ),
         (
             ScalarSchema::Text {
                 max_bytes: 4,
-                encoding: TextEncoding::Utf8,
+                encoding: TextEncoding::Utf8, characters: None,
             },
             ScalarSchema::Text {
                 max_bytes: 8,
-                encoding: TextEncoding::Ascii,
+                encoding: TextEncoding::Ascii, characters: None,
             },
             false,
         ),
         (
             ScalarSchema::Text {
                 max_bytes: 9,
-                encoding: TextEncoding::Utf8,
+                encoding: TextEncoding::Utf8, characters: None,
             },
             ScalarSchema::Text {
                 max_bytes: 8,
-                encoding: TextEncoding::Utf8,
+                encoding: TextEncoding::Utf8, characters: None,
             },
             false,
         ),
@@ -426,6 +426,37 @@ fn direct_bindings_preserve_delivery_numeric_units_and_constrained_text() {
         assert!(state.scalar_schema().is_some());
     }
     assert!(action(vec![]).contract.scalar_schema().is_none());
+}
+
+#[test]
+fn bounded_text_alphabet_proves_compiled_glyph_compatibility() {
+    let formatted = ScalarSchema::Text {
+        max_bytes: 16,
+        encoding: TextEncoding::Ascii,
+        characters: Some(" -.0123456789ALTm".into()),
+    };
+    let widget = ScalarSchema::Text {
+        max_bytes: 16,
+        encoding: TextEncoding::Ascii,
+        characters: Some("ALT -0123456789.m".into()),
+    };
+    assert!(formatted.fits(&widget));
+    assert!(formatted.accepts(&PortValue::Text("ALT 159.7 m".into())));
+    assert!(!formatted.accepts(&PortValue::Text("ALT 159.7 °m".into())));
+    assert!(!formatted.accepts(&PortValue::Text("ALT 159.7 km".into())));
+
+    let unconstrained_utf8 = ScalarSchema::Text {
+        max_bytes: 16,
+        encoding: TextEncoding::Utf8,
+        characters: None,
+    };
+    assert!(!unconstrained_utf8.fits(&widget));
+    let wrong_alphabet = ScalarSchema::Text {
+        max_bytes: 16,
+        encoding: TextEncoding::Ascii,
+        characters: Some("ALT 0123456789m".into()),
+    };
+    assert!(!formatted.fits(&wrong_alphabet), "a dot required by decimals is not in the destination glyph set");
 }
 
 #[test]
@@ -476,7 +507,7 @@ fn bounded_pages_and_exact_contracts_never_admit_oversized_or_malformed_metadata
         },
         ScalarSchema::Text {
             max_bytes: 4097,
-            encoding: TextEncoding::Utf8,
+            encoding: TextEncoding::Utf8, characters: None,
         },
         ScalarSchema::Enum {
             values: vec!["".into()],

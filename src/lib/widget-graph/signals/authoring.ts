@@ -8,9 +8,10 @@ function unique(source:WidgetSource,prefix:string) {
   let suffix=1;while(used.has(`${prefix}-${suffix}`))suffix++;return `${prefix}-${suffix}`;
 }
 export function domain(signal:BehaviorSignal|BehaviorOutput):SignalDomain {
-  return signal.type==='number'?{type:'number',min:signal.min,max:signal.max}:signal.type==='enum'?{type:'enum',values:[...signal.values]}:{type:'boolean'};
+  return signal.type==='text'?{type:'text',maxLength:signal.maxLength,characters:signal.characters}:signal.type==='number'?{type:'number',min:signal.min,max:signal.max}:signal.type==='enum'?{type:'enum',values:[...signal.values]}:{type:'boolean'};
 }
 export function sampling(signal:BehaviorSignal):VisualDomain {
+  if(signal.type==='text')throw new Error('Text signals render directly without sampling.');
   return signal.type==='number'?{signal:signal.id,min:signal.min,max:signal.max,samples:11,maxErrorPixels:1,travelPixels:100}:{signal:signal.id,values:signal.type==='boolean'?[false,true]:[...signal.values]};
 }
 export function addSignal(source:WidgetSource,kind:'local'|'input'|'feedback'):Selection {
@@ -18,8 +19,9 @@ export function addSignal(source:WidgetSource,kind:'local'|'input'|'feedback'):S
 }
 export function addPort(source:WidgetSource,direction:'inputs'|'outputs'):Selection {
   let next=copy(source);const kind=direction==='inputs'?'local':'feedback';
-  if(!next.behavior.signals.some(s=>s.source===kind))next=addSignal(next,kind).source;
-  const signal=next.behavior.signals.find(s=>s.source===kind)!,id=unique(next,direction==='inputs'?'to-profile':'from-profile');
+  const eligible=(signal:BehaviorSignal)=>signal.source===kind&&(direction!=='inputs'||signal.type!=='text');
+  if(!next.behavior.signals.some(eligible))next=addSignal(next,kind).source;
+  const signal=next.behavior.signals.find(eligible)!,id=unique(next,direction==='inputs'?'to-profile':'from-profile');
   next[direction].push({id,label:direction==='inputs'?'To profile':'From profile',signal:signal.id,...domain(signal)});
   if(direction==='inputs')(next.behavior.outputs??=[]).push({id,...domain(signal),neutral:signal.initial});
   return {source:next,selected:`${direction==='inputs'?'output':'feedback'}:${id}`};
@@ -31,7 +33,7 @@ export function addOutputBinding(source:WidgetSource):Selection {
 export function syncSignal(source:WidgetSource,id:string):void {
   const signal=source.behavior.signals.find(s=>s.id===id);if(!signal)return;
   for(const direction of ['inputs','outputs'] as const)for(const port of source[direction])if(port.signal===id){
-    delete port.min;delete port.max;delete port.values;Object.assign(port,domain(signal));
+    delete port.min;delete port.max;delete port.values;delete port.maxLength;delete port.characters;Object.assign(port,domain(signal));
     if(direction==='inputs'){
       const outputs=source.behavior.outputs??=[],index=outputs.findIndex(o=>o.id===port.id),output={id:port.id,...domain(signal),neutral:signal.initial};
       if(index<0)outputs.push(output);else outputs[index]=output;
@@ -40,8 +42,8 @@ export function syncSignal(source:WidgetSource,id:string):void {
   for(const owner of source.design?.owners??[])if(owner.signal===id){const region=source.behavior.regions.find(r=>r.id===owner.region);if(region)owner.values[region.initial]=signal.initial;}
 }
 export function addVisualDomain(source:WidgetSource):Selection {
-  let next=copy(source);if(!next.behavior.signals.some(s=>!next.visualDomains.some(d=>d.signal===s.id)))next=addSignal(next,'local').source;
-  const signal=next.behavior.signals.find(s=>!next.visualDomains.some(d=>d.signal===s.id))!;next.visualDomains.push(sampling(signal));return {source:next,selected:`domain:${signal.id}`};
+  let next=copy(source);if(!next.behavior.signals.some(s=>s.type!=='text'&&!next.visualDomains.some(d=>d.signal===s.id)))next=addSignal(next,'local').source;
+  const signal=next.behavior.signals.find(s=>s.type!=='text'&&!next.visualDomains.some(d=>d.signal===s.id))!;next.visualDomains.push(sampling(signal));return {source:next,selected:`domain:${signal.id}`};
 }
 export function recognizesSelection(source:WidgetSource,selected:string):boolean {
   return source.behavior.signals.some(s=>s.id===selected)||source.inputs.some(p=>`output:${p.id}`===selected)||(source.behavior.outputs??[]).some(p=>`output:${p.id}`===selected)||source.outputs.some(p=>`feedback:${p.id}`===selected)||source.visualDomains.some(d=>`domain:${d.signal}`===selected);
@@ -91,6 +93,7 @@ export function associatePort(source:WidgetSource,direction:'inputs'|'outputs',i
   const next=copy(source),port=next[direction].find(p=>p.id===id),signal=next.behavior.signals.find(s=>s.id===signalId);
   if(!port||!signal)throw new Error('Choose an existing signal.');
   if(direction==='outputs'&&signal.source!=='feedback')throw new Error('From profile requires a feedback signal.');
+  if(direction==='inputs'&&signal.type==='text')throw new Error('Text signals cannot publish controller inputs; use a feedback port.');
   if(direction==='inputs'&&signal.source!=='local')throw new Error('To profile requires a local signal.');
   if(direction==='inputs'&&next.design?.owners.some(o=>o.port===id&&o.signal!==signalId))throw new Error('Change the state owner before changing its endpoint signal.');
   next[direction][next[direction].indexOf(port)]={id:port.id,label:port.label,signal:signalId,...domain(signal)};
@@ -101,11 +104,12 @@ export function associatePort(source:WidgetSource,direction:'inputs'|'outputs',i
   return next;
 }
 export function changeSignalType(source:WidgetSource,id:string,type:BehaviorSignal['type']):WidgetSource {
+  if(type==='text'&&source.inputs.some(port=>port.signal===id))throw new Error('Text signals cannot publish controller inputs; use a feedback port.');
   if(source.design?.owners.some(o=>o.signal===id))throw new Error('Change state ownership before changing this signal type.');
   const next=copy(source),index=next.behavior.signals.findIndex(s=>s.id===id),old=next.behavior.signals[index];if(!old)return next;
-  const shape=type==='number'?{type,min:0,max:100,initial:0}:type==='enum'?{type,values:['off','on'],initial:'off'}:{type,initial:false};
+  const shape=type==='text'?{type,maxLength:16,characters:'0123456789.-+ ',initial:''}:type==='number'?{type,min:0,max:100,initial:0}:type==='enum'?{type,values:['off','on'],initial:'off'}:{type,initial:false};
   const feedback=old.source==='feedback'?Object.fromEntries(Object.entries(old).filter(([key,value])=>['freshnessMs','qualitySignal','requireGameConfirmed'].includes(key)&&value!==undefined)):{};
   next.behavior.signals[index]={id,source:old.source,...shape,...feedback} as BehaviorSignal;
   syncSignal(next,id);
-  next.visualDomains=next.visualDomains.map(d=>d.signal===id?sampling(next.behavior.signals[index]):d);return next;
+  next.visualDomains=next.visualDomains.filter(d=>type!=='text'||d.signal!==id).map(d=>d.signal===id?sampling(next.behavior.signals[index]):d);return next;
 }

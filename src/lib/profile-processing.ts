@@ -7,6 +7,7 @@ export const PROCESSING_PRESETS = [
 export type ProcessingPreset = typeof PROCESSING_PRESETS[number][0];
 type ScalarContract = Extract<ProfilePortContract,{delivery:'state'|'event'}>;
 type Numeric = Extract<ProfileScalarSchema,{type:'number'|'integer'}>;
+type FormatOperation=Extract<ProfileOperation,{kind:'format'}>;
 const clone=<T>(value:DeepReadonly<T>):T=>JSON.parse(JSON.stringify(value));
 const bool:ProfileScalarSchema={type:'boolean'};
 const state=(schema:ProfileScalarSchema):ScalarContract=>({delivery:'state',schema,freshnessMs:1000,fallback:null});
@@ -14,6 +15,21 @@ const scalar=(contract:DeepReadonly<ProfilePortContract>):DeepReadonly<ProfileSc
 const numeric=(schema:DeepReadonly<ProfileScalarSchema>|null):schema is DeepReadonly<Numeric>=>schema?.type==='number'||schema?.type==='integer';
 const port=(id:string,direction:'input'|'output',contract:ProfilePortContract):ProfilePort=>({id,name:id,direction,contract});
 const sample=(schema:DeepReadonly<ProfileScalarSchema>):Exclude<ProfileValue,null>=>schema.type==='boolean'?false:schema.type==='rgb'?'000000':schema.type==='text'?'':schema.type==='enum'?schema.values[0]:schema.min;
+
+/** Conservative output domain for the native fixed-decimal formatter. Include
+ * all decimal digits plus signs that may be produced at the declared range;
+ * callers can then prove glyph compatibility without guessing a sample value. */
+export function formattedTextSchema(input:DeepReadonly<Numeric>,operation:DeepReadonly<FormatOperation>):Extract<ProfileScalarSchema,{type:'text'}>{
+  const negative=input.min<=0; // -0 is accepted by a zero lower bound and formats with its sign.
+  const step=10**-operation.decimals,largest=Math.max(Math.abs(input.min),Math.abs(input.max))+2*step;
+  const integerDigits=Math.max(1,Math.floor(Math.log10(Math.max(1,largest)))+1);
+  const numericLength=integerDigits+(negative?1:0)+(operation.decimals?operation.decimals+1:0);
+  const characters=new Set([...operation.prefix,...(negative?'-':''),...'0123456789',...(operation.decimals?'.':''),...operation.suffix]);
+  const alphabet=[...characters].sort((a,b)=>a.codePointAt(0)!-b.codePointAt(0)!).join('');
+  const maxBytes=new TextEncoder().encode(operation.prefix).length+numericLength+new TextEncoder().encode(operation.suffix).length;
+  if(maxBytes>4096)throw new Error('The formatted text output exceeds its byte limit.');
+  return{type:'text',maxBytes,encoding:[...alphabet].every(character=>character.codePointAt(0)!<=0x7f)?'ascii':'utf8',characters:alphabet};
+}
 const conversionTable:Record<string,Record<string,[number,number]>>={m:{ft:[1250/381,0],km:[.001,0]},ft:{m:[381/1250,0]},km:{m:[1000,0]},s:{ms:[1000,0]},ms:{s:[.001,0]},'m/s':{kn:[900/463,0]},kn:{'m/s':[463/900,0]},deg:{rad:[Math.PI/180,0]},rad:{deg:[180/Math.PI,0]},degC:{degF:[1.8,32]},degF:{degC:[1/1.8,-32/1.8]},ratio:{'%':[100,0]},'%':{ratio:[.01,0]}};
 export function processingUnitConversion(from:string,to:string):[number,number]|null{if(from===to)return[1,0];if(!Object.hasOwn(conversionTable,from)||!Object.hasOwn(conversionTable[from],to))return null;return[...conversionTable[from][to]];}
 function boundedSummary(value:string):string{
@@ -81,7 +97,7 @@ export function processingTemplate(preset:ProcessingPreset,id:string,input:DeepR
     case 'event-edge':requireState();operation={kind:'event-edge',edge:schema.type==='boolean'?'rising':'change'};output={delivery:'event',schema:clone<ProfileScalarSchema>(schema)};break;
     case 'event-to-state':if(source.delivery!=='event')throw new Error('Event to state requires an event source.');operation={kind:'event-to-state'};output=state(clone<ProfileScalarSchema>(schema));break;
     case 'select':requireBoolean();{const to=target&&scalar(target)?clone<ProfileScalarSchema>(scalar(target)!):bool;operation={kind:'select',whenTrue:to.type==='boolean'?true:sample(to),whenFalse:sample(to)};output=sameDelivery(to);break;}
-    case 'format':requireNumeric();operation={kind:'format',decimals:0,prefix:'',suffix:'',rounding:'nearest',overflow:'reject'};output=sameDelivery(target&&scalar(target)?.type==='text'?clone<ProfileScalarSchema>(scalar(target)!):{type:'text',maxBytes:256,encoding:'utf8'});break;
+    case 'format':{const from=requireNumeric();operation={kind:'format',decimals:0,prefix:'',suffix:'',rounding:'nearest',overflow:'reject'};output=sameDelivery(formattedTextSchema(from,operation));break;}
     case 'fallback':operation={kind:'fallback',unknown:sample(schema),stale:sample(schema),unavailable:sample(schema)};break;
     case 'constant':inputs=[];output=state(clone<ProfileScalarSchema>(schema));operation={kind:'constant',value:sample(schema)};break;
     case 'tap':case 'repeat':{
@@ -168,7 +184,12 @@ export function processingNodeError(node:DeepReadonly<ProfileProcessingNode>):st
     case 'curve':return sameDelivery&&numeric(a)&&numeric(b)&&a.unit===b.unit&&op.points.length>=2&&op.points.length<=32&&a.min>=op.points[0].input&&a.max<=op.points[op.points.length-1].input&&op.points.every((point,index)=>Number.isFinite(point.input)&&Number.isFinite(point.output)&&point.output>=b.min&&point.output<=b.max&&(index===0||point.input>op.points[index-1].input))&&(b.type!=='integer'||op.rounding!=='none')?'':fail;
     case 'compare':return sameDelivery&&numeric(a)&&b?.type==='boolean'&&Number.isFinite(op.threshold)?'':fail;
     case 'hysteresis':return sameDelivery&&numeric(a)&&b?.type==='boolean'&&Number.isFinite(op.press)&&Number.isFinite(op.release)&&(op.comparison==='greater-equal'&&op.release<op.press||op.comparison==='less-equal'&&op.release>op.press)?'':fail;
-    case 'format':return sameDelivery&&numeric(a)&&b?.type==='text'&&Number.isInteger(op.decimals)&&op.decimals>=0&&op.decimals<=6&&[op.prefix,op.suffix].every(value=>new TextEncoder().encode(value).length<=64&&!/[\u0000-\u001f\u007f-\u009f]/.test(value))?'':fail;
+    case 'format':{
+      if(!sameDelivery||!numeric(a)||b?.type!=='text'||!Number.isInteger(op.decimals)||op.decimals<0||op.decimals>6||![op.prefix,op.suffix].every(value=>new TextEncoder().encode(value).length<=64&&!/[\u0000-\u001f\u007f-\u009f]/.test(value)))return fail;
+      let expected:Extract<ProfileScalarSchema,{type:'text'}>;try{expected=formattedTextSchema(a,op);}catch{return fail;}
+      const producesUnsupported=[...expected.characters!].some(character=>b.characters!==undefined&&!b.characters.includes(character))||b.encoding==='ascii'&&expected.encoding==='utf8';
+      return !producesUnsupported?'':fail;
+    }
     case 'action-pack':case 'set-on-change':{
       if(node.outputs.length!==1||output.delivery!=='invocation'||op.arguments.length>4||op.arguments.length!==output.parameters.length||new Set(op.arguments).size!==op.arguments.length||node.inputs.length!==op.arguments.length+(op.kind==='action-pack'?1:0)||op.kind==='set-on-change'&&output.semantics!=='setter')return fail;
       for(let i=0;i<op.arguments.length;i++){const port=node.inputs.find(port=>port.id===op.arguments[i]),parameter=output.parameters[i];if(!port||parameter.id!==port.id||port.contract.delivery!=='state'||!equalSchema(scalar(port.contract),parameter.schema))return fail;}

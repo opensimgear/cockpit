@@ -54,7 +54,7 @@ def main():
     targets[0][3].extend(root / f"crates/companion-service/src/server/{name}.rs" for name in ["connections", "deadline_io", "socket_io"])
     targets[0][3].extend(root / f"crates/companion-service/src/{name}.rs" for name in ["client/io", "client_feedback", "client_presence", "client_cache/mod", "client/cache_validation", "host_content/mod", "host_content/selection", "host_content/prune", "persistence/sqlite_host", "pairing_subscription"])
     targets[0][3].extend(root / f"crates/companion-service/src/publication/{name}.rs"
-                         for name in ["compiled", "compiled/artifact", "compiled/behavior", "widget_source", "widget_design", "widget_design/helpers"])
+                         for name in ["compiled", "compiled/artifact", "compiled/behavior", "compiled/text", "widget_source", "widget_source_text", "widget_design", "widget_design/helpers"])
     targets[0][3].append(root / "crates/companion-service/src/hub_usb_forget.rs")
     targets[0][3].append(root / "crates/companion-service/src/hub_pairing_offer.rs")
     targets.append(("serial", root / "crates/companion-serial/Cargo.toml", "", [root / f"crates/companion-serial/src/{name}.rs" for name in ["boot_wait", "wire", "pairing", "flash_approval", "forget_approval", "provision_approval"]]))

@@ -1,7 +1,8 @@
+import {validateWidgetSource} from '../../../../packages/widget-compiler/src/source.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sourceIdentity } from '../../generic-widget-editor.ts';
-import { addSignal, addPort, addOutputBinding, addVisualDomain, recognizesSelection, renameSignal, removeSignal, renamePort, removePort, associatePort, changeSignalType, syncSignal } from './authoring.ts';
+import { addSignal, addPort, addOutputBinding, addVisualDomain, recognizesSelection, renameSignal, removeSignal, renamePort, removePort, associatePort, changeSignalType, syncSignal, domain, sampling } from './authoring.ts';
 
 function fixture(){return {
   id:'test',title:'Test',size:{width:100,height:100},parameters:[],
@@ -107,4 +108,28 @@ test('authoring mutations preserve absent optional fields and strict history ser
   const extra=addSignal(source,'local');results.push(removeSignal(extra.source,extra.selected).source);syncSignal(empty,'intent');results.push(empty);
   for(const result of results)assert.doesNotThrow(()=>sourceIdentity(result));
   assert.equal(sourceIdentity(source),before);
+});
+
+test('ordinary signal and endpoint authoring creates a valid dynamic text widget',()=>{
+  let source={id:'display',title:'Display',size:{width:160,height:40},parameters:[],behavior:{version:1,signals:[],events:[],regions:[]},visualDomains:[],inputs:[],outputs:[],hitRegions:[],scene:[]};
+  const added=addSignal(source,'feedback');source=changeSignalType(added.source,added.selected,'text');
+  source=addPort(source,'outputs').source;
+  source.scene=[{id:'caption',kind:'text',x:2,y:24,text:{ref:added.selected},font:'mono',fontSize:18}];
+  assert.equal(validateWidgetSource(source).ok,true);
+  const signal=source.behavior.signals[0];signal.maxLength=8;signal.characters='0123456789.-';syncSignal(source,signal.id);
+  assert.deepEqual(domain(signal),{type:'text',maxLength:8,characters:'0123456789.-'});
+  assert.equal(source.outputs[0].maxLength,8);assert.equal(source.outputs[0].characters,signal.characters);
+  assert.equal(validateWidgetSource(source).ok,true);assert.throws(()=>sampling(signal),/without sampling/);
+  source=changeSignalType(source,signal.id,'enum');assert.equal(source.outputs[0].maxLength,undefined);assert.equal(source.outputs[0].characters,undefined);
+});
+
+test('text stays internal or feedback-only when authoring controller endpoints',()=>{
+  const source=fixture();
+  source.behavior.signals.push({id:'caption',source:'local',type:'text',maxLength:2,characters:'01',initial:'0'});
+  assert.throws(()=>associatePort(source,'inputs','request','caption'),/Text signals cannot publish controller inputs/);
+  assert.throws(()=>changeSignalType(source,'intent','text'),/Text signals cannot publish controller inputs/);
+  const internal=changeSignalType(source,'caption','text');assert.equal(internal.behavior.signals.find(s=>s.id==='caption').type,'text');
+  const onlyText=structuredClone(source);onlyText.behavior.signals=onlyText.behavior.signals.filter(s=>s.id==='caption');onlyText.inputs=[];onlyText.behavior.outputs=[];
+  const added=addPort(onlyText,'inputs').source,port=added.inputs[0];
+  assert.equal(port.type,'boolean');assert.notEqual(port.signal,'caption');
 });
