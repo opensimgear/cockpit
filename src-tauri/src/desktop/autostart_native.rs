@@ -18,7 +18,7 @@ impl Registration {
         let name = autostart_registration_name(app);
         let executable = std::env::current_exe()?;
         #[cfg(target_os = "linux")]
-        let executable = app.env().appimage.filter(|path| path.to_str().is_some()).unwrap_or(executable);
+        let executable = app.env().appimage.filter(|path| path.to_str().is_some()).map(PathBuf::from).unwrap_or(executable);
         #[cfg(target_os = "macos")]
         let executable = executable.canonicalize()?;
 
