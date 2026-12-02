@@ -44,6 +44,10 @@ class IntegrationCoverageTests(unittest.TestCase):
         self.assertLess(acquisition, end)
         self.assertEqual(lines[end], 'mod tests;')
 
+    def test_gateway_process_monitor_is_measured_only_on_windows(self):
+        self.assertIn('gateways/process_monitor.rs', coverage.platform_module_names('nt'))
+        self.assertNotIn('gateways/process_monitor.rs', coverage.platform_module_names('posix'))
+
 class ProductionBoundaryTests(unittest.TestCase):
     def test_inline_test_fields_do_not_hide_later_journal_admissions(self):
         source="struct Store {\n    #[cfg(test)]\n    fail_save: bool,\n}\nimpl Store {\n    fn save(&self) {}\n}\n"

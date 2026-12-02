@@ -18,6 +18,16 @@ SPEC.loader.exec_module(coverage)
 
 
 class RepositorySourceTests(unittest.TestCase):
+    def test_process_monitor_measurement_stays_on_native_windows(self):
+        module, filters = coverage.process_monitor_coverage("nt")
+        self.assertEqual(module, ["gateways/process_monitor"])
+        self.assertEqual(filters, [
+            "gateways::tests::process_monitor",
+            "gateways::process_monitor::tests::process_monitor_preview_requires_registered_observed_game",
+            "gateways::process_monitor::tests::process_monitor_approval_rechecks_client_deadline_and_observed_identity",
+        ])
+        self.assertEqual(coverage.process_monitor_coverage("posix"), ([], []))
+
     def test_notification_coverage_measures_native_implementation_not_abi_declarations(self):
         self.assertEqual(coverage.notification_modules("posix", "darwin"),
                          ["transport/notifications/macos"])

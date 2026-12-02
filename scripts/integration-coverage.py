@@ -52,6 +52,23 @@ def test_only_lines(source):
     return parser.test_only_lines(source)
 
 
+def platform_module_names(platform):
+    if platform != 'nt':
+        return []
+    return [
+        'mcp/server/managed_acp/windows_child.rs',
+        'mcp/server/managed_acp/windows_container.rs',
+        'optional_dependencies/installer_engine.rs', 'gateways/driver_installer.rs',
+        'mcp_tools/driver_installer.rs', 'profile_session/desktop_foreground.rs',
+        'xplane/process_events.rs', 'xplane/process_events/native.rs',
+        'xplane/process_events/windows.rs', 'xplane/process_events/sink.rs',
+        'xplane/process_events/bridge.rs', 'xplane/process_events/bridge/protocol.rs',
+        'xplane/process_events/bridge/security.rs', 'xplane/process_events/bridge/wait.rs',
+        'xplane/process_events/bridge/launch.rs', 'xplane/process_events/exit_watch.rs',
+        'gateways/process_monitor.rs',
+    ]
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -119,7 +136,7 @@ def main():
     module_names.extend(['profile_read_models/mod.rs', 'profile_read_models/bounds.rs',
                          'profile_read_models/emergency.rs', 'profile_read_models/pages.rs'])
     module_names.extend(['xplane/owner.rs', 'xplane/owner/client.rs', 'xplane/owner/worker.rs',
-                         'xplane/permissions.rs', 'games/process_monitor.rs', 'gateways/process_monitor.rs', 'mcp_tools.rs',
+                         'xplane/permissions.rs', 'games/process_monitor.rs', 'mcp_tools.rs',
                          'profile_session/scheduling.rs', 'profile_session_scripts.rs',
                          'profile_session_inputs.rs', 'profile_session/activation_phases.rs'])
     module_names.extend(['profile_samples/mod.rs', 'profile_samples/registration.rs', 'profile_samples/worker.rs',
@@ -140,17 +157,7 @@ def main():
                          'games/vehicles/mod.rs', 'games/vehicles/polling.rs',
                          'games/vehicles/observation.rs', 'games/review/mod.rs',
                          'games/review/completion.rs', 'game_activation.rs', 'game_context.rs'])
-    if os.name == 'nt':
-        module_names.extend(['mcp/server/managed_acp/windows_child.rs',
-                             'mcp/server/managed_acp/windows_container.rs',
-                             'optional_dependencies/installer_engine.rs', 'gateways/driver_installer.rs',
-                             'mcp_tools/driver_installer.rs'])
-        module_names.append('profile_session/desktop_foreground.rs')
-        module_names.extend(['xplane/process_events.rs', 'xplane/process_events/native.rs',
-                             'xplane/process_events/windows.rs', 'xplane/process_events/sink.rs',
-                             'xplane/process_events/bridge.rs', 'xplane/process_events/bridge/protocol.rs',
-                             'xplane/process_events/bridge/security.rs', 'xplane/process_events/bridge/wait.rs',
-                             'xplane/process_events/bridge/launch.rs', 'xplane/process_events/exit_watch.rs'])
+    module_names.extend(platform_module_names(os.name))
     module_names.extend(['stm32/publication_feed.rs', 'stm32_panel_serial.rs',
                          'stm32_publication.rs', 'profile_publication_actor.rs'])
     module_names.extend(['stm32/inventory_service.rs', 'stm32/workspace.rs',

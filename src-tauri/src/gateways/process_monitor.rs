@@ -144,49 +144,86 @@ impl GatewayManager {
     }
 }
 
-#[cfg(all(test, windows))]
-#[test]
-fn process_monitor_approval_rechecks_client_deadline_and_observed_identity() {
-    let mut manager = GatewayManager::mcp_test_manager();
-    manager.profile_native = true;
-    let client = "observed-monitor-client";
-    let other = "another-monitor-client";
-    manager.mcp_authorize_client(client, true);
-    manager.mcp_authorize_client(other, true);
-    let authorization = manager.mcp_approval_authorization(client).unwrap();
-    let plan = ProcessMonitorApproval {
-        client: client.into(),
-        client_epoch: authorization.epoch.unwrap(),
-        game_id: "missing-monitor-fixture".into(),
-        generation: 0,
-        target: crate::games::ProcessMonitorTarget {
-            integration: "x-plane-11".into(),
-            process: crate::game_discovery::ProcessIdentity {
-                pid: 42,
-                epoch: 1,
-                path: "C:/Fixture/X-Plane.exe".into(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn process_monitor_preview_requires_registered_observed_game() {
+        let mut manager = GatewayManager::mcp_test_manager();
+        manager.profile_native = true;
+        let client = "monitor-preview-client";
+        manager.mcp_authorize_client(client, true);
+        let authorization = manager.mcp_approval_authorization(client).unwrap();
+        let error = match manager.mcp_process_monitor_preview("missing-monitor-fixture", &authorization) {
+            Ok(_) => panic!("A missing game must not produce an approval plan"),
+            Err(error) => error,
+        };
+        assert!(error.contains("registered game"), "{error}");
+        manager.shutdown();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn process_monitor_preview_rejects_non_windows_even_when_native_flag_is_set() {
+        let mut manager = GatewayManager::mcp_test_manager();
+        manager.profile_native = true;
+        let client = "monitor-non-windows-preview-client";
+        manager.mcp_authorize_client(client, true);
+        let authorization = manager.mcp_approval_authorization(client).unwrap();
+        let error = match manager.mcp_process_monitor_preview("missing-monitor-fixture", &authorization) {
+            Ok(_) => panic!("Non-Windows builds must not produce a process monitor approval plan"),
+            Err(error) => error,
+        };
+        assert!(error.contains("native Windows"), "{error}");
+        manager.shutdown();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn process_monitor_approval_rechecks_client_deadline_and_observed_identity() {
+        let mut manager = GatewayManager::mcp_test_manager();
+        manager.profile_native = true;
+        let client = "observed-monitor-client";
+        let other = "another-monitor-client";
+        manager.mcp_authorize_client(client, true);
+        manager.mcp_authorize_client(other, true);
+        let authorization = manager.mcp_approval_authorization(client).unwrap();
+        let plan = ProcessMonitorApproval {
+            client: client.into(),
+            client_epoch: authorization.epoch.unwrap(),
+            game_id: "missing-monitor-fixture".into(),
+            generation: 0,
+            target: crate::games::ProcessMonitorTarget {
+                integration: "x-plane-11".into(),
+                process: crate::game_discovery::ProcessIdentity {
+                    pid: 42,
+                    epoch: 1,
+                    path: "C:/Fixture/X-Plane.exe".into(),
+                },
             },
-        },
-    };
-    let unrelated = manager.mcp_approval_authorization(other).unwrap();
-    let denied = manager.mcp_approved_process_monitor(&plan, unrelated);
-    assert!(
-        denied["error"].as_str().unwrap().contains("does not match"),
-        "{denied}"
-    );
-    let expired = authorization.clone().valid_until(std::time::Instant::now());
-    let denied = manager.mcp_approved_process_monitor(&plan, expired);
-    assert!(
-        denied["error"].as_str().unwrap().contains("expired"),
-        "{denied}"
-    );
-    let denied = manager.mcp_approved_process_monitor(&plan, authorization);
-    assert!(
-        denied["error"]
-            .as_str()
-            .unwrap()
-            .contains("observed game process changed"),
-        "{denied}"
-    );
-    manager.shutdown();
+        };
+        let unrelated = manager.mcp_approval_authorization(other).unwrap();
+        let denied = manager.mcp_approved_process_monitor(&plan, unrelated);
+        assert!(
+            denied["error"].as_str().unwrap().contains("does not match"),
+            "{denied}"
+        );
+        let expired = authorization.clone().valid_until(std::time::Instant::now());
+        let denied = manager.mcp_approved_process_monitor(&plan, expired);
+        assert!(
+            denied["error"].as_str().unwrap().contains("expired"),
+            "{denied}"
+        );
+        let denied = manager.mcp_approved_process_monitor(&plan, authorization);
+        assert!(
+            denied["error"]
+                .as_str()
+                .unwrap()
+                .contains("observed game process changed"),
+            "{denied}"
+        );
+        manager.shutdown();
+    }
 }

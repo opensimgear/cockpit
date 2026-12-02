@@ -149,4 +149,55 @@ mod tests {
             assert_eq!(saved["error"]["code"], "approval_required", "{saved}");
         }
     }
+
+    #[test]
+    fn listener_approval_uses_native_preview_and_replays_the_same_proposal() {
+        struct BackendFixture;
+        impl Backend for BackendFixture {
+            fn request(&self, _: Value) -> Value {
+                panic!("Listener save must use its native approval preview")
+            }
+            fn guarded(&self, _: Value, _: Value) -> Value {
+                panic!("Listener save never enters output ownership")
+            }
+        }
+        let tools = Tools {
+            backend: Arc::new(BackendFixture),
+            ledger: Mutex::new(Default::default()),
+            drafts: Mutex::new(vec![]),
+            cleanup_previews: Mutex::default(),
+            workspace_uploads: Mutex::new(vec![]),
+            integration: OnceLock::new(),
+            approval_journal: None,
+        };
+        let manager = GatewayManager::mcp_test_manager();
+        let client = "listener-native-preview-test";
+        let native_client = native_client(client);
+        manager.mcp_authorize_client(&native_client, true);
+        let authorization = manager.mcp_approval_authorization(&native_client).unwrap();
+        let operation = uuid::Uuid::new_v4().to_string();
+        let args = json!({
+            "operationId": operation,
+            "enabled": false,
+            "expectedSettingsRevision": 0
+        });
+        let prepare = || tools.prepare_approval(
+            &manager,
+            &authorization,
+            ApprovalAction::CompanionListener,
+            &args,
+            client,
+        ).unwrap();
+
+        let (first, prompt) = prepare();
+        assert_eq!(first["data"]["state"], "awaiting-approval", "{first}");
+        let proposal = first["data"]["proposalId"].as_str().unwrap();
+        assert!(!proposal.is_empty());
+        assert_eq!(prompt.unwrap().target, "companion-listener");
+        let (replay, prompt) = prepare();
+        assert!(prompt.is_none());
+        assert_eq!(replay["data"]["state"], "awaiting-approval", "{replay}");
+        assert_eq!(replay["data"]["proposalId"], proposal);
+        manager.shutdown();
+    }
 }

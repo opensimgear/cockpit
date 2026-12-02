@@ -145,6 +145,23 @@ if os.name == "nt":
 TEST_FILTERS.append("transport::duplex::")
 TEST_FILTERS.append("observations::")
 
+def process_monitor_coverage(os_name):
+    # Linux keeps a direct regression for its deliberate cfg!(windows)
+    # rejection. The accepted approval route is measured by Windows CI.
+    if os_name != "nt":
+        return [], []
+    return ["gateways/process_monitor"], [
+        "gateways::tests::process_monitor",
+        "gateways::process_monitor::tests::process_monitor_preview_requires_registered_observed_game",
+        "gateways::process_monitor::tests::process_monitor_approval_rechecks_client_deadline_and_observed_identity",
+    ]
+
+
+_monitor_modules, _monitor_filters = process_monitor_coverage(os.name)
+MODULES.extend(_monitor_modules)
+MODULE_TEST_SOURCES.update({module: [] for module in _monitor_modules})
+TEST_FILTERS.extend(_monitor_filters)
+
 USB_METADATA_MODULES = ["module_console/metadata/mod", "module_usb/metadata_binding",
     "module_usb/metadata_control", "module_usb_fleet/metadata_observations", "observations/mod"]
 MODULES.extend(USB_METADATA_MODULES)
