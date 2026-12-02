@@ -26,3 +26,16 @@ Run `node tests/ui/complete-profile-reopen-native.mjs` with
 `OSG_NATIVE_CDP_URL` pointing to the running dev Cockpit. This exercises
 portable import and editing. Actual simulator delivery and physical CAN/USB
 output require separate evidence.
+
+On the rebuilt dev Cockpit, the signal-overview tests edited the exact source
+and destination of a mapping, saved it and reopened it. Back with a later
+unsaved edit offered Keep editing and Discard. Keep editing retained that edit,
+and Discard returned to the library. Reopen recovered the saved endpoints.
+The tests also edited a deadzone, moved and copied processing steps, and
+exercised Undo and Redo with both arrow styles.
+
+The separate native profile-workflow test saved an active revision from 2
+to 3. Its owner generation advanced from 5 to 6. Visiting Debug and the
+Profiles library preserved that owner, as did saving a different inactive
+profile. Canceling a switch preserved it again. Confirming the switch created
+generation 7. Deactivation released the test's desktop output.

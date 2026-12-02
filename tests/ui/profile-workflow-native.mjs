@@ -65,8 +65,8 @@ test('native cockpit saves with notifications and confirms exclusive profile act
     const switchDialog=page.getByRole('dialog',{name:'Switch active profile?',exact:true});
     if(await switchDialog.isVisible().catch(()=>false))await switchDialog.getByRole('button',{name:'Cancel',exact:true}).click();
     await navigation.getByRole('button',{name:'Profiles',exact:true}).click();
-    const debugBack=page.getByRole('button',{name:/^← Back to profile/});if(await debugBack.isVisible().catch(()=>false))await debugBack.click();
-    const back=page.getByRole('button',{name:/^← Back to Profiles/});if(await back.isVisible().catch(()=>false))await back.click();
+    const debugBack=page.getByRole('button',{name:/^(?:← )?Back to profile/i});if(await debugBack.isVisible().catch(()=>false))await debugBack.click();
+    const back=page.getByRole('button',{name:/^(?:← )?Back to Profiles$/});if(await back.isVisible().catch(()=>false))await back.click();
     const discard=page.getByRole('button',{name:'Discard and continue',exact:true});if(await discard.isVisible().catch(()=>false))await discard.click();
     await expect(page.getByRole('heading',{name:'Profiles',exact:true})).toBeVisible();
   }
@@ -120,13 +120,15 @@ test('native cockpit saves with notifications and confirms exclusive profile act
     await expect(palette).toBeVisible();
     await expect(page.getByRole('button',{name:'Add from inventory',exact:true})).toHaveCount(0);
     await expect(page.getByLabel('Visible transformation',{exact:true})).toHaveCount(0);
-    await expect(page.getByText('0 blocks',{exact:true})).toBeVisible();
+    await expect(page.locator('.resource-block')).toHaveCount(0);
     names.add(name);await renameProfile(name);
-    await palette.getByRole('button',{name:'Add keyboard and mouse',exact:true}).click();
+    const outputComponents=palette.locator('details[aria-label="Output components"]');
+    if(!await outputComponents.evaluate(node=>node.open))await outputComponents.locator('summary').click();
+    await palette.getByRole('button',{name:'Add keyboard',exact:true}).click();
     await expect(page.locator('.profiles-workspace .resource-block.selected')).toHaveCount(0);
     await expect(page.locator('.canvas-inspector')).toHaveCount(0);
     await page.locator('.resource-block.desktop .block-heading').click();
-    await page.getByLabel('Keyboard and mouse scope',{exact:true}).selectOption('desktop-wide');
+    await page.getByLabel('Keyboard scope',{exact:true}).selectOption('desktop-wide');
     await page.getByRole('button',{name:'Save',exact:true}).click();
     await saved();
     await noSelectedBadge();
@@ -134,27 +136,31 @@ test('native cockpit saves with notifications and confirms exclusive profile act
     const first=(await native({command:'profile_list'})).profiles.profiles.find(profile=>profile.name===name);assert.ok(first);
     let document=(await native({command:'profile_get',id:first.id})).profiles.document;
     assert.equal(document.resources.length,0);assert.equal(document.desktopOutputs[0].scope.kind,'desktop-wide');
-    assert.equal(document.processingNodes.length,0,'Adding keyboard and mouse must not create preset transformations.');
+    assert.equal(document.processingNodes.length,0,'Adding a keyboard must not create preset transformations.');
     assert.equal(document.bindings.length,0,'The keyboard starter must not infer any signal routes.');
-    assert.deepEqual(document.desktopOutputs[0].actions,[{portId:'action-1',action:{kind:'key-hold',key:44}}]);
+    assert.equal(document.desktopOutputs[0].actions.length,105,'The keyboard exposes its complete physical key catalogue.');
+    assert.ok(document.desktopOutputs[0].actions.every(({action})=>action.kind==='key-hold'));
+    const space=document.desktopOutputs[0].actions.find(({action})=>action.key===44);assert.ok(space,'The false-only lifecycle route targets Space.');
     // The palette deliberately has no Constant adder. Seed this lifecycle-only
     // neutral route through the actual atomic native editor-save API, then reopen
     // the saved profile. Real connection insertion is covered separately by
     // profile-component-palette-native.mjs. False never presses a desktop key.
     const neutralId='native-neutral',desktop=document.desktopOutputs[0];
     document.processingNodes.push({id:neutralId,name:'Neutral desktop acceptance',operation:{kind:'constant',value:false},inputs:[],outputs:[{id:'out',name:'Neutral false',direction:'output',contract:{delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:false}}]});
-    document.bindings.push({id:'native-neutral-route',from:{nodeId:neutralId,portId:'out'},to:{nodeId:desktop.id,portId:'action-1'}});
+    document.bindings.push({id:'native-neutral-route',from:{nodeId:neutralId,portId:'out'},to:{nodeId:desktop.id,portId:space.portId}});
     document.editor.positions.push({nodeId:neutralId,x:100,y:100});
     const fixtureSaved=(await native({command:'profile_editor_save',document,expectedRevision:document.revision,assignments:[]})).profiles;
     assert.equal(fixtureSaved.saveApplication.state,'inactive');
     assert.equal(fixtureSaved.document.processingNodes[0].operation.value,false);
     await list();await page.getByRole('button',{name:`Edit ${name}`,exact:true}).click();
     await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
-    await expect(page.getByRole('button',{name:'Activate profile',exact:true})).toBeEnabled();
-    await page.getByRole('button',{name:'Activate profile',exact:true}).click();
+    await list();
+    await expect(page.getByRole('button',{name:`Activate ${name}`,exact:true})).toBeEnabled();
+    await page.getByRole('button',{name:`Activate ${name}`,exact:true}).click();
     await expect.poll(async()=>(await status()).owner?.profileId).toBe(first.id);
     const activated=await status(),desktopActive=(await native({command:'profile_desktop_status'})).desktop;
     assert.ok(desktopActive.runtime,'The native desktop output session must actually be acquired.');
+    await page.getByRole('button',{name:`Edit ${name}`,exact:true}).click();
     const updated=`${name} updated`;names.add(updated);await renameProfile(updated);
     await page.getByRole('button',{name:'Save',exact:true}).click();
     await saved('Profile saved and active changes applied.');
@@ -173,10 +179,13 @@ test('native cockpit saves with notifications and confirms exclusive profile act
     await debug.getByRole('tab',{name:'Profile inspection',exact:true}).click();
     await debug.getByRole('combobox',{name:'Debug profile',exact:true}).selectOption(first.id);
     await debug.getByRole('button',{name:'Inspect draft preflight',exact:true}).click();
-    await expect(debug.getByText('Readiness:',{exact:false})).toBeVisible();
+    await expect(debug.getByText(/^Readiness:/)).toBeVisible();
     await expect(debug.getByRole('region',{name:'Applied profile port inspection'})).toBeVisible();
     await debug.screenshot({path:resolve(artifacts,'profile-debug.png')});
     await navigation.getByRole('button',{name:'Profiles',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Profiles',exact:true})).toBeVisible();
+    assert.deepEqual((await status()).owner,changed.owner,'Passive navigation and preflight inspection must preserve the exact active owner.');
+    await page.getByRole('button',{name:`Edit ${updated}`,exact:true}).click();
     await expect(page.getByRole('heading',{name:updated,exact:true})).toBeVisible();
     await expect(page.getByRole('region',{name:'Native graph preflight'})).toHaveCount(0);
     await list();await page.getByRole('button',{name:'Add',exact:true}).click();
