@@ -224,7 +224,13 @@ mod tests {
             vec![node_entry(&entry.canonicalize().unwrap())]
         );
         #[cfg(windows)]
-        assert_eq!(launch.arguments, vec![entry.clone()]);
+        {
+            assert!(!launch.arguments[0].to_string_lossy().starts_with(r"\\?\"));
+            assert_eq!(
+                launch.arguments[0].canonicalize().unwrap(),
+                entry.canonicalize().unwrap()
+            );
+        }
         let before = launch.revision().unwrap();
         std::fs::write(&entry, "changed synthetic entry").unwrap();
         assert_ne!(launch.revision(), Some(before));
@@ -292,7 +298,7 @@ mod tests {
         .unwrap();
         let launch = installed_in(NativeProvider::Pi, paths).unwrap();
         assert_eq!(launch.arguments[1], Path::new("--pi-package-dir"));
-        assert_eq!(launch.arguments[2], pi);
+        assert_eq!(launch.arguments[2], node_entry(&pi.canonicalize().unwrap()));
     }
 
     #[test]
