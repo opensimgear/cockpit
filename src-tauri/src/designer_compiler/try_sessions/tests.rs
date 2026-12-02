@@ -222,21 +222,23 @@ fn shutdown_wakes_queue_waiter_and_retirement_cancels_owner_waiter() {
 
 #[test]
 fn admission_guard_is_dropped_before_waiting_for_worker_completion() {
-    struct DropFlag(Arc<AtomicBool>);
+    struct DropFlag(std::sync::mpsc::Sender<()>);
     impl Drop for DropFlag {
         fn drop(&mut self) {
-            self.0.store(true, Ordering::Release);
+            let _ = self.0.send(());
         }
     }
     let sessions = Arc::new(TrySessions::default());
-    let dropped = Arc::new(AtomicBool::new(false));
+    let (dropped, released) = std::sync::mpsc::channel();
     let waiting = sessions.clone();
-    let flag = dropped.clone();
     let caller = thread::spawn(move || {
-        waiting.begin("client-a", Arc::new(json!({})), None, || Ok(DropFlag(flag)))
+        waiting.begin("client-a", Arc::new(json!({})), None, || Ok(DropFlag(dropped)))
     });
     let task = sessions.take_while(|| true).unwrap();
-    assert!(dropped.load(Ordering::Acquire));
+    // Taking the queued task can win the race with admission's drop. Wait for
+    // that drop while withholding completion, proving it cannot depend on the
+    // worker finishing rather than on a particular scheduling interleaving.
+    released.recv_timeout(Duration::from_secs(2)).expect("Admission must be released before worker completion");
     sessions
         .finish(task["taskId"].as_str().unwrap(), json!({}), json!({}))
         .unwrap();
