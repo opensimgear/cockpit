@@ -876,7 +876,7 @@ fn automatic_apply_is_idempotent_and_editor_save_preserves_game_and_automatic_po
     for _ in 0..4 {
         manager.poll_automatic();
     }
-    assert_eq!(owner(manager), Some(current));
+    assert_eq!(owner(manager), Some(current.clone()));
     fixture.games.processes.lock().unwrap().clear();
     let deadline = Instant::now() + Duration::from_secs(2);
     while !manager
@@ -889,7 +889,17 @@ fn automatic_apply_is_idempotent_and_editor_save_preserves_game_and_automatic_po
         std::thread::sleep(Duration::from_millis(10));
     }
     manager.poll_automatic();
-    assert_eq!(owner(manager).unwrap().profile_id, id);
+    let fallback = owner(manager).unwrap();
+    assert_eq!(fallback.profile_id, osg_profiles::DEFAULT_PROFILE_ID);
+    assert!(fallback.game_id.is_none());
+    assert!(fallback.generation > current.generation);
+    manager.poll_automatic();
+    assert_eq!(owner(manager), Some(fallback));
+    ok(manager, "profile_stop", json!({}));
+    assert!(owner(manager).is_none());
+    manager.poll_automatic();
+    assert!(owner(manager).is_none(), "Stop must not reacquire Default");
+    assert_eq!(manager.profile_automatic.view()["mode"], "manual");
 }
 #[test]
 fn ties_manual_pin_emergency_stop_and_explicit_automatic_resume_are_authoritative() {
@@ -1184,7 +1194,7 @@ fn pending_operator_policy_cannot_be_overtaken_by_a_prepared_automatic_run() {
     manager.shutdown();
 }
 #[test]
-fn actual_background_worker_activates_on_external_start_and_retains_hardware_after_exit() {
+fn actual_background_worker_selects_default_after_external_game_exit() {
     let fixture = Fixture::new();
     let id = create(&fixture.manager, "A");
     rule(&fixture.manager, "dcs", &id, 0);
@@ -1210,15 +1220,30 @@ fn actual_background_worker_activates_on_external_start_and_retains_hardware_aft
     }
     let applied = owner(&manager).unwrap();
     std::thread::sleep(Duration::from_millis(550));
-    assert_eq!(owner(&manager), Some(applied));
+    assert_eq!(owner(&manager), Some(applied.clone()));
     fixture.games.processes.lock().unwrap().clear();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !owner(&manager).is_some_and(|owner| {
+        owner.profile_id == osg_profiles::DEFAULT_PROFILE_ID && owner.game_id.is_none()
+    }) {
+        assert!(
+            Instant::now() < deadline,
+            "Default fallback did not activate"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let fallback = owner(&manager).unwrap();
+    assert!(fallback.generation > applied.generation);
     std::thread::sleep(Duration::from_millis(700));
-    assert_eq!(
-        owner(&manager)
-            .as_ref()
-            .map(|owner| owner.profile_id.as_str()),
-        Some(id.as_str())
+    assert_eq!(owner(&manager), Some(fallback));
+    ok(&manager, "profile_stop", json!({}));
+    assert!(owner(&manager).is_none());
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(
+        owner(&manager).is_none(),
+        "A stale game event must not undo Stop"
     );
+    assert_eq!(manager.profile_automatic.view()["mode"], "manual");
     manager.shutdown();
 }
 
@@ -1403,3 +1428,6 @@ fn saved_context_alone_is_a_candidate_and_ambiguity_waits_for_a_remembered_choic
     manager.poll_automatic();
     assert_eq!(owner(manager), Some(selected));
 }
+
+#[path = "profile_automatic_candidate_tests.rs"]
+mod candidate_tests;

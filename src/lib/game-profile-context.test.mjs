@@ -7,6 +7,8 @@ const summary=()=>({id,name:'DCS rig',revision:1,isDefault:false,semanticHash:ha
 test('candidate captures accept zero matches and freeze matching summaries without requiring Default',()=>{
  const value=captureGameProfileCandidates(candidates(),'dcs');assert.ok(Object.isFrozen(value));assert.ok(Object.isFrozen(value.profiles));assert.ok(Object.isFrozen(value.profiles[0].gameIds));assert.equal(value.profiles[0].name,'DCS rig');
  assert.equal(captureGameProfileCandidates({...candidates(),profiles:[]},'dcs').profiles.length,0);
+ assert.equal(captureGameProfileCandidates({...candidates(),candidatesHash:hash},'dcs').candidatesHash,hash);
+ assert.throws(()=>captureGameProfileCandidates({...candidates(),candidatesHash:'invalid'},'dcs'),/could not be verified/);
  const legacy=candidates();delete legacy.profiles[0].gameIds;assert.equal(captureGameProfileCandidates(legacy,'dcs').profiles[0].id,id);
 });
 test('candidate parsing rejects wrong game, mismatched context, duplicate identities and stale preferences',()=>{

@@ -1,7 +1,7 @@
 import {DEFAULT_PROFILE_ID,type DeepReadonly,type ProfileSummary} from './profiles';
 import {isGameId,type GameId} from './games';
 
-export type GameProfileCandidates={gameId:GameId;profiles:ProfileSummary[];preferredProfileId:string|null};
+export type GameProfileCandidates={gameId:GameId;profiles:ProfileSummary[];preferredProfileId:string|null;candidatesHash?:string};
 export type GameProfileContextRequest={command:'profile_game_candidates'|'profile_game_preference_remove';gameId:GameId}|{command:'profile_game_preference_save';gameId:GameId;profileId:string};
 export type GameProfileContextSend=(request:GameProfileContextRequest)=>Promise<unknown>;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -13,7 +13,12 @@ function summary(value:unknown,gameId:GameId):value is ProfileSummary{
   return !Object.hasOwn(value,'gameIds')||Array.isArray(value.gameIds)&&value.gameIds.length<=32&&value.gameIds.every(game)&&new Set(value.gameIds).size===value.gameIds.length&&value.gameIds.includes(gameId);
 }
 export function captureGameProfileCandidates(value:unknown,gameId:GameId):DeepReadonly<GameProfileCandidates>{
-  if(!game(gameId)||!exact(value,['gameId','profiles','preferredProfileId'])||value.gameId!==gameId||!Array.isArray(value.profiles)||value.profiles.length>32||!value.profiles.every(profile=>summary(profile,gameId))||new Set(value.profiles.map(profile=>profile.id)).size!==value.profiles.length||!(value.preferredProfileId===null||uuid(value.preferredProfileId)&&value.profiles.some(profile=>profile.id===value.preferredProfileId)))throw new Error('Matching profiles could not be verified. Refresh this game before choosing a profile.');
+  const keys=['gameId','profiles','preferredProfileId'];
+  if(object(value)&&Object.hasOwn(value,'candidatesHash')){
+    if(typeof value.candidatesHash!=='string'||!/^sha256:[a-f0-9]{64}$/.test(value.candidatesHash))throw new Error('Matching profiles could not be verified. Refresh this game before choosing a profile.');
+    keys.push('candidatesHash');
+  }
+  if(!game(gameId)||!exact(value,keys)||value.gameId!==gameId||!Array.isArray(value.profiles)||value.profiles.length>32||!value.profiles.every(profile=>summary(profile,gameId))||new Set(value.profiles.map(profile=>profile.id)).size!==value.profiles.length||!(value.preferredProfileId===null||uuid(value.preferredProfileId)&&value.profiles.some(profile=>profile.id===value.preferredProfileId)))throw new Error('Matching profiles could not be verified. Refresh this game before choosing a profile.');
   const copy=JSON.parse(JSON.stringify(value)) as GameProfileCandidates;
   for(const profile of copy.profiles){if(profile.gameIds)Object.freeze(profile.gameIds);Object.freeze(profile);}Object.freeze(copy.profiles);return Object.freeze(copy);
 }

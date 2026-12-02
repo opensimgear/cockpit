@@ -847,35 +847,10 @@ impl GatewayManager {
             Err(error) => return Ok((Decision::Hold(error), vec![], epoch)),
         };
         let profiles = self.context_documents()?;
-        let mut rules = vec![];
-        for game in &observed {
-            match launch::context_choice(&settings, &game.identity.game_id, &profiles, None) {
-                Ok(Some(profile)) => rules.push(Rule {
-                    identity: game.identity.clone(),
-                    profile_id: profile.id.clone(),
-                    priority: settings
-                        .rules
-                        .iter()
-                        .find(|rule| {
-                            rule.enabled
-                                && rule.identity == game.identity
-                                && rule.profile_id == profile.id
-                        })
-                        .map(|rule| rule.priority)
-                        .unwrap_or(0),
-                    enabled: true,
-                }),
-                Ok(None) => {}
-                Err(error) => return Ok((Decision::Hold(error), observed, epoch)),
-            }
-        }
-        if rules.is_empty() {
-            return Ok((
-                Decision::Hold("Waiting for a running game with a saved profile context; the active hardware profile is retained.".into()),
-                observed,
-                epoch,
-            ));
-        }
+        let rules = match launch::automatic_candidates(&settings, &observed, &profiles) {
+            Ok(rules) => rules,
+            Err(error) => return Ok((Decision::Hold(error), observed, epoch)),
+        };
         let decision =
             osg_profiles::activation::select(settings.mode, locks, &rules, &observed, &profiles)?;
         if let Decision::Select(target) = &decision {

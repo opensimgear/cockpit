@@ -1,6 +1,7 @@
 import type { GatewayRequest, GatewayState } from './gateway';
 import type { GameId } from './games';
 import type { NativeProfileOwner } from './profile-runtime';
+import type { ProfileGameRule } from './profile-automatic';
 
 export type LocalSettingsScope = 'desktop' | 'selection-mode' | 'game-rule' | 'game-preference' | 'game-provider';
 export type LocalSettingsSnapshot = {
@@ -88,11 +89,13 @@ export function guardUiSettings(send: Send) {
       throw error;
     }
   };
+  function retireAutomaticSnapshot() {
+    advance('automatic');
+    snapshots.delete('automatic');
+  }
   return Object.assign(requestSettings, {
-    retireSelectionMode() {
-      advance('automatic');
-      snapshots.delete('automatic');
-    },
+    retireSelectionMode: retireAutomaticSnapshot,
+    retireGameRule: retireAutomaticSnapshot,
     async observeSelectionMode(mode: SelectionMode, owner: NativeProfileOwner | null): Promise<boolean> {
       const target = targetFor({command:'profile_automatic_status'})!;
       const epoch = advance(target.key);
@@ -103,6 +106,27 @@ export function guardUiSettings(send: Send) {
       if (base.settings.mode !== mode || base.settings.readOnly !== false
         || JSON.stringify(settingsOwnerIdentity(base.profileSession.owner)) !== JSON.stringify(settingsOwnerIdentity(owner))) {
         throw new Error('Waiting for current profile mode and ownership before saving.');
+      }
+      snapshots.set(target.key, base);
+      return true;
+    },
+    async observeGameRule(gameId: GameId, expectedRule: ProfileGameRule | null,
+      owner: NativeProfileOwner | null): Promise<boolean> {
+      const target = targetFor({command:'profile_game_rule_remove', gameId})!;
+      const epoch = advance(target.key);
+      snapshots.delete(target.key);
+      const result = await send({command:'profile_local_settings_get', scope:'game-rule', gameId});
+      if (epochs.get(target.key) !== epoch) return false;
+      const base = capture(result.localSettings, target);
+      const actual = base.settings.rule;
+      const matches = expectedRule === null ? actual === null : object(actual)
+        && object(actual.identity) && actual.identity.gameId === expectedRule.identity.gameId
+        && actual.identity.executable === expectedRule.identity.executable
+        && actual.profileId === expectedRule.profileId && actual.priority === expectedRule.priority
+        && actual.enabled === expectedRule.enabled;
+      if (!matches || base.settings.readOnly !== false
+        || JSON.stringify(settingsOwnerIdentity(base.profileSession.owner)) !== JSON.stringify(settingsOwnerIdentity(owner))) {
+        throw new Error('Waiting for the current game rule and profile ownership before saving.');
       }
       snapshots.set(target.key, base);
       return true;

@@ -48,7 +48,9 @@ test(`${transport} Profiles reopens on the current automatic selection`, {skip:!
     })()`));
   };
   const readRuntime = () => page.evaluate('window.__automaticReopen?.current');
-  const noMatch = state => state?.automatic === 'blocked' && state.message.startsWith('Waiting for a running game');
+  const defaultProfileId = '00000000-0000-4000-8000-000000000001';
+  const defaultActive = state => state?.state === 'running' && state.owner?.profileId === defaultProfileId
+    && state.owner.gameId === null && state.automatic === 'active';
   const selected = fixture => until(readRuntime, current => current?.owner?.profileId === fixture.profile.id
     && ['running', 'degraded'].includes(current.state) && current.automatic === 'active', 20_000);
   const completed = (field, value, origin) => until(() => page.evaluate(`window.__automaticReopen?.completed.find(
@@ -117,7 +119,7 @@ test(`${transport} Profiles reopens on the current automatic selection`, {skip:!
       });
       trace.close = () => { stopRuntime(); stopActivation(); };
     })()`);
-    await until(readRuntime, state => state?.state === 'stopped' && noMatch(state));
+    await until(readRuntime, defaultActive);
     await page.call('Network.enable', {maxPostDataSize:65536});
     stopTrace = page.listen(({method, params}) => {
       if (!tracking || method !== 'Network.requestWillBeSent' || !params.request.postData) return;
@@ -148,13 +150,14 @@ test(`${transport} Profiles reopens on the current automatic selection`, {skip:!
       await navigate('Overview');
       await stop();
       await until(() => detected(fixture), value => !value);
-      const waiting = await until(readRuntime, noMatch, 15_000);
-      assert.deepEqual(waiting.owner, active.owner, 'Automatic selection retains the active profile when no game matches');
+      const fallback = await until(readRuntime, defaultActive, 15_000);
+      assert.notDeepEqual(fallback.owner, active.owner);
       await navigate('Profiles');
-      await until(() => profileButton(fixture, 'Deactivate'));
+      await until(() => profileButton(fixture, 'Activate'));
+      await until(() => profileButton({profile:{name:'Default'}}, 'Deactivate'));
       previousOwner = active.owner;
       evidence.boundaries.push({profile:fixture.profile.name, gameId:fixture.gameId, selectionMs,
-        activationId:progress.activationId, retainedOnExit:true});
+        activationId:progress.activationId, fallbackOwner:fallback.owner});
     }
     await navigate('Overview');
     const stopId = randomUUID();

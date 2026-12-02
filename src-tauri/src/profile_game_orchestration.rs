@@ -55,6 +55,39 @@ pub(super) fn context_choice<'a>(
         _ => Err("Several profiles match this game. Choose a profile before launching, or remember a choice in game settings.".into()),
     }
 }
+
+pub(super) fn automatic_candidates(
+    settings: &crate::profile_automatic_store::Settings,
+    observed: &[osg_profiles::activation::VerifiedGame],
+    profiles: &[osg_profiles::ProfileDocument],
+) -> Result<Vec<osg_profiles::activation::Rule>, String> {
+    let mut candidates = Vec::new();
+    for game in observed {
+        if let Some(rule) = settings
+            .rules
+            .iter()
+            .find(|rule| rule.identity.game_id == game.identity.game_id)
+        {
+            // Explicit rules are authoritative; disabled or stale identities
+            // cannot fall through to a saved profile context.
+            if rule.enabled && rule.identity == game.identity {
+                candidates.push(rule.clone());
+            }
+            continue;
+        }
+
+        if let Some(profile) = context_choice(settings, &game.identity.game_id, profiles, None)? {
+            candidates.push(osg_profiles::activation::Rule {
+                identity: game.identity.clone(),
+                profile_id: profile.id.clone(),
+                priority: 0,
+                enabled: true,
+            });
+        }
+    }
+    Ok(candidates)
+}
+
 fn launch_intent(
     settings: &Settings,
     requested: &GameIdentity,

@@ -229,9 +229,17 @@ profile again, or explicitly select Automatic to resume automatic selection.
 retained ownership without restarting mappings or commands. Retired ownership
 cleanup is available in Profile debug.
 
-Manual mode keeps profile activation under your control. Automatic uses enabled game rules
-and the unique highest priority among verified running games; no match uses
-Default. A priority tie holds selection. Deactivation, recovery and faults inhibit
+Manual mode keeps profile activation under your control. In a game's details,
+use **Automatic activation rule** to choose a profile, set its priority and
+enable or disable switching for that installation. This rule controls background
+selection. **Auto select** remembers the choice for a Cockpit launch.
+
+Automatic selects the highest-priority match among verified running games.
+A disabled rule suppresses that game's automatic match. Removing the rule
+restores selection from the game's saved profile associations at priority zero.
+A tie holds the current selection. When the last match exits, Automatic
+activates Default and releases outputs owned by the previous profile.
+Deactivation, recovery and faults inhibit
 automatic activation until resolved. Saving an active profile preserves this
 selection mode; saving another profile does not switch to it. Enabling Automatic
 authorizes its rule-driven switches without a confirmation on every game change.
