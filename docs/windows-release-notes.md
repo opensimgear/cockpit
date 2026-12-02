@@ -20,7 +20,11 @@ heavily under development. Existing live-output, provisioning, visibility and
 script qualification gates remain in place. A downloadable package does not
 establish physical hardware or game qualification.
 
-Production builds obtain the latest published `esp32-companion` firmware release
+ESP32 companions and Raspberry Pi Pico Debug are deferred for this desktop preview.
+Neither is required to run Cockpit or to qualify this desktop package. The existing
+firmware and hardware workflows are retained for future work.
+
+For users who choose to use an existing ESP32 companion, production builds obtain the latest published `esp32-companion` firmware release
 when you check for updates or install a board. Cockpit validates the selected
 board, image layout and checksums before flashing. An internet connection and a
 published firmware release are required. Development Cockpit builds instead use

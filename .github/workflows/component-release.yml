@@ -10,7 +10,8 @@ on:
   push:
     tags:
       - 'cockpit-v*'
-      - 'esp32-companion-v*'
+      # Temporarily paused while ESP32 is out of desktop release scope.
+      # - 'esp32-companion-v*'
       - 'mobile-companion-v*'
 
 permissions:

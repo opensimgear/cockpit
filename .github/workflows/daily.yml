@@ -100,7 +100,8 @@ jobs:
 
   esp32:
     needs: [baseline, select-native]
-    if: needs.baseline.outputs.has_changes == 'true' && needs.select-native.outputs.native_esp32 == 'true'
+    # ESP32 qualification is temporarily outside the desktop release scope.
+    if: ${{ false }}
     uses: ./.github/workflows/companion-esp32.yml
 
   windows-package:

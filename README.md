@@ -11,6 +11,14 @@ Work-in-progress desktop application for discovering OpenSimGear gateways and in
 
 Cockpit connects to gateways through its normal USB serial and local stream transports. Gateway and device simulations are maintained independently in [device-gateway/simulation](https://github.com/opensimgear/device-gateway/tree/main/simulation) and [device-template/simulation](https://github.com/opensimgear/device-template/tree/main/simulation). Cockpit neither creates simulated devices nor manages their processes.
 
+## Current release scope
+
+ESP32 companions and Raspberry Pi Pico Debug hardware are not priorities for the
+current desktop release. Board-specific firmware and physical qualification are
+paused; neither target is a prerequisite for the desktop release. Existing
+support and guides remain available for future work. See the
+[Windows preview notes](docs/windows-release-notes.md) for what the package includes.
+
 ## Current behavior
 
 **Profiles** opens to a list with Default and **Add profile**. Click a profile to
@@ -38,7 +46,7 @@ The current STM32 CAN gateway remembers up to 32 devices, each with up to 128 bu
 
 A setup session edits module names, expansion banks, buttons, hats, encoders, selectors and calibrated axes. Apply activates a validated draft; Apply & save journals it on the device. Existing USB control profiles remain frozen across descriptor additions. A changed enabled profile stays neutral until an explicit Update profile, with a reconnect/binding warning. The firmware batches, persists and publishes controller changes itself; Cockpit observes and reconnects by gateway UID without replaying an ambiguous mutation. USB descriptor changes can still affect Windows/game identity or require a game restart; actual binding retention remains hardware qualification work.
 
-Cockpit requires current protocol-3 Pico Debug firmware. The debug firmware hosts eight virtual devices with production configuration/calibration, automatic controller lifecycle, ordered events, LED/display actions and persistent journals. Cockpit's gateway card adds presets and manages virtual online/reboot state; device Inputs/Setup views provide raw axes, held buttons, switches, encoders, selectors, hats, reset, direct-USB and expansion-bank controls. Unified Profiles uses named DCS-BIOS catalogue ports and advertised device actions for panel input and feedback. Cockpit rejects protocol-1 firmware and prompts for an upgrade. See the [Pico guide](https://github.com/opensimgear/device-gateway/tree/main/simulation/pico) for build, flash, host fixture and cross-process DCS acceptance. Upgrading the older multi-interface fixture changes USB descriptors and may require game rebinding.
+The optional Pico Debug setup requires current protocol-3 Pico Debug firmware. The debug firmware hosts eight virtual devices with production configuration/calibration, automatic controller lifecycle, ordered events, LED/display actions and persistent journals. Cockpit's gateway card adds presets and manages virtual online/reboot state; device Inputs/Setup views provide raw axes, held buttons, switches, encoders, selectors, hats, reset, direct-USB and expansion-bank controls. Unified Profiles uses named DCS-BIOS catalogue ports and advertised device actions for panel input and feedback. Cockpit rejects protocol-1 firmware and prompts for an upgrade. See the [Pico guide](https://github.com/opensimgear/device-gateway/tree/main/simulation/pico) for build, flash, host fixture and cross-process DCS acceptance. Upgrading the older multi-interface fixture changes USB descriptors and may require game rebinding.
 
 STM32 discovery verifies manufacturer/product metadata, a 24-hex UID and bounded CDC protocol-3 automatic-lifecycle snapshots. Explicit report IDs and descriptor positions are validated independently. Capacity and admission failures remain visible. Configuration uses the production Cyphal/CAN contract (`canProtocol=3`) with identity, boot, writer, request and epoch validation. After Apply, readback follows the device's renewed lease with bounded read retries; a device reboot stops reconciliation, and writes are never replayed. CDC-v2 gateways remain readable with their older manual registration/layout Apply controls; those adapters do not claim automatic Enable/Disable/Remove support. Local gateways receive the same handshake checks as USB serial gateways; on macOS/Linux they advertise in the current user's private `/tmp/opensimgear-<user-id>/gateways/` directory. Local streams do not create OS USB/HID controllers.
 
