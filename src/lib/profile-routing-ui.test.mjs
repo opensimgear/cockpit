@@ -532,6 +532,44 @@ test('editing shared transforms in different overview rows creates fresh indepen
   const remaining=firstRows.find(lane=>lane.transforms.includes(shared.id));assert.ok(remaining);let second=await harness(afterFirst);second.handlers.selectOverviewTransform(remaining.id,shared.id);const sharedAfter=afterFirst.document.processingNodes.find(node=>node.id===shared.id);assert.equal(second.handlers.updateProcessing({...plain(sharedAfter),operation:{...plain(sharedAfter.operation),press:85,release:65}}),true);assert.equal(second.edits.length,1);
   const final=plain(second.edits[0].next),lanes=modules.get('./profile-signal-overview').signalOverview(final.document).flatMap(bundle=>bundle.lanes),configured=lanes.map(lane=>final.document.processingNodes.find(node=>node.id===lane.transforms[0])).filter(Boolean);assert.equal(configured.length,2);assert.equal(new Set(configured.map(node=>node.id)).size,2);assert.ok(configured.some(node=>node.id!==shared.id));assert.deepEqual(plain(configured.map(node=>node.operation.press).sort((a,b)=>a-b)),[35,85]);assert.deepEqual(plain(configured.map(node=>node.operation.release).sort((a,b)=>a-b)),[15,65]);
 });
+test('editing an unshared downstream transform does not clone unrelated shared ancestors',async()=>{
+  const numeric=state({type:'number',min:0,max:100,unit:null}),text=state({type:'text',maxBytes:256,encoding:'utf8'}),value=draft();
+  value.document.resources.find(row=>row.id==='third-party-a').ports=[port('number','output',numeric)];
+  value.document.resources.find(row=>row.id==='third-party-b').ports=[port('text','input',text)];
+  value.document.resources.find(row=>row.id==='can-two').ports=[port('text','input',text)];
+  const shared=processing.processingTemplate('identity','shared-transform',numeric,numeric),first=processing.processingTemplate('format','first-format',numeric,text),second=processing.processingTemplate('format','second-format',numeric,text);
+  value.document.processingNodes.push(shared,first,second);
+  let graphValue=graph.graphConnect(value,{nodeId:'third-party-a',portId:'number'},{nodeId:shared.id,portId:'in'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:shared.id,portId:'out'},{nodeId:first.id,portId:'in'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:first.id,portId:'out'},{nodeId:'third-party-b',portId:'text'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:shared.id,portId:'out'},{nodeId:second.id,portId:'in'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:second.id,portId:'out'},{nodeId:'can-two',portId:'text'});
+  const lane=modules.get('./profile-signal-overview').signalOverview(graphValue.document).flatMap(bundle=>bundle.lanes).find(row=>row.transforms.includes(first.id));assert.ok(lane);
+  const h=await harness(graphValue);h.handlers.selectOverviewTransform(lane.id,first.id);
+  assert.equal(h.handlers.updateProcessing({...plain(first),operation:{...plain(first.operation),decimals:2}}),true);assert.equal(h.edits.length,1);
+  const next=plain(h.edits[0].next);assert.equal(next.document.processingNodes.length,3);assert.equal(next.document.bindings.length,5);
+  assert.equal(next.document.processingNodes.find(node=>node.id===first.id).operation.decimals,2);assert.equal(next.document.processingNodes.find(node=>node.id===shared.id).operation.kind,'identity');
+  assert.deepEqual(plain(next.document.processingNodes.map(node=>node.id).sort()),plain(graphValue.document.processingNodes.map(node=>node.id).sort()));
+});
+test('editing a transform whose downstream stage fans out instances its full shared path',async()=>{
+  const numeric=state({type:'number',min:0,max:100,unit:null}),value=draft();
+  value.document.resources.find(row=>row.id==='third-party-a').ports=[port('number','output',numeric)];
+  for(const id of ['third-party-b','can-two'])value.document.resources.find(row=>row.id===id).ports=[port('number','input',numeric)];
+  const upstream=processing.processingTemplate('scale','upstream-transform',numeric,numeric),downstream=processing.processingTemplate('scale','downstream-transform',numeric,numeric);
+  value.document.processingNodes.push(upstream,downstream);
+  let graphValue=graph.graphConnect(value,{nodeId:'third-party-a',portId:'number'},{nodeId:upstream.id,portId:'in'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:upstream.id,portId:'out'},{nodeId:downstream.id,portId:'in'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:downstream.id,portId:'out'},{nodeId:'third-party-b',portId:'number'});
+  graphValue=graph.graphConnect(graphValue,{nodeId:downstream.id,portId:'out'},{nodeId:'can-two',portId:'number'});
+  const lanes=modules.get('./profile-signal-overview').signalOverview(graphValue.document).flatMap(bundle=>bundle.lanes).filter(row=>row.transforms.includes(upstream.id));assert.equal(lanes.length,2);
+  const h=await harness(graphValue);h.handlers.selectOverviewTransform(lanes[0].id,upstream.id);
+  assert.equal(h.handlers.updateProcessing({...plain(upstream),operation:{...plain(upstream.operation),factor:0.5}}),true);assert.equal(h.edits.length,1);
+  const next=plain(h.edits[0].next),rows=modules.get('./profile-signal-overview').signalOverview(next.document).flatMap(bundle=>bundle.lanes);
+  const edited=rows.find(row=>row.destination.nodeId===lanes[0].destination.nodeId),untouched=rows.find(row=>row.destination.nodeId===lanes[1].destination.nodeId);
+  assert.ok(edited&&untouched);assert.equal(edited.transforms.length,2);assert.equal(untouched.transforms.includes(upstream.id),true);assert.equal(untouched.transforms.includes(downstream.id),true);
+  assert.equal(next.document.processingNodes.find(node=>node.id===edited.transforms[0]).operation.factor,0.5);assert.equal(next.document.processingNodes.find(node=>node.id===upstream.id).operation.factor,1);
+  assert.notEqual(edited.transforms[0],upstream.id);assert.notEqual(edited.transforms[1],downstream.id);
+});
 test('multi-input Gate waits for its required control and action invocations have no scalar transform choices',async()=>{
   const initial=draft(),contract=state(integer(-100,100));initial.document.resources[0].ports=[port('number','output',contract)];initial.document.resources[1].ports=[port('number','input',contract)];const value=graph.graphConnect(initial,{nodeId:'third-party-a',portId:'number'},{nodeId:'third-party-b',portId:'number'}),binding=value.document.bindings[0],h=await harness(value,{routeOpen:true,draftRowOpen:true,autoCommitArmed:true,editingRoute:binding.id,fromNode:binding.from.nodeId,fromPort:binding.from.portId,toNode:binding.to.nodeId,toPort:binding.to.portId});h.handlers.addConnectionTransform('gate');assert.equal(h.edits.length,0);assert.equal(h.handlers.state.queuedTransforms.length,1);assert.match(h.handlers.state.connectionError,/"gate" input/i);assert.equal(h.handlers.state.draftRowOpen,true);assert.deepEqual(plain(value.document.bindings),plain([binding]));
   const pack=processing.processingActionPack('pack',action('one-shot',[]),'action-pack'),invocations=graph.graphConnect(graph.graphSetProcessing(draft(),pack),{nodeId:pack.id,portId:pack.outputs[0].id},{nodeId:'dcs',portId:'command'});const blocked=await harness(invocations);blocked.handlers.editRoute(invocations.document.bindings[0].id);blocked.handlers.addConnectionTransform('identity');assert.deepEqual(plain(blocked.handlers.state.queuedTransforms.map(node=>node.operation.kind)),['identity']);assert.ok(blocked.handlers.state.connectionError);assert.deepEqual(blocked.edits,[]);

@@ -123,7 +123,7 @@ export function replaceChainTransform(value: DeepReadonly<ProfileGraphDraft>, no
 }
 
 /** Copy shared stages on one terminal row before an edit changes their settings. */
-export function instanceRowTransforms(value: DeepReadonly<ProfileGraphDraft>, laneId: string, activeVehicleTabId = ''): { draft: ProfileGraphDraft; nodeIds: Record<string, string>; bindingIds: Record<string, string> } {
+export function instanceRowTransforms(value: DeepReadonly<ProfileGraphDraft>, laneId: string, activeVehicleTabId = '', editedNodeId?: string): { draft: ProfileGraphDraft; nodeIds: Record<string, string>; bindingIds: Record<string, string> } {
   const base = graphDraft(value);
   const lane = [...new Map(signalOverview(base.document).flatMap(bundle => bundle.lanes).map(item => [item.id, item])).values()].find(item => item.id === laneId);
   if (!lane) throw new Error('Choose a current signal row before editing its shared transforms.');
@@ -138,6 +138,7 @@ export function instanceRowTransforms(value: DeepReadonly<ProfileGraphDraft>, la
       if (laneBindings.has(binding.id) && shared.has(binding.to.nodeId) && lane.transforms.includes(binding.from.nodeId)) shared.add(binding.from.nodeId);
     }
   }
+  if (editedNodeId && !shared.has(editedNodeId)) return { draft: base, nodeIds: {}, bindingIds: {} };
   if (!shared.size) return { draft: base, nodeIds: {}, bindingIds: {} };
 
   const next = graphDraft(base), nodeIds: Record<string, string> = {}, bindingIds: Record<string, string> = {};
