@@ -3,6 +3,58 @@ import assert from 'node:assert/strict';
 import { INVENTORY_STORAGE_KEY, SystemInventoryRegistry, emptySystemFilters, filterSystem, systemStateLabel } from './system-inventory.ts';
 const observation = (id='wheel', extra={}) => ({id,name:id,type:'controller',role:'wheel',presence:'connected',hidden:null,enabled:null,owner:null,capture:'ready',status:'',diagnostics:[],connections:[{id:'usb:'+id,from:'host',to:id,transport:'usb',current:true}],targets:[],evidence:['local:'+id],references:[],observedAt:1,provider:'controllers',stale:false,forget:{allowed:false,reason:'Connected',effect:'Local record only'},...extra});
 function storage() { const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}; }
+const hidEndpoint = String.raw`\\?\HID#VID_231D&PID_0200&MI_00&COL01#8&1234&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}`;
+const hidController = (id, extra={}) => observation(id, {targets:[{kind:'controller',id}],evidence:['identity:local-path'],connections:[{id:'hid:'+id,from:'host',to:id,transport:'usb',current:true,endpoint:hidEndpoint}],...extra});
+
+test('one current HID interface absorbs absent remembered controller IDs without changing provider observations',async()=>{
+ const disk=storage(),registry=new SystemInventoryRegistry(disk);
+ await registry.update([hidController('old-one',{evidence:['identity:local-path','binding-source:resource-one'],targets:[{kind:'controller',id:'old-one'},{kind:'visibility',id:'HID/OLD'}]})],['controllers','visibility'],[],10);
+ // Seed several historical UUIDs exactly as an inventory saved before reconciliation.
+ const saved=JSON.parse(disk.getItem(INVENTORY_STORAGE_KEY));
+ saved.components.push({...saved.components[0],...hidController('old-two'),firstSeen:20,references:[],evidence:['identity:local-path','binding-source:resource-two']});
+ disk.setItem(INVENTORY_STORAGE_KEY,JSON.stringify(saved));
+ const current=hidController('current',{connections:[{id:'current',from:'host',to:'current',transport:'usb',current:true,endpoint:hidEndpoint.toLowerCase().replaceAll('\\','/')}]}),before=JSON.stringify(current);
+ await registry.update([current],['controllers'],[],30);
+ assert.deepEqual(registry.snapshot.components.map(row=>row.id),['current']);
+ const retained=registry.snapshot.components[0];
+ assert.equal(retained.firstSeen,10);assert.equal(retained.lastSeen,30);assert.equal(retained.presence,'connected');assert.equal(retained.stale,false);
+ assert.ok(retained.evidence.includes('binding-source:resource-one'));assert.ok(retained.evidence.includes('binding-source:resource-two'));
+ assert.equal(retained.targets.some(target=>target.kind==='visibility'),true);assert.equal(retained.hidden,null);assert.equal(retained.forget.allowed,false);
+ assert.equal(JSON.stringify(current),before);
+ const restarted=new SystemInventoryRegistry(disk);await restarted.update([current],['controllers','visibility'],[],40);
+ assert.deepEqual(restarted.snapshot.components.map(row=>row.id),['current']);
+ assert.ok(restarted.snapshot.components[0].evidence.includes('binding-source:resource-one'));
+ assert.equal(restarted.snapshot.components[0].targets.some(target=>target.kind==='visibility'),false);
+});
+
+test('remembered HID deduplication requires unambiguous positive interface evidence',async()=>{
+ const cases=[
+  [hidController('current',{presence:'offline'})],
+  [hidController('current',{stale:true})],
+  [hidController('current',{connections:[{...hidController('current').connections[0],current:false}]})],
+  [hidController('current',{connections:[{...hidController('current').connections[0],observed:false}]})],
+  [hidController('current',{connections:[{...hidController('current').connections[0],endpoint:hidEndpoint.replace('COL01','COL02')}]})],
+  [hidController('current',{connections:[{...hidController('current').connections[0],endpoint:hidEndpoint.replace('1234','5678')}]})],
+  [hidController('current',{connections:[{...hidController('current').connections[0],endpoint:'HID/VID_231D&PID_0200'}]})],
+  [hidController('current',{evidence:['identity:serial']})],
+  [hidController('current',{type:'osg',provider:'usb',targets:[{kind:'usb',id:'module'}]})],
+  [hidController('current',{targets:[{kind:'controller',id:'current'},{kind:'gateway',id:'gateway'}]})],
+  [hidController('current',{targets:[{kind:'controller',id:'current'},{kind:'controller',id:'other'}]})],
+  [hidController('current'),hidController('other')],
+  [hidController('current'),hidController('other',{presence:'offline'})],
+  [hidController('current'),hidController('old',{presence:'offline'})],
+ ];
+ for(const observations of cases){
+  const registry=new SystemInventoryRegistry(storage());await registry.update([hidController('old')],['controllers'],[],10);
+  await registry.update(observations,['controllers'],[],20);
+  assert.ok(registry.snapshot.components.some(row=>row.id==='old'),JSON.stringify(observations));
+ }
+ for(const extra of [{type:'gateway',provider:'gateways'}, {evidence:['identity:serial']}, {connections:[]}, {targets:[{kind:'controller',id:'old'},{kind:'usb',id:'module'}]}]){
+  const registry=new SystemInventoryRegistry(storage());await registry.update([hidController('old',extra)],['controllers'],[],10);
+  await registry.update([hidController('current')],['controllers'],[],20);
+  assert.equal(registry.snapshot.components.length,2);
+ }
+});
 test('one shared inventory preserves independent state, filters and durable first/last seen',async()=>{
  const disk=storage(),r=new SystemInventoryRegistry(disk);
  await r.update([observation('wheel',{hidden:true,enabled:false})],['controllers'],[],10);

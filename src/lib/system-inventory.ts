@@ -82,6 +82,33 @@ function validTombstones(value: unknown): value is InventoryMemory['forgotten'] 
 function forgottenGateways(memory: InventoryMemory): Set<string> {
   return new Set(Object.entries(memory.forgotten).filter(([id, tombstone]) => tombstone.type === 'gateway' || id.startsWith('gateway:')).map(([id]) => id));
 }
+function controllerEndpoint(component: SystemObservation): string | undefined {
+  if (component.type !== 'controller' || component.provider !== 'controllers' || !component.evidence.includes('identity:local-path')
+    || component.targets.filter(target => target.kind === 'controller').length !== 1
+    || component.targets.some(target => !['controller', 'visibility'].includes(target.kind))) return;
+  const endpoints = new Set(component.connections.map(connection => connection.endpoint?.trim().replaceAll('/', '\\').toLowerCase()).filter((endpoint): endpoint is string => !!endpoint));
+  if (endpoints.size !== 1) return;
+  const endpoint = [...endpoints][0];
+  // Keep the entire interface/collection and instance suffix: VID/PID, names,
+  // parent devices and collection-stripped paths cannot establish identity.
+  return /^\\\\\?\\hid#[^#]+#[^#]+#\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}$/.test(endpoint) ? endpoint : undefined;
+}
+function rememberedControllerAliases(remembered: SystemComponent[], observations: SystemObservation[]): Record<string, string> {
+  const observedIds = new Set(observations.map(component => component.id));
+  const current = new Map<string, SystemObservation[]>();
+  for (const component of observations) {
+    const endpoint = controllerEndpoint(component);
+    if (endpoint) current.set(endpoint, [...(current.get(endpoint) ?? []), component]);
+  }
+  return Object.fromEntries(remembered.flatMap(component => {
+    if (observedIds.has(component.id)) return [];
+    const endpoint = controllerEndpoint(component), matches = endpoint ? current.get(endpoint) : undefined;
+    const destination = matches?.length === 1 ? matches[0] : undefined;
+    return destination?.presence === 'connected' && !destination.stale
+      && destination.connections.some(connection => connection.current && connection.observed !== false && connection.endpoint)
+      ? [[component.id, destination.id]] : [];
+  }));
+}
 /** Remove only routes owned by forgotten gateways. A correlated USB/HID sighting
  * keeps the physical component and all of its independent routes and references. */
 function pruneGatewayRoutes<T extends SystemObservation>(components: readonly T[], gateways: Set<string>): { components: T[]; removed: T[] } {
@@ -142,12 +169,21 @@ export class SystemInventoryRegistry {
     } catch { readError = 'Remembered inventory could not be loaded. Durable cleanup is unavailable.'; }
     if (new Set(observations.map(c => c.id)).size !== observations.length) throw new Error('System inventory contains duplicate logical identities.');
     const candidate = cloneMemory(this.memory);
+    const rememberedAliases = rememberedControllerAliases(candidate.components, observations);
+    aliases = { ...rememberedAliases, ...aliases };
     // Positive provider identity evidence supersedes remembered sightings. This
     // preserves observation history without retaining a second stale physical node.
     for (const [from, to] of Object.entries(aliases)) {
       if (from === to) continue;
       const old = candidate.components.find(c => c.id === from), destination = candidate.components.find(c => c.id === to);
-      if (old && destination) { destination.firstSeen = Math.min(old.firstSeen, destination.firstSeen); destination.lastSeen = Math.max(old.lastSeen, destination.lastSeen); destination.references = [...destination.references, ...old.references]; }
+      if (old && destination) {
+        destination.firstSeen = Math.min(old.firstSeen, destination.firstSeen); destination.lastSeen = Math.max(old.lastSeen, destination.lastSeen);
+        destination.references = [...destination.references, ...old.references];
+        if (rememberedAliases[from] === to) {
+          destination.evidence = [...new Set([...destination.evidence, ...old.evidence.filter(e => e.startsWith('binding-source:'))])];
+          destination.targets = [...destination.targets, ...old.targets.filter(target => target.kind === 'visibility' && !destination.targets.some(existing => existing.kind === target.kind && existing.id === target.id))];
+        }
+      }
       else if (old) candidate.components.push({ ...old, id: to });
       candidate.components = candidate.components.filter(c => c.id !== from);
       if (candidate.forgotten[from] && !candidate.forgotten[to]) candidate.forgotten[to] = candidate.forgotten[from];

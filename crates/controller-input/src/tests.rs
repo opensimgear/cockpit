@@ -268,6 +268,24 @@ fn inventory_bounds_and_settings_validation() {
     assert!(r.list(0).to_string().len() < 65536);
 }
 #[test]
+fn resource_inventory_persists_discovered_identity_before_restart() {
+    let dir = crate::test_directory();
+    let path = dir.path().join("controllers.json");
+    let service = ControllerService::new(Some(path.clone()), false);
+    let hardware = fixture("same-local-hid-interface", None);
+    let id = service.registry.lock().unwrap().connect(hardware.clone()).unwrap();
+
+    let inventory = service.authoritative_resource_inventory().unwrap();
+    assert_eq!(inventory.sources[0].saved.id, id);
+
+    // Reopen before list, inspect or shutdown can flush the first service.
+    let reopened = ControllerService::new(Some(path), false);
+    let reconnected = reopened.registry.lock().unwrap().connect(hardware).unwrap();
+    assert_eq!(reconnected, id);
+    assert_eq!(reopened.authoritative_resource_inventory().unwrap().sources.len(), 1);
+}
+
+#[test]
 fn settings_persist_and_import_cannot_start_capture() {
     let dir = crate::test_directory();
     let path = dir.path().join("controllers.json");

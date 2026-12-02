@@ -101,12 +101,17 @@ impl ControllerService {
             .unwrap_or_else(|p| p.into_inner())
             .resource_inventory()
     }
-    /// Failed retained settings cannot authoritatively forget cached inventory.
+    /// Persist the identities before the resource worker publishes durable bindings to them.
     pub fn authoritative_resource_inventory(&self) -> Result<registry::ResourceInventory, String> {
+        let _writer = self.persistence.lock().unwrap_or_else(|p| p.into_inner());
         if !self.storage_valid {
             return Err("Remembered controller settings could not be loaded; retained inventory is preserved.".into());
         }
-        Ok(self.resource_inventory())
+        let inventory = self.resource_inventory();
+        // Capture may add sources while SQLite commits. Save includes all identities
+        // in this snapshot because explicit metadata edits share the writer lock.
+        self.save_locked()?;
+        Ok(inventory)
     }
 
     /// Wake the native resource catalogue owner on committed controller metadata.
@@ -250,6 +255,10 @@ impl ControllerService {
     }
     fn save(&self) -> Result<(), String> {
         let _guard = self.persistence.lock().unwrap_or_else(|p| p.into_inner());
+        self.save_locked()
+    }
+
+    fn save_locked(&self) -> Result<(), String> {
         let Some(store) = &self.store else {
             return if self.storage_valid {
                 Ok(())
