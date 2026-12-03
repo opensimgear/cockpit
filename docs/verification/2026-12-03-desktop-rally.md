@@ -34,7 +34,7 @@ The opt-in test is `tests/ui/desktop-game-native.mjs`, run on Windows with
 evidence and wrapper cleanup records are in `.research/desktop-game-native/`.
 This run observed game foreground identity, native submissions and Windows key
 state. On-screen game response, failed launch and Cockpit restart recovery
-were outside this live run. Separate native launch and recovery tests
+were outside the initial focus run. Separate native launch and recovery tests
 passed, including failed preparation, PID reuse and suppression of replay.
 
 ## External process replacement
@@ -52,3 +52,20 @@ Arrow up. The backend reported no held or possibly held controls, no runs,
 and completed cleanup before and after the press. Both fixture cleanup
 checks passed, with no remaining game process or input worker. Evidence is
 in `.research/desktop-game-replacement/`.
+
+## Cockpit crash while Rally holds Right Arrow
+
+The dev build at `741f7f91` ran with a private copy of the development
+database. With Rally in the foreground and one acknowledged Right Arrow
+hold, the test interrupted the exact Cockpit application and worker process
+tree. Rally (PID 27232) survived with the same executable and creation time.
+
+Cockpit restarted on the same database. It reported recovery needed with
+no owner, applied snapshot or input worker. Windows still reported the
+original Right Arrow hold. The exact desktop journal remained at revision
+15 with the same contents as before the interruption. Explicit recovery
+released Right Arrow, advanced the journal to revision 21, cleared the held
+and possibly held controls and returned the session to Stopped. No worker
+or new hold appeared. Rally remained alive until the fixture closed it.
+Both cleanup checks passed. Local evidence is in
+`.tmp/rally-recovery/evidence.json` and `wrapper-cleanup.json`.
