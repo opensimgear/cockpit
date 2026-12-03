@@ -22,8 +22,11 @@ test('one paired browser can reconnect without resetting another panel in the sa
   const invoke = (command,args = {}) => cockpit.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
   );
+  const submit = (command,fields = {}) => invoke('gateway_request',{
+    request:{command,...fields,clientId:'companion-peer-isolation'},
+  });
   const request = async (command,fields = {}) => {
-    const reply = await invoke('gateway_request',{request:{command,...fields,clientId:'companion-peer-isolation'}});
+    const reply = await submit(command,fields);
     assert.equal(reply.ok,true,`${command}: ${reply.error}`);
     return reply.state;
   };
@@ -62,12 +65,15 @@ test('one paired browser can reconnect without resetting another panel in the sa
     browser = await chromium.launch({channel:process.env.OSG_BROWSER_CHANNEL ?? 'msedge',headless:true,
       args:['--ignore-certificate-errors-spki-list='+pin]});
     const publication = JSON.parse(await readFile(new URL('../../scripts/fixtures/compiled-flight-publication.json',import.meta.url)));
-    const bytes = Buffer.from(JSON.stringify(publication));
-    const {uploadId} = await companion('companion_publish_begin',{size:bytes.length});
-    for (let offset=0; offset<bytes.length; offset+=8192) {
-      await companion('companion_publish_chunk',{uploadId,offset,bytes:[...bytes.subarray(offset,offset+8192)]});
-    }
-    await companion('companion_publish_commit',{uploadId,saveAsLatest:false});
+    const publish = async value => {
+      const bytes = Buffer.from(JSON.stringify(value));
+      const {uploadId} = await companion('companion_publish_begin',{size:bytes.length});
+      for (let offset=0; offset<bytes.length; offset+=8192) {
+        await companion('companion_publish_chunk',{uploadId,offset,bytes:[...bytes.subarray(offset,offset+8192)]});
+      }
+      await companion('companion_publish_commit',{uploadId,saveAsLatest:false});
+    };
+    await publish(publication);
 
     const assignments = [];
     const {profiles:{document}} = await request('profile_create',{name:'Independent browser panels'});
@@ -123,10 +129,11 @@ test('one paired browser can reconnect without resetting another panel in the sa
     assert.equal(applied.state,'running');
     const [a,b] = peers;
     const instance = async peer => (await host()).instances.find(row=>row.instanceId===peer.instanceId);
-    const feedback = (peer,value,after = 0) => until(() => peer.page.evaluate(()=>({
+    const feedback = (peer,value,after = 0,hash = publication.publicationHash) => until(() => peer.page.evaluate(()=>({
       count:window.hostFeedbackCount,frame:window.latestHostFeedback,
     })),({count,frame})=>
-      count>after && frame?.controllerInstanceId===peer.instanceId && frame.values.some(sample=>sample.channelId===channelId &&
+      count>after && frame?.controllerInstanceId===peer.instanceId && frame.publicationHash===hash &&
+      frame.values.some(sample=>sample.channelId===channelId &&
         sample.outputId===outputId && sample.status==='fresh' && sample.value===value));
     const press = peer => peer.page.getByRole('button',{name:'probe: press',exact:true}).click();
     for (const peer of peers) {
@@ -157,6 +164,48 @@ test('one paired browser can reconnect without resetting another panel in the sa
     await press(a);
     await feedback(a,true);
     assert.deepEqual((await status()).owner,applied.owner);
+
+    const canonical = JSON.parse(publication.canonicalDocument);
+    canonical.ui.title = 'Replacement panel A';
+    const canonicalDocument = JSON.stringify(canonical);
+    const replacement = {...publication,canonicalDocument,
+      publicationHash:'sha256:'+createHash('sha256').update(canonicalDocument).digest('hex')};
+    await publish(replacement);
+    const refused = await submit('companion_assign',{companion:{
+      companionId:a.companionId,instanceId:a.instanceId,publicationHash:replacement.publicationHash,
+    }});
+    assert.equal(refused.ok,false);
+    assert.match(refused.error,/active profile owns/i);
+    assert.equal((await instance(a)).publicationHash,publication.publicationHash);
+    assert.deepEqual((await status()).owner,applied.owner);
+    const bAfterRefusal = await instance(b);
+    assert.equal(bAfterRefusal.sessionId,bBefore.sessionId);
+    assert.ok(bAfterRefusal.armed && bAfterRefusal.values[buttonId]===true);
+
+    const edited = {...profile,companionAssignments:profile.companionAssignments.map(assignment=>
+      assignment.resourceId==='panel-a' ? {...assignment,publicationHash:replacement.publicationHash} : assignment)};
+    const saved = await request('profile_editor_save',{
+      document:edited,assignments,expectedRevision:profile.revision,
+    });
+    profile = saved.profiles.document;
+    assert.equal(saved.profiles.saveApplication?.state,'applied',JSON.stringify(saved.profiles.saveApplication));
+    const replacementOwner = await until(status,row=>row.owner?.profileId===profile.id &&
+      row.owner.profileRevision===profile.revision && row.state==='running');
+    assert.notDeepEqual(replacementOwner.owner,applied.owner);
+    await a.page.locator(`[data-publication-hash="${replacement.publicationHash}"]`).waitFor();
+    const replacementBaseline = await until(()=>instance(a),row=>row?.armed &&
+      row.publicationHash===replacement.publicationHash && row.values[buttonId]===false);
+    assert.equal(replacementBaseline.profileOwned,true);
+    assert.equal((await feedback(a,false,0,replacement.publicationHash)).frame.sessionId,replacementBaseline.sessionId);
+    assert.equal((await instance(b)).publicationHash,publication.publicationHash);
+    await press(a);
+    await feedback(a,true,0,replacement.publicationHash);
+    assert.deepEqual((await status()).owner,replacementOwner.owner);
+
+    await request('profile_stop');
+    assert.equal((await status()).owner,null);
+    await until(()=>instance(a),row=>row?.publicationHash===publication.publicationHash && row.armed &&
+      !row.profileOwned && row.values[buttonId]===false);
   } finally {
     try {
       if (profile) {

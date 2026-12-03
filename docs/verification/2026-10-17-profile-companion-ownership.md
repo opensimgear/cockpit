@@ -21,6 +21,20 @@ The fixture passed with `OSG_COMPANION_PEER_ISOLATION_NATIVE=1`,
 Cockpit, using `node --test tests/ui/profile-companion-peer-isolation-native.mjs`.
 The profile companion authoring and browser feedback coverage gates passed.
 
+### Active profile publication change
+
+With both panel instances armed, a direct companion assignment to
+replace the first publication returned the active-owner refusal. Both panel
+assignments and the exact profile owner remained in place, and the second
+peer still held its input on its original session.
+
+Saving the replacement through the active profile returned `applied` with a
+new owner revision. The first browser loaded the replacement hash, armed from
+neutral, and received fresh feedback from its replacement session after a new
+press. The second panel retained its original publication. Stop restored the
+first panel's prior publication and a neutral baseline without profile
+ownership. The same Windows fixture and both coverage gates passed.
+
 ## Original native ownership verification
 
 Profile assignments now carry a protected native run UUID, monotonically increasing takeover revision, and original-baseline digest/publication pin. A strict compact journal receipt captures immutable assignment references and inherits the original baseline only from the exact outgoing owner. Full source definitions are reconstructed and verified from retained publications under the Hub lock. Acquisition disarms the selected instance even when the panel hash is unchanged. Restoring a stale receipt preserves a newer owner; restart recovery can restore the exact owned baseline but cannot acquire or replay a profile panel.
