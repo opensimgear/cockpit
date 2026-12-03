@@ -154,7 +154,7 @@ fn initially_ineligible_helper_requires_neutral_and_can_rearm_without_a_probe_re
     eligible.store(true, std::sync::atomic::Ordering::Release);
     let press = frame(&mut phase, 2, 2, Reason::Change, true);
     desktop.poll_focused(&press, &phase, true).unwrap();
-    assert_eq!(desktop.status()["state"], "waiting");
+    assert_eq!(desktop.status()["state"], "paused", "The helper has not confirmed current eligibility yet");
     assert!(events.lock().unwrap().is_empty());
     let neutral = frame(&mut phase, 3, 3, Reason::Change, false);
     desktop.poll_focused(&neutral, &phase, true).unwrap();

@@ -398,6 +398,8 @@ impl Desktop {
             Readiness::Faulted
         } else if !self.started {
             Readiness::Stopped
+        } else if self.helper_ineligible() {
+            Readiness::Paused
         } else if self.focused && !self.waiting_neutral.is_empty() {
             Readiness::Waiting
         } else if self.focused {
@@ -417,7 +419,7 @@ impl Desktop {
             "scope":self.scope,"backend":backend,"scheduler":self.scheduler.decisions(),"error":error,
             "dispatchPending":self.output.pending(),
             "outcomes":self.outcomes,"droppedOutcomes":self.dropped_outcomes,
-            "scopeError":self.scope_error,"waitingNeutral":self.waiting_neutral,"focusBoundaryUs":self.focus_boundary,
+            "scopeError":self.scope_error.clone().or_else(|| self.helper_ineligible().then(|| "Foreground scope is not eligible for keyboard and mouse output.".to_string())),"waitingNeutral":self.waiting_neutral,"focusBoundaryUs":self.focus_boundary,
             "scopeNotifications":self.scope_notifications(),
             "helperScope":if self.started { self.output.child_scope() } else { None },
             "nativeSubmission":"SendInput count is recorded separately from application observations."})

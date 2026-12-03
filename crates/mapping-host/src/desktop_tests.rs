@@ -492,10 +492,11 @@ fn waiting_status_keeps_other_armed_actions_eligible_and_stop_releases_them() {
     focused.store(true, Ordering::Release);
     phase.advance(Counter(4)).unwrap();
     desktop.poll_focused(&[], &phase, true).unwrap();
-    assert_eq!(desktop.status()["state"], "waiting");
+    assert_eq!(desktop.status()["state"], "paused");
     assert_eq!(desktop.waiting_neutral.len(), 2);
     let frames = frame(&mut phase, 2, 5, Reason::Change, false);
     desktop.poll_focused(&frames, &phase, true).unwrap();
+    assert_eq!(desktop.status()["state"], "waiting");
     assert_eq!(
         desktop.waiting_neutral,
         BTreeSet::from(["second-action".into()])

@@ -4,7 +4,7 @@ This is the Windows J0/J2 contract for feature [#97](https://github.com/opensimg
 
 ## Capability boundary
 
-Saving, importing, recording, editing and ordinary startup never start native output. Local enablement defaults to false. Production `osg_desktop_output::QUALIFIED` remains false pending J6. A Windows debug build compiled with `OSG_DEV_DESKTOP_INPUT=1` permits explicit development acceptance; this does not qualify a release or a game. The private same-executable worker is checked before constructing the GUI. Desktop-only activation does not load or inspect vJoy/HidHide. A mixed profile must independently pass each selected backend's gate.
+Saving, importing, recording, editing and ordinary startup never start native output. Local enablement defaults to false. `osg_desktop_output::QUALIFIED` is true on Windows; activation still requires local enablement and an owned native session. This availability does not establish installed-release or game acceptance. `OSG_DEV_DESKTOP_INPUT=1` remains a build-time gate for debug acceptance hooks, not ordinary Windows output. The private same-executable worker is checked before constructing the GUI. Desktop-only activation does not load or inspect vJoy/HidHide. A mixed profile must independently pass each selected backend's gate.
 
 ## Physical keys and ownership
 
@@ -12,7 +12,7 @@ Keys are USB HID keyboard-page usages, not characters. The supported initial set
 
 Native ownership is keyed by run session/generation, node and action. Dependencies retain exact source generations/epochs. A producer must be armed from a fresh released/neutral baseline. Its held vector replaces only its own contribution. All routes share one reducer; the last Cockpit owner releases an OS key/button. Native scan-code aliases (HID `31`/`32`) share a ledger entry. Modifiers press before other keys and release after them; ties have a stable physical-key/button order. A producer cannot release another producer's Control key or mouse drag. A tap colliding with another hold reports the collision and does not manufacture an up/down edge. Explicit repeat adds key-down records while retaining ownership.
 
-These are Cockpit ownership guarantees. Windows physical keyboard state shares the OS stream with injection, so an injected release cannot be isolated from a physically held key. `GetAsyncKeyState` is never used as evidence of ownership. Physical overlap still requires native qualification and visible product explanation.
+These are Cockpit ownership guarantees. Windows physical keyboard state shares the OS stream with injection, so an injected release cannot be isolated from a physically held key. `GetAsyncKeyState` is never used as evidence of ownership. The [physical-Q overlap observations](verification/2026-10-24-review-acceptance.md#manual-observations-and-remaining-gates) cover both orders: injected key-up can interrupt a physical hold, and physical key-up can interrupt a mapped hold. Other keys/layouts and overlap sequences remain unqualified; the shared-state limitation requires visible product explanation.
 
 ## Scheduling limits
 
@@ -112,4 +112,6 @@ paths. Run the fixture with the same Cockpit environment and CDP endpoint
 `OSG_DESKTOP_NATIVE_INJECT=1`. The fixture restarts that private executable.
 `OSG_DESKTOP_RECEIVER` can point to a separately built `native_receiver.exe`.
 
-Still unverified: ordinary versus higher-integrity target acceptance, physical-key overlap, real controller/panel delivery, actual unplug/publication replacement, sleep/wake and lock/unlock, installed package input/deployment, sustained loaded-system latency and representative game behavior. The [qualification record](verification/2026-10-18-desktop-output.md) separates actual running-Cockpit companion acceptance from these remaining J2/J4/J6 checks; production enablement remains closed.
+The [ordinary/higher-integrity receiver comparison](verification/2026-12-03-desktop-integrity.md) observes ordinary A down/up delivery from an unelevated Cockpit and native refusal while a higher-integrity receiver is foreground. Both phases explicitly use desktop-wide scope, separating integrity refusal from application-scope mismatch. Submission receipts and receiver messages remain separate measurements. A live ineligible worker receipt now reports Paused even when the parent's notification cache still reports eligible; fresh neutral processing remains available to verify eligibility again after return.
+
+The [later review acceptance](verification/2026-10-24-review-acceptance.md) records physical-Q overlap in both orders and a real VKB-triggered Q tap observed in Assetto Corsa Rally. These bounded observations do not qualify other physical keys/layouts, controllers, panels or games. Still unverified here: same-account UAC elevation, actual unplug/publication replacement, sleep/wake and lock/unlock, installed package input/deployment and sustained loaded-system latency. The [initial qualification record](verification/2026-10-18-desktop-output.md) preserves the earlier J2/J4/J6 evidence boundary; its historical production-disabled assumption is superseded by current Windows availability.

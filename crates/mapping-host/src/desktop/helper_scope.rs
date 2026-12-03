@@ -2,6 +2,9 @@ use super::*;
 use osg_desktop_output::protocol::ScopeReceipt;
 
 impl Desktop {
+    pub(super) fn helper_ineligible(&self) -> bool {
+        self.started && self.output.child_scope().is_some_and(|receipt| receipt.live && !receipt.eligible)
+    }
     pub(super) fn helper_receipt(&mut self) -> Result<ScopeReceipt, String> {
         let receipt = self.output.child_scope();
         if let Some(receipt) = receipt.filter(|receipt| receipt.live) { return Ok(receipt); }
@@ -30,3 +33,6 @@ impl Desktop {
         self.poll_admissions_focused_inner(if lost { &[] } else { admissions }, reducer, focused)
     }
 }
+#[cfg(test)]
+#[path = "helper_scope_tests.rs"]
+mod tests;
