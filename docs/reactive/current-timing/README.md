@@ -1,14 +1,20 @@
 # Current timing migration matrix
 
-The 28 November scan covers Cockpit `31fb3a3b`, device-gateway `dfd83084`,
-device-template `c5457884` and firmware-common `64025cce`. The five tables
-record 489 current sites, including inline fixtures and declarations that
-the scanner finds in production files. Windows Assetto acquisition now
-has a dedicated high-resolution wait and keeps the portable fixture wait.
+The 4 December scan covers Cockpit `43d95873dae74e9b896d8c7d2441dc61913c0558`,
+device-gateway `dfd83084bf8a48a40d4db15b59839978b7674b9b`, device-template
+`c5457884793ff2cf91291ee0077d9411bc98d496` and firmware-common
+`64025ccef62811a3ef4403b6420b3a17c292acee`. The five tables record 521 current
+sites, including inline fixtures and declarations that the scanner finds in
+production files. Windows Assetto acquisition has a dedicated high-resolution
+wait and keeps the portable fixture wait.
 
-The baseline reconciliation found 471 current sites and 247 historical
-dispositions. The source review also covered owner behavior outside the
-scanner's named primitives. The agreed recurring checks are recorded in
+The 28 November matrix baseline recorded 489 sites. Reconciliation maps all
+489 after line moves and source changes, and identifies 32 additional sites
+in the current tree. The earlier migration reconciliation found 471 sites and
+247 historical dispositions. The source review also covered owner behavior
+outside the scanner’s named primitives.
+
+The agreed recurring checks are recorded in
 [Acquisition](../acquisition.md#unresolved-acquisition-boundaries), including
 the shared Assetto reader, visible vJoy status, Windows process discovery
 fallback and active HidHide safety check. Sunton held-touch sampling remains

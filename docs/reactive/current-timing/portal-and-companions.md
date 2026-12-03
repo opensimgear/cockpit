@@ -26,35 +26,39 @@
 | `apps/companion/src-tauri/src/status_events.rs:68` | Source wake | Native companion status owner blocks until a committed update or stop. |
 | `apps/companion/src/lib/lease-heartbeat.ts:10` | Declaration | Handle for one native companion lease deadline. |
 | `apps/companion/src/lib/lease-heartbeat.ts:12` | Lease deadline | Renew the current companion lease at its scheduled deadline. |
-| `packages/companion-ui/src/CompiledWidget.svelte:22` | Declaration | Handle for one widget timeout. |
-| `packages/companion-ui/src/CompiledWidget.svelte:60` | Presentation | Request a frame for active widget animation. |
-| `packages/companion-ui/src/CompiledWidget.svelte:69` | Widget deadline | Wake at the next scheduled widget state or cue deadline. |
+| `packages/companion-ui/src/CompiledWidget.svelte:23` | Declaration | Handle for one widget timeout. |
+| `packages/companion-ui/src/CompiledWidget.svelte:62` | Presentation | Request a frame for active widget animation. |
+| `packages/companion-ui/src/CompiledWidget.svelte:71` | Widget deadline | Wake at the next scheduled widget state or cue deadline. |
 | `packages/companion-ui/src/PanelCanvas.svelte:59` | Widget deadline | Advance the panel controller at its next authored transition. |
 | `packages/companion-ui/src/PanelCanvas.svelte:66` | Presentation | Reproject the panel at its visible feedback expiry boundary. |
-| `packages/widget-compiler/src/compiler.ts:87` | Cooperative yield | Yield between authored raster frames so an explicit compile can report progress and honor cancellation. |
+| `packages/widget-compiler/src/compiler.ts:88` | Cooperative yield | Yield between authored raster frames so an explicit compile can report progress and honor cancellation. |
 | `scripts/native-gateway-bridge.mjs:86` | Operation deadline | Fail a timed-out browser-dev gateway request and retire the stalled native service. |
 | `src/lib/activation-progress-presenter.ts:64` | Declaration | Handle for the local progress confirmation deadline. |
 | `src/lib/activation-progress-presenter.ts:69` | Presentation | Injected scheduler for the progress presenter's confirmation deadline. Native observation owns progress data. |
 | `src/lib/activity/ActivityPanel.svelte:28` | User debounce | Apply the search text 250 ms after the last edit. |
 | `src/lib/companion-settings.ts:61` | Declaration | Handle for the next companion settings autosave. |
 | `src/lib/companion-settings.ts:87` | User debounce | Flush an edited settings draft at the selected save deadline. |
-| `src/lib/CompanionConnections.svelte:228` | Presentation | While visible, update the pairing countdown at the next second boundary or offer expiry. Native owns approval and expiry. |
-| `src/lib/CompanionConnections.svelte:254` | Command recovery | Wait once after a finished USB flash for the board to re-enumerate before requesting connection. |
-| `src/lib/CompiledCompanionDesigner.svelte:232` | Resource cleanup | Revoke the export blob URL after its download click. |
+| `src/lib/CompanionConnections.svelte:242` | Presentation | While visible, update the pairing countdown at the next second boundary or offer expiry. Native owns approval and expiry. |
+| `src/lib/CompanionConnections.svelte:271` | Command recovery | Wait once after a finished USB flash for the board to re-enumerate before requesting connection. |
+| `src/lib/companions/UsbProvisionApproval.svelte:25` | Declaration | Own the scheduled expiry handle for the current USB provisioning approval. |
+| `src/lib/companions/UsbProvisionApproval.svelte:45` | Approval expiry | Expire the current USB provisioning approval at the server-provided proposal deadline. |
+| `src/lib/CompiledCompanionDesigner.svelte:349` | Resource cleanup | Revoke the export blob URL after its download click. |
 | `src/lib/controller-observations.ts:15` | Declaration | Testable interface for a display-frame callback. |
 | `src/lib/controller-observations.ts:219` | Presentation | Present the first continuous report immediately and coalesce subsequent reports to the latest sample at the next frame. An empty frame reopens immediate presentation. Hiding cancels the frame and releases the preview reader. |
 | `src/lib/game-read-models/test-fixture.mjs:38` | Fixture | Bound the test helper's wait for a read-model condition. |
 | `src/lib/gateway-workspace.ts:65,66` | Lease deadline | Schedule or cancel renewal of editing claims already held by this client. Workspace data comes from the native observation. |
-| `src/lib/GenericWidgetDesigner.svelte:194` | Resource cleanup | Revoke the compiled export blob URL after its download click. |
+| `src/lib/GenericWidgetDesigner.svelte:220` | Resource cleanup | Revoke the compiled export blob URL after its download click. |
 | `src/lib/notifications.ts:15` | Declaration | Handle and deadline for one dismissible notification. |
 | `src/lib/notifications.ts:29` | Presentation | Dismiss the specific notification after its remaining visible duration. |
 | `src/lib/profile-elk-runtime.ts:41` | Declaration | Handle for the current layout worker's deadline. |
 | `src/lib/profile-elk-runtime.ts:46` | Operation deadline | Stop an explicit layout operation after 30 seconds. |
+| `src/lib/profile-inspector/ControlConnectionBadge.svelte:13` | Declaration | Own the delayed hide handle for the connection-status popup. |
+| `src/lib/profile-inspector/ControlConnectionBadge.svelte:27` | Presentation deadline | Hide the connection-status popup 160 ms after pointer exit only if the popup is not hovered and the control is not focused. |
 | `src/lib/profile-vehicle-conflicts.ts:14` | User debounce | Coalesce profile conflict validation after an authored edit. |
-| `src/lib/ProfileCanvas.svelte:59` | Presentation | Animate an explicit canvas camera transition. |
-| `src/lib/ProfileCanvas.svelte:69` | Declaration | Handle for deciding a single connection click. |
-| `src/lib/ProfileCanvas.svelte:248` | User debounce | Distinguish a single connection click from a double click. |
-| `src/lib/ProfileCanvas.svelte:398` | Presentation | Coalesce pointer movement to one frame while dragging or wiring. |
+| `src/lib/ProfileCanvas.svelte:61` | Presentation | Animate an explicit canvas camera transition. |
+| `src/lib/ProfileCanvas.svelte:71` | Declaration | Handle for deciding a single connection click. |
+| `src/lib/ProfileCanvas.svelte:255` | User debounce | Distinguish a single connection click from a double click. |
+| `src/lib/ProfileCanvas.svelte:405` | Presentation | Coalesce pointer movement to one frame while dragging or wiring. |
 | `src/lib/ProfileLibraryTools.svelte:17` | Resource cleanup | Revoke the downloaded profile's blob URL after its click. |
 
 ## HID inspector and replay
