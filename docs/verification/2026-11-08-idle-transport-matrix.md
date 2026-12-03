@@ -97,3 +97,25 @@ cover settled views on these transports.
 
 The logs and per-view summaries are under
 `.research/c193-reconnect/linux-companion-local/strict-idle-dba59935/`.
+
+## December recheck with AI integration settings
+
+The current fixture adds Settings → AI integration to the eight top-level
+views. It keeps the selected view visible for each one-minute trace. The
+native fixture verifies that its network observer detects a real gateway
+request before each measurement. Browser-dev verifies working workspace and
+game observations and a settled discovery review before measuring.
+
+All nine views passed on both transports. Across 18 visible windows of
+60,100 to 60,115 ms, neither client issued a gateway or observation protocol
+request. AI integration was measured in its default state. The browser
+view does not exercise a running desktop Assistant turn. All 38 focused
+timer, settings and transport tests passed, as did the frontend stream
+coverage and the committed timer guard.
+
+The Windows qualification executable was
+`3c7e6ed63ee405a12fd0e076682cffdfddcf1a3a2e9547e7dfffda699c5eae6b` (SHA-256).
+The browser-dev gateway SHA-256 was
+`4f155b453f2c364b4d47d642eb689c41e54a80d95964d383f9174d2fcb63a49c`.
+Each ran with its own local database. No production source changed between
+the Windows native build at `a5542e9e` and the browser build at `e6928aac`.

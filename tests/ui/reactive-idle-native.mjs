@@ -5,7 +5,8 @@ import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
 
 const require = createRequire(import.meta.url);
 
-const views = ['Overview', 'Devices', 'Profiles', 'Games', 'Companions', 'Activity', 'Debug', 'Settings'];
+const aiIntegration = 'AI integration';
+const views = ['Overview', 'Devices', 'Profiles', 'Games', 'Companions', 'Activity', 'Debug', 'Settings', aiIntegration];
 const selected = process.env.OSG_IDLE_VIEWS?.split(',').map(view => view.trim()) ?? views;
 assert.ok(selected.length && selected.every(view => views.includes(view)), 'Select known Cockpit views.');
 
@@ -89,8 +90,9 @@ test(`${transport} Cockpit stays idle without periodic gateway reads`, { timeout
 });
 
 async function traceNativeView(page, view) {
-  const selector = view === 'Settings' ? '.sidebar-bottom button' : 'nav[aria-label="Main navigation"] button';
-  const label = JSON.stringify(view);
+  const section = view === aiIntegration ? 'Settings' : view;
+  const selector = section === 'Settings' ? '.sidebar-bottom button' : 'nav[aria-label="Main navigation"] button';
+  const label = JSON.stringify(section);
   await until(() => page.evaluate(`(() => {
     const button = [...document.querySelectorAll(${JSON.stringify(selector)})]
       .find(item => (item.getAttribute('aria-label') ?? item.textContent.trim()).startsWith(${label}));
@@ -98,9 +100,19 @@ async function traceNativeView(page, view) {
     button.click();
     return true;
   })()`));
+  if (view === aiIntegration) {
+    await until(() => page.evaluate(`(() => {
+      const tab = [...document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]')]
+        .find(item => item.textContent.trim() === ${JSON.stringify(aiIntegration)});
+      if (!tab) return false;
+      tab.click();
+      return true;
+    })()`));
+  }
   const visible = () => page.evaluate(`!document.hidden &&
     [...document.querySelectorAll('[aria-label="Breadcrumb"] [aria-current="page"]')].some(item =>
-      item.textContent.trim() === ${label} && item.getBoundingClientRect().width > 0)`);
+      item.textContent.trim() === ${label} && item.getBoundingClientRect().width > 0)
+    ${view === aiIntegration ? `&& !!document.querySelector('#assistant-provider')?.checkVisibility()` : ''}`);
   await until(visible);
   await new Promise(resolve => setTimeout(resolve, 2500));
   const listen = listener => page.listen(event => {
@@ -122,13 +134,17 @@ async function traceNativeView(page, view) {
 
 async function traceView(page, view) {
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-  const target = view === 'Settings'
-    ? page.locator('.sidebar-bottom').getByRole('button', { name: view, exact: true })
-    : navigation.getByRole('button', { name: new RegExp(`^${view}(?:\\s|$)`) });
+  const section = view === aiIntegration ? 'Settings' : view;
+  const target = section === 'Settings'
+    ? page.locator('.sidebar-bottom').getByRole('button', { name: section, exact: true })
+    : navigation.getByRole('button', { name: new RegExp(`^${section}(?:\\s|$)`) });
   await target.click();
-  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(view, { exact: true });
+  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(section, { exact: true });
   await breadcrumb.waitFor();
-  const visible = async () => await breadcrumb.isVisible() && await page.evaluate(() => !document.hidden);
+  const panel = view === aiIntegration ? page.getByRole('tab', {name:view,exact:true}) : null;
+  if (panel) await panel.click();
+  const visible = async () => await breadcrumb.isVisible() && await page.evaluate(() => !document.hidden)
+    && (!panel || await panel.getAttribute('aria-selected') === 'true');
   await page.waitForTimeout(2500);
   assert.ok(await visible(), `The ${view} view is hidden before the trace.`);
 
