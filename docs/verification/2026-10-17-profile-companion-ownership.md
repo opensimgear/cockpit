@@ -1,5 +1,28 @@
 # Companion assignment and feedback ownership
 
+## Two browser companions in one Windows dev profile, 3 December 2026
+
+Two distinct paired Edge contexts each used an instance of the same compiled
+panel publication. One applied profile routed each panel button back to its
+own indicator. Both browsers received fresh true feedback after their own
+presses. Navigating the first peer away disconnected and disarmed its instance.
+The second peer stayed armed with the same session and held input, and received
+a new fresh true feedback frame while the first was away.
+
+The first peer returned with a new session and a neutral baseline. A fresh
+press reached its indicator, and the second browser received another fresh
+true frame on its original session. The applied profile owner stayed the same.
+Cleanup stopped the profile, removed both assignments and pairings, and
+disabled the loopback listener. This checks browser navigation and reconnect
+using real HTTPS/WSS in the development app.
+
+The fixture passed with `OSG_COMPANION_PEER_ISOLATION_NATIVE=1`,
+`OSG_SQLITE_DATABASE` and `OSG_NATIVE_CDP_URL` set for a disposable dev
+Cockpit, using `node --test tests/ui/profile-companion-peer-isolation-native.mjs`.
+The profile companion authoring and browser feedback coverage gates passed.
+
+## Original native ownership verification
+
 Profile assignments now carry a protected native run UUID, monotonically increasing takeover revision, and original-baseline digest/publication pin. A strict compact journal receipt captures immutable assignment references and inherits the original baseline only from the exact outgoing owner. Full source definitions are reconstructed and verified from retained publications under the Hub lock. Acquisition disarms the selected instance even when the panel hash is unchanged. Restoring a stale receipt preserves a newer owner; restart recovery can restore the exact owned baseline but cannot acquire or replay a profile panel.
 
 Legacy assignment compare-and-swap and every legacy feedback configure/token/publish/clear path reject profile-owned instances. The profile feedback API checks the owned receipt plus actual source session, generation and feedback generation under the same Hub lock. Feedback delivery requires a real fresh companion baseline. Explicit operator reassignment revokes the profile stamp and cannot be undone by its stale receipt. Other companion instances retain their input authority.
