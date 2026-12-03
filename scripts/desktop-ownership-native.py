@@ -92,12 +92,16 @@ class TransportPeer(companion.Peer):
 
 
 def replacement(publication):
-    # Preserve the RFC8785 canonical number spellings in the fixture. Replacing
-    # one string value leaves its canonical key order and other bytes intact.
-    old = '"title":"flight"'
+    # Keep the second panel independent. Cockpit follows the latest publication
+    # per panel ID; publishing a second revision of flight-panel here would
+    # change both initial assignments before the peers are ready to switch.
     canonical = publication["canonicalDocument"]
-    assert canonical.count(old) == 1
-    canonical = canonical.replace(old, '"title":"Ownership replacement"')
+    for original, alternate in (
+        ('"id":"flight-panel"', '"id":"ownership-replacement-panel"'),
+        ('"title":"flight"', '"title":"Ownership replacement"'),
+    ):
+        assert canonical.count(original) == 1
+        canonical = canonical.replace(original, alternate)
     return dict(canonicalDocument=canonical, publicationHash="sha256:" + hashlib.sha256(canonical.encode()).hexdigest(), assets=publication["assets"])
 
 
@@ -338,6 +342,9 @@ def main():
             peer.open(instance, original)
         document, assignments, details = profile_for(service, configurations)
         saved = mapping.save(service, document, assignments)
+        assert {item["publicationHash"] for item in saved["companionAssignments"]} == {original["publicationHash"]}, (
+            "Staging the replacement changed the initial panel assignments; use an independent panel ID"
+        )
         evidence["profileId"] = saved["id"]
         compiled = mapping.state(service, "profile_compile", "profileCompilation", document=saved, assignments=assignments)
         assert compiled["readiness"] != "invalid", compiled
@@ -378,7 +385,9 @@ def main():
         send(peers[0], True)
         wait({"route-a", "route-b"}, "A did not rejoin B's held mouse")
         refused = service.request("companion_assign", companion=dict(companionId=instances[0], instanceId=instances[0], publicationHash=changed["publicationHash"]))
-        assert refused["ok"] is False and "unified profile session" in refused["error"].lower(), refused
+        # Native command admission can reject before the companion-specific guard.
+        ownership_errors = ("active profile owns this runtime state", "unified profile owns this companion assignment", "unified profile session")
+        assert refused["ok"] is False and any(error in refused["error"].lower() for error in ownership_errors), refused
         refusal_held = wait({"route-a", "route-b"}, "Refused independent publication write disturbed shared ownership")
         peers[0].end()
         lost = wait({"route-b"}, "Only A's WSS session loss must revoke A while preserving B")
@@ -485,6 +494,9 @@ def main():
         assert replacement_sources[instances[1]] == stopped_sources[instances[1]], "Replacing A's publication changed B's session or native generation"
         assert replacement_sources[instances[0]]["generation"] > stopped_sources[instances[0]]["generation"]
         document, assignments, _ = profile_for(service, configurations, previous=saved)
+        # Rebuilding the graph for the new panel must retain the explicitly
+        # captured receive-only target; the app correctly rejects an unscoped Apply.
+        document["desktopOutputs"][0]["scope"] = saved["desktopOutputs"][0]["scope"]
         saved = mapping.save(service, document, assignments, expected=saved["revision"])
         evidence["receiverPositioning"]["beforePublicationApply"] = position_receiver(service, args.receiver, identity)
         owner_after = mapping.apply(service, saved)

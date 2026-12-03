@@ -12,6 +12,19 @@ ownership = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ownership)
 
 
+class ReplacementPublicationTests(unittest.TestCase):
+    def test_keeps_the_replacement_panel_independent_without_changing_controls(self):
+        path = Path(__file__).with_name("fixtures") / "compiled-flight-publication.json"
+        source = json.loads(path.read_text(encoding="utf-8"))
+        alternate = ownership.replacement(source)
+        initial = json.loads(source["canonicalDocument"])
+        changed = json.loads(alternate["canonicalDocument"])
+        self.assertNotEqual(initial["ui"]["id"], changed["ui"]["id"])
+        self.assertNotEqual(source["publicationHash"], alternate["publicationHash"])
+        self.assertEqual(initial["ui"]["controls"], changed["ui"]["controls"])
+        self.assertEqual(source["assets"], alternate["assets"])
+
+
 class CapturedApplicationTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
