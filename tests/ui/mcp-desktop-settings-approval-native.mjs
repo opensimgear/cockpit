@@ -109,6 +109,30 @@ test('running Cockpit asks for desktop permission before saving output settings'
     assert.equal(retired.data.state,'stale');
     assert.equal((await call('local_settings_save',interrupted)).error.code,'approval_stale');
     assert.equal(await invoke('mcp_approval_review'),null);
+
+    const revokedOperation = {...interrupted,operationId:randomUUID()};
+    const revokedReview = await call('local_settings_save',revokedOperation);
+    assert.equal(revokedReview.data.state,'awaiting-approval');
+    assert.equal((await invoke('mcp_approval_review')).proposalId,revokedReview.data.proposalId);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') !== null"));
+    const beforeRevocation = await invoke('mcp_settings_get');
+    const revoked = await invoke('mcp_credential_revoke',{
+      id:credential.credential.id,expectedSettingsRevision:beforeRevocation.settingsRevision,
+    });
+    assert.equal(revoked.running,true);
+    assert.ok(!revoked.credentials.some(entry=>entry.id===credential.credential.id));
+    await assert.rejects(()=>client.listTools());
+    assert.equal(await invoke('mcp_approval_review'),null);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') === null"));
+    await assert.rejects(async () => invoke('mcp_approval_respond',{
+      proposalId:revokedReview.data.proposalId,approved:true,password:null,
+    }),/no longer pending/);
+    await client.close().catch(()=>{});
+
+    const reader = await invoke('mcp_credential_create',{
+      name:'Desktop settings readback',scope:'read',expectedSettingsRevision:revoked.settingsRevision,
+    });
+    await connect(resumed.endpoint,reader.token);
     const unchanged = await read();
     assert.equal(unchanged.revision,after.revision);
     assert.deepEqual(unchanged.settings,after.settings);

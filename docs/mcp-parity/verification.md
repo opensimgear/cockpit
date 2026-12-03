@@ -11,6 +11,12 @@ from before disablement. This check is part of
 `tests/ui/mcp-desktop-settings-approval-native.mjs` and uses an isolated SQLite
 database with `OSG_MCP_DESKTOP_SETTINGS_APPROVAL=1`.
 
+A follow-up in the same fixture revoked the requesting credential while a
+separate review was visible. The listener stayed running, the former client
+lost access, and the review closed. The desktop refused a late approval.
+A fresh read-only credential confirmed the saved settings and revision had
+not changed.
+
 ## Approval decisions and restore receipts, 2 December 2026
 
 Reran the original shared sequence and inspected the original isolated SQLite
