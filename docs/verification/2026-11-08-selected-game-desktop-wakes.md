@@ -14,6 +14,10 @@ foreground eligibility. A changed process scope completes release before it
 binds a replacement, which requires fresh neutral input. Child-owned launch,
 paused vehicle transitions and unwatched adapters keep bounded service.
 
+The replacement behavior described above was observed on the November build.
+The [December Rally check](2026-12-03-desktop-rally.md) found that this allowed
+a new game process to inherit the previous process's desktop input authority.
+
 ## Running Windows Cockpit
 
 The same authored DCS executable and telemetry fixture ran on the previous

@@ -33,6 +33,22 @@ The opt-in test is `tests/ui/desktop-game-native.mjs`, run on Windows with
 `OSG_DESKTOP_GAME_NATIVE=1` and `OSG_DESKTOP_NATIVE_INJECT=1`. Its local
 evidence and wrapper cleanup records are in `.research/desktop-game-native/`.
 This run observed game foreground identity, native submissions and Windows key
-state. On-screen game response, failed launch, process replacement and restart
-recovery were outside this live run. Separate native launch and recovery tests
+state. On-screen game response, failed launch and Cockpit restart recovery
+were outside this live run. Separate native launch and recovery tests
 passed, including failed preparation, PID reuse and suppression of replay.
+
+## External process replacement
+
+The replacement variant adds `OSG_DESKTOP_GAME_REPLACEMENT=1`. With Right
+Arrow held, it closes the exact game Cockpit launched and reopens Rally from
+Steam without requesting a new Cockpit session. Before the fix, the same
+session and generation bound the new PID and creation time, then submitted
+Right Arrow after a fresh neutral-to-pressed input.
+
+On the rebuilt dev Cockpit, the original process (PID 16732) exited and Steam
+started PID 14580 with a different creation time. With the replacement window
+in the foreground, the same input sequence left the scope empty and Right
+Arrow up. The backend reported no held or possibly held controls, no runs,
+and completed cleanup before and after the press. Both fixture cleanup
+checks passed, with no remaining game process or input worker. Evidence is
+in `.research/desktop-game-replacement/`.

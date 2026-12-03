@@ -184,6 +184,18 @@ class Windows:
         return dict(state="left-running" if self.exact(identity) else "closed", identity=identity,
             method="WM_CLOSE to visible windows of the exact newly launched process; no forced termination")
 
+    def relaunch_rally_externally(self, original):
+        assert self.close_task_game(original)["state"] == "closed"
+        assert not self.matching(original["executable"])
+        os.startfile("steam://rungameid/3917090")
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            matches = self.matching(original["executable"])
+            if len(matches) == 1 and matches[0]["created"] != original["created"]:
+                return matches[0]
+            time.sleep(.25)
+        raise AssertionError("Steam did not start a distinct Rally process")
+
     def stable_game_focus(self, identity, timeout, eligible, previous=None):
         # Steam startup and fullscreen restoration can briefly activate a
         # window before a second transition. Start sampling after it settles.
@@ -324,7 +336,7 @@ def main():
         def game_armed():
             runtime = desktop(service)["runtime"]
             return (runtime["state"] == "active" and "route-key" not in runtime["waitingNeutral"]
-                and windows.foreground()["identity"] == windows.identity(identity["pid"]))
+                and windows.foreground()["identity"] == identity)
         evidence["gameFocus"] = windows.stable_game_focus(identity, 90, game_eligible)
         peer.input([dict(controlId="flight-input-0", value=False)])
         mapping.wait_for(game_armed, "Fresh game baseline did not arm the foreground route")
@@ -392,14 +404,31 @@ def main():
             "Compiling draft Left Arrow changed the applied Right Arrow snapshot")
         evidence.update(editedCompilation=edited, immutableAppliedRun=unchanged, immutableAppliedHold=immutable)
         evidence["checks"].append("Draft preflight compiles Left Arrow while the applied owner, snapshot and native Right Arrow action remain unchanged")
-        # Stop while physically held verifies cancellation, rather than merely
-        # stopping an already neutral graph.
+        replaced = os.environ.get("OSG_DESKTOP_GAME_REPLACEMENT") == "1"
+        if replaced:
+            identity = windows.relaunch_rally_externally(identity)
+            foreground = windows.stable_game_focus(identity, 60, lambda: True)
+            before_edge = desktop(service)
+            peer.input([dict(controlId="flight-input-0", value=False)])
+            time.sleep(.3)
+            peer.input([dict(controlId="flight-input-0", value=True)])
+            time.sleep(.4)
+            after_edge = desktop(service)
+            evidence["replacementCheck"] = dict(identity=identity, foreground=foreground,
+                before=native.compact_desktop(before_edge), after=native.compact_desktop(after_edge))
+            for snapshot in (before_edge, after_edge):
+                scope = (snapshot["runtime"] or {}).get("scope") or {}
+                assert scope.get("identity") != identity, "Replacement inherited the old desktop scope"
+                assert clean(snapshot), "Old process left outstanding native contributions"
+            assert len(press_outcomes(after_edge)) == len(press_outcomes(before_edge)), "Replacement received an inherited press"
+            assert not windows.user.GetAsyncKeyState(0x27) & 0x8000, "Right Arrow remained down after replacement"
+            evidence["checks"].append("An external Steam relaunch cannot inherit the original game scope or receive a fresh button press")
         stopped = service.profiles("profile_stop")["profileSession"]
         stopped_desktop = desktop(service)
         assert stopped["state"] == "stopped" and stopped["owner"] is None and clean(stopped_desktop, "stopped"), stopped_desktop
         assert stopped_desktop["runtime"]["backend"]["runs"] == []
         evidence["stopped"] = dict(profileSession=stopped, desktop=stopped_desktop)
-        evidence["checks"].append("Native Stop while the companion button is held clears run ownership and all native held/possible-held state without uncertainty")
+        evidence["checks"].append("Native Stop clears run ownership and all native held/possible-held state without uncertainty")
     except Exception as error:
         evidence["failure"] = str(error)
         evidence["foregroundAtFailure"] = windows.foreground()
@@ -446,10 +475,11 @@ def main():
             if listener_enabled is not None:
                 assert listener.get("enabled", False) == listener_enabled
         cleanup("Verify stopped session and restored preferences", verify)
+        def verify_selection():
+            evidence["selectionAfterTest"] = service.profiles("profile_status")["session"]["selectedProfileId"]
+            assert evidence["selectionAfterTest"] == profiles_before["session"]["selectedProfileId"], "Original manual selection changed"
+        cleanup("Verify restored profile selection", verify_selection)
         evidence["cleanupErrors"] = cleanup_errors
-        evidence["selectionAfterTest"] = service.profiles("profile_status")["session"]["selectedProfileId"]
-        if evidence["selectionAfterTest"] != profiles_before["session"]["selectedProfileId"]:
-            cleanup_errors.append("The original manual selection was not restored")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
         if cleanup_errors and sys.exc_info()[0] is None:

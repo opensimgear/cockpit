@@ -26,6 +26,8 @@ mod activation_phases;
 mod game_publication;
 #[path = "profile_session/game_resume_schedule.rs"]
 mod game_resume_schedule;
+#[path = "profile_session/desktop_process.rs"]
+mod desktop_process;
 #[cfg(test)]
 #[path = "profile_session/script_scope_tests.rs"]
 mod script_scope_tests;
@@ -97,6 +99,7 @@ struct NativeRun {
     output: Option<osg_virtual_controller::session::Session>,
     desktop: Option<crate::profile_session_desktop::Desktop>,
     desktop_scope: Option<osg_desktop_output::Scope>,
+    desktop_process: desktop_process::ProcessPin,
     output_handoff: Option<crate::profile_session_virtual::PreparedHandoff>,
     scripts: crate::profile_session_scripts::Scripts,
     game: crate::profile_session_games::GameSources,
@@ -438,14 +441,16 @@ impl NativeProfileHost {
         let id=state.child_game_owner.as_ref().and_then(|owner|owner.game_id.as_deref()).or(state.owner.game_id.as_deref());
         let Some(id)=id else{return Ok(vec![]);};
         let (observation, lease) = games.desktop_process_observation(id);
+        let mut process_pin = state.desktop_process.clone();
         let (scope, diagnostics) = match observation {
-            Observed(process) => (process.map(|process| osg_desktop_output::Scope::Application {
-                identity: crate::profile_session_desktop::identity(&process),
-            }), vec![]),
+            Observed(process) => (process_pin.observed(process.as_ref().map(crate::profile_session_desktop::identity)), vec![]),
             Busy => return Ok(vec![]),
             Unavailable => (None, vec!["Context scoped bindings are waiting for a fresh native process observation.".into()]),
         };
         desktop.refresh_context(scope.clone())?;
+        process_pin.bound(scope.as_ref());
+        desktop.process_retired = matches!(process_pin, desktop_process::ProcessPin::Retired);
+        state.desktop_process = process_pin;
         desktop.process_observation = lease;
         state.desktop_scope = scope;
         Ok(diagnostics)
@@ -977,7 +982,7 @@ impl Host for NativeProfileHost {
             backend, delivery: None, inputs: None, panels,
             baselines: vec![], reducer: None, recording: RecordingSink::default(),
             debug_inputs: crate::profile_debug_controller::DebugInputs::default(),
-            started: Instant::now(), clock_origin: 0, bindings, output: None, desktop: None, desktop_scope, output_handoff, scripts, game, game_preparation,
+            started: Instant::now(), clock_origin: 0, bindings, output: None, desktop: None, desktop_scope, desktop_process: Default::default(), output_handoff, scripts, game, game_preparation,
             child_game_owner: None, game_retry: Default::default(), game_resume: None, game_publication: game_publication::Publication::with_wake(self.native_wake.as_ref()), launch_epoch_bound: false, launch_context_installed: false,
             companions, companion_catalogues, companion_rebind, companion_initial_operations:BTreeMap::new(), visibility,
             actions,
@@ -1059,9 +1064,8 @@ impl Host for NativeProfileHost {
                 state: json!({"journal":crate::profile_session_virtual::journal_name(owner)?}) });
         }
         if prepared.plan.requirements.desktop_input {
-            // Context scopes can follow a restarted process. The receipt pins
-            // the exact run journal; that journal durably records each newly
-            // verified process scope before any binding can be armed.
+            // The receipt pins the exact run journal; that journal durably
+            // records the first verified process scope before bindings arm.
             let scope=if Self::context_desktop(&state.document){None}else{state.desktop_scope.clone()};
             receipts.push(Receipt { kind: "desktop-output".into(), resource_id: "desktop-output".into(),
                 state: json!({"journal":crate::profile_session_desktop::journal_name(owner)?,"scope":scope,"gameId":owner.game_id}) });

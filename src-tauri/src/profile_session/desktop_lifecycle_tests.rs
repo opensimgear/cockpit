@@ -29,7 +29,19 @@ fn empty_wrapper(scope: Option<Scope>, started: bool) -> Desktop {
         wake: None,
         tap_clock: Arc::new(|| 0),
         process_observation: None,
+        process_retired: false,
     }
+}
+#[test]
+fn retired_game_context_waits_for_explicit_activation_without_polling_output() {
+    let reducer = Phase::new(empty_program(), Counter(1), owner().session).unwrap();
+    let mut desktop = empty_wrapper(None, true);
+    desktop.process_retired = true;
+    assert_eq!(desktop.status()["state"], "waiting");
+    assert_eq!(desktop.status()["scopeError"], "The selected game process ended or changed. Apply the profile again to enable keyboard and mouse bindings.");
+    assert!(desktop.poll(&[], &reducer).unwrap().is_empty());
+    assert!(desktop.next_deadline_us().is_none());
+    assert_eq!(desktop.readiness(), osg_mapping_host::desktop::Readiness::Waiting);
 }
 
 #[test]

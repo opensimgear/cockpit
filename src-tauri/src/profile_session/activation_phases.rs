@@ -202,6 +202,7 @@ impl NativeProfileHost {
                 if let Some(desktop) = state.desktop.as_mut() {
                     Self::emit_progress(progress.as_ref(), state.admission_epoch, "activating-desktop-bindings", &format!("Activating {}", Self::desktop_binding_kind(&prepared.plan.program)));
                     desktop.start(state.reducer.as_ref().unwrap(), state.game_preparation.as_ref(), state.desktop_scope.clone())?;
+                    state.desktop_process.bound(state.desktop_scope.as_ref());
                 }
                 Self::check_epoch(&admission_epoch,state.admission_epoch)?;
                 Self::emit_progress(progress.as_ref(), state.admission_epoch, "starting-routes", "Activating profile routes");

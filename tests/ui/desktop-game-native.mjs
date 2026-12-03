@@ -10,7 +10,8 @@ import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
 const enabled = process.env.OSG_DESKTOP_GAME_NATIVE === '1' && process.env.OSG_DESKTOP_NATIVE_INJECT === '1';
-const root = resolve('.'), artifacts = resolve('.research/desktop-game-native');
+const replacement = process.env.OSG_DESKTOP_GAME_REPLACEMENT === '1';
+const root = resolve('.'), artifacts = resolve(replacement ? '.research/desktop-game-replacement' : '.research/desktop-game-native');
 const allowed = new Set(['companion_status', 'companion_enable', 'companion_disable', 'companion_pair_offer',
  'companion_approve', 'companion_revoke', 'companion_assign', 'companion_publish_begin', 'companion_publish_chunk',
  'companion_publish_commit', 'profile_status', 'profile_resources_list', 'profile_resources_inspect', 'profile_editor_save',
@@ -121,6 +122,7 @@ test('actual ACR launch binds game scope and cancels native desktop holds', {ski
   assert.equal(evidence.observedGameBehavior, false); assert.equal(evidence.productionQualified, false);
   assert.equal(evidence.virtualControllers, 0); assert.ok(evidence.checks.length >= 5);
   assert.ok(evidence.actualProcess.created); assert.ok(evidence.focusReturn); assert.deepEqual(evidence.cleanupErrors, []);
+  if (replacement) assert.ok(evidence.replacementCheck);
  } finally {
   await writeFile(resolve(artifacts, 'commands.json'), JSON.stringify(commands, null, 2) + '\n');
   // Parent cancellation must still revoke the native owner if Python hit its
@@ -146,7 +148,13 @@ test('actual ACR launch binds game scope and cancels native desktop holds', {ski
   } catch (error) { cleanup.errors.push(String(error)); }
   try { if (target) await closeReceiver(target); } catch (error) { cleanup.errors.push(String(error)); }
   cleanup.receiver = target ? {pid: target.child.pid, exitCode: target.child.exitCode, signalCode: target.child.signalCode} : null;
-  try { cleanup.processes = await processInventory(); assert.deepEqual(cleanup.processes.nativeInputWorkers, [], 'Native desktop worker survived Stop'); }
+  try {
+   cleanup.processes = await processInventory();
+   assert.deepEqual(cleanup.processes.nativeInputWorkers, [], 'Native desktop worker survived Stop');
+   if (commands.some(item => item.command === 'profile_game_launch')) {
+    assert.deepEqual(cleanup.processes.gameProcesses, [], 'Rally survived test cleanup');
+   }
+  }
   catch (error) { cleanup.errors.push(String(error)); }
   await writeFile(resolve(artifacts, 'wrapper-cleanup.json'), JSON.stringify(cleanup, null, 2) + '\n');
   if (server) await new Promise(resolve => server.close(resolve));

@@ -90,6 +90,7 @@ pub(crate) struct Desktop {
     wake: Option<Arc<osg_streams::NativeWake>>,
     tap_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     pub(crate) process_observation: Option<crate::game_activation::ProcessObservationLease>,
+    pub(crate) process_retired: bool,
 }
 impl Desktop {
     pub(crate) fn started(&self) -> bool { self.started }
@@ -121,7 +122,7 @@ impl Desktop {
         let inner=osg_mapping_host::desktop::Desktop::acquire(run,program,preferences.value.enabled,settings::qualified(),
             crate::config_paths::config_path().with_file_name(journal_name(owner)?),scope.clone(),
             Arc::new(move || { if let Some(wake) = &notification { wake.notify(); } }),tap_clock.clone())?;
-        Ok(Self { inner:Some(inner), owner:owner.clone(), program:program.clone(), scope, started:false, wake, tap_clock, process_observation:None })
+        Ok(Self { inner:Some(inner), owner:owner.clone(), program:program.clone(), scope, started:false, wake, tap_clock, process_observation:None, process_retired:false })
     }
     pub(crate) fn start(&mut self,reducer:&Phase,_game:Option<&crate::games::PreparedGame>,captured:Option<Scope>)->Result<(),String>{
         if let Some(captured)=captured { self.inner.as_mut().ok_or("The desktop adapter is stopped.")?.bind_scope_before_start(captured.clone())?;self.scope=Some(captured); }
@@ -157,7 +158,9 @@ impl Desktop {
     }
     pub(crate) fn status(&self)->Value{
         let mut status=self.inner.as_ref().map_or(serde_json::json!({"state":"stopped"}),|inner|inner.status());
-        if self.started&&self.scope.is_none(){status["state"]=serde_json::json!("waiting");status["scopeError"]=serde_json::json!("Waiting for the profile's game to open.");}
+        if self.started&&self.scope.is_none(){status["state"]=serde_json::json!("waiting");status["scopeError"]=serde_json::json!(if self.process_retired {
+            "The selected game process ended or changed. Apply the profile again to enable keyboard and mouse bindings."
+        } else { "Waiting for the profile's game to open." });}
         status
     }
 }
@@ -170,7 +173,7 @@ mod tests{
         let owner=RunOwner{session:"94a5ece4-4e3a-4395-a69b-3aa79c1ecf12".into(),generation:1,
             profile_id:"94a5ece4-4e3a-4395-a69b-3aa79c1ecf13".into(),profile_revision:1,game_id:Some("dcs".into())};
         let reducer=Phase::new(program.clone(),Counter(1),owner.session.clone()).unwrap();
-        let mut desktop=Desktop{inner:None,owner,program,scope:None,started:true,wake:None,tap_clock:Arc::new(||0),process_observation:None};
+        let mut desktop=Desktop{inner:None,owner,program,scope:None,started:true,wake:None,tap_clock:Arc::new(||0),process_observation:None,process_retired:false};
         assert!(desktop.started());
         assert!(desktop.poll(&[],&reducer).unwrap().is_empty());
         assert!(desktop.next_deadline_us().is_none());
