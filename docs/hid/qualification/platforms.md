@@ -101,6 +101,21 @@ Run `node --test tests/ui/controller-hid-native.mjs` with `OSG_HID_NATIVE=1`,
 collection in the isolated app. Use `OSG_HID_COCKPIT_EXE` for the packaged
 executable when running the minimized-window fixture.
 
+## Windows physical collection policy, 3 December 2026
+
+The running dev Cockpit inspected four keyboard, two mouse, and two system
+control collections. Each reported `metadata-only` and rejected a receiver
+open against its current contract fingerprint. The before-and-after inventory
+had identical capture generations. Three consumer-control collections and a
+vendor-defined collection exposed capabilities while their access remained
+`unprobed`. No consumer or vendor input capture was requested.
+
+The same verifier matched two live reports per VKB controller against
+independent Windows Raw Input. All five focused Windows receiver unit tests
+passed. This adds physical metadata and admission evidence for the observed
+collections. Sensor, consumer, vendor and multi-report input qualification
+still need separate evidence.
+
 ## Lifecycle boundaries and remaining acceptance
 
 | Behavior | Evidence required for acceptance | Current boundary |
@@ -110,7 +125,7 @@ executable when running the minimized-window fixture.
 | Unplug/reconnect and descriptor replacement | Retired generation and descriptor retained as history; replacement receives fresh authority; late callbacks fenced | Fixture tests do not establish a physical unplug. Physical acceptance remains incomplete. |
 | Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Windows dev and portable tests covered MCP credential revocation on a physical receiver. Sleep/resume and OS-level access revocation remain open. |
 | Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | The Windows dev and portable apps received both attached VKB streams while minimized. Other platform background checks remain open. |
-| Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Authored construct corpus and metadata checks are separate from the two Windows controller products and one Linux controller product. No representative physical sweep is claimed. |
+| Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Windows dev inspected and verified capture refusal for attached keyboard, mouse and system-control collections. Consumer and vendor results are metadata only. Broader input coverage remains open. |
 | Sustained capture | Sequence/order, upstream-loss limitations, bounded queue/recording growth and responsive UI under other services | Native synthetic load and unit tests must retain their fixture provenance. Neither establishes unobservable upstream loss or a physical device's full report rate. |
 
 Physical Windows/Linux device acceptance also has an existing tracker,

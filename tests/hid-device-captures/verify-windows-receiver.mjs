@@ -35,8 +35,34 @@ try {
   console.log(JSON.stringify({interfaces:inventory.interfaces.length, metadataOnly:restricted.length,
     nonController:other.length, truncated:inventory.truncated}));
   assert.ok(restricted.length && other.length);
-  const policy = await request('inspect',{interfaceId:restricted[0].interfaceId});
-  assert.equal(policy.access,'metadata-only');
+  const classes = [
+    {name:'keyboard',page:1,usage:6,access:'metadata-only'},
+    {name:'mouse',page:1,usage:2,access:'metadata-only'},
+    {name:'system control',page:1,usage:0x80,access:'metadata-only'},
+    {name:'consumer control',page:0x0c,usage:1,access:'unprobed'},
+  ];
+  for (const kind of classes) {
+    const matches = inventory.interfaces.filter(row=>row.metadataOpened && row.interfaceId &&
+      row.usagePage===kind.page && row.usage===kind.usage);
+    for (const row of matches) {
+      assert.equal(row.access,kind.access);
+      const {interfaceId} = row;
+      const detail = await request('inspect',{interfaceId});
+      assert.equal(detail.interfaceId,interfaceId);
+      assert.equal(detail.access,kind.access);
+      assert.equal(detail.capabilities.usagePage,kind.page);
+      assert.equal(detail.capabilities.usage,kind.usage);
+      if (kind.access==='metadata-only') {
+        await assert.rejects(()=>request('open',{interfaceId,contractFingerprint:detail.contractFingerprint}),/metadata only/i);
+      }
+    }
+    console.log(JSON.stringify({collectionClass:kind.name,inspected:matches.length,access:kind.access}));
+  }
+  const afterPolicy = await request('list');
+  const captureGenerations = rows => Object.fromEntries(rows.filter(row=>row.interfaceId)
+    .map(row=>[row.interfaceId,row.captureGeneration]));
+  assert.deepEqual(captureGenerations(afterPolicy.interfaces),captureGenerations(inventory.interfaces),
+    'Policy checks must leave capture ownership unchanged');
   const vendor = other.find(row => row.usagePage >= 0xff00);
   if (vendor) {
     const detail = await request('inspect',{interfaceId:vendor.interfaceId});
