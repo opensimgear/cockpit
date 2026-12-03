@@ -1,10 +1,9 @@
 // Opt-in test against the installed VKB pair and the native development Cockpit.
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
 
 const page = await nativePage();
@@ -18,10 +17,13 @@ async function request(command, args = {}) {
 try {
   // Position can change between archival and current captures. Use the archived
   // capabilities for layout and an independent Raw Input delivery for wire equality.
-  const dir = await mkdtemp(join(tmpdir(),'cockpit-hid-probe-'));
+  const scratch = resolve('.tmp');
+  await mkdir(scratch,{recursive:true});
+  const dir = await mkdtemp(join(scratch,'cockpit-hid-probe-'));
   let independent;
   try {
-    execFileSync('powershell.exe',['-NoProfile','-File',fileURLToPath(new URL('capture-raw.ps1',import.meta.url)),
+    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+      '-File',fileURLToPath(new URL('capture-raw.ps1',import.meta.url)),
       '-OutputDirectory',dir]);
     independent = JSON.parse((await readFile(join(dir,'raw-input.json'),'utf8')).replace(/^\uFEFF/,''));
   } finally { await rm(dir,{recursive:true,force:true}); }

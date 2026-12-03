@@ -46,6 +46,32 @@ package receipt ties its run to the isolated `git archive HEAD` source and artif
 hashes. Local debug-package results do not establish signed release distribution,
 all Linux distributions, or physical-device behavior.
 
+## Minimized Windows development window, 3 December 2026
+
+On Windows `10.0.26200.0`, the development executable with SHA-256
+`3e18b46d991f816b55db0e2f55d054b8af7a00ee6fb19c97ce6484469e0740f0`
+opened the VKBSim T-Rudder (`231d:011f`) and Gladiator EVO R (`231d:0200`)
+together. Win32 reported the isolated Cockpit window minimized before and
+after a 1.2-second capture interval. The test read 15 consecutive 64-byte
+reports from each open collection, with increasing receive timestamps, no
+retained-history gap and no terminal state. It restored the window, closed
+both captures, and verified that reads from both retired generations failed.
+
+A separate run matched two current reports per controller byte for byte with
+independent Windows Raw Input. The inventory contained 24 interfaces, eight
+metadata-only collections, and no truncation. These runs observed idle input
+in the development app. Sleep/resume, physical unplug, actuation, and
+background behavior in a packaged app remain open.
+
+Run `node --test tests/ui/hid-background-native.mjs` with
+`OSG_HID_BACKGROUND_NATIVE=1`, `OSG_NATIVE_CDP_URL`, and `OSG_SQLITE_DATABASE`
+set for a disposable dev Cockpit. For the independent comparison, run
+`node tests/hid-device-captures/verify-windows-receiver.mjs` against that app.
+The Windows controller coverage command passed 364 tests with one ignored and
+met the production-line threshold in all 82 modules. It used the real local
+Python executable through `OSG_TEST_PYTHON` and access to the Windows registry
+fixtures and installed vJoy version probe.
+
 ## Lifecycle boundaries and remaining acceptance
 
 | Behavior | Evidence required for acceptance | Current boundary |
@@ -54,7 +80,7 @@ all Linux distributions, or physical-device behavior.
 | App restart | Record exact artifact, closed sessions, retained last-observed metadata, no revived live sample or activation | Windows portable proved old-generation rejection then fresh reception. Linux extracted package proved relaunch and truthful inventory only; it had no device/sample to retire. |
 | Unplug/reconnect and descriptor replacement | Retired generation and descriptor retained as history; replacement receives fresh authority; late callbacks fenced | Fixture tests do not establish a physical unplug. Physical acceptance remains incomplete. |
 | Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Not induced by H9 automation. Tests of timeout, denial and generation handling remain software evidence. |
-| Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | Requires an actual native run; a process-alive package check does not qualify capture. |
+| Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | The minimized Windows development app received both attached VKB streams. Package and other platform background checks remain open. |
 | Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Authored construct corpus and metadata checks are separate from the two Windows controller products and one Linux controller product. No representative physical sweep is claimed. |
 | Sustained capture | Sequence/order, upstream-loss limitations, bounded queue/recording growth and responsive UI under other services | Native synthetic load and unit tests must retain their fixture provenance. Neither establishes unobservable upstream loss or a physical device's full report rate. |
 
