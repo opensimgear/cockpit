@@ -12,11 +12,15 @@ test('native Default and its edited duplicate keep separate saved and applied gr
   const invoke = (command, args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
   );
-  const profiles = async (command, fields = {}) => {
-    const reply = await invoke('gateway_request', {request:{command,...fields,clientId:'default-isolation-native'}});
+  const request = (command, fields = {}) => invoke('gateway_request',{
+    request:{command,...fields,clientId:'default-isolation-native'},
+  });
+  const state = async (command, fields = {}) => {
+    const reply = await request(command,fields);
     assert.equal(reply.ok,true,`${command}: ${reply.error}`);
-    return reply.state.profiles;
+    return reply.state;
   };
+  const profiles = async (command, fields) => (await state(command,fields)).profiles;
   const read = async id => (await profiles('profile_get',{id})).document;
   const status = async () => (await profiles('profile_status')).profileSession;
   const apply = async (document, expectedActiveOwner) => {
@@ -59,16 +63,42 @@ test('native Default and its edited duplicate keep separate saved and applied gr
     assert.notEqual(copy.id,original.id);
     assert.deepEqual(copy.processingNodes,original.processingNodes);
 
+    const contract = {delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:false};
     const constant = {
       id:'copy-constant',name:'Copy-only constant',operation:{kind:'constant',value:true},inputs:[],
-      outputs:[{id:'out',name:'Out',direction:'output',
-        contract:{delivery:'state',schema:{type:'boolean'},freshnessMs:1000,fallback:false}}],
+      outputs:[{id:'out',name:'Out',direction:'output',contract}],
     };
-    const {document:edited} = await profiles('profile_editor_save',{
-      document:{...copy,processingNodes:[...copy.processingNodes,constant]},
-      assignments:[],expectedRevision:copy.revision,
+    const desktopBefore = (await state('profile_desktop_status')).desktop;
+    assert.equal(desktopBefore.enabled,false,'The isolated database must have desktop output disabled.');
+    const unavailable = {
+      ...copy,
+      processingNodes:[{...constant,operation:{kind:'constant',value:false}}],
+      desktopOutputs:[{id:'keyboard',name:'Required keyboard',required:true,scope:{kind:'desktop-wide'},
+        ports:[{id:'hold',name:'Hold',direction:'input',contract}],actions:[{portId:'hold',action:{kind:'key-hold',key:44}}]}],
+      bindings:[{id:'neutral-hold',from:{nodeId:constant.id,portId:'out'},to:{nodeId:'keyboard',portId:'hold'}}],
+    };
+    const {document:blocked} = await profiles('profile_editor_save',{
+      document:unavailable,assignments:[],expectedRevision:copy.revision,
     });
-    assert.notEqual(edited.revision,copy.revision);
+    const {profileCompilation} = await state('profile_compile',{document:blocked,assignments:[]});
+    assert.equal(profileCompilation.readiness,'blocked',JSON.stringify(profileCompilation.diagnostics));
+    assert.ok(profileCompilation.diagnostics.some(item => item.code==='desktopBackendNotReady'));
+    const rejected = await request('profile_apply',{
+      id:blocked.id,expectedRevision:blocked.revision,expectedActiveOwner:activeDefault.owner,
+    });
+    assert.equal(rejected.ok,false,JSON.stringify(rejected.state?.profiles?.profileSession));
+    assert.match(rejected.error,/Required keyboard/i);
+    const afterRejection = await status();
+    assert.equal(afterRejection.state,'running');
+    assert.deepEqual(afterRejection.owner,activeDefault.owner);
+    assert.deepEqual(afterRejection.appliedSnapshot,activeDefault.appliedSnapshot);
+    const desktopAfter = (await state('profile_desktop_status')).desktop;
+    assert.deepEqual(desktopAfter.runtime?.backend?.runs ?? [],[]);
+    const {document:edited} = await profiles('profile_editor_save',{
+      document:{...copy,revision:blocked.revision,processingNodes:[...copy.processingNodes,constant]},
+      assignments:[],expectedRevision:blocked.revision,
+    });
+    assert.notEqual(edited.revision,blocked.revision);
     assert.deepEqual((await read(copy.id)).processingNodes.at(-1),constant);
     assert.deepEqual(await read(original.id),original);
     const afterEdit = await status();

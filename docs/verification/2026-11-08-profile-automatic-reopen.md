@@ -26,6 +26,14 @@ the copy applied its new revision and graph hash. Returning to Default restored
 the original snapshot. Stop cleared ownership, and deleting the copy returned
 the library to Default alone.
 
+The same fixture also attempted to apply a saved copy with a required keyboard
+route while local desktop output was disabled. The compiled report identified
+`desktopBackendNotReady`, and activation refused the replacement with the
+required keyboard named in its error. Default remained running with the same
+owner and applied snapshot, and the desktop backend reported no runs. The
+fixture then removed the keyboard route and continued the successful copy
+activation described above.
+
 Run `node --test tests/ui/profile-default-isolation-native.mjs` with
 `OSG_PROFILE_DEFAULT_ISOLATION_NATIVE=1`, `OSG_NATIVE_CDP_URL` and
 `OSG_SQLITE_DATABASE` set for the isolated development instance. The native
