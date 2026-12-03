@@ -1,5 +1,24 @@
 # Windows dev Cockpit parity verification
 
+## Pending approval across process interruption, 3 December 2026
+
+The running Windows dev Cockpit showed a pending desktop-output settings
+review. The fixture interrupted that exact process, then relaunched Cockpit
+against the same disposable database. The same credential found a `stale`
+receipt with the original proposal ID. Exact replay returned `approval_stale`,
+the late desktop approval was refused, and the settings and revision were
+unchanged. A new operation obtained a distinct review and could be cancelled.
+
+A preliminary ordinary window-close attempt recorded a desktop decline
+before exit and returned a `rejected` receipt on relaunch. The interruption
+fixture therefore verifies recovery of a review that was still pending.
+
+Run `node --test tests/ui/mcp-approval-restart-native.mjs` with
+`OSG_MCP_APPROVAL_RESTART_NATIVE=1`, an isolated `OSG_SQLITE_DATABASE`, and a free
+`OSG_NATIVE_CDP_URL` configured in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. The
+fixture starts both native processes and expects the dev UI on port 1420.
+The native fixture and parity guard coverage thresholds passed.
+
 ## Listener disablement during approval, 3 December 2026
 
 The running Windows dev Cockpit dismissed a pending desktop-output settings
