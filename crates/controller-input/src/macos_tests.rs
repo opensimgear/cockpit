@@ -1,4 +1,13 @@
 use super::*;
+#[test]
+fn typed_gamepad_usages_exclude_system_and_pointer_controls() {
+    for (page, usage) in [(1, 0x30), (1, 0x39), (2, 0xc4), (9, 1)] {
+        assert!(typed_controller_usage(page, usage));
+    }
+    for (page, usage) in [(1, 2), (1, 0x85), (7, 4), (0x0c, 1), (9, 0), (0xff00, 1)] {
+        assert!(!typed_controller_usage(page, usage));
+    }
+}
 fn element(cookie: u32) -> Element {
     Element {
         cookie,

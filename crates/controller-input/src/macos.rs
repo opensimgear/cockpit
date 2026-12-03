@@ -3,7 +3,7 @@ use crate::{
     capture::{self, macos::Wake, Event, Input, Platform, MAX_EVENTS},
     registry::{Control, Definition, Identity, Kind, MAX_CONTROLS},
 };
-use iohidmanager::hid::{HidDevice, HidDeviceInfo, HidElement};
+use iohidmanager::hid::{ElementMatch, HidDevice, HidDeviceInfo, HidElement};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -28,6 +28,10 @@ struct Element {
     relative: bool,
     array: bool,
     has_null: bool,
+}
+fn typed_controller_usage(page: u32, usage: u32) -> bool {
+    matches!((page, usage),
+        (1, 0x30..=0x39) | (2, 0xba..=0xbb | 0xc4..=0xc6 | 0xc8) | (9, 1..=0xffff))
 }
 fn controls(elements: &[Element]) -> Result<Vec<Control>, String> {
     if elements.len() > MAX_CONTROLS {
@@ -247,14 +251,33 @@ impl Device for NativeHandle {
     ) -> Result<Box<dyn std::any::Any>, String> {
         let ready = self.ready.clone();
         let wake = self.wake.clone();
+        let controls = controls(&self.elements())?;
+        let mut allowed: Vec<_> = self
+            .native
+            .iter()
+            .zip(controls)
+            .filter(|(_, control)| control.kind != Kind::Diagnostic)
+            .map(|(element, _)| element.cookie())
+            .collect();
+        allowed.sort_unstable();
+        if allowed.is_empty() || allowed.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err("No unique typed IOHID controls are available.".into());
+        }
+        let matching: Vec<_> = allowed
+            .iter()
+            .map(|cookie| {
+                ElementMatch::new()
+                    .with_cookie_min(*cookie)
+                    .with_cookie_max(*cookie)
+            })
+            .collect();
         let subscription = self
             .device
-            .on_input_value(&[], move |v| {
-                if publish(
-                    &send,
-                    &lost,
-                    (v.element().cookie(), v.integer_value(), v.timestamp()),
-                ) {
+            .on_input_value(&matching, move |v| {
+                let cookie = v.element().cookie();
+                if allowed.binary_search(&cookie).is_ok()
+                    && publish(&send, &lost, (cookie, v.integer_value(), v.timestamp()))
+                {
                     ready.store(true, Ordering::Release);
                     wake.notify();
                 }

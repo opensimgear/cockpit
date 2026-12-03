@@ -1,10 +1,13 @@
-use super::{capture, Device, Mac, NativeDevice, NativeHandle, Provider, Wake};
+use super::{
+    capture, typed_controller_usage, Device, Mac, NativeDevice, NativeHandle, Provider, Wake,
+};
 use crate::{
     capture::{macos::Topology, Shared},
     visibility::suppression::Control,
 };
 use iohidmanager::hid::{
-    DeviceMatch, HidDevice, HidElementType, HidManager, HidManagerOptions, HidUsage,
+    DeviceMatch, HidCollectionType, HidDevice, HidElement, HidElementType, HidManager,
+    HidManagerOptions, HidUsage,
 };
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -25,6 +28,36 @@ fn manager() -> Result<HidManager, String> {
 
 pub(super) struct NativeProvider(pub(super) Arc<Wake>);
 
+fn typed_gamepad_element(element: &HidElement) -> bool {
+    if !matches!(
+        element.element_kind(),
+        HidElementType::InputButton | HidElementType::InputAxis | HidElementType::InputMisc
+    ) || !typed_controller_usage(element.usage_page(), element.usage())
+        || element.is_relative()
+        || element.is_array()
+        || element.report_count() != 1
+    {
+        return false;
+    }
+    // Only read values within a controller application, never a keyboard,
+    // pointer, or system application nested inside the controller.
+    let mut parent = element.parent();
+    let mut controller = false;
+    for _ in 0..32 {
+        let Some(collection) = parent else {
+            return controller;
+        };
+        if collection.collection_type() == Some(HidCollectionType::Application) {
+            if collection.usage_page() != 1 || !matches!(collection.usage(), 4 | 5 | 8) {
+                return false;
+            }
+            controller = true;
+        }
+        parent = collection.parent();
+    }
+    false
+}
+
 impl Provider for NativeProvider {
     fn scan(&mut self) -> Result<Vec<(String, Box<dyn Device>)>, String> {
         let manager = manager()?;
@@ -39,14 +72,7 @@ impl Provider for NativeProvider {
             let native = device
                 .elements()
                 .into_iter()
-                .filter(|element| {
-                    matches!(
-                        element.element_kind(),
-                        HidElementType::InputButton
-                            | HidElementType::InputAxis
-                            | HidElementType::InputMisc
-                    )
-                })
+                .filter(typed_gamepad_element)
                 .collect();
             devices.push((
                 id.0.to_string(),

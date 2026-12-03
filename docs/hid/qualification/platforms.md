@@ -1,6 +1,8 @@
 # Platform and lifecycle qualification
 
 This ledger supports [H9 #187](https://github.com/opensimgear/cockpit/issues/187).
+See the [desktop release parity plan](release-parity.md) for shared release gates
+and for work that still needs a native platform adapter or permission flow.
 Record software tests, running native development, packaged runtime, and physical
 hardware separately. A successful build, an empty inventory, a hosted virtual
 keyboard, or an authored fixture does not qualify physical reception.
