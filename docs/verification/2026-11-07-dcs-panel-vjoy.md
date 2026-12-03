@@ -491,3 +491,5 @@ and `OSG_COMPANION_RECOVERY_VJOY_PROBE`, then run
 `node --test tests/ui/companion-encoder-vjoy-native.mjs`. Set `OSG_PYTHON`
 if Python is outside PATH. The 12 Python companion mapping tests and the
 frontend stream coverage gate also passed.
+
+[December rerun and current fixture setup](2026-12-03-encoder-vjoy.md).

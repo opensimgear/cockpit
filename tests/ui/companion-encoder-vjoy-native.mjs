@@ -23,6 +23,7 @@ test('A real companion encoder burst and native debug sources preserve exact Win
 }, async () => {
   const probePath=process.env.OSG_COMPANION_RECOVERY_VJOY_PROBE;
   assert.ok(probePath,'Set OSG_COMPANION_RECOVERY_VJOY_PROBE to the compiled Raw Input probe');
+  assert.ok(process.env.OSG_SQLITE_DATABASE,'Use an isolated native database.');
   const page=await nativePage();
   const token=randomUUID(), instance='encoder-burst-'+randomUUID();
   const invoke=request=>page.evaluate(`window.__TAURI_INTERNALS__.invoke('gateway_request',{
@@ -52,6 +53,8 @@ test('A real companion encoder burst and native debug sources preserve exact Win
   });
   let peer,peerDone,probe,probeDone,profile,observation,stopped=false,slot,peerError='',failure;
   try {
+    const storage=await page.evaluate("window.__TAURI_INTERNALS__.invoke('persistence_status')");
+    assert.equal(resolve(storage.path).toLowerCase(),resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
     assert.equal((await request({command:'profile_status'})).profiles.profileSession.owner,null);
     assert.equal((await companion('companion_status')).listener?.enabled,true,'Enable the private companion listener on loopback');
     server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -152,10 +155,12 @@ test('A real companion encoder burst and native debug sources preserve exact Win
     assert.deepEqual((await request({command:'profile_status'})).profiles.profileSession.owner,owner);
     const stopNs=process.hrtime.bigint(), stopReplyMs=await observation.stop();
     stopped=true;
-    const {unreadMs}=await observation.resumeSlow();
+    const {unreadMs,retired}=await observation.resumeSlow();
+    assert.equal(retired,true,'The held observation must retire after Stop');
     await until(inventory,devices=>devices.find(device=>device.slot===slot.slot)?.status==='free');
     const report=JSON.parse((await lines.next()).value);
     assert.equal((await probeDone)[0],0);
+    assert.equal(report.captureOverflow,false);
     const events=report.buttonEvents.filter(event=>event.report===slot.slot);
     assert.ok(events.every(event=>event.status===0x00110000));
     assert.equal(new Set(events.map(event=>event.device)).size,1);
@@ -190,7 +195,8 @@ test('A real companion encoder burst and native debug sources preserve exact Win
       debugOfferToReceiptMs:latency(fast,rawFast),
       nativePendingPeak:Math.max(...[...fast,...slow].map(row=>row.pendingFrames)),
       stopReleaseMs,stopReplyMs,unreadMs,mcp,slot:slot.slot};
-    const root=resolve('.research/reactive/encoder-vjoy');await mkdir(root,{recursive:true});
+    const root=resolve(process.env.OSG_ENCODER_VJOY_ARTIFACTS??'.research/reactive/encoder-vjoy');
+    await mkdir(root,{recursive:true});
     await writeFile(resolve(root,'latest.json'),JSON.stringify({...evidence,frames,fast,slow,events},null,2)+'\n');
     console.log(JSON.stringify(evidence));
   } catch(error) {
