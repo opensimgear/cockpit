@@ -60,8 +60,8 @@ both captures, and verified that reads from both retired generations failed.
 A separate run matched two current reports per controller byte for byte with
 independent Windows Raw Input. The inventory contained 24 interfaces, eight
 metadata-only collections, and no truncation. These runs observed idle input
-in the development app. Sleep/resume, physical unplug, actuation, and
-background behavior in a packaged app remain open.
+in the development app. Sleep/resume, physical unplug, and actuation remain
+open.
 
 Run `node --test tests/ui/hid-background-native.mjs` with
 `OSG_HID_BACKGROUND_NATIVE=1`, `OSG_NATIVE_CDP_URL`, and `OSG_SQLITE_DATABASE`
@@ -72,6 +72,35 @@ met the production-line threshold in all 82 modules. It used the real local
 Python executable through `OSG_TEST_PYTHON` and access to the Windows registry
 fixtures and installed vJoy version probe.
 
+## Packaged Windows reception and recording, 3 December 2026
+
+The earlier H9 portable archive passed the same minimized-window fixture,
+receiving 15 consecutive reports from each VKB device without a retained-history
+gap. That archive predates the recording-discard approval metadata required by
+the current Debug/MCP workflow fixture, which stopped at that contract check.
+
+The newer [unsigned portable from the desktop integrity run](../../verification/2026-12-03-desktop-integrity.md)
+passed both fixtures from its packaged `tauri.localhost` page. Its ZIP SHA-256 was
+`5dc0cc9a21e640e632555b4eeb136c0e20cc80ae38537c8e0aca4548a2f052a8` and its
+executable SHA-256 was
+`b0474309a31964d734720218ca13d42f57b134a9346acaaa12392d3445aef37a`.
+With the window minimized it read 16 T-Rudder and 15 Gladiator reports, all
+64 bytes and in sequence. Both retired generations rejected further reads.
+
+On that portable and on the Windows dev executable, Debug and authenticated
+MCP shared the physical T-Rudder capture. The fixture recorded and transferred
+an archive, closed the live receiver, imported the archive into Debug, and
+stepped native offline replay. It also checked that revoking a borrowed
+recorder seals only its recording, while revoking a credential that owns a
+receiver retires that native generation. These checks cover app-level
+credential revocation. OS-level access changes, signed installation, and
+sleep/resume remain open.
+
+Run `node --test tests/ui/controller-hid-native.mjs` with `OSG_HID_NATIVE=1`,
+`OSG_NATIVE_CDP_URL`, and `OSG_HID_INTERFACE_ID` set to the current T-Rudder
+collection in the isolated app. Use `OSG_HID_COCKPIT_EXE` for the packaged
+executable when running the minimized-window fixture.
+
 ## Lifecycle boundaries and remaining acceptance
 
 | Behavior | Evidence required for acceptance | Current boundary |
@@ -79,8 +108,8 @@ fixtures and installed vJoy version probe.
 | Start/stop and reopen | Same selected native target; acknowledged close; fresh generation; no report after retirement | Deterministic receiver/service tests and running H9 acceptance can establish software behavior. A metadata-only package launch does not. |
 | App restart | Record exact artifact, closed sessions, retained last-observed metadata, no revived live sample or activation | Windows portable proved old-generation rejection then fresh reception. Linux extracted package proved relaunch and truthful inventory only; it had no device/sample to retire. |
 | Unplug/reconnect and descriptor replacement | Retired generation and descriptor retained as history; replacement receives fresh authority; late callbacks fenced | Fixture tests do not establish a physical unplug. Physical acceptance remains incomplete. |
-| Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Not induced by H9 automation. Tests of timeout, denial and generation handling remain software evidence. |
-| Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | The minimized Windows development app received both attached VKB streams. Package and other platform background checks remain open. |
+| Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Windows dev and portable tests covered MCP credential revocation on a physical receiver. Sleep/resume and OS-level access revocation remain open. |
+| Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | The Windows dev and portable apps received both attached VKB streams while minimized. Other platform background checks remain open. |
 | Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Authored construct corpus and metadata checks are separate from the two Windows controller products and one Linux controller product. No representative physical sweep is claimed. |
 | Sustained capture | Sequence/order, upstream-loss limitations, bounded queue/recording growth and responsive UI under other services | Native synthetic load and unit tests must retain their fixture provenance. Neither establishes unobservable upstream loss or a physical device's full report rate. |
 
