@@ -1,5 +1,22 @@
 # Automatic profile selection while Profiles is closed
 
+## Current Windows development behavior, 3 December 2026
+
+At `1fbc93c3`, the native fixture selected Default before either test game
+started. With Profiles closed, each of two authored processes selected its
+matching saved profile within 1.86–1.93 seconds. Each process exit cleared
+the detected game and installed a new Default owner with no game context.
+Reopening Profiles showed Default active, and a separate gateway client
+stopped the run by exact request ID. The fixture observed zero legacy profile
+status reads after its positive control and reported no cleanup errors.
+
+The two frontend coverage gates passed with 100% line and function coverage.
+Branch coverage was 97.73% for the selector and 87.88% for its controller.
+The fixture uses authored processes. The physical Xbox and real Rally run is
+recorded in [Xbox profile selection with Assetto Corsa Rally](2026-12-02-xbox-rally-automatic.md).
+
+## Original November fixture
+
 The fixture runs native Cockpit and browser-dev with separate private
 databases and the approved one-second game discovery fallback. It registers
 two private Windows executables and saves one eligible profile for each game.
