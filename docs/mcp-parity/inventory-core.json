@@ -16,8 +16,8 @@
     "mcp": "profile_create; profile_rename; profile_duplicate; profile_editor_begin opens blank, copied and saved drafts in the mounted editor",
     "input": "name; existing id and expectedRevision for MCP rename/duplicate; operationId", "output": "Saved profile identity and revision",
     "effect": "Persist library change without applying outputs", "guard": "Configure access; native profile limits, name validation and revision admission",
-    "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. profile_editor_save persists the mounted draft. profile_editor_discard closes it and requires desktop approval when dirty.",
-    "scenario": "The mounted Profiles SDK fixture checks blank and copied drafts, exact source revision, fresh copy identity, and an unchanged library until Save. It saves the copy, reads it back and verifies the source is unchanged. The session fixture compares UI and MCP rename, undo/redo and saved readback."
+    "lifecycle": "The UI and profile_editor_begin open New and Copy as unsaved drafts. MCP create and duplicate also offer immediate persistence. profile_editor_save persists the mounted draft. profile_editor_discard closes it and requires desktop approval when dirty. Cancelling the desktop leave dialog uses the same UI-local Keep editing action: it retains the mounted draft and cancels navigation without a native mutation.",
+    "scenario": "The mounted Profiles SDK fixture checks blank and copied drafts, exact source revision, fresh copy identity, and an unchanged library until Save. It saves the copy, reads it back and verifies the source is unchanged. The session fixture compares UI and MCP rename, undo/redo and saved readback. tests/ui/profile-navigation-notice-native.mjs and tests/ui/mcp-assistant-profile-navigation.mjs verify that Keep editing retains the draft and refuses pending navigation."
   },
   {
     "workflow": "Delete saved profile", "status": "supported",

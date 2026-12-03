@@ -1041,6 +1041,14 @@
       {
         "path": "src/lib/profile-workspace-ui.test.mjs",
         "anchor": "copy editor preserves mixed graph/layout without standalone transform blocks and leaves machine resources unassigned"
+      },
+      {
+        "path": "tests/ui/profile-navigation-notice-native.mjs",
+        "anchor": "navigation wait notices clear after success or failure without bypassing in-flight or unsaved-change guards"
+      },
+      {
+        "path": "tests/ui/mcp-assistant-profile-navigation.mjs",
+        "anchor": "The receipt opens the exact saved profile without bypassing the unsaved draft prompt."
       }
     ],
     "actions": [
@@ -1053,6 +1061,11 @@
         "path": "src/lib/ProfilesPanel.svelte",
         "kind": "ui",
         "anchor": "onclick={duplicate}"
+      },
+      {
+        "path": "src/lib/ProfilesPanel.svelte",
+        "kind": "ui",
+        "anchor": "oncancel={event=>{event.preventDefault();keepEditing();}}"
       }
     ]
   }
