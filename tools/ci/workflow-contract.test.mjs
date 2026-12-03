@@ -101,3 +101,18 @@ test('manual Cockpit verification builds all desktop platforms and publication r
   assert.deepEqual(jobs.desktop.strategy.matrix.include.map(job => job.platform),
     ['windows-x64', 'linux-x64', 'macos-arm64', 'macos-x64']);
 });
+
+test('desktop package builds pass Cargo --locked through Tauri without pnpm consuming the separator', () => {
+  for (const [name, expectedBuilds] of [
+    ['cockpit-windows-release.yml', 1], ['component-release.yml', 2], ['macos-hid.yml', 1],
+  ]) {
+    const builds = Object.values(workflowData(name).jobs)
+      .flatMap(({ steps = [] }) => steps.flatMap(({ run = '' }) => run.split('\n')))
+      .map(line => line.trim())
+      .filter(line => /\btauri(?:\.js)? build\b/.test(line));
+    assert.equal(builds.length, expectedBuilds, name);
+    for (const command of builds) {
+      assert.match(command, /^node \.\/node_modules\/@tauri-apps\/cli\/tauri\.js build\b.* -- --locked$/, name);
+    }
+  }
+});

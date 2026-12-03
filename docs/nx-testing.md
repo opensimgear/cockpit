@@ -49,4 +49,13 @@ The scheduled workflow checks out and tests the event SHA. It updates its effect
 
 ## Release workflows
 
+To stage an unsigned Windows candidate locally from a clean checkout, install the locked dependencies with `pnpm install --frozen-lockfile`, then run these commands on native Windows:
+
+```powershell
+node ./node_modules/@tauri-apps/cli/tauri.js build --bundles nsis --no-sign --ci -- --locked
+./scripts/package-windows-release.ps1
+```
+
+Calling Tauri directly preserves the `--` that passes `--locked` to Cargo. Staging creates an installer and portable archive without running the installer, signing, or publishing.
+
 When GitHub Actions is enabled again, `component-release.yml` is tag-triggered for `cockpit-v*` and `mobile-companion-v*`. The `esp32-companion-v*` trigger is paused while ESP32 is deferred. This workflow owns version validation, release packaging, publishing, and announcement; daily CI does not call it.
