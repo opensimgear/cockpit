@@ -81,13 +81,13 @@ test('ESP32 qualification remains intentionally deferred', () => {
   assert.equal((esp.match(/if: \$\{\{ false \}\}/g) ?? []).length, 5);
   assert.match(esp, /workflow_call/);
   assert.equal(Object.values(parsed.jobs).filter((job) => job.if === '${{ false }}').length, 5);
+  assert.equal(workflowData('daily.yml').jobs.esp32.if, '${{ false }}');
 });
 
-test('tagged component release trigger and publishing gates remain intact', () => {
+test('only active components have tag triggers while ESP32 is deferred', () => {
   const release = workflow('component-release.yml');
   const parsed = workflowData('component-release.yml');
-  assert.deepEqual(parsed.on.push.tags, ['cockpit-v*', 'esp32-companion-v*', 'mobile-companion-v*']);
-  for (const tag of ['cockpit-v*', 'esp32-companion-v*', 'mobile-companion-v*']) assert.ok(release.includes(tag));
+  assert.deepEqual(parsed.on.push.tags, ['cockpit-v*', 'mobile-companion-v*']);
   assert.match(release, /Publish complete component release/);
   assert.match(release, /Announce published component release/);
 });
