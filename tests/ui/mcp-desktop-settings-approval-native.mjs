@@ -15,7 +15,13 @@ test('running Cockpit asks for desktop permission before saving output settings'
   const invoke = (command, args={}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
   );
-  const client = new Client({name:'Desktop setting approval acceptance',version:'1.0.0'});
+  let client;
+  const connect = async (endpoint, token) => {
+    client = new Client({name:'Desktop setting approval acceptance',version:'1.0.0'});
+    await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
+      requestInit:{headers:{Authorization:`Bearer ${token}`}},
+    }));
+  };
   const call = async (name, args) => {
     const reply = await client.callTool({name,arguments:args});
     return reply.structuredContent ?? JSON.parse(reply.content.find(item=>item.type==='text').text);
@@ -38,9 +44,7 @@ test('running Cockpit asks for desktop permission before saving output settings'
       enabled:true,port:revisions.port,expectedSettingsRevision:revisions.settingsRevision,
     }});
     await until(async ()=>(await invoke('mcp_settings_get')).running);
-    await client.connect(new StreamableHTTPClientTransport(new URL(settings.endpoint), {
-      requestInit:{headers:{Authorization:`Bearer ${credential.token}`}},
-    }));
+    await connect(settings.endpoint, credential.token);
 
     const before = await read();
     assert.equal(before.settings.enabled,false);
@@ -80,8 +84,36 @@ test('running Cockpit asks for desktop permission before saving output settings'
     assert.equal(after.settings.enabled,false);
     assert.equal(after.settings.scope.kind,'desktop-wide');
     assert.notEqual(after.revision,before.revision);
-  } finally {
+
+    const interrupted = {...args,operationId:randomUUID(),expectedSettingsRevision:after.revision};
+    const interruptedReview = await call('local_settings_save',interrupted);
+    assert.equal(interruptedReview.data.state,'awaiting-approval');
+    assert.equal((await invoke('mcp_approval_review')).proposalId,interruptedReview.data.proposalId);
+    const setListener = async enabled => {
+      const {port,settingsRevision} = await invoke('mcp_settings_get');
+      return invoke('mcp_settings_update',{settings:{enabled,port,expectedSettingsRevision:settingsRevision}});
+    };
+    await setListener(false);
+    await until(async () => !(await invoke('mcp_settings_get')).running);
+    assert.equal(await invoke('mcp_approval_review'),null);
+    await until(()=>page.evaluate("document.querySelector('.approval-review[open]') === null"));
     await client.close().catch(()=>{});
+
+    const resumed = await setListener(true);
+    await until(async () => (await invoke('mcp_settings_get')).running);
+    await connect(resumed.endpoint,credential.token);
+    await assert.rejects(async () => invoke('mcp_approval_respond',{
+      proposalId:interruptedReview.data.proposalId,approved:true,password:null,
+    }),/no longer pending/);
+    const retired = await call('operation_status',{operationId:interrupted.operationId});
+    assert.equal(retired.data.state,'stale');
+    assert.equal((await call('local_settings_save',interrupted)).error.code,'approval_stale');
+    assert.equal(await invoke('mcp_approval_review'),null);
+    const unchanged = await read();
+    assert.equal(unchanged.revision,after.revision);
+    assert.deepEqual(unchanged.settings,after.settings);
+  } finally {
+    await client?.close().catch(()=>{});
     page.close();
   }
 });

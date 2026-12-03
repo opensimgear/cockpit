@@ -1,5 +1,16 @@
 # Windows dev Cockpit parity verification
 
+## Listener disablement during approval, 3 December 2026
+
+The running Windows dev Cockpit dismissed a pending desktop-output settings
+review when the MCP listener was disabled. After re-enabling the listener,
+the SDK reconnected with the same credential and reported the original
+operation as `stale`. The desktop refused a late approval, replay returned
+`approval_stale`, and the saved settings and revision matched the values
+from before disablement. This check is part of
+`tests/ui/mcp-desktop-settings-approval-native.mjs` and uses an isolated SQLite
+database with `OSG_MCP_DESKTOP_SETTINGS_APPROVAL=1`.
+
 ## Approval decisions and restore receipts, 2 December 2026
 
 Reran the original shared sequence and inspected the original isolated SQLite
