@@ -1,5 +1,18 @@
 # Windows dev Cockpit parity verification
 
+## Operation arguments and credential scope, 3 December 2026
+
+In the Windows dev fixture, the requesting credential received a structured
+pending proposal and polled and cancelled it by the original operation ID.
+Another write credential received `operation_unknown` on both poll and cancel
+and left the original review unchanged. Changing arguments under the original
+operation ID returned `operation_conflict`. Exact replay of a separate
+approved operation returned its retained result, and the audit contained one
+proposal, one approval, and one completion for that operation.
+
+The native desktop settings fixture and parity guard coverage thresholds
+passed.
+
 ## Approval activity and sensitive fields, 3 December 2026
 
 The running Windows dev Cockpit recorded proposal, approval, and completion
