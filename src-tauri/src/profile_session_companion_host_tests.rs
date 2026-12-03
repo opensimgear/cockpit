@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "profile_session_companion_compensation_tests.rs"]
+mod compensation_tests;
 use serde_json::Value;
 use osg_companion_service::{NullSourceSink, Publication, PublicationUpload};
 use osg_mapping::signal::ScalarSchema;
