@@ -15,6 +15,22 @@ Branch coverage was 97.73% for the selector and 87.88% for its controller.
 The fixture uses authored processes. The physical Xbox and real Rally run is
 recorded in [Xbox profile selection with Assetto Corsa Rally](2026-12-02-xbox-rally-automatic.md).
 
+## Default and duplicate isolation, 3 December 2026
+
+In a disposable Windows dev database, the native test removed the three
+seeded development examples and activated Default as the only saved profile,
+with no game context, virtual outputs or visibility rules. The test duplicated
+Default and saved a constant node in the copy. The save left the original
+document, runtime owner and applied snapshot unchanged. Explicitly activating
+the copy applied its new revision and graph hash. Returning to Default restored
+the original snapshot. Stop cleared ownership, and deleting the copy returned
+the library to Default alone.
+
+Run `node --test tests/ui/profile-default-isolation-native.mjs` with
+`OSG_PROFILE_DEFAULT_ISOLATION_NATIVE=1`, `OSG_NATIVE_CDP_URL` and
+`OSG_SQLITE_DATABASE` set for the isolated development instance. The native
+fixture and the frontend `profiles:coverage` gate passed.
+
 ## Original November fixture
 
 The fixture runs native Cockpit and browser-dev with separate private
