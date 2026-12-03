@@ -16,7 +16,7 @@ fn raw_queue_retains_original_window_order_and_overflow_is_sticky() {
     enqueue(Raw::Session(WTS_SESSION_LOCK as usize));
     let shared = Shared::new();
     let mut active = true;
-    assert!(drain(&shared, &mut active)
+    assert!(drain(&shared, &mut active, &mut completion::Completion::default(), ptr::null_mut())
         .unwrap_err()
         .contains("overflow"));
     enqueue(Raw::Foreground(789));
@@ -39,9 +39,11 @@ fn ordered_session_records_keep_disconnect_until_a_fresh_connect_observation() {
     INBOX.with(|slot| *slot.borrow_mut() = Inbox::default());
     let shared = Shared::new();
     let mut active = true;
+    let resources = Resources::open(None).unwrap();
+    let mut completion = completion::Completion::default();
     for reason in [WTS_SESSION_LOCK, WTS_SESSION_LOGOFF, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT] {
         enqueue(Raw::Session(reason as usize));
-        drain(&shared, &mut active).unwrap();
+        drain(&shared, &mut active, &mut completion, resources.hwnd).unwrap();
         assert!(!active);
     }
     // These are local owner records, never synthetic global WinEvent/WTS
@@ -49,17 +51,17 @@ fn ordered_session_records_keep_disconnect_until_a_fresh_connect_observation() {
     for reason in [WTS_SESSION_UNLOCK, WTS_SESSION_LOGON, WTS_CONSOLE_CONNECT,
         WTS_REMOTE_CONNECT, WTS_SESSION_DESKTOP_READY] {
         enqueue(Raw::Session(reason as usize));
-        drain(&shared, &mut active).unwrap();
+        drain(&shared, &mut active, &mut completion, resources.hwnd).unwrap();
     }
     enqueue(Raw::Session(usize::MAX));
     enqueue(Raw::DesktopSwitch);
     enqueue(Raw::Foreground(0));
     enqueue(Raw::Foreground(1));
-    drain(&shared, &mut active).unwrap();
+    drain(&shared, &mut active, &mut completion, resources.hwnd).unwrap();
     assert!(shared.terminal().is_none());
     shared.close();
     enqueue(Raw::DesktopSwitch);
-    drain(&shared, &mut active).unwrap();
+    drain(&shared, &mut active, &mut completion, resources.hwnd).unwrap();
     INBOX.with(|slot| *slot.borrow_mut() = Inbox::default());
 }
 
@@ -97,7 +99,7 @@ fn a_failed_native_post_is_a_terminal_wake_failure() {
         INBOX.with(|slot| *slot.borrow_mut() = Inbox { hwnd: 1, ..Inbox::default() });
         enqueue(Raw::DesktopSwitch);
         let shared = Shared::new();
-        assert!(drain(&shared, &mut true).unwrap_err().contains("wake failed"));
+        assert!(drain(&shared, &mut true, &mut completion::Completion::default(), ptr::null_mut()).unwrap_err().contains("wake failed"));
     }).join().unwrap();
 }
 

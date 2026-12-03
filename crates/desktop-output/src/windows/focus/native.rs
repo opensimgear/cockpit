@@ -21,6 +21,11 @@ use windows_sys::Win32::{
 };
 #[path = "native_reconcile.rs"]
 mod reconcile;
+#[path = "native_completion.rs"]
+mod completion;
+#[path = "native_drain.rs"]
+mod drain;
+use drain::drain;
 
 const DRAIN: u32 = WM_APP + 91;
 const RAW_LIMIT: usize = 256;
@@ -31,6 +36,7 @@ enum Raw {
     Foreground(usize),
     DesktopSwitch,
     Session(usize),
+    Reconcile(usize),
 }
 #[derive(Default)]
 struct Inbox {
@@ -91,6 +97,13 @@ unsafe extern "system" fn window(
     match message {
         WM_WTSSESSION_CHANGE => {
             enqueue(Raw::Session(wparam));
+            0
+        }
+        WM_TIMER => {
+            // Native timers repeat by default. Each completion check is one
+            // shot; its generation is retained in the queued raw record.
+            unsafe { KillTimer(hwnd, wparam); }
+            enqueue(Raw::Reconcile(wparam));
             0
         }
         DRAIN => 0,
@@ -399,44 +412,6 @@ fn fresh(active: &mut bool) -> Observation {
         }
     }
 }
-fn drain(shared: &Shared, active: &mut bool) -> Result<(), String> {
-    let mut batch = reconcile::EventBatch::default();
-    loop {
-        let raw = INBOX.with(|slot| {
-            let mut inbox = slot.borrow_mut();
-            if let Some(error) = &inbox.failure {
-                return Err(error.clone());
-            }
-            Ok(inbox.queue.pop_front())
-        })?;
-        let Some(raw) = raw else {
-            batch.reconcile(shared, || inspect(unsafe { GetForegroundWindow() }, *active));
-            return Ok(());
-        };
-        match raw {
-            Raw::Foreground(hwnd) => batch.observe(shared, inspect(hwnd as HWND, *active), false, true),
-            Raw::DesktopSwitch => batch.observe(shared, fresh(active), true, false),
-            Raw::Session(reason) => match reason as u32 {
-                WTS_SESSION_LOCK
-                | WTS_SESSION_LOGOFF
-                | WTS_CONSOLE_DISCONNECT
-                | WTS_REMOTE_DISCONNECT => {
-                    *active = false;
-                    batch.observe(shared, Observation::unavailable(), true, false);
-                }
-                WTS_SESSION_UNLOCK
-                | WTS_SESSION_LOGON
-                | WTS_CONSOLE_CONNECT
-                | WTS_REMOTE_CONNECT
-                | WTS_SESSION_DESKTOP_READY => batch.observe(shared, fresh(active), false, false),
-                _ => {}
-            },
-        }
-        if shared.terminal().is_some() || shared.closing() {
-            return Ok(());
-        }
-    }
-}
 fn run(
     shared: &Shared,
     ready: &mpsc::SyncSender<Result<(usize, u32), String>>,
@@ -445,8 +420,9 @@ fn run(
     // All three registrations precede the first snapshot. Old queued callback
     // records remain intact; none can be discarded by this current observation.
     let mut active = false;
+    let mut completion = completion::Completion::default();
     shared.observe(fresh(&mut active), false);
-    drain(shared, &mut active)?;
+    drain(shared, &mut active, &mut completion, resources.hwnd)?;
     ready
         .send(Ok((resources.hwnd as usize, unsafe {
             GetCurrentThreadId()
@@ -466,13 +442,13 @@ fn run(
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            drain(shared, &mut active)?;
+            drain(shared, &mut active, &mut completion, resources.hwnd)?;
             if shared.terminal().is_some() || shared.closing() {
                 break;
             }
         }
         // Overflow/wake failures can terminate GetMessage through WM_QUIT.
-        drain(shared, &mut active)
+        drain(shared, &mut active, &mut completion, resources.hwnd)
     })();
     result.and(resources.cleanup())
 }

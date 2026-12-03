@@ -6,6 +6,7 @@ use super::{Observation, Shared};
 pub(super) struct EventBatch {
     foreground: bool,
     last: Option<Observation>,
+    target: Option<Observation>,
 }
 impl EventBatch {
     pub(super) fn observe(
@@ -16,13 +17,25 @@ impl EventBatch {
         foreground: bool,
     ) {
         self.foreground |= foreground;
+        if foreground {
+            self.target = Some(observation.clone());
+        }
         self.last = Some(observation.clone());
         shared.observe(observation, forced_loss);
     }
 
-    pub(super) fn reconcile(&self, shared: &Shared, current: impl FnOnce() -> Observation) {
+    pub(super) fn cancel_completion(&mut self) {
+        self.foreground = false;
+        self.target = None;
+    }
+
+    pub(super) fn reconcile(
+        &self,
+        shared: &Shared,
+        current: impl FnOnce() -> Observation,
+    ) -> Option<(Observation, Observation)> {
         if !self.foreground {
-            return;
+            return None;
         }
         let current = current();
         // Repeating an ineligible event deliberately records another boundary;
@@ -32,8 +45,9 @@ impl EventBatch {
             .as_ref()
             .is_none_or(|last| last.foreground != current.foreground || last.error != current.error)
         {
-            shared.observe(current, false);
+            shared.observe(current.clone(), false);
         }
+        Some((self.target.clone().expect("foreground target"), current))
     }
 }
 

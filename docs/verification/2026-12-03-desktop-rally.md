@@ -12,6 +12,15 @@ ineligible target while two independent processes observed the verified Rally
 window in the foreground. The observer now processes every queued loss before
 rechecking the current foreground window at the end of the event batch.
 
+A subsequent Windows trace showed that even this immediate query could be
+early. After a foreground event for Rally, the query still returned the
+previous browser window 25 ms later. By the 100 ms sample it returned Rally,
+without an intervening foreground event. Both processes were running at
+medium integrity on the interactive desktop. Cockpit now schedules bounded
+follow-up queries only when the event and the immediate observation differ.
+It stops on convergence or after five seconds. A new foreground, desktop or
+session event cancels the previous check.
+
 ## Live results
 
 - The launch receipt selected the requested profile. The desktop journal
@@ -69,3 +78,34 @@ and possibly held controls and returned the session to Stopped. No worker
 or new hold appeared. Rally remained alive until the fixture closed it.
 Both cleanup checks passed. Local evidence is in
 `.tmp/rally-recovery/evidence.json` and `wrapper-cleanup.json`.
+
+## Steam startup timeout
+
+A later real launch requested the installed Rally game with a compiled,
+selected-game keyboard mapping and an authenticated companion source. Steam
+did not produce the matching process before Cockpit's startup deadline.
+The launch returned an error. Before the fixture issued Stop, the profile
+session was already stopped with no owner. The desktop runtime had no scope,
+held controls or delivery outcomes. Cleanup found neither a game process
+nor a native input worker. Steam's process log still listed the preceding
+game's crash reporter under Rally's app ID. The reporter was subsequently
+closed without submitting a crash report.
+The local command log, failure evidence and wrapper cleanup are preserved
+in `.tmp/rally-startup-timeout/`.
+
+## Visible game menu after focus loss
+
+On the rebuilt dev Cockpit, the game-window check waited through the startup
+screens and recorded HOME selected. The authenticated button mapped to E
+advanced Rally to RACING. Focus then moved to the receiver and returned to
+the same Rally window with the button still held. The game still showed
+RACING, and a repeated held sample produced no new native press. A fresh
+neutral sample followed by a press advanced the visible menu to MULTIPLAYER.
+Stop cleared the worker, the fixture closed its game and both cleanup checks
+passed. The four menu captures are stored under `.tmp/rally-menu-check/`
+as `visible-before-first.png`, `visible-after-first.png`,
+`visible-held-return.png` and `visible-after-fresh-press.png`.
+
+One earlier startup attempt reported an expired helper registration and
+stopped delivery with no held keys or attempted input. Its evidence lacks
+the per-renewal timestamps needed to establish why the lease expired.

@@ -112,3 +112,18 @@ fn actual_foreground_loss_is_not_hidden_by_an_eligible_notification() {
     assert!(!watch.snapshot().unwrap().eligible);
     assert_eq!(watch.snapshot().unwrap().loss_epoch, 1);
 }
+
+#[test]
+fn session_boundary_after_foreground_cancels_the_batch_completion() {
+    let shared = Shared::new();
+    shared.observe(observed(42), false);
+    let mut batch = EventBatch::default();
+    batch.observe(&shared, observed(43), false, true);
+    batch.cancel_completion();
+    batch.observe(&shared, Observation::unavailable(), true, false);
+    assert!(batch
+        .reconcile(&shared, || panic!(
+            "Session fence cancels completion sampling"
+        ))
+        .is_none());
+}

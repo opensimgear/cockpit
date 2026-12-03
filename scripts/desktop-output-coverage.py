@@ -163,7 +163,7 @@ def main():
                "audit/collector/capacity", "audit/collector/writer", "worker/scopes",
                "coordinator/scopes", "coordinator/transaction"]
     if os.name == "nt":
-        modules.extend(["windows/clock", "windows/focus/mod", "windows/focus/state", "windows/focus/native", "windows/focus/native_reconcile",
+        modules.extend(["windows/clock", "windows/focus/mod", "windows/focus/state", "windows/focus/native", "windows/focus/native_reconcile", "windows/focus/native_completion", "windows/focus/native_drain",
                         "audit/collector/native", "windows/worker_scope", "windows/focus/lifetime",
                         "windows/focus/registry", "windows/focus/foreground"])
     for module in modules:
