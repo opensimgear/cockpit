@@ -81,14 +81,20 @@
         server
             .revoke_credential(read["credential"]["id"].as_str().unwrap(),server.status()["settingsRevision"].as_u64().unwrap())
             .unwrap();
-        assert!(matches!(
-            request(
-                &endpoint,
-                Some(token),
-                json!({"jsonrpc":"2.0","id":4,"method":"tools/list"})
-            ),
-            Err(ureq::Error::Status(401, _))
-        ));
+        let revoked = request(
+            &endpoint,
+            Some(token),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/list"}),
+        );
+        let outcome = match &revoked {
+            Ok(response) => format!("HTTP {}", response.status()),
+            Err(ureq::Error::Status(status, _)) => format!("HTTP {status}"),
+            Err(ureq::Error::Transport(error)) => format!("transport category {:?}", error.kind()),
+        };
+        assert!(
+            matches!(revoked, Err(ureq::Error::Status(401, _))),
+            "Revoked credential must receive HTTP 401; observed {outcome}"
+        );
         server
             .configure(SettingsUpdate {
                 expected_settings_revision:server.status()["settingsRevision"].as_u64().unwrap(),
