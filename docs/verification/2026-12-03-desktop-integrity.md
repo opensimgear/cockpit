@@ -64,3 +64,16 @@ lock/sleep/session transitions, installed releases, physical-controller latency
 and game consumption remain separate checks. This run does not exercise a raw
 UIPI-blocked `SendInput` call because Cockpit refuses acquisition beforehand.
 Native tray Stop acceptance is recorded separately.
+
+## Staged worker startup
+
+The same executable digest passed three sequential private worker launches
+after staging with `scripts/desktop-package-worker.ps1`. Each launch emitted
+one 51-byte protocol hello, produced empty stderr, and exited with code 0
+on empty stdin. Startup through exit took 388, 14 and 13 ms. All three runs
+acquired the session lock and sent zero protocol commands.
+
+The guest receiver run independently recorded zero vJoy or HidHide system
+drivers in its transcript. Together, the two runs cover development
+staging and native receiver delivery from the same build. Signed installer
+and upgrade qualification remain open.
