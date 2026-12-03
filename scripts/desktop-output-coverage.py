@@ -137,7 +137,7 @@ def main():
     profiles = Path(tempfile.mkdtemp(prefix="profiles-", dir=output))
     temporary = output / "test-tmp"
     temporary.mkdir(exist_ok=True)
-    env = dict(os.environ, CARGO_TARGET_DIR=str(output / "target"),
+    env = dict(os.environ, CARGO_TARGET_DIR=os.environ.get("CARGO_TARGET_DIR", str(output / "target")),
                RUSTFLAGS="-C instrument-coverage", TEMP=str(temporary), TMP=str(temporary),
                LLVM_PROFILE_FILE=str(profiles / "%m-%p.profraw"), OSG_DEV_DESKTOP_INPUT="1")
     artifacts = run(["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json",
@@ -163,7 +163,7 @@ def main():
                "audit/collector/capacity", "audit/collector/writer", "worker/scopes",
                "coordinator/scopes", "coordinator/transaction"]
     if os.name == "nt":
-        modules.extend(["windows/clock", "windows/focus/mod", "windows/focus/state", "windows/focus/native",
+        modules.extend(["windows/clock", "windows/focus/mod", "windows/focus/state", "windows/focus/native", "windows/focus/native_reconcile",
                         "audit/collector/native", "windows/worker_scope", "windows/focus/lifetime",
                         "windows/focus/registry", "windows/focus/foreground"])
     for module in modules:

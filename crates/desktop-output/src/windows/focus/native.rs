@@ -19,6 +19,8 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
+#[path = "native_reconcile.rs"]
+mod reconcile;
 
 const DRAIN: u32 = WM_APP + 91;
 const RAW_LIMIT: usize = 256;
@@ -398,6 +400,7 @@ fn fresh(active: &mut bool) -> Observation {
     }
 }
 fn drain(shared: &Shared, active: &mut bool) -> Result<(), String> {
+    let mut batch = reconcile::EventBatch::default();
     loop {
         let raw = INBOX.with(|slot| {
             let mut inbox = slot.borrow_mut();
@@ -406,23 +409,26 @@ fn drain(shared: &Shared, active: &mut bool) -> Result<(), String> {
             }
             Ok(inbox.queue.pop_front())
         })?;
-        let Some(raw) = raw else { return Ok(()) };
+        let Some(raw) = raw else {
+            batch.reconcile(shared, || inspect(unsafe { GetForegroundWindow() }, *active));
+            return Ok(());
+        };
         match raw {
-            Raw::Foreground(hwnd) => shared.observe(inspect(hwnd as HWND, *active), false),
-            Raw::DesktopSwitch => shared.observe(fresh(active), true),
+            Raw::Foreground(hwnd) => batch.observe(shared, inspect(hwnd as HWND, *active), false, true),
+            Raw::DesktopSwitch => batch.observe(shared, fresh(active), true, false),
             Raw::Session(reason) => match reason as u32 {
                 WTS_SESSION_LOCK
                 | WTS_SESSION_LOGOFF
                 | WTS_CONSOLE_DISCONNECT
                 | WTS_REMOTE_DISCONNECT => {
                     *active = false;
-                    shared.observe(Observation::unavailable(), true);
+                    batch.observe(shared, Observation::unavailable(), true, false);
                 }
                 WTS_SESSION_UNLOCK
                 | WTS_SESSION_LOGON
                 | WTS_CONSOLE_CONNECT
                 | WTS_REMOTE_CONNECT
-                | WTS_SESSION_DESKTOP_READY => shared.observe(fresh(active), false),
+                | WTS_SESSION_DESKTOP_READY => batch.observe(shared, fresh(active), false, false),
                 _ => {}
             },
         }
