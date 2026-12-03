@@ -46,6 +46,14 @@ preferences and removed the test profile. Reproduce with both
 transport loss; physical unplug remains untested. The reconnect wait correlates
 the new native generation with its asynchronous resource-catalog publication.
 
+For current SQLite builds, start an isolated native instance with an absolute
+`OSG_SQLITE_DATABASE` under `.research/desktop-ownership-native/` and set that
+same path in the test shell. Use only a disposable database: capture records
+the receiver application, and there is no supported way for the fixture to
+restore arbitrary preference bytes. The wrapper verifies the native instance's
+database path before making acceptance changes. The test reads the exact
+captured process identity from SQLite without modifying the database directly.
+
 The updated [companion acceptance](2026-10-19-desktop-companion-native.json) and
 [actual ACR launch/scope acceptance](2026-10-19-desktop-game-native.json) each
 passed against the same development application. Both now require `waiting`
