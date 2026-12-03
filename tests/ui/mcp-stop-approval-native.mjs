@@ -16,6 +16,8 @@ test('native Stop fences a pending desktop-output approval before any settings w
   );
   let client;
   let operation;
+  let originalMcp;
+  let credentialId;
   const call = async (name, args) => {
     const reply = await client.callTool({name,arguments:args});
     return reply.structuredContent ?? JSON.parse(reply.content.find(part=>part.type==='text').text);
@@ -29,10 +31,11 @@ test('native Stop fences a pending desktop-output approval before any settings w
     await until(()=>page.evaluate("typeof window.__TAURI_INTERNALS__?.invoke === 'function'"));
     const database = await invoke('persistence_status');
     assert.equal(resolve(database.path).toLowerCase(),resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
-    const original = await invoke('mcp_settings_get');
+    originalMcp = await invoke('mcp_settings_get');
     const credential = await invoke('mcp_credential_create',{
-      name:'Stop approval acceptance',scope:'write',expectedSettingsRevision:original.settingsRevision,
+      name:'Stop approval acceptance',scope:'write',expectedSettingsRevision:originalMcp.settingsRevision,
     });
+    credentialId = credential.credential.id;
     const current = await invoke('mcp_settings_get');
     const listening = await invoke('mcp_settings_update',{settings:{
       enabled:true,port:current.port,expectedSettingsRevision:current.settingsRevision,
@@ -86,8 +89,27 @@ test('native Stop fences a pending desktop-output approval before any settings w
     assert.equal(after.revision,afterStop.revision);
     assert.deepEqual(after.settings,afterStop.settings,'Late approval must not apply the proposed settings.');
   } finally {
-    if (client && operation) await call('operation_cancel',operation).catch(()=>{});
-    await client?.close().catch(()=>{});
-    page.close();
+    try {
+      if (client && operation) await call('operation_cancel',operation).catch(()=>{});
+      await client?.close().catch(()=>{});
+      if (credentialId) {
+        const current = await invoke('mcp_settings_get');
+        await invoke('mcp_credential_revoke',{
+          id:credentialId,expectedSettingsRevision:current.settingsRevision,
+        });
+      }
+    } finally {
+      try {
+        if (originalMcp) {
+          const current = await invoke('mcp_settings_get');
+          await invoke('mcp_settings_update',{settings:{
+            enabled:originalMcp.enabled,port:originalMcp.port,
+            expectedSettingsRevision:current.settingsRevision,
+          }});
+        }
+      } finally {
+        page.close();
+      }
+    }
   }
 });
