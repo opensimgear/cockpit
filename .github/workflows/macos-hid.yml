@@ -43,7 +43,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --debug --bundles app -- --locked
+      - run: node ./node_modules/@tauri-apps/cli/tauri.js build --debug --bundles app -- --locked
       - name: Verify and launch the bundled cockpit
         run: |
           app="src-tauri/target/debug/bundle/macos/OpenSimGear Cockpit.app"

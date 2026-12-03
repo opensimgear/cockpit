@@ -155,9 +155,9 @@ jobs:
             echo 'macOS bundles use ad-hoc signatures and are not notarized.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -n "$RUST_TARGET" ]; then
-            pnpm tauri build --target "$RUST_TARGET" --bundles "$BUNDLE_TYPES" -- --locked
+            node ./node_modules/@tauri-apps/cli/tauri.js build --target "$RUST_TARGET" --bundles "$BUNDLE_TYPES" -- --locked
           else
-            pnpm tauri build --bundles "$BUNDLE_TYPES" -- --locked
+            node ./node_modules/@tauri-apps/cli/tauri.js build --bundles "$BUNDLE_TYPES" -- --locked
           fi
       - name: Verify macOS Swift runtime rpaths
         if: runner.os == 'macOS'
