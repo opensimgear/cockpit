@@ -313,16 +313,18 @@ fn child_filter_wakes_for_matching_directories_without_recursive_noise() {
     let profile = root.join("DCS.fixture");
     fs::create_dir(&profile).unwrap();
     let event = receive.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-    assert!(matches!(event.kind, EventKind::Create(_)), "{event:?}");
     assert!(event.paths.iter().any(|path| comparison_path(path) == comparison_path(&profile)), "{event:?}");
+    assert!(fs::read_dir(root).unwrap().any(|entry| entry.unwrap().path() == profile));
     settled(&receive);
     fs::write(profile.join("unrelated.txt"), b"not recursive").unwrap();
     quiet(&receive);
     fs::remove_file(profile.join("unrelated.txt")).unwrap();
     fs::remove_dir(&profile).unwrap();
     let event = receive.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-    assert!(matches!(event.kind, EventKind::Remove(_)), "{event:?}");
+    // FSEvents can coalesce lifecycle flags into a Create hint even after
+    // removal. The worker rescans filesystem state after an exact-path wake.
     assert!(event.paths.iter().any(|path| comparison_path(path) == comparison_path(&profile)), "{event:?}");
+    assert!(!fs::read_dir(root).unwrap().any(|entry| entry.unwrap().path() == profile));
 }
 
 #[test]
