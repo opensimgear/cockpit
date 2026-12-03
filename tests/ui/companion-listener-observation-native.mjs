@@ -75,8 +75,6 @@ test(transport + ' Companion listener settings observe commits and retry readine
     assert.equal(initial.configuredEnabled, false, 'Start with a disabled dev listener.');
     await until(() => page.evaluate(`(()=>{const settings=[...document.querySelectorAll('.sidebar-link')].find(item=>item.textContent.trim()==='Settings');if(!settings)return false;settings.click();return true;})()`));
     await until(() => page.evaluate("!!document.querySelector('#settings-tab-companions')"));
-    await tab('companions');
-    await until(badge, value => value === 'Disabled');
     await resetReads();
     if (browserUrl) {
       await page.call('Network.enable', {maxPostDataSize:65536});
@@ -88,9 +86,11 @@ test(transport + ' Companion listener settings observe commits and retry readine
         condition: "(cmd==='gateway_request' && payload?.request?.command==='companion_inventory' && payload.request.companion?.listenerOnly===true && ++window.__listenerReads, false)",
       }));
     }
-    // Let the initial observation and WebView focus refresh settle before measuring.
-    await new Promise(resolve => setTimeout(resolve, 400));
-    await resetReads();
+    await tab('companions');
+    await until(badge, value => value === 'Disabled');
+    assert.equal(await reads(),0,'The initial retained baseline must not read listener-only inventory.');
+    const portInput = `${section}.querySelector('input[type="number"]')`;
+    await page.evaluate(`(() => {const input=${portInput};input.value='54439';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await new Promise(resolve => setTimeout(resolve, 2200));
     assert.equal(await reads(), 0);
     const waiting = await native('companion_enable', {
@@ -101,13 +101,30 @@ test(transport + ' Companion listener settings observe commits and retry readine
     assert.equal(waiting.configuredEnabled, true);
     assert.equal(waiting.enabled, false);
     await until(badge, value => value === 'Waiting to start');
-    await until(reads, value => value > 0);
-    await hide();
+    assert.equal(await reads(),0,'Committed waiting state must come from the retained projection.');
+    assert.equal(await page.evaluate(`${portInput}.value`),'54439','A retained update must preserve the local network draft.');
     await new Promise((resolve, reject) => occupied.close(error => error ? reject(error) : resolve()));
     await until(() => native('companion_inventory'), value => value.enabled);
-    assert.equal(await reads(), 0, 'Hidden settings must not read listener state on retry');
+    await until(badge,value=>value==='Listening');
+    assert.equal(await reads(), 0, 'Visible retry readiness must come from the retained projection.');
+    await hide();
     await tab('companions');
     await until(badge, value => value === 'Listening');
+    assert.equal(await reads(),0,'Reopening must use the current retained listening baseline.');
+    assert.equal(await page.evaluate(`${portInput}.value`),'54439','Reopening must preserve the local network draft.');
+    await disable();
+    configured = false;
+    await until(badge,value=>value==='Disabled');
+    assert.equal(await reads(),0,'Disabling must update the visible badge without a status read.');
+    const disabled = await native('companion_inventory');
+    const enabled = await native('companion_enable',{
+      address:'127.0.0.1',advertisedHost:'127.0.0.1',port:Number(waiting.config.bind.split(':').at(-1)),
+      discovery:false,expectedSettingsRevision:disabled.settingsRevision,
+    });
+    configured = true;
+    assert.equal(enabled.configuredEnabled,true);
+    await until(badge,value=>value==='Listening');
+    assert.equal(await reads(),0,'Re-enabling must use observation delivery.');
     await hide();
     await openMobilePairing();
     await until(pairingDisabled, value => value === false);
@@ -125,6 +142,7 @@ test(transport + ' Companion listener settings observe commits and retry readine
     await until(() => page.evaluate("!!document.querySelector('#settings-tab-companions')"));
     await tab('companions');
     await until(badge, value => value === 'Disabled');
+    assert.equal(await reads(),0,'A disabled reopen must use its retained baseline.');
   } finally {
     try {
       if (occupied.listening) await new Promise(resolve => occupied.close(resolve));

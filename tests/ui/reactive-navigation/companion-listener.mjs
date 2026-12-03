@@ -32,8 +32,8 @@ export async function checkCompanionListenerVisibility({page,request,clickTab,pe
     const beforeOpen=listenerOnlyReads();
     await clickTab('Companions');
     await until(()=>reader()&&baselines.get(reader()[1].token)===1);
-    await until(()=>listenerOnlyReads()>beforeOpen);
     await until(switchDisabled,value=>value===false);
+    assert.equal(listenerOnlyReads(),beforeOpen,'The retained listener baseline must not trigger a listener-only read');
     firstReader=reader()[0];
     const beforeHide=listenerOnlyReads();
 
@@ -59,14 +59,13 @@ export async function checkCompanionListenerVisibility({page,request,clickTab,pe
 
     await setHidden(false);
     await until(()=>reader()&&reader()[0]!==firstReader&&baselines.get(reader()[1].token)===1);
-    await until(()=>listenerOnlyReads()===beforeHide+1);
     await until(switchDisabled,value=>value===false);
     assert.notEqual(reader()[0],firstReader,'Showing settings must create a fresh reader');
     assert.equal(baselines.get(reader()[1].token),1,'The reopened reader must receive one current baseline');
-    assert.equal(listenerOnlyReads(),beforeHide+1,'The fresh baseline must own one listener-only read');
+    assert.equal(listenerOnlyReads(),beforeHide,'The fresh retained baseline must not trigger a listener-only read');
     if(before)assert.equal(await switchState(),'true','Reveal must reflect the committed loopback listener');
     console.log(JSON.stringify({companionListenerDocumentHideAndReopen:'passed',
-      hiddenReads:0,reopenReads:1,backgroundCommit:!!before}));
+      hiddenReads:0,reopenReads:0,backgroundCommit:!!before}));
   }finally{
     try{
       await clickTab('General');

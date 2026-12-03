@@ -68,8 +68,8 @@ impl Runtime {
                         };
                         listener_retry.into_iter().chain(usb_retry).min()
                     }
-                    Err(error) => {
-                        runtime.notify_listener(Err(&error));
+                    Err(_) => {
+                        runtime.refresh_listener_after_service_error();
                         None
                     }
                 };

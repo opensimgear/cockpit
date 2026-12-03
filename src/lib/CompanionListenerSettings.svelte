@@ -6,7 +6,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { gatewayRequest } from './gateway';
   import { SharedObservations } from './streams/shared';
-  import { visibleObservation } from './visible-observation';
+  import { observeCompanionListener } from './companion-listener/observation';
   import type { CompanionHostState } from './companions';
   let { active = true }: { active?: boolean } = $props();
   let hostState = $state<CompanionHostState>({});
@@ -17,51 +17,20 @@
   let error = $state('');
   let loaded = $state(false);
   let current = $state(false);
-  let readError = $state('');
   let observationError = $state('');
-  let reading = false;
-  let refreshQueued = false;
   let disposed = false;
-  let requestVersion=0;
   const enabled=$derived(hostState.listener?.configuredEnabled??hostState.listener?.enabled??false);
   const portError = $derived(!Number.isInteger(port) || port < 1024 || port > 65535 ? 'Enter a port from 1024 to 65535.' : '');
   async function exportCertificate() {
     try { if(await invoke('export_companion_certificate'))notify('Public root CA certificate exported. Follow the Brave installation steps in these settings.'); }
     catch(e){notify(String(e),'error');}
   }
-  function invalidate() {
-    if (disposed || !active || document.hidden) return;
-    if (busy || reading) { refreshQueued = true; return; }
-    refreshQueued = false;
-    void refresh();
-  }
-  async function refresh() {
-    reading = true;
-    const version=requestVersion;
-    try {
-      const result=(await gatewayRequest({ command: 'companion_inventory', companion: { listenerOnly: true } })).companions ?? {};
-      if (disposed || !active || document.hidden || version !== requestVersion || busy) return;
-      if (!result.listener) throw new Error('Companion listener settings are unavailable.');
-      hostState=result;
-      current = true;
-      readError='';
-      if(!loaded){
-        const config=result.listener.config;
-        if(config){address=config.advertisedHost;port=Number(config.bind.split(':').at(-1))||54437;discovery=config.discovery;}
-        if (!address) address = hostState.interfaces?.find(ip => ip !== '127.0.0.1' && !ip.includes(':')) ?? '127.0.0.1';
-        loaded=true;
-      }
-    } catch (e) {
-      if (!disposed && active && !document.hidden && version === requestVersion) {
-        current = false;
-        readError = String(e);
-      }
-    }
-    finally { reading = false; if (refreshQueued) invalidate(); }
+  function unavailable(message: string) {
+    hostState={};current=false;observationError=message;
   }
   async function toggle(enabled: boolean) {
     if (!current || busy || enabled && (!address || portError)) return;
-    requestVersion++;busy = true; error = '';
+    busy = true; error = '';
     try {
       const expectedSettingsRevision=hostState.listener?.settingsRevision;
       if(!Number.isSafeInteger(expectedSettingsRevision))throw new Error('Reload listener settings before saving.');
@@ -69,31 +38,35 @@
         companion: { expectedSettingsRevision, ...(enabled ? { address, advertisedHost: address, port, discovery } : {}) } })).companions;
       if (disposed) return;
       if (!result?.listener) throw new Error('Companion listener settings could not be saved.');
-      hostState = result;
+      // The retained projection owns listener state, including retry readiness.
+      // A command response can be older than a frame delivered during the save.
       notify('Preference saved.');
     } catch (e) { if (!disposed) error = String(e); }
-    finally { if (!disposed) { busy = false; if (refreshQueued) invalidate(); } }
+    finally { if (!disposed) busy = false; }
   }
   onDestroy(() => { disposed = true; });
   $effect(() => {
     if (!active) return;
     const observations = new SharedObservations();
-    let ready = false;
-    const retire = () => {
-      ready = false;
-      requestVersion++;
-      current = false;
-      refreshQueued = false;
-    };
-    const reader = visibleObservation(observations, 'companion.listener', state => {
-      observationError = state.error ?? '';
-      ready = state.status === 'ready';
-      if (ready) untrack(invalidate);
-      else if (state.status === 'lost' || state.status === 'error') retire();
-    }, retire);
+    const reader = observeCompanionListener({observations,
+      apply: projection => untrack(() => {
+        hostState = projection;
+        current = true;
+        observationError = '';
+        if (!loaded) {
+          const config = projection.listener?.config;
+          if (config) { address=config.advertisedHost;port=Number(config.bind.split(':').at(-1))||54437;discovery=config.discovery; }
+          if (!address) address=projection.interfaces?.find(ip=>ip!=='127.0.0.1'&&!ip.includes(':'))??'127.0.0.1';
+          loaded = true;
+        }
+      }),
+      unavailable,
+      interfaces: interfaces => { hostState={...hostState,interfaces}; },
+      readInterfaces: async () => (await gatewayRequest({command:'companion_inventory',companion:{listenerOnly:true}})).companions?.interfaces??[],
+    });
     // The listener topic tracks listener state. A visible focus also refreshes
     // the selectable local interface addresses.
-    const focus = () => { if (ready && !reading) invalidate(); };
+    const focus = () => { void reader.focus(); };
     window.addEventListener('focus', focus);
     reader.setVisible(true);
     return () => {
@@ -105,7 +78,7 @@
 </script>
 
 <section class="panel preferences-panel listener-settings" aria-label="Companion listener settings">
-  <div class="panel-heading listener-heading"><h2>Companion listener</h2><div class="listener-state"><span class="quiet-tag" role="status">{busy ? 'Saving…' : !loaded ? 'Loading…' : hostState.listener?.enabled ? 'Listening' : enabled ? 'Waiting to start' : 'Disabled'}</span>{#if hostState.listener?.enabled && hostState.listener.endpoint}<code class="listener-endpoint" title="Listener endpoint">{hostState.listener.endpoint}</code>{/if}</div></div>
+  <div class="panel-heading listener-heading"><h2>Companion listener</h2><div class="listener-state"><span class="quiet-tag" role="status">{observationError ? 'Unavailable' : !current ? 'Loading…' : busy ? 'Saving…' : hostState.listener?.enabled ? 'Listening' : enabled ? 'Waiting to start' : 'Disabled'}</span>{#if hostState.listener?.enabled && hostState.listener.endpoint}<code class="listener-endpoint" title="Listener endpoint">{hostState.listener.endpoint}</code>{/if}</div></div>
   <div class="preference-row">
     <div><strong>Enable companion listener</strong><p>Allow paired Wi-Fi and network companions to connect. Direct USB companions work with this disabled.</p></div>
     <button class="toggle" class:on={enabled} role="switch" aria-label="Enable companion listener" aria-checked={enabled} disabled={busy || !current || !enabled && (!address || !!portError)} onclick={() => toggle(!enabled)}><span></span></button>
@@ -141,7 +114,7 @@
     </div>
     <button class="secondary-button" disabled={busy || !current} onclick={exportCertificate}><Icon name="download" size={14} />Export public certificate</button>
   </div>
-  {#if hostState.listener?.lastError || error || readError || observationError}<Notification message={String(error || readError || observationError || hostState.listener?.lastError)} kind="error" />{/if}
+  {#if hostState.listener?.lastError || error || observationError}<Notification message={String(error || observationError || hostState.listener?.lastError)} kind="error" />{/if}
 </section>
 <style>
   .listener-settings { margin-top: var(--ui-section-gap); }

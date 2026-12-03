@@ -224,24 +224,28 @@ impl Runtime {
     }
     fn inventory(&self, listener_only: bool)->Result<Value,String>{
         if self.stopped.load(Ordering::SeqCst){return Err("Companion service is stopped.".into());}
+        if listener_only {
+            return Ok(json!({"listener":self.listener_inventory_state()?,"interfaces":interface_addresses()}));
+        }
         if let Some(Ok(services)) = self.services.get() {
-            if listener_only {
-                return Ok(json!({"listener":Self::listener_state(services)?,"interfaces":interface_addresses()}));
-            }
             return self.status(services);
         }
+        let listener=self.listener_inventory_state()?;
         let directory=self.metadata.get().map(|metadata|&metadata.directory).or(self.path.as_ref());
         let database=directory.map(|directory|osg_persistence::Database::existing_for_namespace(&directory.join("companion-host-state.dpapi"))).transpose()?.flatten();
-        let(revision,config)=if database.is_some(){crate::companion_settings::Listener::open(directory.ok_or("Companion directory is unavailable.")?)?.refresh()?}else{(0,None)};
-        let error=self.services.get().and_then(|result|result.as_ref().err());
-        let listener = json!({"enabled":false,"configuredEnabled":config.is_some(),"settingsRevision":revision,"config":config,"lastError":error});
-        if listener_only {
-            return Ok(json!({"listener":listener,"interfaces":interface_addresses()}));
-        }
         let metadata=self.existing_metadata()?;
         let host=match metadata{Some(metadata)=>metadata.hub.command(&json!({"command":"companion_status"}))?,None=>json!({"clients":[],"pending":[],"instances":[],"publications":[]})};
         let firmware=match metadata{Some(metadata) if database.is_some()=>crate::companion_settings::firmware(&metadata.directory)?.1,_=>json!({})};
         Ok(json!({"host":host,"listener":listener,"firmware":firmware,"usb":{"connected":false},"interfaces":interface_addresses(),"browserUrl":null}))
+    }
+    fn listener_inventory_state(&self)->Result<Value,String>{
+        if self.stopped.load(Ordering::SeqCst){return Err("Companion service is stopped.".into());}
+        if let Some(Ok(services))=self.services.get(){return Self::listener_state(services);}
+        let directory=self.metadata.get().map(|metadata|&metadata.directory).or(self.path.as_ref());
+        let database=directory.map(|directory|osg_persistence::Database::existing_for_namespace(&directory.join("companion-host-state.dpapi"))).transpose()?.flatten();
+        let(revision,config)=if database.is_some(){crate::companion_settings::Listener::open(directory.ok_or("Companion directory is unavailable.")?)?.refresh()?}else{(0,None)};
+        let error=self.services.get().and_then(|result|result.as_ref().err());
+        Ok(json!({"enabled":false,"configuredEnabled":config.is_some(),"settingsRevision":revision,"config":config,"lastError":error}))
     }
     fn status(&self, services: &Services) -> Result<Value, String> {
         let interfaces=interface_addresses();

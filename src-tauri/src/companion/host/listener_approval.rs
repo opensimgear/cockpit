@@ -135,18 +135,17 @@ impl Runtime {
                     }
                 }
                 else { services.server.stop(); }
-                self.notify_listener(Ok(services));
                 serde_json::to_value(services.server.status()).unwrap_or_else(|_|json!({"enabled":false}))
             }
-            Err(error) => {
-                let error = plan.requested.is_some().then_some(error.as_str());
-                self.notify_saved_listener_without_transport(revision, error);
+            Err(_) => {
+                let error = self.services.get().and_then(|result| result.as_ref().err());
                 json!({"enabled":false,"lastError":error})
             }
         };
         listener["settingsRevision"] = json!(revision);
         listener["configuredEnabled"] = json!(plan.requested.is_some());
         listener["config"] = json!(plan.requested);
+        self.notify_saved_listener(listener.clone());
         self.detection.wake.notify();
         Ok(listener)
     }
