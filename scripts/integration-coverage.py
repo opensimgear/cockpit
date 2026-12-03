@@ -127,7 +127,7 @@ def main():
     module_names.extend(['profile_session_games.rs', 'games/profiles/session_prepare.rs',
                          'games/profiles/session_read.rs', 'games/profiles/native_admission.rs',
                          'games/profiles/native_tables.rs', 'profile_session_host.rs',
-                         'profile_session_launch_host.rs', 'profile_session_desktop.rs',
+                         'profile_session_launch_host.rs', 'profile_session/launch_hardware.rs', 'profile_session_desktop.rs',
                          'profile_session/host_scheduling.rs',
                          'profile_session/activation_heartbeat.rs'])
     module_names.extend(['profile_session/source_admission.rs', 'games/profiles/session_delivery.rs', 'games/vehicles/sources.rs'])

@@ -5,6 +5,8 @@ use std::sync::Mutex;
 
 #[path = "profile_session/vehicle_change_tests.rs"]
 mod vehicle_change_tests;
+#[path = "profile_session/launch_hardware_tests.rs"]
+mod launch_hardware_tests;
 
 struct Process(
     Mutex<Option<ProcessIdentity>>,

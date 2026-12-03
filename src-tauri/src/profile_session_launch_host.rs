@@ -6,6 +6,10 @@ use osg_profiles::{resources::PortPreparation, ResourceKind};
 use osg_profiles::compiler_models::DiagnosticSeverity;
 use std::time::Duration;
 
+#[path = "profile_session/launch_hardware.rs"]
+mod hardware;
+use hardware::hardware_pin;
+
 struct NativeLaunchContext {
     prepared: Prepared,
     report: CompilationReport,
@@ -61,41 +65,6 @@ fn prepared_report(report: &CompilationReport, document: &osg_profiles::ProfileD
             .ok_or("The launch context has no program identity.")?,
         capture_fingerprint: report.capture_fingerprint.clone(),
     })
-}
-fn hardware_pin(
-    before_token: Option<&ResourceToken>,
-    before_route: Option<&osg_profiles::resources::Route>,
-    after_pin: Option<&PortPreparation>,
-    after_route: Option<&osg_profiles::resources::Route>,
-    validate: impl Fn(&ResourceToken) -> Result<(), String>,
-) -> Result<(), String> {
-    if before_route != after_route {
-        return Err("An acquired hardware route changed while the game was starting.".into());
-    }
-    let Some(token) = before_token else {
-        if before_route.is_some() {
-            return Err("The held hardware has no actual delivery capability.".into());
-        }
-        return Ok(());
-    };
-    validate(token)?;
-    let pin = after_pin.ok_or("The launched profile lost an acquired hardware preparation.")?;
-    let route = pin.resolved();
-    if token.inventory_session != pin.inventory_session()
-        || token.capability_revision != pin.capability_revision()
-        || token.provider_session != pin.provider_session()
-        || token.access != pin.access()
-        || token.resource_id != route.resource_id
-        || token.route_id != route.route.id
-        || token.provider_generation != route.route.provider_generation
-        || token.port_id != route.port.id
-        || token.contract_hash != route.port.contract_hash()?
-    {
-        return Err(
-            "The hardware identity, capabilities or provider changed during game startup.".into(),
-        );
-    }
-    Ok(())
 }
 fn unchanged_hardware(
     document: &osg_profiles::ProfileDocument,

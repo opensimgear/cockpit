@@ -15,6 +15,8 @@ mod companion;
 
 #[path = "resources/games.rs"]
 mod games;
+#[path = "resources/preparation_identity.rs"]
+mod preparation_identity;
 
 pub const MAX_RESOURCES: usize = 2048;
 pub const MAX_CACHED_PORTS: usize = 262_144;
