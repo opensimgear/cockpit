@@ -1,6 +1,6 @@
 // Inventory timing sites, including legitimate leases/deadlines; never a timer ban.
 import {execFileSync} from 'node:child_process';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, resolve, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -53,7 +53,7 @@ if (process.argv.includes('--check-ui-timers')) {
 
 const pinnedInventory = 'docs/reactive/refresh-sites.json';
 const outputOption = process.argv.find(arg => arg.startsWith('--output='));
-const output = resolve(root, outputOption ? outputOption.slice('--output='.length) : pinnedInventory);
+const output = resolve(root, outputOption ? outputOption.slice('--output='.length) : '.tmp/reactive-refresh-sites.json');
 if (process.argv.includes('--check-dispositions')) {
   const documents = ['docs/reactive/native-timing-dispositions.md', 'docs/reactive/ui-refresh-classification.md'];
   const [[, inventory], ...dispositions] = sourcesAt(root, [pinnedInventory, ...documents], cockpitRevision);
@@ -80,6 +80,10 @@ if (process.argv.includes('--check-dispositions')) {
   if (pending.size) throw new Error(`Missing timing dispositions:\n${[...pending].join('\n')}`);
   console.log(`All ${sites.length} pinned timing sites have exactly one disposition.`);
   process.exit(0);
+}
+const pathKey = path => process.platform === 'win32' ? path.toLowerCase() : path;
+if (!check && !process.argv.includes('--check-current-dispositions') && pathKey(output) === pathKey(resolve(root, pinnedInventory))) {
+  throw new Error('Current timing scans cannot replace the historical inventory. Choose another --output path.');
 }
 const trees = ['src/', 'src-tauri/src/', 'crates/', 'apps/', 'packages/', 'scripts/native-gateway-bridge.mjs'];
 const excluded = /(?:^|\/)(?:tests?|third_party|vendor|dist|target|fixtures|simulation)(?:\/|$)|(?:[._-](?:tests?|fixtures)\.|\/tests?\.rs$)/;
@@ -153,6 +157,9 @@ if (check) {
   if (readFileSync(output, 'utf8').replaceAll('\r\n','\n') !== text) {
     throw new Error(`Timing-site inventory changed. Run node scripts/reactive/audit.mjs${committed ? ' --committed' : ''}${outputOption ? ` ${outputOption}` : ''} and classify the diff.`);
   }
-} else writeFileSync(output, text);
+} else {
+  mkdirSync(dirname(output), {recursive:true});
+  writeFileSync(output, text);
+}
 console.log(`${sites.length} timing sites inventoried across Cockpit and firmware repositories.`);
 for (const revision of revisions) console.log(revision);

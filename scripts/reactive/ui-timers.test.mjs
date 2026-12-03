@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { checkUiTimers } from './ui-timers.mjs';
+
+test('current timing scan refuses to replace the historical inventory', () => {
+  const audit = fileURLToPath(new URL('./audit.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [audit, '--output=docs/reactive/refresh-sites.json'], {encoding:'utf8'});
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Current timing scans cannot replace the historical inventory/);
+});
 
 test('frontend interval guard detects multiline direct and property calls', () => {
   for (const callee of ['setInterval', 'window.setInterval', 'window["setInterval"]']) {
