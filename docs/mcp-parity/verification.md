@@ -1,5 +1,21 @@
 # Windows dev Cockpit parity verification
 
+## Provider switch and adapter disconnect, 3 December 2026
+
+Two controlled Claude ACP turns each requested deletion of a separate saved
+profile in Ask mode. In the first turn, selecting the controlled Codex
+provider retired the Claude adapter and dismissed its pending review. In the
+second, the fixture interrupted the exact Claude adapter process, and the
+same review dismissal was observed. Both cases refused a late desktop
+approval and preserved the target's saved revision. The profiles were removed
+in fixture cleanup.
+
+The full `tests/ui/mcp-acp-assistant-native.mjs` fixture passed against the
+running Windows dev Cockpit with `OSG_MCP_ACP_ASSISTANT_NATIVE=1`, controlled
+adapters on PATH and an isolated SQLite database. The parity guard and its
+coverage gate also passed. This exercises the installed-adapter integration
+through controlled executables.
+
 ## Pending approval across process interruption, 3 December 2026
 
 The running Windows dev Cockpit showed a pending desktop-output settings

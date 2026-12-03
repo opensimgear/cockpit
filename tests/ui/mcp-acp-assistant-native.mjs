@@ -82,6 +82,45 @@ async function verifyDestructiveDecisions({ page, invoke, fill, provider }) {
   }
 }
 
+async function verifyProviderRetirement({page,invoke,fill,ensureDrawer}) {
+  const native = request => invoke('gateway_request',{request:{...request,clientId:'acp-retirement-native'}});
+  const select = async provider => invoke('mcp_assistant_settings_select',{
+    provider,expectedRevision:(await invoke('mcp_assistant_settings_get')).selectionRevision,
+  });
+  for (const reason of ['provider switch','adapter disconnect']) {
+    await ensureDrawer();
+    const created = await native({command:'profile_create',name:`ACP ${reason} disposable fixture`});
+    assert.equal(created.ok,true,created.error);
+    const profile = created.state.profiles.document;
+    const operationId = crypto.randomUUID();
+    const logStart = records('claude').length;
+    const observed = () => records('claude').slice(logStart);
+    await fill(`SYNTHETIC_DELETE:${profile.id}:${profile.revision}:${operationId}`);
+    await until(()=>page.evaluate('!!document.querySelector("#assistant-submit:not(:disabled)")'));
+    await page.evaluate('document.querySelector("#assistant-submit").click()');
+    const pending = await until(()=>observed().find(row=>row.event==='destructiveApprovalPending' && row.operationId===operationId));
+    const adapter = observed().find(row=>row.event==='started');
+    assert.ok(adapter?.pid && !exited(adapter.pid));
+    assert.equal((await invoke('mcp_approval_review')).proposalId,pending.proposalId);
+    await until(()=>page.evaluate('!!document.querySelector(".approval-review[open]")'));
+
+    if (reason==='provider switch') assert.equal((await select('acpCodex')).provider,'acpCodex');
+    else assert.equal(process.kill(adapter.pid,'SIGTERM'),true);
+    await until(()=>exited(adapter.pid));
+    await until(async()=>(await invoke('mcp_approval_review'))===null);
+    await until(()=>page.evaluate('!document.querySelector(".approval-review[open]")'));
+    await assert.rejects(invoke('mcp_approval_respond',{
+      proposalId:pending.proposalId,approved:true,password:null,
+    }),/no longer pending/);
+    const preserved = await native({command:'profile_get',id:profile.id});
+    assert.equal(preserved.ok,true,preserved.error);
+    assert.equal(preserved.state.profiles.document.revision,profile.revision);
+    const removed = await native({command:'profile_delete',id:profile.id,expectedRevision:profile.revision});
+    assert.equal(removed.ok,true,removed.error);
+    if (reason==='provider switch') await select('acpClaude');
+  }
+}
+
 test('all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools', {
   skip: process.env.OSG_MCP_ACP_ASSISTANT_NATIVE !== '1', timeout: 120000,
 }, async () => {
@@ -218,6 +257,7 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         'Shift+Enter inserts a newline without sending.');
       assert.ok(records(provider).slice(before).every(record => !record.bridgePresent),
         'Shift+Enter does not open an Assistant turn. Model discovery can finish in the background.');
+      await until(() => page.evaluate(`!!document.querySelector('#assistant-submit:not(:disabled)')`));
       await pressEnter();
       const result = await until(() => page.evaluate(`(() => {
         const turn = document.querySelector('#assistant-drawer [data-turn-outcome]:last-of-type');
@@ -276,7 +316,10 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
       await until(() => exited(started.pid));
       assert.equal(existsSync(started.cwd), false, 'The isolated turn workspace is removed.');
       if (provider !== 'claude' && provider !== 'codex') continue;
-      if (provider === 'claude') await verifyDestructiveDecisions({ page, invoke, fill, provider });
+      if (provider === 'claude') {
+        await verifyDestructiveDecisions({ page, invoke, fill, provider });
+        await verifyProviderRetirement({page,invoke,fill,ensureDrawer});
+      }
 
       const beforeWait = records(provider).length;
       await page.evaluate(`(() => {
