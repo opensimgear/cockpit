@@ -29,3 +29,25 @@ Raw Input probe, and `OSG_ENCODER_VJOY_ARTIFACTS` to a new ignored output
 directory. Run `node --test tests/ui/companion-encoder-vjoy-native.mjs`.
 The native fixture, frontend stream coverage, 16 Python companion mapping
 tests, and 61 Ubuntu WSL portable stream tests passed.
+
+## Browser transport interruption
+
+The same dev executable ran the compiled-browser test with a controlled TLS
+tunnel, a held feedback acknowledgment and an independent debug input on
+the same vJoy slot. Windows Raw Input recorded the panel button releasing
+1.62 ms after the cut while the independent button stayed held. The capture
+reported no overflow and preserved the exact five expected paired states.
+
+The browser reconnected on a fresh session with neutral input, retained its
+publication and applied owner, and ignored the retired acknowledgment. A new
+press delivered fresh feedback. A subsequent one-frame acknowledgment stall
+left the new input lease alive while the independent button changed state.
+Stop freed the slot in 293 ms. Replacing and restoring the publication each
+required its own neutral baseline. The browser feedback and frontend stream
+coverage gates passed.
+
+Use the [TLS-cut fixture setup](2026-11-07-dcs-panel-vjoy.md), with
+`OSG_SQLITE_DATABASE` set to the disposable Cockpit database. The test waits
+for native vJoy inventory to expose a compatible free slot before applying
+the profile. These results cover a software transport interruption and
+leave physical unplug and simulator effects in the [qualification matrix](https://github.com/opensimgear/cockpit/issues/199).

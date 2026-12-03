@@ -8,6 +8,7 @@ import {createInterface} from 'node:readline';
 import {randomUUID,createHash,X509Certificate} from 'node:crypto';
 import {connect} from 'node:tls';
 import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativePage,until} from '../../scripts/reactive/cdp.mjs';
 import {openCompanionTunnel} from './companion-transport-tunnel.mjs';
@@ -20,6 +21,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
   const abruptLoss=process.env.OSG_COMPANION_ABRUPT_LOSS_NATIVE==='1';
   if(slowFeedback)assert.ok(recoveryProbe,'Slow feedback qualification requires the vJoy probe');
   if(abruptLoss)assert.ok(slowFeedback,'Abrupt loss qualification requires a stalled feedback reader');
+  if(abruptLoss)assert.ok(process.env.OSG_SQLITE_DATABASE,'Use an isolated native database for transport-loss qualification.');
   const cockpit=await nativePage();
   const clientId='compiled-companion-qualification';
   const request=async(command,params={})=>{
@@ -45,6 +47,10 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
     latencyPercentilesQualified:false,runtime:status.runtime}));
   };
   try {
+   if(abruptLoss){
+    const storage=await cockpit.evaluate("window.__TAURI_INTERNALS__.invoke('persistence_status')");
+    assert.equal(resolve(storage.path).toLowerCase(),resolve(process.env.OSG_SQLITE_DATABASE).toLowerCase());
+   }
    const initial=await companion('companion_status');
    assert.equal(initial.listener?.enabled,true,'Enable the isolated companion listener first');
    assert.equal((await request('profile_status')).profiles.profileSession.state,'stopped');
@@ -133,9 +139,9 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
     document.bindings.push({id:'constant-text',from:{nodeId:'text-constant',portId:'out'},to:{nodeId:'browser-panel',portId:'text'}});
    }
    if(recoveryProbe){
-    slot=(await inventory()).find(device=>device.status==='free'&&device.buttons>=(abruptLoss?2:1)&&Array.isArray(device.axes)
-     &&!device.discreteHats&&!device.forceFeedback&&device.buttons+device.axes.length+device.continuousHats<=128);
-    assert.ok(slot,'A compatible free vJoy slot is required');
+    slot=await until(async()=>(await inventory()).find(device=>device.status==='free'&&device.buttons>=(abruptLoss?2:1)&&Array.isArray(device.axes)
+     &&!device.discreteHats&&!device.forceFeedback&&device.buttons+device.axes.length+device.continuousHats<=128))
+     .catch(cause=>{throw new Error('A compatible free vJoy slot is required',{cause});});
     const layout={
      buttons:Array.from({length:slot.buttons},(_,index)=>'button-'+(index+1)),
      axes:slot.axes.map((_,index)=>({portId:'axis-'+(index+1),range:'bipolar',fallback:0})),
@@ -263,6 +269,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
    const assertRawTransitions=async expected=>{
     assert.equal((await probeDone)[0],0);
     const report=JSON.parse(probeLines.at(-1));
+    assert.equal(report.captureOverflow,false);
     const events=report.buttonEvents.filter(event=>event.report===slot.slot);
     assert.ok(events.every(event=>event.status===0x00110000));
     assert.equal(new Set(events.map(event=>event.device)).size,1);
@@ -331,6 +338,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
     const afterLateReceipt=await readInstance();
     assert.equal(afterLateReceipt.sessionId,recovered.sessionId);
     assert.ok(afterLateReceipt.armed&&afterLateReceipt.values['flight-input-0']===false);
+    assert.deepEqual((await request('profile_status')).profiles.profileSession.owner,owner);
     t.diagnostic('Abrupt TLS loss withdrew the held panel contribution. Automatic reconnect started neutral and ignored the old acknowledgement.');
    }
    await until(async()=>{
