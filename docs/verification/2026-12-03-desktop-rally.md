@@ -109,3 +109,21 @@ as `visible-before-first.png`, `visible-after-first.png`,
 One earlier startup attempt reported an expired helper registration and
 stopped delivery with no held keys or attempted input. Its evidence lacks
 the per-renewal timestamps needed to establish why the lease expired.
+
+## Local desktop-output verification
+
+On main at `d41fc5d7`, the Windows sandbox ran 217 desktop-output
+library tests. Ubuntu WSL ran 160 from a copy on its Linux filesystem so
+the SQLite permission tests could enforce Unix file modes. The command on
+both platforms was:
+
+```text
+cargo test --locked --manifest-path crates/desktop-output/Cargo.toml --lib
+```
+
+The Windows run set `OSG_TEST_PYTHON` to an installed Python executable.
+The Windows production-line coverage gate passed with
+`python scripts/desktop-output-coverage.py --output-dir .tmp/foreground-completion-coverage`.
+The native foreground observer reached 83.59%, reconciliation 100%, delayed
+completion 100%, and event draining 98.57%. These tests supplement the
+interactive Windows evidence above. WSL covers portable behavior.
