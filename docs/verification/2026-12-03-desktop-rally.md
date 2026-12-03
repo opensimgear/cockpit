@@ -1,0 +1,38 @@
+# Assetto Corsa Rally desktop output on Windows, 3 December 2026
+
+The running dev Cockpit launched the installed Steam game with an explicitly
+selected desktop-only profile. An authenticated companion button controlled
+Right Arrow. The profile used zero virtual controllers.
+
+Two defects prevented this run. Launch compared an acquired companion route
+with a preparation that intentionally clears its writable and baseline-ready
+flags. It now compares the acquired token with the original captured route.
+Separately, a Windows foreground notification left Cockpit reporting an
+ineligible target while two independent processes observed the verified Rally
+window in the foreground. The observer now processes every queued loss before
+rechecking the current foreground window at the end of the event batch.
+
+## Live results
+
+- The launch receipt selected the requested profile. The desktop journal
+  identified the game by its executable, PID and creation time.
+- A fresh neutral sample followed by a press produced one acknowledged Right
+  Arrow down. Windows reported the key down with Rally in front.
+- Moving focus to the receive-only window paused output, emptied the held
+  ledger and returned the Windows key state to up. The receiver did not
+  observe a marked key-up in this run.
+- Returning to Rally with the button still held produced no additional press.
+  A fresh neutral sample followed by another press produced one new hold.
+- Compiling an unsaved edit mapped to Left Arrow preserved the applied owner
+  and snapshot. The running profile still submitted Right Arrow.
+- Stop cleared the session, held controls and worker. The fixture removed its
+  profile, restored the previous manual selection and desktop preferences, and
+  closed the exact game process it had launched. Both cleanup checks passed.
+
+The opt-in test is `tests/ui/desktop-game-native.mjs`, run on Windows with
+`OSG_DESKTOP_GAME_NATIVE=1` and `OSG_DESKTOP_NATIVE_INJECT=1`. Its local
+evidence and wrapper cleanup records are in `.research/desktop-game-native/`.
+This run observed game foreground identity, native submissions and Windows key
+state. On-screen game response, failed launch, process replacement and restart
+recovery were outside this live run. Separate native launch and recovery tests
+passed, including failed preparation, PID reuse and suppression of replay.
