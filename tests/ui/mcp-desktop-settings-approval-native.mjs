@@ -5,6 +5,7 @@ import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {verifyApprovalAudit} from './mcp-approval-audit-native.mjs';
 
 test('running Cockpit asks for desktop permission before saving output settings', {
   skip: process.env.OSG_MCP_DESKTOP_SETTINGS_APPROVAL !== '1',
@@ -84,6 +85,8 @@ test('running Cockpit asks for desktop permission before saving output settings'
     assert.equal(after.settings.enabled,false);
     assert.equal(after.settings.scope.kind,'desktop-wide');
     assert.notEqual(after.revision,before.revision);
+    await verifyApprovalAudit({invoke,operationId:next.operationId,proposalId:nextPending.data.proposalId,
+      target:'desktop-output-settings',stages:['completed','approved','proposed'],excluded:[credential.token]});
 
     const interrupted = {...args,operationId:randomUUID(),expectedSettingsRevision:after.revision};
     const interruptedReview = await call('local_settings_save',interrupted);

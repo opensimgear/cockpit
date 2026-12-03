@@ -1,5 +1,20 @@
 # Windows dev Cockpit parity verification
 
+## Approval activity and sensitive fields, 3 December 2026
+
+The running Windows dev Cockpit recorded proposal, approval, and completion
+for a desktop-output settings request from an authenticated MCP client. The
+same audit linked a controlled ACP profile deletion's proposal and declined
+decision, and a separate proposal, approval, and completion. The fixtures
+matched the exact target, operation, and proposal in the Activity records.
+Those records omitted the original MCP bearer token, ACP prompts, and the
+fixture prompt marker. The shared audit formatter writes the workflow,
+operation and proposal IDs, target identity, and applicable revision.
+
+The native desktop settings fixture, full controlled ACP fixture, and parity
+coverage gate passed. The ACP keyboard check also accounts for draft reset
+while the fixture switches provider connections.
+
 ## Provider switch and adapter disconnect, 3 December 2026
 
 Two controlled Claude ACP turns each requested deletion of a separate saved

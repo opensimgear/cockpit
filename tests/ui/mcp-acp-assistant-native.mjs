@@ -6,9 +6,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import test from 'node:test';
 import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { verifyApprovalAudit } from './mcp-approval-audit-native.mjs';
 import { verifySavedProfileNavigation } from './mcp-assistant-profile-navigation.mjs';
 import { verifyAssistantNotifications } from './mcp-assistant-notifications.mjs';
-
 const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR ?? '.tmp/acp-native');
 const agents = [
   ['claude', 'acpClaude', 'claude-agent-acp', 'plan'],
@@ -64,6 +64,8 @@ async function verifyDestructiveDecisions({ page, invoke, fill, provider }) {
 
     const outcome = await until(() => recorded('destructiveApprovalResolved'));
     assert.equal(outcome.profileId, profile.id);
+    await verifyApprovalAudit({invoke,operationId,proposalId:pending.proposalId,target:profile.id,
+      stages:decision==='approve'?['completed','approved','proposed']:['declined','proposed'],excluded:[prompt,'SYNTHETIC_DELETE:']});
     if (decision === 'approve') {
       assert.equal(outcome.state, 'completed');
       assert.equal(outcome.replay.ok, true, JSON.stringify(outcome.replay));
@@ -257,7 +259,11 @@ test('all supported installed ACP agents negotiate restricted sessions and use a
         'Shift+Enter inserts a newline without sending.');
       assert.ok(records(provider).slice(before).every(record => !record.bridgePresent),
         'Shift+Enter does not open an Assistant turn. Model discovery can finish in the background.');
-      await until(() => page.evaluate(`!!document.querySelector('#assistant-submit:not(:disabled)')`));
+      await until(async () => {
+        if (await page.evaluate(`document.querySelector('#assistant-draft')?.value === ''`))
+          await fill('Check the controlled synthetic Cockpit transport.\n');
+        return page.evaluate(`!!document.querySelector('#assistant-submit:not(:disabled)')`);
+      });
       await pressEnter();
       const result = await until(() => page.evaluate(`(() => {
         const turn = document.querySelector('#assistant-drawer [data-turn-outcome]:last-of-type');
