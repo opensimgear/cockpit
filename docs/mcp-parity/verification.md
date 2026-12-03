@@ -55,9 +55,9 @@ after a fresh start, and the restore test passed separately on a fresh database.
 The parity guard passed for 78 workflows, 1,318 action anchors, and 39 behavioral
 contracts. Its checker tests passed the coverage gate with 98.91% line, 82.44%
 branch, and 90.48% function coverage. This run covers representative workflows.
-Full behavioral parity, explicit approval and denial of a destructive action from
-the embedded ACP flow, live signed-in Claude, packaged desktop, and physical-device
-qualification remain open.
+Full behavioral parity, live signed-in Claude, packaged desktop, and physical-device
+qualification remain open. The controlled embedded ACP approval and denial results
+are recorded above.
 
 ## Windows dev Cockpit parity audit, 28 November 2026
 
