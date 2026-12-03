@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
-import {mkdir, readFile, writeFile, rm} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {mkdir, readFile, writeFile, rm, realpath} from 'node:fs/promises';
+import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
 const enabled = process.env.OSG_DESKTOP_OWNERSHIP_NATIVE === '1' && process.env.OSG_DESKTOP_NATIVE_INJECT === '1';
@@ -73,10 +73,18 @@ test('two actual WSS sources independently own one native MouseLeft', {skip: !en
  const require = createRequire(import.meta.url);
  const {chromium} = require(process.env.OSG_PLAYWRIGHT_MODULE ?? 'playwright');
  await mkdir(artifacts, {recursive: true});
+ assert.ok(process.env.OSG_SQLITE_DATABASE && isAbsolute(process.env.OSG_SQLITE_DATABASE),
+  'Set OSG_SQLITE_DATABASE to an absolute, disposable Cockpit database path');
+ const privateRoot = await realpath(artifacts), database = await realpath(process.env.OSG_SQLITE_DATABASE);
+ const childPath = relative(privateRoot, database);
+ assert.ok(childPath && childPath !== '..' && !childPath.startsWith('..' + sep) && !isAbsolute(childPath),
+  'Refusing a database outside the disposable ownership acceptance directory');
  const browser = await chromium.connectOverCDP(process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222');
  try {
  const page = browser.contexts().flatMap(context => context.pages()).find(page => /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(page.url()));
  assert.ok(page, 'An already-running native development Cockpit page is required');
+ const storage = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('persistence_status'));
+ assert.equal((await realpath(storage.path)).toLowerCase(), database.toLowerCase(), 'Refusing an unexpected Cockpit database');
  const profileBefore = await invoke(page, {command: 'profile_status'});
  const preferences = await invoke(page, {command: 'profile_desktop_status'});
  const companionBefore = await invoke(page, {command: 'companion_status'});
@@ -87,13 +95,6 @@ test('two actual WSS sources independently own one native MouseLeft', {skip: !en
  assert.deepEqual(await nativeWorkers(), [], 'Another native input worker is active');
  const desktopBefore = preferences.state.desktop, selectedBefore = profileBefore.state.profiles.session.selectedProfileId;
  const listenerEnabled = companionBefore.state.companions.listener?.enabled ?? false;
- const settingsFile = process.env.OSG_DESKTOP_SETTINGS_FILE ?? resolve(process.env.APPDATA, 'OpenSimGear/Cockpit/desktop-input-v1.json');
- const activationFile = resolve(process.env.APPDATA, 'OpenSimGear/Cockpit/profiles-activation-v1.json');
- const snapshots = [];
- for (const path of [settingsFile, activationFile]) {
-  try { snapshots.push({path, data: await readFile(path)}); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; snapshots.push({path, data: undefined}); }
- }
  const token = randomUUID(), commands = [], ownedProfiles = new Map(), paired = new Set(), assigned = new Set();
  let target, server, pythonChild;
  try {
@@ -125,7 +126,7 @@ test('two actual WSS sources independently own one native MouseLeft', {skip: !en
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   pythonChild = spawn(process.env.OSG_PYTHON ?? 'python', ['scripts/desktop-ownership-native.py', '--inject',
    '--bridge', `http://127.0.0.1:${server.address().port}/native`, '--output', resolve(artifacts, 'evidence.json'),
-   '--receiver', target.file, '--desktop-settings-file', settingsFile], {cwd: root, windowsHide: true, timeout: 150_000,
+   '--receiver', target.file, '--database', database], {cwd: root, windowsHide: true, timeout: 150_000,
    env: {...process.env, OSG_NATIVE_BRIDGE_TOKEN: token}, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
   pythonChild.stdout.on('data', chunk => { output += chunk.toString(); });
@@ -161,7 +162,7 @@ test('two actual WSS sources independently own one native MouseLeft', {skip: !en
   assert.deepEqual(abrupt.heldBProducerAfter, abrupt.heldBProducerBefore);
  } finally {
   // A terminated Python process cannot prevent the independent wrapper from
-  // revoking native ownership and restoring its exact local preference bytes.
+  // revoking native ownership and restoring scope/selection through normal IPC.
   if (pythonChild && pythonChild.exitCode === null && pythonChild.signalCode === null) {
    const exited = new Promise(resolve => pythonChild.once('close', resolve)); pythonChild.kill(); await exited;
   }
@@ -210,9 +211,6 @@ test('two actual WSS sources independently own one native MouseLeft', {skip: !en
   });
   if (!listenerEnabled) await attempt('Restore disabled listener', async () => {
    const result = await invoke(page, {command: 'companion_disable'}); assert.equal(result.ok, true);
-  });
-  for (const {path, data} of snapshots) await attempt('Restore exact preferences', async () => {
-   if (data === undefined) await rm(path, {force: true}); else await writeFile(path, data);
   });
   await attempt('Verify stopped native owner and restored state', async () => {
    cleanup.desktop = await invoke(page, {command: 'profile_desktop_status'});

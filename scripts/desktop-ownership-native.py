@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
+from contextlib import closing
 import sys
 import threading
 import uuid
@@ -272,12 +274,28 @@ def reopen_with_baseline_proof(peer, instance, publication):
     return evidence
 
 
+def captured_application(database, reference):
+    # FILETIME is a u64. Read the one native record without passing its
+    # numeric fields through JavaScript or writing to the running database.
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        row = connection.execute(
+            "SELECT payload FROM records WHERE domain=? AND key=?",
+            ("outputs", "desktop-preferences"),
+        ).fetchone()
+    if row is None or row[0] is None:
+        raise AssertionError("Native desktop preferences were not persisted")
+    application = json.loads(row[0]).get("applications", {}).get(reference)
+    if application is None:
+        raise AssertionError("Captured application reference was not persisted")
+    return application
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bridge", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--receiver", type=Path, required=True)
-    parser.add_argument("--desktop-settings-file", type=Path, required=True)
+    parser.add_argument("--database", type=Path, required=True, help="Cockpit database in the disposable acceptance directory")
     parser.add_argument("--inject", action="store_true")
     args = parser.parse_args()
     assert args.inject and os.environ.get("OSG_DESKTOP_OWNERSHIP_NATIVE") == "1" and os.environ.get("OSG_DESKTOP_NATIVE_INJECT") == "1", "Actual native ownership acceptance requires both explicit opt-ins"
@@ -289,7 +307,6 @@ def main():
     # Restoring Automatic through its command would authorize automatic starts.
     # Require the current operator-selected Manual state for this isolated test.
     assert before["session"]["selectionMode"] == "manual", "This acceptance preserves a Manual selection without authorizing automatic activation"
-    settings_before = args.desktop_settings_file.read_bytes() if args.desktop_settings_file.exists() else None
     original = json.loads((ROOT / "scripts/fixtures/compiled-flight-publication.json").read_text())
     changed = replacement(original)
     instances = ["desktop-owner-" + key + "-" + uuid.uuid4().hex[:10] for key in ("a", "b")]
@@ -333,10 +350,8 @@ def main():
         captured = mapping.state(service, "profile_desktop_capture_application", "desktop")
         reference = captured['capturedApplicationReference']
         assert captured['recentApplication'] == identity and reference
-        # WebView JSON numbers cannot carry all FILETIME bits. The native file
-        # preserves the exact u64 creation epoch which the host will consume.
-        captured_file = json.loads(args.desktop_settings_file.read_text())["applications"][reference]
-        assert captured_file["pid"] == identity["pid"] and int(captured_file["epoch"]) == int(identity["created"]), captured_file
+        stored = captured_application(args.database, reference)
+        assert stored["pid"] == identity["pid"] and stored["epoch"] == int(identity["created"]), stored
         mapping.state(service, "profile_desktop_configure", "desktop", enabled=True, scope=dict(kind="application"))
         document['desktopOutputs'][0]['scope'] = dict(kind='application', applicationReference=reference)
         saved = mapping.save(service, document, assignments, expected=saved['revision'])
@@ -528,12 +543,6 @@ def main():
         evidence["needsRootCleanup"] = not ownership_clear
         if ownership_clear:
             cleanup("Restore desktop preferences", lambda: mapping.state(service, "profile_desktop_configure", "desktop", enabled=desktop_before["enabled"], scope=desktop_before["scope"]))
-            def restore_settings():
-                if settings_before is None:
-                    args.desktop_settings_file.unlink(missing_ok=True)
-                else:
-                    args.desktop_settings_file.write_bytes(settings_before)
-            cleanup("Restore exact desktop preference bytes", restore_settings)
             cleanup("Restore selected profile without activation", lambda: service.profiles("profile_select", id=before["session"]["selectedProfileId"], selectionSource="manual"))
             if saved:
                 deleted = cleanup("Delete only exact test profile revision", lambda: service.profiles("profile_delete", id=saved["id"], expectedRevision=saved["revision"]))
