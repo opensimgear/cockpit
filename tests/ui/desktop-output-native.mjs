@@ -50,13 +50,15 @@ test('running native Cockpit authors and roundtrips a desktop endpoint without o
     await expect(inspector).toBeVisible();
     await expect(inspector.getByRole('button',{name:/^Configure /})).toHaveCount(105);
     await inspector.getByRole('button',{name:'Configure Right arrow',exact:true}).click();
-    await inspector.getByLabel('Behavior',{exact:true}).selectOption('repeat');
-    await inspector.getByLabel('Delay (ms)',{exact:true}).fill('300');
-    await inspector.getByLabel('Delay (ms)',{exact:true}).press('Tab');
+    await expect(inspector.getByRole('button',{name:'Configure Right arrow',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(inspector.getByLabel('Behavior',{exact:true})).toHaveCount(0);
+    await page.locator('.canvas-stage').press('Escape');
     await page.getByRole('button',{name:'Add mouse',exact:true}).click();
     await page.locator('.resource-block.desktop').filter({hasText:'Mouse'}).locator('.block-heading').click();
     const mouseEditor=page.getByRole('region',{name:'Mouse editor',exact:true});
     await expect(mouseEditor.getByRole('button',{name:/^Configure /})).toHaveCount(11);
+    await mouseEditor.getByRole('button',{name:'Configure Left',exact:true}).click();
+    await mouseEditor.getByLabel('Behavior',{exact:true}).selectOption('mouse-click');
     await mouseEditor.getByLabel('Mouse scope',{exact:true}).selectOption('desktop-wide');
     await page.getByRole('button',{name:'Save',exact:true}).click();
     await expect(page.getByRole('region',{name:'Notifications',exact:true}).getByText(/^Profile saved\./).last()).toBeVisible();
@@ -66,7 +68,8 @@ test('running native Cockpit authors and roundtrips a desktop endpoint without o
     const exported=page.getByLabel('Exported profile JSON',{exact:true});await expect(exported).toBeVisible();
     const document=JSON.parse(await exported.inputValue());
     assert.equal(document.desktopOutputs.length,2);assert.equal(document.virtualOutputs.length,0);
-    assert.equal(document.desktopOutputs.find(output=>output.name==='Keyboard').actions.find(item=>item.portId==='key-79').action.delayMs,300);
+    assert.deepEqual(document.desktopOutputs.find(output=>output.name==='Keyboard').actions.find(item=>item.portId==='key-79').action,{kind:'key-hold',key:79});
+    assert.equal(document.desktopOutputs.find(output=>output.name==='Mouse').actions.find(item=>item.portId==='button-left').action.kind,'mouse-click');
     assert.ok(document.desktopOutputs.every(output=>output.scope.kind==='desktop-wide'));
     assert.equal(document.desktopOutputs[0].ports[0].contract.delivery,'state');
     assert.equal(document.enabled,undefined);assert.equal(document.scope,undefined);
