@@ -842,4 +842,7 @@ impl<H: Host> Coordinator<H> {
     pub(crate) fn fail_save_when_attempting(&mut self, phase: ApplyPhase) {
         self.store.fail_save_phase = Some(phase);
     }
+    pub(crate) fn fail_save_when_clearing_owned_run(&mut self) {
+        self.store.fail_clear_save = true;
+    }
 }

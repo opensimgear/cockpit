@@ -125,6 +125,8 @@ pub(super) struct Store {
     pub(super) fail_save: bool,
     #[cfg(test)]
     pub(super) fail_save_phase: Option<super::ApplyPhase>,
+    #[cfg(test)]
+    pub(super) fail_clear_save: bool,
 }
 impl Drop for Store {
     fn drop(&mut self) {
@@ -144,6 +146,8 @@ impl Store {
             fail_save: false,
             #[cfg(test)]
             fail_save_phase: None,
+            #[cfg(test)]
+            fail_clear_save: false,
         };
         let loaded = (|| {
             let Some(path) = &store.path else {
@@ -211,6 +215,11 @@ impl Store {
         {
             self.fail_save_phase = None;
             return Err("Injected profile journal failure before phase admission.".into());
+        }
+        #[cfg(test)]
+        if self.fail_clear_save && value.active.is_none() && value.pending.is_none() {
+            self.fail_clear_save = false;
+            return Err("Injected profile journal cleanup failure.".into());
         }
         // Repeated shutdown must not mint a new evidence revision after a
         // stopped runtime has queued a restore. Verification above still rejects
