@@ -11,6 +11,9 @@ import { canChangeController } from './controller-lifecycle.ts';
 import { gameIntegrationLabel, type Game, type GameId } from './games.ts';
 import { observeGamesState, type GameModelState, type GamesSummaryState } from './game-read-models/shared.ts';
 import { SystemInventoryRegistry, type InventoryStorage, type SystemObservation, type SystemComponent, type SystemSnapshot, type SystemTarget } from './system-inventory.ts';
+import { DevicesInventoryModel } from './system-inventory/native-read-model';
+import { nativeCapture } from './system-inventory/native-projection';
+import type { ObservationState } from './streams/shared';
 
 export type NativeSystemInventory = {
   drivers: {
@@ -138,10 +141,17 @@ export class SystemInventoryController {
   private projectedControllers?: ControllerInventoryState;
   private projecting?: Promise<SystemSnapshot>;
   private projectionQueued = false;
+  private nativeModel: DevicesInventoryModel;
+  private projectedNativeVersion = -1;
   private rememberProjection = false;
   constructor(options: { request: Send; gateways: () => readonly GatewayEntry[]; gatewayError?: () => string; storage?: InventoryStorage; onChange?: (snapshot: SystemSnapshot) => void }) {
     this.send = options.request; this.gateways = options.gateways; this.registry = new SystemInventoryRegistry(options.storage); this.onChange = options.onChange ?? (() => {});
     this.gatewayError = options.gatewayError ?? (() => '');
+    this.nativeModel = new DevicesInventoryModel(async (id, offset) =>
+      (await this.send({command:'system_inventory_read_model_page', id, offset})).systemInventoryReadModelPage, () => {
+      this.associations = [];
+      if (this.readyProjection && (!this.pending || this.projecting) && !this.disposed) void this.projectCurrent().catch(() => {});
+    });
     const project = () => {
       if (this.readyProjection && (!this.pending || this.projecting) && !this.disposed) void this.projectCurrent().catch(() => {});
     };
@@ -166,6 +176,7 @@ export class SystemInventoryController {
     });
   }
   get snapshot() { return this.registry.snapshot; }
+  observeNative(state: ObservationState): Promise<void> { return this.nativeModel.observe(state); }
   observeResources(resources: DeepReadonly<ResourceSummary[]> | null, error?: string): Promise<SystemSnapshot> {
     if (this.disposed) return Promise.resolve(this.snapshot);
     const resourceError = resources ? '' : error ?? 'Waiting for the current resource inventory.';
@@ -221,7 +232,8 @@ export class SystemInventoryController {
   }
   async refreshNative(): Promise<void> {
     if (this.pending) await this.pending;
-    if (!this.disposed) await this.refresh(false, false);
+    if (this.projecting) await this.projecting;
+    if (!this.disposed && this.readyProjection && this.projectedNativeVersion !== this.nativeModel.version) await this.projectCurrent();
   }
   refreshUsb(): Promise<void> {
     if (this.disposed) return Promise.resolve();
@@ -257,36 +269,32 @@ export class SystemInventoryController {
     const epoch = this.epoch;
     const pending = this.collect(epoch, includeCompanions, includeUsb).finally(() => {
       if (this.pending === pending) this.pending = null;
-      if (!this.disposed && this.readyProjection && (this.projectedControllers !== this.controllerState || this.projectedResourceVersion !== this.resourceVersion || this.projectedGames !== this.gamesState || this.projectedRuntime !== this.runtimeState)) void this.projectCurrent().catch(() => {});
+      if (!this.disposed && this.readyProjection && (this.projectedNativeVersion !== this.nativeModel.version || this.projectedControllers !== this.controllerState || this.projectedResourceVersion !== this.resourceVersion || this.projectedGames !== this.gamesState || this.projectedRuntime !== this.runtimeState)) void this.projectCurrent().catch(() => {});
     });
     this.pending = pending; return pending;
   }
   private async collect(epoch: number, includeCompanions: boolean, includeUsb: boolean): Promise<SystemSnapshot> {
     const now = Date.now(), diagnostics: string[] = [], complete = ['host'];
-    // Native PnP/transport correlation reads the controller and USB inventories.
-    // Capture those first so startup does not publish their uncorrelated aliases.
+    // Settle controller and USB startup captures before projecting the staged
+    // native topology, so startup does not publish uncorrelated aliases.
     const controllers = Promise.resolve(this.controllers(now));
     const usbVersion = this.usbVersion;
     const usbCapture = includeUsb ? Promise.allSettled([this.usb(now)]).then(([result]) => result) : undefined;
-    const nativeCapture = Promise.all([controllers, usbCapture]).then(() =>
-      this.disposed || epoch !== this.epoch ? {provider:'native',observations:[]} as Capture : this.native(now));
-    const providers = [controllers,nativeCapture];
+    const providers = [controllers];
     const [results, usbResult] = await Promise.all([
       Promise.allSettled(providers),
       usbCapture,
       includeCompanions ? this.captureCompanions() : undefined,
     ]);
+    await this.nativeModel.initial;
     if (this.disposed || epoch !== this.epoch) return this.snapshot;
     if (usbResult && usbVersion === this.usbVersion) this.usbResult = usbResult;
-    const names = ['controllers', 'native'];
+    const names = ['controllers'];
     results.forEach((result, index) => {
       if (result.status === 'fulfilled' && new Set(result.value.observations.map(c => c.id)).size !== result.value.observations.length) { this.captures.delete(names[index]); diagnostics.push(`${names[index]}: Provider returned duplicate identities; its inspection is incomplete.`); return; }
       if (result.status === 'fulfilled') { this.captures.set(names[index], result.value); if (names[index] !== 'controllers') { if (result.value.complete !== false && (names[index] !== 'native' || !result.value.diagnostics?.length)) complete.push(names[index]); diagnostics.push(...(result.value.diagnostics ?? [])); } }
       else { this.captures.delete(names[index]); diagnostics.push(`${names[index]}: ${message(result.reason)}`); }
     });
-    const native = this.captures.get('native');
-    if (native?.visibilityInspected) complete.push('visibility');
-    if (native?.associations) this.associations = native.associations;
     this.projectionBase = { complete, diagnostics };
     this.readyProjection = true;
     return this.projectCurrent();
@@ -322,6 +330,19 @@ export class SystemInventoryController {
     catch (error) { integrationError = 'integrations: ' + message(error); }
     if (this.disposed || games !== this.gamesState || runtime !== this.runtimeState) return this.snapshot;
     const complete = [...this.projectionBase.complete], diagnostics = [...this.projectionBase.diagnostics];
+    this.projectedNativeVersion = this.nativeModel.version;
+    this.associations = [];
+    if (this.nativeModel.value) {
+      const native = nativeCapture(this.nativeModel.value, now);
+      this.captures.set('native', native);
+      this.associations = native.associations ?? [];
+      if (!native.diagnostics.length) complete.push('native');
+      if (native.visibilityInspected) complete.push('visibility');
+      diagnostics.push(...native.diagnostics);
+    } else {
+      this.captures.delete('native');
+      diagnostics.push('native: ' + this.nativeModel.error);
+    }
     const discoveryError = this.gatewayError();
     if (discoveryError) diagnostics.push(`Gateway discovery: ${discoveryError}`);
     else complete.push('gateways');
@@ -532,38 +553,6 @@ export class SystemInventoryController {
         forget: { allowed: false, reason: 'Manage this telemetry integration in game details.', effect: '' } });
     }), diagnostics: state.value.error ? [state.value.error] : [] };
   }
-  private async native(now: number): Promise<Capture> {
-    const state = (await this.send({ command: 'system_inventory', offset: 0, limit: 32 })).systemInventory;
-    if (!state || !Array.isArray(state.virtualDevices) || !Array.isArray(state.hiddenDevices)) throw Error('Native system inspection unavailable. Restart the updated service.');
-    const hiddenDevices = [...state.hiddenDevices], associations = [...(state.controllerAssociations ?? [])]; let nextOffset = state.nextOffset;
-    while (nextOffset != null) {
-      if (!Number.isSafeInteger(nextOffset) || nextOffset !== hiddenDevices.length + associations.length || nextOffset > 4096) throw Error('Native inspection returned an invalid page.');
-      const page = (await this.send({ command: 'system_inventory', offset: nextOffset, limit: 32, observedAt: state.observedAt })).systemInventory;
-      const count = (page?.hiddenDevices?.length ?? 0) + (page?.controllerAssociations?.length ?? 0);
-      if (!page || page.observedAt !== state.observedAt || page.total !== state.total || page.offset !== nextOffset || !count || nextOffset + count > page.total!) throw Error('Native system inventory changed during inspection. Refresh again.');
-      hiddenDevices.push(...page.hiddenDevices); associations.push(...(page.controllerAssociations ?? [])); nextOffset = page.nextOffset;
-    }
-    return { provider: 'native', diagnostics: state.diagnostics, visibilityInspected: state.visibilityInspected === true || (state.visibilityInspected === undefined && !state.diagnostics.length), associations, observations: [
-      ...state.virtualDevices.map(v => {
-        const id = `virtual:${v.id}`, owned = v.owner ?? (v.ownerPid ? `PID ${v.ownerPid}` : null);
-        return observation(id, v.name, 'virtual', 'native', now, { role: 'vJoy', presence: v.available === true ? 'connected' : v.available === false ? 'unavailable' : 'unknown', owner: owned, status: `${v.status}${v.createdByCockpit === true ? ' · Created by Cockpit' : ' · Creation provenance unknown'}`, diagnostics: v.diagnostics, evidence: [v.id], targets: [target('virtual', v.id)], connections: [link(id, 'host', 'software', v.available === true)], forget: { allowed: v.available === false && !owned, reason: 'Available or owned virtual devices cannot be forgotten.', effect: 'Forget only local virtual-device inventory metadata. The OS device, vJoy layout, driver and bindings are retained.' } });
-      }),
-      ...hiddenDevices.map(h => {
-        const id = `visibility:${h.id}`;
-        // Nearest bus evidence distinguishes direct USB from Bluetooth carried
-        // through a USB radio. Parent chains are observations, never name guesses.
-        const bus = [h.instanceId, ...(h.ancestors ?? [])].find(path => /^(USB|BTH|BTHLE|BTHENUM|BTHLEDEVICE)\\/i.test(path));
-        const transport = bus && /^USB\\/i.test(bus) ? 'usb' as const : bus ? 'bluetooth' as const : 'unknown' as const;
-        const ownControllers = h.controllerIds ?? (h.controllerId ? [h.controllerId] : []);
-        const childControllers = /^USB\\VID_/i.test(h.instanceId) ? hiddenDevices.filter(child => (child.parentInstanceId ?? child.ancestors?.[0])?.toLowerCase() === h.instanceId.toLowerCase()).flatMap(child => child.controllerIds ?? (child.controllerId ? [child.controllerId] : [])) : [];
-        return observation(id, h.name, 'controller', 'native', now, { role: 'Physical device', presence: h.present === true ? 'connected' : h.present === false ? 'offline' : 'unknown', hidden: h.hidden,
-          status: h.configured ? 'Configured visibility rule' : '', diagnostics: [...h.diagnostics, ...(childControllers.length ? ['Visibility evidence includes the exact physical USB parent; application exceptions may limit its scope.'] : []), ...(h.inverse ? ['HidHide inverse application policy is active.'] : [])],
-          evidence: [h.instanceId, ...[...new Set([...ownControllers, ...childControllers])].map(id => `controller:${id}`)], targets: [target('visibility', h.instanceId)],
-          connections: [link(id, 'host', transport, h.present === true, h.interfacePaths?.[0] ?? h.instanceId)],
-          forget: { allowed: h.present === false && h.configured === false && h.hidden === false, reason: h.configured || h.hidden ? 'Manage visibility rules explicitly. Inventory cleanup cannot remove HidHide configuration.' : 'Refresh device presence and HidHide visibility before cleanup.', effect: localEffect } });
-      }),
-    ] };
-  }
   /** Inspect existing local bindings for confirmation only; never change or activate them. */
   async reviewForget(ids: string[]): Promise<SystemComponent[]> {
     const selected = this.snapshot.components.filter(c => ids.includes(c.id));
@@ -620,6 +609,6 @@ export class SystemInventoryController {
     else if (t?.kind === 'companion') { await this.send({ command: 'companion_revoke', companion: { companionId: t.id } }); activityRecorded = true; }
     await this.registry.forget(id, { activityRecorded }); this.onChange(this.snapshot);
   }
-  dispose() { this.disposed = true; this.epoch++; this.stopGamesState(); this.stopRuntimeState(); this.stopControllerState(); }
+  dispose() { this.disposed = true; this.epoch++; this.nativeModel.close(); this.stopGamesState(); this.stopRuntimeState(); this.stopControllerState(); }
 }
 export const integrationGameId = (component: SystemComponent): GameId | undefined => component.targets.find(t => t.kind === 'integration')?.id as GameId | undefined;

@@ -15,6 +15,7 @@ mod vjoy_status;
 mod driver_watch;
 mod projection;
 mod capabilities;
+mod read_model;
 pub(crate) use associations::collect as controller_associations;
 
 pub(crate) struct Runtime {
@@ -28,6 +29,7 @@ pub(crate) struct Runtime {
     driver_changes: Arc<driver_watch::Changes>,
     vjoy_status: vjoy_status::Owner,
     publishers: Mutex<Option<Publishers>>,
+    read_model: read_model::Owner,
 }
 struct Publishers {
     observations: crate::observations::Runtime,
@@ -44,7 +46,7 @@ impl Runtime {
         Self { native, snapshot: Mutex::new(None), capture_gate: Mutex::new(()),
             stopped: Arc::default(), wake: Arc::default(), activity_wake: Mutex::default(),
             worker: Mutex::new(None), driver_changes: Arc::default(),
-            vjoy_status: vjoy_status::Owner::default(), publishers: Mutex::new(None) }
+            vjoy_status: vjoy_status::Owner::default(), publishers: Mutex::new(None), read_model: Default::default() }
     }
     pub(crate) fn start(&self, capture: impl Fn() -> bool + Send + 'static) -> Result<(), String> {
         let mut worker = self.worker.lock().unwrap_or_else(|p| p.into_inner());
@@ -83,7 +85,7 @@ impl Runtime {
         // Keep registration and capture publication in the same source order.
         let mut snapshot = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
         if !self.native && snapshot.is_none() { *snapshot = Some(Snapshot { value: projection::unsupported() }); }
-        let initial = projection::payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
+        let initial = self.inventory_payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
         let vjoy = capabilities::payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
         let drivers = snapshot.as_ref().map(|snapshot| snapshot.value["drivers"].clone()).unwrap_or_else(|| json!({}));
         let mut slot = self.publishers.lock().unwrap_or_else(|p| p.into_inner());
@@ -156,7 +158,7 @@ impl Runtime {
             let pending = compose(Default::default(), Err("System inventory is preparing its first snapshot.".into()), Ok((vec![],vec![])));
             return page(&pending, offset, limit);
         }
-        self.refresh(controllers, associations);
+        self.refresh(controllers, associations); self.retry_inventory_projection();
         let snapshot = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
         page(&snapshot.as_ref().ok_or("System inventory is unavailable.")?.value, offset, limit)
     }

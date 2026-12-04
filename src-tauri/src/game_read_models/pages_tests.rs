@@ -1,5 +1,25 @@
 use super::*;
 
+#[test]
+fn opaque_documents_page_small_and_large_objects_without_exposing_fields() {
+    let pages = Pages::default();
+    let mut projection = pages.begin();
+    for source in [json!({"private":"small"}), json!({"a":"x".repeat(3000),"b":"y".repeat(3000),"c":"z".repeat(3000)})] {
+        let wire = projection.document(&source).unwrap();
+        assert_eq!(wire.as_object().unwrap().len(),1);
+        assert_eq!(wire["$gamePage"]["kind"],"object");
+        let id = wire["$gamePage"]["id"].as_str().unwrap();
+        let mut text = String::new(); let mut offset = 0;
+        loop {
+            let reply = pages.get(id,offset).unwrap(); text.push_str(reply["chunk"].as_str().unwrap());
+            let Some(next) = reply["nextOffset"].as_u64() else { break; }; offset = next;
+        }
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["type"],"leaf");
+    }
+    assert!(projection.document(&json!("x".repeat(9000))).is_err());
+    projection.commit("opaque-test").unwrap();
+}
+
 fn id(node: &Value) -> &str { node["$gamePage"]["id"].as_str().unwrap() }
 
 fn small_pages(bytes: usize, blobs: usize, scopes: usize) -> Pages {

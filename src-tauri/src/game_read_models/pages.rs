@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 const CHUNK_BYTES: usize = 8192;
 
 #[derive(Clone, Copy)]
-pub(super) struct Limits {
+pub(crate) struct Limits {
     pub bytes: usize,
     pub blobs: usize,
     pub blob_bytes: usize,
@@ -52,7 +52,7 @@ impl Default for Pages {
 }
 
 impl Pages {
-    pub(super) fn with_limits(limits: Limits) -> Self {
+    pub(crate) fn with_limits(limits: Limits) -> Self {
         Self { writer: Mutex::new(()), state: Mutex::new(State::default()), limits }
     }
 
@@ -114,6 +114,16 @@ pub(crate) struct Projection<'a> {
 }
 
 impl Projection<'_> {
+    /// Keep a JSON document opaque in the subscription even when it is small.
+    pub(crate) fn document(&mut self, value: &Value) -> Result<Value, String> {
+        if !value.is_object() { return Err("Prepared document must be an object".into()); }
+        let encoded = self.encode(value)?;
+        if parse_reference(&encoded)?.is_some() { return Ok(encoded); }
+        let object = encoded.as_object().ok_or("Prepared document must be an object")?;
+        let entries = object.iter().map(|(key, value)| json!([key, value])).collect::<Vec<_>>();
+        self.page("object", json!({"type":"leaf","entries":entries}))
+    }
+
     pub(crate) fn asset(&mut self, text: Arc<str>) -> Result<Value, String> {
         self.put("asset", text, Vec::new())
     }

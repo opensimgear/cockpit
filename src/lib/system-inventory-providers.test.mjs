@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModules } from './test-module-loader.mjs';
+import { preparedNative, nativePage } from '../../tests/helpers/system-inventory-pages.mjs';
 
 let nextGamesModel={status:'connecting'};
 const gameSubscriptions=[];
@@ -28,14 +29,14 @@ const game = (id = 'dcs', extra = {}) => ({ id, name: 'DCS World', provider: 'dc
 
 function harness(options = {}) {
   const state = { controllers: [], usb: [], resources: [], companions: { host: { clients: [], instances: [] } }, games: { catalogue: [] }, native: { virtualDevices: [], hiddenDevices: [], diagnostics: [] }, gateways: [], ...options };
-  const requests = [], failures = new Map(), custom = new Map(), changes = [];
+  const requests = [], failures = new Map(), custom = new Map(), changes = [], pages = new Map();
   const request = async input => {
     requests.push(plain(input));
     if (failures.has(input.command)) throw failures.get(input.command);
     if (custom.has(input.command)) return custom.get(input.command)(input);
     if (input.command === 'module_usb_list') return { moduleUsb: { offset: input.offset, total: state.usb.length, modules: state.usb.slice(input.offset, input.offset + input.limit) } };
     if (input.command === 'companion_inventory') return { companions: state.companions };
-    if (input.command === 'system_inventory') return { systemInventory: state.native };
+    if (input.command === 'system_inventory_read_model_page') return { systemInventoryReadModelPage: nativePage(pages,input) };
     if (input.command === 'profile_list') return { profiles: { profiles: [] } };
     if (['controller_forget', 'forget', 'companion_revoke'].includes(input.command)) return {};
     throw Error('Unexpected provider mutation: ' + input.command);
@@ -54,8 +55,10 @@ function harness(options = {}) {
   const runtimeSubscription=runtimeSubscriptions.at(-1);
   const emitRuntime=runtime=>{if(runtimeSubscription.active)runtimeSubscription.listener({status:'ready',value:{profileSession:runtime}});};
   const emitControllers=model=>{controllerModel=model;if(controllerSubscription.active)controllerSubscription.listener(model);};
-  controller.refresh=(...args)=>{if(subscription.active)subscription.listener(explicitGamesModel??{status:'ready',value:structuredClone(state.games)});if(controllerSubscription.active&&controllerModel.status==='ready'&&state.controllers!==lastFixtureSources){lastFixtureSources=state.controllers;emitControllers({status:'ready',value:controllerInventory(state.controllers)});}return refresh(...args);};
-  return { controller, state, requests, failures, custom, changes, emitGames,emitControllers,emitResources,emitRuntime,runtimeSubscription,subscription,controllerSubscription, component: id => controller.snapshot.components.find(component => component.id === id) };
+  const emitNative=()=>controller.observeNative(failures.has('system_inventory')?{status:'error',error:String(failures.get('system_inventory'))}:preparedNative(state.native,pages));
+  let refreshTask;
+  controller.refresh=(...args)=>{if(refreshTask)return refreshTask;if(subscription.active)subscription.listener(explicitGamesModel??{status:'ready',value:structuredClone(state.games)});if(controllerSubscription.active&&controllerModel.status==='ready'&&state.controllers!==lastFixtureSources){lastFixtureSources=state.controllers;emitControllers({status:'ready',value:controllerInventory(state.controllers)});}const native=emitNative(),collected=refresh(...args);refreshTask=Promise.all([native,collected]).then(()=>controller.refreshNative()).then(()=>controller.snapshot).finally(()=>{refreshTask=undefined;});return refreshTask;};
+  return { controller, state, requests, failures, custom, changes, emitGames,emitControllers,emitResources,emitRuntime,emitNative,pages,page:input=>nativePage(pages,input),runtimeSubscription,subscription,controllerSubscription, component: id => controller.snapshot.components.find(component => component.id === id) };
 }
 
 test('workspace updates reproject gateways and discovery loss without provider requests', async () => {
@@ -130,10 +133,10 @@ test('USB events replace list polling and fence a reply after observation loss',
  assert.equal(h.component('usb:serial').presence, 'connected');
  h.requests.length = 0;
  await h.controller.refresh(false, false);
- assert.deepEqual(h.requests.map(request => request.command), ['system_inventory']);
+ assert.deepEqual(h.requests.map(request => request.command), []);
  h.requests.length = 0;
  await h.controller.refreshNative();
- assert.deepEqual(h.requests.map(request => request.command), ['system_inventory']);
+ assert.deepEqual(h.requests.map(request => request.command), []);
  assert.equal(h.component('usb:serial').presence, 'connected');
  h.requests.length = 0;
 
@@ -149,7 +152,7 @@ test('USB events replace list polling and fence a reply after observation loss',
  h.state.usb = [];
  await h.controller.refreshUsb();
  assert.equal(h.component('usb:serial').presence, 'offline');
- assert.deepEqual(h.requests.map(request => request.command), ['module_usb_list','system_inventory','module_usb_list','system_inventory']);
+ assert.deepEqual(h.requests.map(request => request.command), ['module_usb_list','module_usb_list']);
  const first = deferred();
  h.requests.length = 0;
  h.custom.set('module_usb_list', () => h.requests.length === 1 ? first.promise : {moduleUsb:{offset:0,total:1,modules:[usb()]}});
@@ -163,18 +166,20 @@ test('USB events replace list polling and fence a reply after observation loss',
 
 test('native supplemental pages preserve the exact snapshot and never omit hidden records', async () => {
  const h=harness();
- const hidden=Array.from({length:35},(_,i)=>({id:'pn-'+i,name:'Hidden '+i,instanceId:'HID/'+i,present:true,hidden:true,diagnostics:[]}));
- h.custom.set('system_inventory',r=>({systemInventory:{observedAt:123,total:35,offset:r.offset,nextOffset:r.offset===0?32:null,virtualDevices:[],diagnostics:[],hiddenDevices:hidden.slice(r.offset,r.offset+32)}}));
+ const hidden=Array.from({length:35},(_,i)=>({id:'pn-'+i,name:'Hidden '+i+'·'.repeat(200),instanceId:'HID/'+i,present:true,hidden:true,diagnostics:[]}));
+ h.state.native.hiddenDevices=hidden;
  await h.controller.refresh();assert.equal(h.controller.snapshot.components.filter(c=>c.hidden).length,35);
- assert.equal(h.requests.filter(r=>r.command==='system_inventory')[1].observedAt,123);
- h.custom.set('system_inventory',r=>({systemInventory:{observedAt:r.offset===0?123:124,total:35,offset:r.offset,nextOffset:r.offset===0?32:null,virtualDevices:[],diagnostics:[],hiddenDevices:hidden.slice(r.offset,r.offset+32)}}));
- await h.controller.refresh();assert.match(h.controller.snapshot.diagnostics.join(' '),/changed/);assert.equal(h.component('visibility:pn-0').stale,true);
+ assert.ok(h.requests.some(r=>r.command==='system_inventory_read_model_page'&&r.offset>0));
+ assert.equal(h.requests.some(r=>r.command==='system_inventory'),false);
+ h.state.native.hiddenDevices=[{...hidden[0],name:'New page identity'}];
+ h.custom.set('system_inventory_read_model_page',r=>({systemInventoryReadModelPage:{...h.page(r),total:h.page(r).total+1}}));
+ await h.controller.refresh();assert.match(h.controller.snapshot.diagnostics.join(' '),/Invalid immutable/);assert.equal(h.component('visibility:pn-0').stale,true);
 });
 
 test('native association-only pages fold published HID into its actual gateway or module without inventing physical host edges', async () => {
  const h=harness({gateways:[gateway()],controllers:[source('panel-hid',{osgHid:true}),source('gateway-hid',{osgHid:true})]});
  const associations=[{controllerId:'panel-hid',gatewayId:'gateway-one',moduleId:'panel',evidence:['exact-report']},{controllerId:'gateway-hid',gatewayId:'gateway-one',evidence:['verified-gateway-serial']}];
- h.custom.set('system_inventory',r=>({systemInventory:{observedAt:321,total:2,offset:r.offset,nextOffset:r.offset===0?1:null,hiddenDevices:[],controllerAssociations:associations.slice(r.offset,r.offset+1),virtualDevices:[],diagnostics:[]}}));
+ h.state.native.controllerAssociations=associations;
  await h.controller.refresh();assert.equal(h.component('controller:panel-hid'),undefined);assert.equal(h.component('controller:gateway-hid'),undefined);
  assert.equal(h.component('module:gateway-one/panel').connections.length,1);assert.equal(h.component('module:gateway-one/panel').connections[0].transport,'can');
  assert.ok(h.component('module:gateway-one/panel').targets.some(t=>t.id==='panel-hid'));assert.ok(h.component('gateway:gateway-one').targets.some(t=>t.id==='gateway-hid'));
@@ -630,7 +635,7 @@ test('a controller stream validation error degrades only that provider while pre
 test('missing capabilities are surfaced as diagnostics instead of silently treating providers as empty', async () => {
   const h = harness();
   h.emitControllers({status:'error',error:'Controller inventory unavailable.'});
-  for (const command of ['module_usb_list', 'companion_inventory', 'system_inventory']) h.custom.set(command, () => ({}));
+  for (const command of ['module_usb_list', 'companion_inventory', 'system_inventory_read_model_page']) h.custom.set(command, () => ({}));
   await h.emitResources(null, 'Resource inventory unavailable.');
   h.emitGames({status:'error',error:'Game integration inventory is unavailable.'});
   await h.controller.refresh();
@@ -649,11 +654,11 @@ test('integration inventory waits for a current summary and never polls game sta
 
 test('refresh coalesces concurrent reads, publishes once, and ignores late provider responses after disposal', async () => {
   const h = harness({ controllers: [source()] }), gate = deferred();
-  h.custom.set('system_inventory', () => gate.promise);
+  h.custom.set('system_inventory_read_model_page', () => gate.promise);
   const first = h.controller.refresh(), second = h.controller.refresh();
   assert.equal(first, second);
   h.controller.dispose();
-  gate.resolve({ systemInventory: { virtualDevices: [], hiddenDevices: [], diagnostics: [] } });
+  gate.resolve({});
   await first;
   assert.equal(h.changes.length, 0);
   assert.equal(h.controller.snapshot.components.length, 0);
@@ -843,11 +848,28 @@ test('companion changes recapture only that provider and a loss fences an older 
 });
 
 test('startup native correlation waits for controller and USB captures before publishing a single count',async()=>{
-  const h=harness({controllers:[source('wheel')]}),usbGate=deferred();
+  const writes=[],memory=storage(),h=harness({controllers:[source('wheel')],storage:{getItem:key=>memory.getItem(key),setItem(key,value){writes.push(value);memory.setItem(key,value);}}}),usbGate=deferred(),nativeGate=deferred();
   h.custom.set('module_usb_list',()=>usbGate.promise);
-  h.custom.set('system_inventory',()=>({systemInventory:{virtualDevices:[],diagnostics:[],hiddenDevices:[{id:'pnp-wheel',name:'Wheel collection',instanceId:'HID/wheel',present:true,hidden:false,controllerIds:['wheel'],diagnostics:[]}]}}));
+  h.state.native.hiddenDevices=[{id:'pnp-wheel',name:'Wheel collection',instanceId:'HID/wheel',present:true,hidden:false,controllerIds:['wheel'],diagnostics:[]}];
+  const manifest=preparedNative(h.state.native,h.pages),topologyId=manifest.frame.payload.devices.topology.$gamePage.id;
+  h.custom.set('system_inventory_read_model_page',async input=>{if(input.id===topologyId)await nativeGate.promise;return{systemInventoryReadModelPage:h.page(input)};});
   const pending=h.controller.refresh();await Promise.resolve();assert.equal(h.requests.some(r=>r.command==='system_inventory'),false);
   assert.equal(h.requests.some(r=>r.command==='controller_list'),false);
-  usbGate.resolve({moduleUsb:{offset:0,total:0,modules:[]}});await pending;
+  usbGate.resolve({moduleUsb:{offset:0,total:0,modules:[]}});await new Promise(setImmediate);
+  assert.equal(h.changes.length,0);assert.equal(writes.length,0,'No uncorrelated aliases may enter history while native pages are pending');
+  assert.equal(h.controller.snapshot.components.length,0);
+  nativeGate.resolve();await pending;
   assert.equal(h.changes.length,1);assert.equal(h.controller.snapshot.components.filter(c=>c.type!=='host').length,1);assert.ok(h.component('controller:wheel'));assert.equal(h.component('visibility:pnp-wheel'),undefined);
+});
+
+test('native loss during a parked provider capture cannot restore cached associations',async()=>{
+ const h=harness({controllers:[source('panel-hid')],usb:[usb()],native:{virtualDevices:[],hiddenDevices:[],diagnostics:[],controllerAssociations:[{controllerId:'panel-hid',usbKey:'serial',evidence:['exact-usb']} ]}});
+ await h.controller.refresh();assert.equal(h.controller.associations.length,1);
+ const gate=deferred();h.custom.set('module_usb_list',()=>gate.promise);
+ const pending=h.controller.refreshUsb();await Promise.resolve();
+ await h.controller.observeNative({status:'lost',error:'Native source retired'});
+ assert.equal(h.controller.associations.length,0);
+ gate.resolve({moduleUsb:{offset:0,total:0,modules:[]}});await pending;
+ assert.equal(h.controller.associations.length,0);assert.equal(h.controller.captures.has('native'),false);
+ assert.match(h.controller.snapshot.diagnostics.join(' '),/Native source retired/);h.controller.dispose();
 });

@@ -28,10 +28,11 @@ impl Runtime {
     // Caller holds snapshot ownership, so an older commit cannot overtake a
     // newer baseline between updating the cached page and publishing its state.
     pub(super) fn publish_inventory(&self, value: Option<&Value>) {
+        let payload = self.inventory_payload(value);
         let slot = self.publishers.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(publishers) = slot.as_ref() {
             let publisher = &publishers.inventory;
-            if publisher.publish_latest_state(publisher.generation(), payload(value),
+            if publisher.publish_latest_state(publisher.generation(), payload,
                 publishers.observations.captured_us(), TOPIC).is_err() { publisher.close(); }
         }
     }

@@ -1857,18 +1857,22 @@ impl GatewayManager {
             return result.map_or_else(|error| self.error(&error, None),
                 |preview| json!({"ok":true,"state":{"canInput":preview}}));
         }
-        if matches!(command,"profile_read_model_page"|"game_read_model_page"|"workspace_read_model_page") {
+        if matches!(command,"profile_read_model_page"|"game_read_model_page"|"workspace_read_model_page"|"system_inventory_read_model_page") {
             if self.closed.load(Ordering::Acquire) || request.to_string().len() > 512
                 || !request["clientId"].as_str().is_some_and(|id|crate::protocol::identifier(id,16,80)) {
                 return self.error("Invalid read-model page client or closed Cockpit.", None);
             }
             if let Err(error) = self.check_mcp_authorization(native_authorization.as_ref()) { return self.error(&error, None); }
+            let system_page=command=="system_inventory_read_model_page";
+            if system_page && (passive_profile_reads || native_authorization.is_some()) {
+                return self.error("Devices prepared pages are available only to the local UI. Use system_inventory for MCP inspection.", None);
+            }
             let game_page=command=="game_read_model_page";
             let workspace_page=command=="workspace_read_model_page";
             request.as_object_mut().expect("page request object").remove("clientId");
-            let result=if workspace_page{self.workspace.page(&request)}else if game_page{self.game_read_models.page(&request)}else{self.profile_read_models.page(&request)};
+            let result=if system_page{self.system_inventory.read_model_page(&request)}else if workspace_page{self.workspace.page(&request)}else if game_page{self.game_read_models.page(&request)}else{self.profile_read_models.page(&request)};
             return match result {
-                Ok(page) => if workspace_page{json!({"ok":true,"state":{"workspaceReadModelPage":page}})}else if game_page{json!({"ok":true,"state":{"gameReadModelPage":page}})}else{json!({"ok":true,"state":{"profileReadModelPage":page}})},
+                Ok(page) => if system_page{json!({"ok":true,"state":{"systemInventoryReadModelPage":page}})}else if workspace_page{json!({"ok":true,"state":{"workspaceReadModelPage":page}})}else if game_page{json!({"ok":true,"state":{"gameReadModelPage":page}})}else{json!({"ok":true,"state":{"profileReadModelPage":page}})},
                 Err(error) => json!({"ok":false,"error":error}),
             };
         }

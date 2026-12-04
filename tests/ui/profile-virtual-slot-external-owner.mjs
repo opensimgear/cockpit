@@ -7,7 +7,6 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {browserPage,nativePage,until} from '../../scripts/reactive/cdp.mjs';
-import {isDevicesInventoryPage} from './profile-slot-inventory-trace.mjs';
 
 const browserUrl=process.env.OSG_SLOT_EXTERNAL_OWNER_BROWSER_URL;
 const enabled=!!browserUrl||process.env.OSG_SLOT_EXTERNAL_OWNER_NATIVE==='1';
@@ -34,7 +33,7 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
   const openPath=browserUrl?'/api/observe/subscribe':'/observation_subscribe';
   const closePath=browserUrl?'/api/observe/unsubscribe':'/observation_unsubscribe';
   const gatewayPaths=new Set(['/gateway_request','/api/gateway/']);
-  const pending=new Map(),live=new Set(),retired=new Set(),inventoryReads=[],devicesInventoryReads=[];
+  const pending=new Map(),live=new Set(),retired=new Set(),inventoryReads=[];
   let opens=0,closes=0,traceError,feeder;
   const requestKey=value=>JSON.stringify([value.connectionId,value.requestId]);
   await page.call('Network.enable',{maxPostDataSize:65536});
@@ -47,8 +46,7 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
       const value=body.request??body;
       if(gatewayPaths.has(path)){
         if(value.command==='system_inventory'&&value.clientId!=='profile-vjoy-owner-fixture'){
-          if(isDevicesInventoryPage(value))devicesInventoryReads.push(value);
-          else inventoryReads.push(value.refresh===true);
+          inventoryReads.push(value.refresh===true);
         }
         return;
       }
@@ -183,7 +181,7 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
     await navigate('Overview');
     await waitDemand(0,2,2);
     console.log(JSON.stringify({transport,slot:slot.slot,opens,closes,visibleBusyFree:true,
-      passiveInventoryReads:inventoryReads.length,devicesInventoryReads:devicesInventoryReads.length,
+      passiveInventoryReads:inventoryReads.length,
       hiddenReads:0,reopenCurrentFree:true}));
   }finally{
     stopTrace();

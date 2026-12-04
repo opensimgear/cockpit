@@ -43,6 +43,7 @@
   let cleanupCurrentId = $state(''), cleanupCancelling = $state(false);
   let cleanupAbort: AbortController | undefined;
   let refreshTask: Promise<SystemSnapshot> | undefined;
+  let refreshEpoch = 0, sourceEpoch = 0;
   let vjoyDemand = $state.raw<ReturnType<typeof visibleObservation>>();
   let controller: SystemInventoryController;
   let reviewEpoch = 0;
@@ -70,16 +71,20 @@
   }
   async function refresh(inspect = false) {
     if (!controller || busy) return;
+    const epoch = refreshEpoch, source = sourceEpoch;
     busy = true;
     const task = (async () => {
       if (inspect) await gatewayRequest({ command: 'system_inventory', refresh: true, limit: 1 });
       return controller.refresh();
     })();
     refreshTask = task;
-    try { await task; error = ''; }
-    catch (e) { error = String(e); }
-    finally { refreshTask = undefined; busy = false; }
+    const current = () => epoch === refreshEpoch && refreshTask === task;
+    try { await task; if (current() && source === sourceEpoch) error = ''; }
+    catch (e) { if (current() && source === sourceEpoch) error = String(e); }
+    finally { if (current()) { refreshTask = undefined; busy = false; } }
   }
+  function retireRefresh() { refreshEpoch++; if (refreshTask) { refreshTask = undefined; busy = false; error = ''; } }
+  $effect(() => { if (!active) untrack(retireRefresh); });
   $effect(() => {
     void entries;
     void gatewayError;
@@ -139,6 +144,8 @@
   }
   function dialog(node: HTMLDialogElement) { node.showModal(); node.querySelector<HTMLButtonElement>('[data-cleanup-cancel]')?.focus(); return { destroy: () => node.close() }; }
   onMount(() => {
+    const retireHidden = () => { if (document.hidden) retireRefresh(); };
+    document.addEventListener('visibilitychange', retireHidden);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const updateMotion = () => { reducedMotion = motion.matches; };
     updateMotion(); motion.addEventListener('change', updateMotion);
@@ -168,9 +175,10 @@
       if (state.status === 'lost' || state.status === 'error') controller.loseUsb(state.error);
     });
     inventoryObservations.subscribe('system.inventory', state => {
-      if (state.status === 'ready') void controller.refreshNative().catch(reason => { error = String(reason); });
+      sourceEpoch++;
+      void controller.observeNative(state);
     });
-    return () => { reviewEpoch++; cleanupAbort?.abort(); stopResources(); stopCompanions(); stopListener(); stopRemembered(); vjoyDemand?.close(); vjoyDemand = undefined; inventoryObservations.close(); controller.dispose(); motion.removeEventListener('change', updateMotion); };
+    return () => { retireRefresh(); document.removeEventListener('visibilitychange', retireHidden); reviewEpoch++; cleanupAbort?.abort(); stopResources(); stopCompanions(); stopListener(); stopRemembered(); vjoyDemand?.close(); vjoyDemand = undefined; inventoryObservations.close(); controller.dispose(); motion.removeEventListener('change', updateMotion); };
   });
 </script>
 

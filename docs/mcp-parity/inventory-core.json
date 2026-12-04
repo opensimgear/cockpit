@@ -274,11 +274,11 @@
   {
     "workflow": "Inspect system devices, USB details and host controller inputs", "status": "supported",
     "ui": "src/lib/SystemDevices.svelte; SystemTopology.svelte; SystemUsbDetails.svelte; HostControllers.svelte; SystemControllerInputs.svelte",
-    "native": "system_inventory; controller_list/inspect and exact observation topics",
+    "native": "system_inventory; system_inventory_read_model_page for local UI; controller_list/inspect and exact observation topics",
     "mcp": "system_inventory; resources_list/resource_inspect; system.inventory and controllers.inventory plus exact controller/USB observation topics",
-    "input": "First page refresh:true; offset/limit and captured observedAt; observed exact detail topic", "output": "Committed inventory, identity/online evidence and passive input/details frames",
-    "effect": "Explicit native inspection or cached passive reads; no output acquisition", "guard": "Stable captured inventory paging; passive observations have no ownership authority",
-    "lifecycle": "Visibility-scoped UI readers release on hide; new inventory timestamp required after refresh",
+    "input": "First page refresh:true, captured observedAt for MCP inspection, opaque page identity and offset for the local UI, or an exact detail topic", "output": "Committed inventory, identity/online evidence and passive input/details frames",
+    "effect": "Explicit inspection or immutable cached pages. Passive observation acquires no output.", "guard": "Local UI resolves issued page identities. MCP uses the existing inventory tool for bounded inspection.",
+    "lifecycle": "The Devices observation supplies background navigation state. Visibility-scoped detail readers retire on hide.",
     "scenario": "Refresh system inventory, page with observedAt, compare host controller/USB detail and verify observer release on navigation."
   },
   {

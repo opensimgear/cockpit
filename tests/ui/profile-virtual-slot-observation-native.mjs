@@ -4,7 +4,6 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
 import {browserPage,nativePage,until} from '../../scripts/reactive/cdp.mjs';
-import {isDevicesInventoryPage} from './profile-slot-inventory-trace.mjs';
 
 const browserUrl=process.env.OSG_SLOT_OBSERVATION_BROWSER_URL;
 const enabled=!!browserUrl||process.env.OSG_SLOT_OBSERVATION_NATIVE==='1';
@@ -43,7 +42,7 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     const request=value.request??value;
     if(request.clientId!=='virtual-slot-observation-writer')calls.push(request);
   });
-  const count=command=>calls.filter(call=>call.command===command&&!isDevicesInventoryPage(call)).length;
+  const count=command=>calls.filter(call=>call.command===command).length;
   const created=[];
   async function profile(name,layout){
     const {document}=(await request({command:'profile_create',name})).profiles;
@@ -130,11 +129,10 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     await page.evaluate(`document.querySelector('.virtual-slot [aria-label="Refresh slots"]').click()`);
     await until(()=>count('system_inventory')===1);
     await until(readPicker);
-    assert.equal(calls.find(call=>call.command==='system_inventory'&&!isDevicesInventoryPage(call)).refresh,true,'Explicit Refresh requests fresh source inspection');
+    assert.equal(calls.find(call=>call.command==='system_inventory').refresh,true,'Explicit Refresh requests fresh source inspection');
     assert.equal(count('system_inventory'),1);
     console.log(JSON.stringify({transport,visiblePinReads:1,hiddenPinReads:0,reopenPinReads:1,
-      passiveInventoryReads:0,explicitFreshInventoryReads:1,
-      devicesInventoryReads:calls.filter(isDevicesInventoryPage).length,leaseReleases:true}));
+      passiveInventoryReads:0,explicitFreshInventoryReads:1,leaseReleases:true}));
   }finally{
     stopTrace();
     try{

@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const module = process.env.OSG_PLAYWRIGHT_MODULE ?? 'playwright';
 const { chromium } = require(module), { expect } = require(module + '/test');
 const endpoint = process.env.OSG_DEVICES_NATIVE_UI_URL ?? 'http://127.0.0.1:5173';
-const artifacts = resolve(process.env.OSG_DEVICES_NATIVE_ARTIFACTS ?? '.research/system-devices-native-browser');
+const artifacts = resolve(process.env.OSG_DEVICES_NATIVE_ARTIFACTS ?? '.tmp/system-devices-native-browser');
 const { isVisibleSystemComponent } = (await loadModules(['./system-inventory'])).get('./system-inventory');
 
 test('running native Cockpit retains provider records and shares the refined Devices projection', { timeout: 120_000 }, async () => {
@@ -46,7 +46,11 @@ test('running native Cockpit retains provider records and shares the refined Dev
     const supplemental = (await native({ command: 'system_inventory', offset: 0, limit: 32 })).systemInventory;
     const games = (await native({ command: 'game_get_state' })).games;
     const companions = (await native({ command: 'companion_status' })).companions;
-    const memory = await page.evaluate(() => JSON.parse(localStorage.getItem('osg-system-inventory-v1')));
+    const memory = await page.evaluate(async () => {
+      const {inventoryStorage} = await import('/src/lib/persistence/inventory-storage.ts');
+      await inventoryStorage.refresh();
+      return JSON.parse(inventoryStorage.getItem('osg-system-inventory-v1'));
+    });
     const components = memory.components.filter(component => component.type !== 'host');
     const visibleComponents = components.filter(isVisibleSystemComponent);
     const targets = components.flatMap(component => component.targets);

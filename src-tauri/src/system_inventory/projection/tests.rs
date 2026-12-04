@@ -16,17 +16,23 @@ fn native_pending_and_retained_rows_expose_only_rendered_inventory() {
     runtime.observe(&observations).unwrap();
     assert!(runtime.snapshot.lock().unwrap().is_none(), "Subscription setup must not inspect SDK providers");
     let mut ui = observations.broker().subscribe("settings-ui", "ui", TOPIC).unwrap();
-    assert_eq!(ui.try_recv().unwrap().unwrap().payload, Some(json!({
-        "ready":false,"observedAt":null,"virtualDevices":[],"diagnostics":[],
+    let mut pending = ui.try_recv().unwrap().unwrap().payload.unwrap();
+    assert_eq!(pending.as_object_mut().unwrap().remove("devices"), Some(json!({
+        "ready":false,"error":null,"observedAt":null,"visibilityInspected":false,"virtual":null,"topology":null,
     })));
+    assert_eq!(pending, json!({
+        "ready":false,"observedAt":null,"virtualDevices":[],"diagnostics":[],
+    }));
     runtime.commit(snapshot(5));
     let frame = ui.try_recv().unwrap().unwrap();
     assert_eq!(frame.source, "system-inventory");
-    assert_eq!(frame.payload, Some(json!({"ready":true,"observedAt":5,
+    let mut compact = frame.payload.clone().unwrap();
+    assert_eq!(compact.as_object_mut().unwrap().remove("devices").unwrap()["ready"], true);
+    assert_eq!(compact, json!({"ready":true,"observedAt":5,
         "virtualDevices":[{"id":"vjoy:1","name":"vJoy Device 1","status":"busy","owner":"Process 42"}],
         "diagnostics":["Virtual device inventory is unavailable: failed SDK", "VJOY source unavailable"],
-    })));
-    assert!(serde_json::to_vec(&frame.payload).unwrap().len() < 1000);
+    }));
+    assert!(serde_json::to_vec(&frame.payload).unwrap().len() < 1500);
     for audience in ["ui", "browser", "mcp"] {
         let mut reader = observations.broker().subscribe("reopened-settings", audience, TOPIC).unwrap();
         let baseline = reader.try_recv().unwrap().unwrap();

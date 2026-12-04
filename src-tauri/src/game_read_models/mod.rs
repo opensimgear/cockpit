@@ -2,6 +2,7 @@
 pub(crate) mod signals;
 mod pages;
 pub(crate) use pages::Pages as RecordPages;
+pub(crate) use pages::Limits as PageLimits;
 mod codec;
 mod runtime;
 mod details;

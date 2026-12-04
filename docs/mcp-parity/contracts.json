@@ -1,5 +1,22 @@
 [
   {
+    "workflow": "Inspect system devices, USB details and host controller inputs",
+    "tools": ["system_inventory"],
+    "tests": [
+      {
+        "path": "src-tauri/src/system_inventory/read_model/tests.rs",
+        "anchor": "gateway_pages_are_local_ui_only_without_profile_admission_or_mcp_metadata_leaks"
+      },
+      {
+        "path": "src-tauri/src/system_inventory/read_model/tests.rs",
+        "anchor": "immutable_cache_bounds_pin_current_roots_and_expire_only_old_unpinned_pages"
+      }
+    ],
+    "actions": [
+      {"path":"src/lib/system-inventory-providers.ts","kind":"transport","anchor":"system_inventory_read_model_page"}
+    ]
+  },
+  {
     "workflow": "Widget/panel compilation, resource diagnostics and local Try simulation",
     "tools": ["designer_compile_start", "designer_compile_status", "designer_compiled_read", "designer_compile_cancel", "designer_compile_upload_begin", "designer_compile_upload_chunk", "designer_try_begin", "designer_try_step", "designer_try_end"],
     "actions": [

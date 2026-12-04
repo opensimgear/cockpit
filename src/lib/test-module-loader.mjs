@@ -17,14 +17,14 @@ export async function loadModules(names, provided = new Map()) {
   async function load(name) {
     name=name.replace(/\.ts$/,'');
     if(exportsByName.has(name))return;
-    const filename = fileURLToPath(new URL(`${name}.ts`, import.meta.url));
+    const url = new URL(`${name}.ts`, import.meta.url), filename = fileURLToPath(url);
     const exports = {};
     const code = ts.transpileModule(await readFile(filename, 'utf8'), { fileName: filename, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, inlineSourceMap: true, inlineSources: true } }).outputText;
     // New pure helpers may add dependencies without every consumer fixture
     // needing to repeat their transitive import order.
-    for(const match of code.matchAll(/require\(["'](\.\/[^"']+)["']\)/g))await load(match[1]);
-    vm.runInNewContext(code, { exports, TextEncoder, structuredClone, crypto:webcrypto, require(name) {
-      const key=name.replace(/\.ts$/,'');
+    for(const match of code.matchAll(/require\(["'](\.{1,2}\/[^"']+)["']\)/g))await load(libModuleName(match[1],url));
+    vm.runInNewContext(code, { exports, TextEncoder, TextDecoder, AbortController, structuredClone, crypto:webcrypto, require(name) {
+      const key=libModuleName(name,url).replace(/\.ts$/,'');
       if (!exportsByName.has(key)) throw new Error(`Load dependency ${name} before its consumer.`);
       return exportsByName.get(key);
     } }, { filename });
