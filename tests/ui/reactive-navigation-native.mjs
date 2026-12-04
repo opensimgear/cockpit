@@ -39,6 +39,7 @@ test(`${transport} main view navigation retires observation readers without dupl
   let systemInventoryReads = 0;
   let visibilityReads = 0;
   let storageReads = 0;
+  let mcpSettingsReads = 0;
   const navigate = async (view, discard = false) => {
     const label = JSON.stringify(view);
     const selector = view === 'Settings' ? '.sidebar-bottom button' : 'nav[aria-label="Main navigation"] button';
@@ -55,6 +56,7 @@ test(`${transport} main view navigation retires observation readers without dupl
     });
   };
   const stopTrace = page.listen(({method, params}) => {
+    if (method === 'Network.requestWillBeSent' && new URL(params.request.url).pathname === '/mcp_settings_get') mcpSettingsReads++;
     if (method === 'Network.requestWillBeSent' && params.request.postData) {
       const path = new URL(params.request.url).pathname;
       if (path === '/gateway_request' || path === '/api/gateway/') {
@@ -356,12 +358,14 @@ test(`${transport} main view navigation retires observation readers without dupl
       for (const [tab, topics] of [['Devices', deviceTopics], ['Companions', ['companion.listener']],
         ['AI integration', browserUrl ? [] : ['settings.mcp']]]) {
         const beforeInventory = systemInventoryReads;
+        const beforeMcp = mcpSettingsReads;
         await clickTab(tab);
         if (tab === 'AI integration') {
           await until(() => page.evaluate(`!!document.querySelector('section[aria-label="AI integration settings"]')`));
         }
         await settled(topics);
         assert.deepEqual(settingsTopics(), topics);
+        if (tab === 'AI integration') assert.equal(mcpSettingsReads,beforeMcp,'MCP settings baseline/reopen must use retained projection without status reads');
         if (tab === 'Devices') {
           await until(() => systemInventoryReads > beforeInventory);
           assert.equal(systemInventoryReads - beforeInventory, 1, 'The inventory baseline owns the initial read');

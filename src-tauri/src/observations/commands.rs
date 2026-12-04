@@ -26,6 +26,13 @@ pub(crate) fn observation_subscribe<R: tauri::Runtime>(
     {
         return Err("The activation window cannot observe this topic.".into());
     }
+    if topic == "settings.mcp" {
+        // Only the trusted main UI reaches this preparation. Browser controls
+        // use their separate audience-restricted route and never refresh here.
+        window.try_state::<std::sync::Arc<crate::mcp::Server>>()
+            .ok_or("MCP settings are unavailable.")?
+            .prepare_settings_observation();
+    }
     let controller = topic.starts_with("controllers.input.")
         .then(|| Mutex::new(super::controller_channel::ControllerChannel::default()));
     state.0.with_observation_topic(&topic, || state.0.observations
@@ -176,6 +183,52 @@ mod tests {
             tauri::ipc::Channel::new(|_| Ok(()))
         )
         .is_err());
+        manager.shutdown();
+    }
+
+    #[test]
+    fn only_a_trusted_main_settings_attach_reconciles_storage_before_its_baseline() {
+        let root = crate::test_directory();
+        let path = root.path().join("mcp.json");
+        let manager = Arc::new(crate::gateways::GatewayManager::mcp_test_manager());
+        let server = crate::mcp::Server::open(manager.clone(), Some(path.clone()));
+        let mut existing = manager.observation_runtime().broker().subscribe("existing", "ui", "settings.mcp").unwrap();
+        existing.try_recv().unwrap().unwrap();
+        let app = mock_builder().manage(crate::NativeGateway(manager.clone())).manage(server.clone())
+            .build(mock_context(noop_assets())).unwrap();
+        let mut external = crate::mcp_credentials::Store::open(Some(path));
+        let mut changed = external.settings.clone();
+        changed.port += 1;
+        external.save(changed).unwrap();
+        for label in ["profile-activation", "unexpected"] {
+            let window = tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build().unwrap();
+            assert!(observation_subscribe(window.clone(), window.state(), "settings.mcp".into(),
+                tauri::ipc::Channel::new(|_| Ok(()))).is_err());
+        }
+        let remote_app = mock_builder().manage(crate::NativeGateway(manager.clone())).manage(server.clone())
+            .build(mock_context(noop_assets())).unwrap();
+        let remote = tauri::WebviewWindowBuilder::new(&remote_app, "main",
+            tauri::WebviewUrl::External("https://example.com/".parse().unwrap())).build().unwrap();
+        assert!(observation_subscribe(remote.clone(), remote.state(), "settings.mcp".into(),
+            tauri::ipc::Channel::new(|_| Ok(()))).is_err());
+        let denied = manager.browser_observation_request(&json!({"operation":"subscribe","clientId":"browser-dev","topic":"settings.mcp"}), |_| Ok(()));
+        assert_eq!(denied["ok"], false);
+        assert!(existing.try_recv().unwrap().is_none(), "denied audiences must not prepare the source");
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        let (send, receive) = mpsc::channel();
+        let channel = tauri::ipc::Channel::new(move |body| {
+            send.send(body.deserialize::<Value>()?).unwrap();
+            Ok(())
+        });
+        let token = observation_subscribe(main.clone(), main.state(), "settings.mcp".into(), channel).unwrap();
+        let delivered = receive.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(delivered["frame"]["kind"], "snapshot");
+        assert_eq!(delivered["frame"]["payload"]["settingsRevision"], 1);
+        assert_eq!(delivered["frame"]["payload"]["port"], external.settings.port);
+        assert_eq!(existing.try_recv().unwrap().unwrap().payload, Some(delivered["frame"]["payload"].clone()));
+        assert!(existing.try_recv().unwrap().is_none());
+        observation_unsubscribe(main.clone(), main.state(), token).unwrap();
+        server.shutdown();
         manager.shutdown();
     }
 }

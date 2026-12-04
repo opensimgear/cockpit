@@ -64,29 +64,45 @@ export function mcpStatusLabel(state: McpSettingsState): string {
 
 export function createMcpSettings(send: McpInvoke, native: boolean, changed: (state: McpSettingsState) => void = () => {}) {
   let state: McpSettingsState = { native, loaded: false, status: null, busy: '', error: '', message: '', secret: null, statusCurrent: false };
-  let disposed = false, polling = false, pendingRefresh = false, epoch = 0, readError = '';
+  let disposed = false, reading = false, epoch = 0, frameEpoch = 0, readError = '';
   let observationReady = true;
   const publish = (patch: Partial<McpSettingsState>) => {
     if (disposed) return;
     state = { ...state, ...patch };
     if (!observationReady) state.statusCurrent = false;
     changed(state);
-    if (pendingRefresh && !state.busy) void Promise.resolve().then(refreshPending);
   };
   const ready = () => !disposed && native && state.statusCurrent && state.loaded && !!state.status && !state.busy;
   const writable = () => ready() && !state.status?.readOnly;
   const failed = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 2048);
   const readStatus = (value: unknown) => parseMcpStatus(value);
-
-  function refreshPending() {
-    if (disposed || !native || !observationReady || polling || state.busy || !pendingRefresh) return;
-    pendingRefresh = false;
-    void load(true);
+  const contains = (status: McpStatus, secret: McpSecret) => status.credentials.some(item =>
+    item.id === secret.credential.id && item.name === secret.credential.name
+    && item.scope === secret.credential.scope && item.createdAt === secret.credential.createdAt);
+  const active = (version: number) => !disposed && observationReady && epoch === version;
+  function accept(status: McpStatus, version: number, frame: number, patch: Partial<McpSettingsState> = {}) {
+    if (!active(version)) return;
+    // A newer retained frame also owns volatile fields at the same revision.
+    const current = state.status && (state.status.settingsRevision > status.settingsRevision
+      || frameEpoch !== frame && state.status.settingsRevision === status.settingsRevision) ? state.status : status;
+    const secret = patch.secret === undefined ? state.secret : patch.secret;
+    publish({ ...patch, status: current, loaded: true, statusCurrent: true,
+      ...(patch.secret && (current.readOnly || !contains(current, patch.secret)) ? { message: 'Credential state changed before its token could be shown.' } : {}),
+      secret: secret && !current.readOnly && contains(current, secret) ? secret : null });
   }
-
-  function invalidate() {
-    pendingRefresh = true;
-    refreshPending();
+  function observe(value: unknown) {
+    if (disposed || !native) return;
+    try {
+      const status = readStatus(value);
+      if (observationReady && state.status && status.settingsRevision < state.status.settingsRevision) return;
+      frameEpoch++;
+      observationReady = true;
+      readError = '';
+      accept(status, epoch, frameEpoch, { error: '' });
+    } catch (error) {
+      setObservationReady(false);
+      publish({ error: failed(error) });
+    }
   }
 
   function setObservationReady(ready: boolean) {
@@ -94,32 +110,31 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     observationReady = ready;
     if (!ready) {
       epoch++;
-      pendingRefresh = false;
-      publish({ statusCurrent: false });
+      publish({ status: null, statusCurrent: false, secret: null });
     }
   }
 
   async function load(silent = false) {
-    if (disposed || !native || !observationReady || state.busy || polling) return;
-    polling = true;
+    if (disposed || !native || !observationReady || state.busy || reading) return;
+    reading = true;
     const version = epoch;
+    const frame = frameEpoch;
     if (!silent) publish({ busy: 'load', error: '', message: '' });
     try {
       const status = readStatus(await send('mcp_settings_get'));
-      if (disposed || epoch !== version) return;
+      if (!active(version) || frameEpoch !== frame) return;
       const error = silent && state.error !== readError ? state.error : '';
       readError = '';
-      publish({ status, loaded: true, statusCurrent: true, error, secret: state.secret && status.credentials.some(item => item.id === state.secret?.credential.id) ? state.secret : null });
+      accept(status, version, frame, { error });
     } catch (error) {
-      if (!disposed && epoch === version) {
-        const patch: Partial<McpSettingsState> = { statusCurrent: false };
+      if (active(version) && frameEpoch === frame) {
+        const patch: Partial<McpSettingsState> = { status: null, statusCurrent: false, secret: null };
         if (!silent || !state.error || state.error === readError) { readError = failed(error); patch.error = readError; }
         publish(patch);
       }
     } finally {
-      polling = false;
+      reading = false;
       if (state.busy === 'load') publish({ busy: '' });
-      refreshPending();
     }
   }
 
@@ -127,12 +142,12 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     if (!writable()) return;
     const validation = mcpPortError(port);
     if (validation) { publish({ error: validation, message: '' }); return; }
-    epoch++;
+    const version = ++epoch, frame = frameEpoch;
     publish({ busy: 'settings', error: '', message: '' });
     try {
       const status = readStatus(await send('mcp_settings_update', { settings: { enabled, port, expectedSettingsRevision: state.status!.settingsRevision } }));
-      publish({ status, statusCurrent: true, message: status.error ? '' : 'MCP settings saved.' });
-    } catch (error) { publish({ statusCurrent: false, error: `${failed(error)} Refresh to check whether the settings were saved before trying again.` }); }
+      accept(status, version, frame, { message: status.error ? '' : 'MCP settings saved.' });
+    } catch (error) { if (active(version) && frameEpoch === frame) publish({ statusCurrent: false, error: `${failed(error)} Refresh to check whether the settings were saved before trying again.` }); }
     finally { publish({ busy: '' }); }
   }
 
@@ -152,24 +167,24 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     if (!writable() || state.secret) return;
     const captured = name.trim();
     if (!captured || new TextEncoder().encode(captured).length > 80 || !['read', 'write'].includes(scope)) { publish({ error: 'Enter a short client name and choose its access. The encoded name may contain up to 80 bytes.', message: '' }); return; }
-    epoch++;
+    const version = ++epoch, frame = frameEpoch;
     publish({ busy: 'create', error: '', message: '' });
     try {
       const issued = await issue(captured, scope);
-      publish({ status: issued.status, statusCurrent: true, secret: issued.secret, message: 'Save this token in your MCP client. It is shown only once.' });
-    } catch (error) { publish({ error: `${failed(error)} Refresh to reconcile the credential list; creation is not retried automatically.` }); }
+      accept(issued.status, version, frame, { secret: issued.secret, message: 'Save this token in your MCP client. It is shown only once.' });
+    } catch (error) { if (active(version) && frameEpoch === frame) publish({ error: `${failed(error)} Refresh to reconcile the credential list; creation is not retried automatically.` }); }
     finally { publish({ busy: '' }); }
   }
 
   async function revoke(id: string) {
     if (!writable() || !state.status?.credentials.some(item => item.id === id)) return;
-    epoch++;
+    const version = ++epoch, frame = frameEpoch;
     publish({ busy: `revoke:${id}`, error: '', message: '' });
     try {
       const status = readStatus(await send('mcp_credential_revoke', { id, expectedSettingsRevision: state.status!.settingsRevision }));
       if (status.credentials.some(item => item.id === id)) throw new Error('The credential is still present.');
-      publish({ status, statusCurrent: true, secret: state.secret?.credential.id === id ? null : state.secret, message: 'Credential revoked. Its token can no longer connect.' });
-    } catch (error) { publish({ error: `${failed(error)} Refresh to check whether access was revoked.` }); }
+      accept(status, version, frame, { secret: state.secret?.credential.id === id ? null : state.secret, message: 'Credential revoked. Its token can no longer connect.' });
+    } catch (error) { if (active(version) && frameEpoch === frame) publish({ error: `${failed(error)} Refresh to check whether access was revoked.` }); }
     finally { publish({ busy: '' }); }
   }
 
@@ -177,21 +192,21 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     if (!writable() || state.secret) return;
     const original = state.status?.credentials.find(item => item.id === id);
     if (!original) return;
-    epoch++;
+    const version = ++epoch, frame = frameEpoch;
     publish({ busy: `rotate:${id}`, error: '', message: '' });
     try {
       const issued = await issue(original.name, original.scope, id);
       if (issued.status.credentials.some(item => item.id === id)) throw new Error('The original credential is still present.');
-      publish({ status: issued.status, statusCurrent: true, secret: issued.secret, message: 'Token replaced. Save the new token in your MCP client.' });
+      accept(issued.status, version, frame, { secret: issued.secret, message: 'Token replaced. Save the new token in your MCP client.' });
     } catch (error) {
-      publish({ error: `${failed(error)} Refresh to reconcile credential replacement; it is not retried automatically.` });
+      if (active(version) && frameEpoch === frame) publish({ error: `${failed(error)} Refresh to reconcile credential replacement; it is not retried automatically.` });
     } finally { publish({ busy: '' }); }
   }
 
   async function revealApproved(id: string) {
     if (!writable() || state.secret || state.status?.approvedTokenId !== id
       || !state.status.credentials.some(item => item.id === id)) return;
-    epoch++;
+    const version = ++epoch, frame = frameEpoch;
     publish({ busy: `take:${id}`, error: '', message: '' });
     try {
       const result = await send('mcp_credential_take', { id });
@@ -202,9 +217,9 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
       const approved = status.credentials.find(item => item.id === id);
       if (!approved || approved.name !== result.credential.name || approved.scope !== result.credential.scope || status.approvedTokenId === id)
         throw new Error('The approved credential is no longer available. Refresh the credential list.');
-      publish({ status, statusCurrent: true, secret: { credential: { ...result.credential }, token: result.token }, message: 'Save this approved token in your MCP client. It is shown only once.' });
+      accept(status, version, frame, { secret: { credential: { ...result.credential }, token: result.token }, message: 'Save this approved token in your MCP client. It is shown only once.' });
     } catch (error) {
-      publish({ statusCurrent: false, error: `${failed(error)} Refresh to check whether the approved token is still available.` });
+      if (active(version) && frameEpoch === frame) publish({ statusCurrent: false, error: `${failed(error)} Refresh to check whether the approved token is still available.` });
     } finally { publish({ busy: '' }); }
   }
 
@@ -226,7 +241,7 @@ export function createMcpSettings(send: McpInvoke, native: boolean, changed: (st
     finally { publish({ busy: '' }); }
   }
 
-  return { get state() { return state; }, load, invalidate, setObservationReady, update, create, revoke, rotate, revealApproved, hideSecret, copy,
+  return { get state() { return state; }, observe, load, setObservationReady, update, create, revoke, rotate, revealApproved, hideSecret, copy,
     dispose() { disposed = true; epoch++; state = { ...state, secret: null }; },
   };
 }

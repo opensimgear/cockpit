@@ -9,26 +9,27 @@ const status = (changes = {}) => ({ settingsRevision: 0, enabled: false, port: 5
 const token = 'osg_mcp_' + 'a'.repeat(64);
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
-test('committed settings invalidations survive a pending read and coalesce', async () => {
+test('one explicit settings read is latched while retained commits remain immediately usable', async () => {
   const first = deferred();
   let reads = 0;
   const settings = createMcpSettings(async () => ++reads === 1 ? first.promise : status({ settingsRevision: 2 }), true);
   const opening = settings.load();
-  settings.invalidate();
-  settings.invalidate();
+  await settings.load();
+  await settings.load();
   assert.equal(reads, 1);
+  settings.observe(status({settingsRevision:2}));
   first.resolve(status({ settingsRevision: 1 }));
   await opening;
   await Promise.resolve();
-  assert.equal(reads, 2);
+  assert.equal(reads, 1);
   assert.equal(settings.state.status.settingsRevision, 2);
   settings.dispose();
 });
 
-test('retiring the settings observation fences a pending read until the reopened baseline', async () => {
-  const stale = deferred(), current = deferred();
+test('retiring the settings observation fences a pending read while reopening uses its baseline', async () => {
+  const stale = deferred();
   let reads = 0;
-  const settings = createMcpSettings(() => ++reads === 1 ? stale.promise : current.promise, true);
+  const settings = createMcpSettings(() => {reads++;return stale.promise;}, true);
   settings.setObservationReady(false);
   await settings.load();
   assert.equal(reads, 0);
@@ -39,15 +40,10 @@ test('retiring the settings observation fences a pending read until the reopened
   settings.setObservationReady(false);
   await settings.load();
   assert.equal(reads, 1);
-  settings.setObservationReady(true);
-  settings.invalidate();
+  settings.observe(status({settingsRevision:2}));
   stale.resolve(status({ settingsRevision: 1 }));
   await opening;
-  assert.equal(reads, 2);
-  assert.equal(settings.state.status, null);
-  assert.equal(settings.state.statusCurrent, false);
-  current.resolve(status({ settingsRevision: 2 }));
-  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
   assert.equal(settings.state.status.settingsRevision, 2);
   assert.equal(settings.state.statusCurrent, true);
   settings.dispose();
@@ -241,4 +237,98 @@ test('a corrupt native settings file permits reads but cannot trigger preference
   const h = host(status({ readOnly: true, error: 'Repair the settings file', credentials: [credential()] }));
   const settings = createMcpSettings(h.send, true); await settings.load(); await settings.update(true, 54438); await settings.create('Client', 'read'); await settings.rotate('client-a'); await settings.revoke('client-a');
   assert.deepEqual(h.calls, [{ command: 'mcp_settings_get' }]); assert.equal(settings.state.status.readOnly, true);
+});
+
+test('retained baseline, commits and reopen grant current authority without any settings reads', async () => {
+  const h=host(),settings=createMcpSettings(h.send,true);
+  settings.setObservationReady(false);
+  settings.observe(status());
+  assert.equal(settings.state.statusCurrent,true);
+  settings.observe(status({settingsRevision:1,credentials:[credential()]}));
+  assert.equal(settings.state.status.credentials.length,1);
+  settings.setObservationReady(false);
+  assert.equal(settings.state.status,null);assert.equal(settings.state.secret,null);
+  await settings.update(true,54438);await settings.create('blocked','read');
+  settings.observe(status({settingsRevision:2}));
+  assert.equal(settings.state.status.settingsRevision,2);
+  assert.deepEqual(h.calls,[]);
+  const browser=createMcpSettings(h.send,false);browser.observe(status());await browser.load();
+  assert.equal(browser.state.status,null);assert.deepEqual(h.calls,[]);
+});
+
+test('newer retained frame fences an explicit read at the same persisted revision', async () => {
+  const gate=deferred(),settings=createMcpSettings(()=>gate.promise,true);
+  settings.observe(status({enabled:true,running:false}));
+  const reading=settings.load();
+  settings.observe(status({enabled:true,running:true,approvedTokenId:'client-a',credentials:[credential()]}));
+  gate.resolve(status({enabled:true,running:false,error:'obsolete'}));await reading;
+  assert.equal(settings.state.status.running,true);assert.equal(settings.state.status.error,null);
+  assert.equal(settings.state.status.approvedTokenId,'client-a');assert.equal(settings.state.busy,'');
+  const failed=deferred(),next=createMcpSettings(()=>failed.promise,true);
+  next.observe(status());const refresh=next.load();next.observe(status({settingsRevision:1}));
+  failed.reject(Error('obsolete error'));await refresh;assert.equal(next.state.error,'');assert.equal(next.state.statusCurrent,true);
+});
+
+test('late mutation status cannot replace volatile retained fields at equal settings revision', async () => {
+  const gate=deferred(),settings=createMcpSettings(()=>gate.promise,true);
+  settings.observe(status());const saving=settings.update(true,54438);
+  settings.observe(status({settingsRevision:1,enabled:true,running:true}));
+  gate.resolve(status({settingsRevision:1,enabled:true,running:false,error:'obsolete bind error'}));await saving;
+  assert.equal(settings.state.status.running,true);assert.equal(settings.state.status.error,null);
+  assert.equal(settings.state.busy,'');
+});
+
+test('issued token survives its own retained commit but external revocation fences a delayed secret', async () => {
+  const gate=deferred(),issued=credential(),settings=createMcpSettings(()=>gate.promise,true);
+  settings.observe(status());const creating=settings.create(issued.name,issued.scope);
+  settings.observe(status({settingsRevision:1,credentials:[issued]}));
+  gate.resolve({credential:issued,token,status:status({settingsRevision:1,credentials:[issued]})});await creating;
+  assert.equal(settings.state.secret.token,token);
+  settings.observe(status({settingsRevision:2}));assert.equal(settings.state.secret,null);
+  const late=deferred(),next=createMcpSettings(()=>late.promise,true);
+  next.observe(status());const pending=next.create(issued.name,issued.scope);
+  next.observe(status({settingsRevision:1,credentials:[issued]}));next.observe(status({settingsRevision:2}));
+  late.resolve({credential:issued,token,status:status({settingsRevision:1,credentials:[issued]})});await pending;
+  assert.equal(next.state.secret,null);assert.equal(next.state.status.settingsRevision,2);
+  assert.equal(JSON.stringify(next.state).includes(token),false);
+});
+
+test('loss and invalid retained payloads clear visible status and fence pending token and settings replies', async () => {
+  for(const kind of ['create','update']){
+    const gate=deferred(),settings=createMcpSettings(()=>gate.promise,true);
+    settings.observe(status());const pending=kind==='create'?settings.create('My assistant','read'):settings.update(true,54438);
+    settings.setObservationReady(false);settings.observe(status({settingsRevision:2}));
+    gate.resolve(kind==='create'?{credential:credential(),token,status:status({settingsRevision:1,credentials:[credential()]})}:status({settingsRevision:1,enabled:true}));
+    await pending;assert.equal(settings.state.status.settingsRevision,2);assert.equal(settings.state.secret,null);
+    settings.observe({token});assert.equal(settings.state.status,null);assert.equal(settings.state.statusCurrent,false);
+    assert.equal(JSON.stringify(settings.state).includes(token),false);
+    settings.observe(status({settingsRevision:3}));assert.equal(settings.state.statusCurrent,true);
+  }
+});
+
+test('queued older frames cannot regress a newer command or Refresh result; fresh authority accepts restored revisions', async () => {
+  const h=host(status({settingsRevision:4})),settings=createMcpSettings(h.send,true);
+  settings.observe(status({settingsRevision:4}));await settings.update(true,54438);
+  assert.equal(settings.state.status.settingsRevision,5);
+  settings.observe(status({settingsRevision:4}));
+  assert.equal(settings.state.status.settingsRevision,5);assert.equal(settings.state.status.enabled,true);
+  h.current.settingsRevision=6;await settings.load();
+  settings.observe(status({settingsRevision:5}));assert.equal(settings.state.status.settingsRevision,6);
+  settings.setObservationReady(false);
+  settings.observe(status({settingsRevision:1}));
+  assert.equal(settings.state.status.settingsRevision,1);assert.equal(settings.state.statusCurrent,true);
+});
+
+test('read-only reconciliation clears shown and late one-time tokens even while public credentials remain', async () => {
+  const h=host(),settings=createMcpSettings(h.send,true);
+  settings.observe(status());await settings.create('My assistant','read');
+  const issued=settings.state.secret.credential;
+  settings.observe(status({settingsRevision:1,readOnly:true,credentials:[issued]}));
+  assert.equal(settings.state.secret,null);
+  const gate=deferred(),next=createMcpSettings(()=>gate.promise,true);
+  next.observe(status());const creating=next.create(issued.name,issued.scope);
+  next.observe(status({settingsRevision:1,readOnly:true,credentials:[issued]}));
+  gate.resolve({credential:issued,token,status:status({settingsRevision:1,credentials:[issued]})});await creating;
+  assert.equal(next.state.secret,null);assert.equal(next.state.status.readOnly,true);
+  assert.equal(JSON.stringify(next.state).includes(token),false);
 });

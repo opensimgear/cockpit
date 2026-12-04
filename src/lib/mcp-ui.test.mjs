@@ -23,6 +23,9 @@ test('AI settings compile with labeled access controls, honest native status, an
   assert.match(source, /preferences\.secret\.token/);
   assert.match(source, /settings\.dispose\(\)/);
   assert.doesNotMatch(source, /localStorage|sessionStorage|console\./);
+  assert.match(source,/settings\.observe\(state\.frame\?\.payload\)/);
+  assert.doesNotMatch(source,/settings\.invalidate\(/);
+  assert.match(source,/if \(!preferences\.statusCurrent && reader\)/);
 });
 
 test('leaving AI settings unmounts the component so an outstanding token is forgotten', async () => {

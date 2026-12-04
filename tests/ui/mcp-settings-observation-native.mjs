@@ -50,7 +50,7 @@ test('AI settings observes committed edits without idle status polling', {
     const ready = () => until(() => page.evaluate(`!!${section}?.querySelector('[role="switch"]:not(:disabled)')`));
     await ready();
     await new Promise(resolve => setTimeout(resolve, 5500));
-    assert.deepEqual((await trace()).events, ['open', 'read'], 'One read after the opening subscription and none while idle');
+    assert.deepEqual((await trace()).events, ['open'], 'The retained opening baseline and idle view need no status read');
     const name = `Settings observation ${randomUUID()}`;
     const created = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('mcp_credential_create', ${JSON.stringify({
       name, scope: 'read', expectedSettingsRevision: initial.settingsRevision,
@@ -58,7 +58,9 @@ test('AI settings observes committed edits without idle status polling', {
     credentialId = created.id;
     await until(() => page.evaluate(`${section}?.innerText.includes(${JSON.stringify(name)})`));
     const visible = await trace();
-    assert.deepEqual(visible.events, ['open', 'read', 'read']);
+    assert.deepEqual(visible.events, ['open']);
+    assert.equal(await page.evaluate(`!!${section}?.querySelector('[aria-label="New MCP token"]')`),false,
+      'An observed external credential never reveals its one-time token.');
     await setHidden(true);
     await until(trace, state => state.closed.length > visible.closed.length);
     assert.ok(await page.evaluate(`!!${section}?.querySelector('[role="switch"]:disabled')`));
@@ -69,7 +71,11 @@ test('AI settings observes committed edits without idle status polling', {
     await setHidden(false);
     await ready();
     assert.equal(await page.evaluate(`${section}.innerText.includes(${JSON.stringify(name)})`), false);
-    assert.deepEqual((await trace()).events, [...visible.events, 'open', 'read']);
+    assert.deepEqual((await trace()).events, [...visible.events, 'open']);
+    await page.evaluate(`[...${section}.querySelectorAll('button')].find(button=>button.textContent.trim()==='Refresh status').click()`);
+    await until(trace,state=>state.events.filter(event=>event==='read').length===1);
+    await ready();
+    assert.deepEqual((await trace()).events,[...visible.events,'open','read'],'Explicit Refresh remains available as an intentional read.');
     const reopened = await trace();
     await selectTab(page, 'General');
     await until(trace, state => state.closed.length > reopened.closed.length);

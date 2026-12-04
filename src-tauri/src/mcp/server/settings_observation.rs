@@ -12,6 +12,7 @@ impl Server {
     pub(super) fn observe_settings(&self) -> Result<(), String> {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let runtime = &self.manager.observations;
+        let status = state.desktop_status();
         let publisher = runtime
             .broker()
             .register(
@@ -20,14 +21,14 @@ impl Server {
                     source: "mcp-settings".into(),
                     audiences: vec!["ui".into()],
                 },
-                json!({}),
+                status.clone(),
                 runtime.captured_us(),
                 TOPIC.into(),
             )
             .map_err(|error| error.to_string())?;
         state.observation = Some(Observation {
             publisher,
-            previous: state.desktop_status(),
+            previous: status,
         });
         Ok(())
     }
@@ -38,11 +39,11 @@ impl Server {
             if observation.previous == status {
                 return;
             }
-            // Local consumers read the status command after invalidation. The
-            // topic contains no credential metadata or issued token.
+            // This UI-only projection selects public credential metadata and
+            // the pending token's ID, never its hash or one-time bearer token.
             if observation
                 .publisher
-                .publish_latest_state(1, json!({}), self.manager.observations.captured_us(), TOPIC)
+                .publish_latest_state(1, status.clone(), self.manager.observations.captured_us(), TOPIC)
                 .is_ok()
             {
                 observation.previous = status;
@@ -71,6 +72,12 @@ impl State {
 }
 
 impl Server {
+    /// Trusted native UI attaches reconcile external storage once before the
+    /// broker captures its baseline. No IPC read or recurring watcher is needed.
+    pub(crate) fn prepare_settings_observation(&self) {
+        self.desktop_status();
+    }
+
     pub(super) fn desktop_status(&self) -> Value {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let _ = self.refresh_credentials(&mut state);
@@ -81,26 +88,5 @@ impl Server {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_invalidations_follow_saved_credentials_without_exposing_them() {
-        let manager = Arc::new(GatewayManager::mcp_test_manager());
-        let server = Server::open(manager.clone(), None);
-        let broker = manager.observations.broker();
-        assert!(broker.subscribe("mcp-client", "mcp", TOPIC).is_err());
-        let mut reader = broker.subscribe("settings-test", "ui", TOPIC).unwrap();
-        assert_eq!(reader.try_recv().unwrap().unwrap().revision, "1");
-
-        let issued = server.create_credential("Temporary client".into(), "read".into(), 0).unwrap();
-        let frame = reader.try_recv().unwrap().unwrap();
-        assert_eq!(frame.revision, "2");
-        assert_eq!(frame.payload, Some(json!({})));
-        server.status();
-        assert!(reader.try_recv().unwrap().is_none());
-        server.revoke_credential(issued["credential"]["id"].as_str().unwrap(), 1).unwrap();
-        assert_eq!(reader.try_recv().unwrap().unwrap().revision, "3");
-        server.shutdown();
-    }
-}
+#[path = "settings_observation_tests.rs"]
+mod tests;

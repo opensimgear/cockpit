@@ -1,6 +1,6 @@
 # Current timing in native services
 
-The table classifies 95 sites in this scope at the [current revisions](README.md).
+The table classifies 96 sites in this scope at the [current revisions](README.md).
 Production timing includes startup, command, lease, freshness and recovery waits.
 
 | Site | Category | Owner, wake and remaining gate |
@@ -40,7 +40,8 @@ Production timing includes startup, command, lease, freshness and recovery waits
 | `src-tauri/src/module_usb/stream/mod.rs:245` | Freshness deadline | Direct USB input capture owns its 400 ms baseline or source freshness deadline. Ingress wakes the worker, and an advancing sample renews the deadline. Closure wakes it directly. Expiry invalidates stale input and publishes loss. The remaining gate is physical latency, loss and held-input qualification. |
 | `src-tauri/src/module_usb/test_io.rs:22` | Fixture | Test protocol peer waits on the recorded-command condition variable for up to 2 s, checking the exact matching command count. |
 | `src-tauri/src/module_usb/test_io.rs:33` | Fixture | Test protocol receiver parks until the fixture enqueues bytes or cancels the pipe. |
-| `src-tauri/src/observations/commands.rs:120` | Fixture | Window observation test waits up to 1 s for the initial owned snapshot before checking the exact subscription and acknowledgment scope. |
+| `src-tauri/src/observations/commands.rs:127` | Fixture | Window observation test waits up to 1 s for the initial owned snapshot before checking the exact subscription and acknowledgment scope. |
+| `src-tauri/src/observations/commands.rs:224` | Fixture | Native MCP settings attach test waits up to 2 s for the first snapshot, then verifies that its saved revision and port reflect the external storage change reconciled before the authorized subscription. |
 | `src-tauri/src/observations/service_output.rs:129,136` | Fixture | Blocked output fixture uses 1 s channel bounds for writer entry and queue-overflow fault delivery. |
 | `src-tauri/src/observations/service_output.rs:149,163` | Fixture | Output fault fixture uses 1 s channel bounds for byte-budget and actual writer-failure notifications. |
 | `src-tauri/src/stm32_panel_observations.rs:167` | Freshness deadline | Passive CAN panel relay waits for producer commits, reader lifecycle, shutdown, or expiry of its admitted capture's latest state 250 ms after receipt. The relay withdraws stale state. Physical CAN latency, loss and held-input qualification remain. |

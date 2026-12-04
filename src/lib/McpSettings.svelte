@@ -39,9 +39,8 @@
       settings.setObservationReady(false);
       reader = visibleObservation(observations, 'settings.mcp', state => {
         observationError = state.error ?? '';
-        const ready = state.status === 'ready';
-        settings.setObservationReady(ready);
-        if (ready) settings.invalidate();
+        if (state.status === 'ready') settings.observe(state.frame?.payload);
+        else settings.setObservationReady(false);
       }, () => settings.setObservationReady(false));
       reader.setVisible(true);
     }
@@ -49,7 +48,7 @@
   });
 
   function refreshStatus() {
-    if (observationError && reader) {
+    if (!preferences.statusCurrent && reader) {
       reader.setVisible(false);
       reader.setVisible(true);
     } else {
@@ -108,8 +107,7 @@
     {#if preferences.status}
       <div class="preference-row client-config-row"><div class="client-config"><strong>Client configuration</strong><p id="mcp-config-help">Use these HTTP connection settings in a compatible MCP client. Replace YOUR_COCKPIT_TOKEN with your saved token. Replacing a token immediately revokes the original when successful.</p><textarea class="text-input config-value" aria-label="MCP client configuration" aria-describedby="mcp-config-help" readonly spellcheck="false" value={config}></textarea>{#if preferences.status.protocolVersions.length}<p class="protocols">Protocol versions: {preferences.status.protocolVersions.join(', ')}</p>{/if}</div><button class="secondary-button" disabled={unavailable} onclick={() => { void copy('config'); }}><Icon name="copy" size={14} />Copy configuration</button></div>
     {/if}
-    {#if error}<div class="settings-result"><Notification message={error} kind="error" /><button class="secondary-button" disabled={!!preferences.busy} onclick={refreshStatus}><Icon name="refresh" size={14} />Refresh status</button></div>
-    {/if}
+    <div class="settings-result">{#if error}<Notification message={error} kind="error" />{/if}<button class="secondary-button" disabled={!!preferences.busy} onclick={refreshStatus}><Icon name="refresh" size={14} />Refresh status</button></div>
   {/if}
 </section>
 
