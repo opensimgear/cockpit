@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod caller;
 pub(crate) mod assistant_selection;
 mod execution;
+mod autostart_admission;
 pub(crate) mod managed_acp;
 pub(crate) mod assistant;
 pub(crate) mod provider;

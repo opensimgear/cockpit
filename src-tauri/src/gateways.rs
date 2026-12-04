@@ -2817,6 +2817,9 @@ impl Drop for GatewayManager {
 #[cfg(test)]
 #[path = "gateways/mcp_run_fencing_tests.rs"]
 mod mcp_run_fencing_tests;
+#[cfg(test)]
+#[path = "gateways/autostart_admission_tests.rs"]
+mod autostart_admission_tests;
 
 #[cfg(test)]
 #[path = "gateways/mcp_child_authorization_tests.rs"]

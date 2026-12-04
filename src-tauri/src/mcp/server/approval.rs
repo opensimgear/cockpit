@@ -16,7 +16,9 @@ impl Server {
         authorize: impl FnOnce() -> Result<Guard, String>,
     ) -> Result<Value, crate::desktop::AutostartError> {
         let app = self.approval_window.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        crate::desktop::change_autostart(app.as_ref(), enabled, expected, "mcp", authorize)
+        crate::desktop::change_autostart(app.as_ref(), enabled, expected, "mcp", || {
+            self.desktop_autostart_admission(authorize)
+        })
     }
 
     pub(crate) fn bind_approval_window(&self, app: tauri::AppHandle) {
