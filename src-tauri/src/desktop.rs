@@ -25,6 +25,7 @@ use autostart_registry as autostart_source;
 use autostart_files as autostart_source;
 
 mod autostart_registration;
+mod behavior_observation;
 pub(crate) use autostart_registration::{valid_registration_hash, ChangeError as AutostartError};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -127,6 +128,11 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     preferences.set_tray_available(tray_error.is_none());
     let window_error=crate::desktop_geometry::restore(app.handle()).err();
     let observations = app.state::<crate::NativeGateway>().0.observation_runtime();
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let autostart_observed = autostart.is_some();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let autostart_observed = false;
+    behavior_observation::register(&observations, tray_error.clone(), autostart_observed)?;
     let geometry=crate::persistence::ui::window_writer::WindowWriter::observe(preferences.clone(), observations, window_error)?;
     let handle=app.handle().clone();
     let window_save=crate::window_persistence::SaveWorker::new(std::time::Duration::from_millis(300),move || {

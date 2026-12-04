@@ -84,7 +84,7 @@ async function action(data) {
       await rm(file); ownsFile=false;
       await observe(false); break;
     case 'done':
-      assert.equal(data.reads,2);
+      assert.equal(data.reads,0);
       return true;
   }
   return false;
@@ -116,7 +116,7 @@ try {
   child.once('exit',(code,signal)=>receipt.reject(Error('Cockpit exited '+(signal??code))));
   const timeout=setTimeout(()=>receipt.reject(Error('LaunchAgent qualification timed out at '+planned[0])),100000);
   try {await receipt.promise;} finally {clearTimeout(timeout);}
-  console.log(JSON.stringify({revision:process.env.GITHUB_SHA,macOS:release(),transitions,preferencesReads:2}));
+  console.log(JSON.stringify({revision:process.env.GITHUB_SHA,macOS:release(),transitions,preferencesReads:0}));
 } finally {
   abort.abort();child?.kill();
   if(ownsFile)await rm(file,{force:true});

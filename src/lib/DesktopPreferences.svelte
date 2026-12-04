@@ -3,53 +3,55 @@
   import { uiPreference, uiPreferences } from './persistence/ui-preferences';
   const tray = uiPreference('tray');
   import Notification from './Notification.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { SharedObservations } from './streams/shared';
+  import { desktopBehavior, type DesktopBehavior } from './desktop-behavior';
 
   type Preferences = {
-    closeToTray: boolean;
-    minimizeToTray: boolean;
-    trayAvailable: boolean;
-    trayError: string | null;
-    settingsError: string | null;
-    autostartSupported: boolean;
     autostartObserved: boolean;
     autostartEnabled: boolean;
     autostartRegistrationHash: string | null;
     autostartError: string | null;
   };
   let { active }: { active: boolean } = $props();
-  let preferences = $state<Preferences>();
+  let preferences = $state<DesktopBehavior>();
+  let fallbackAutostart = $state<Autostart>();
+  let observationRetry = $state(0);
   let desktop = $state(false);
   let documentVisible = $state(false);
   let loading = $state(true);
   let busy = $state(false);
   let error = $state('');
+  let behaviorError = $state('');
   let message = $state('');
   const visible = $derived(desktop && active && documentVisible);
   let windowStateError = $state<string | null>(null);
   type Autostart = { enabled: boolean | null; registrationHash: string | null; error: string | null };
   let observedAutostart = $state<Autostart>();
-  const autostartEnabled = $derived(preferences?.autostartObserved ? observedAutostart?.enabled : preferences?.autostartEnabled);
-  const autostartRegistrationHash = $derived(preferences?.autostartObserved ? observedAutostart?.registrationHash : preferences?.autostartRegistrationHash);
-  const autostartError = $derived(preferences?.autostartObserved ? observedAutostart?.error : preferences?.autostartError);
+  const autostartEnabled = $derived(preferences?.autostartObserved ? observedAutostart?.enabled : fallbackAutostart?.enabled);
+  const autostartRegistrationHash = $derived(preferences?.autostartObserved ? observedAutostart?.registrationHash : fallbackAutostart?.registrationHash);
+  const autostartError = $derived(preferences?.autostartObserved ? observedAutostart?.error
+    : fallbackAutostart?.error ?? (preferences?.autostartSupported ? 'The auto-start observation is unavailable.' : null));
   let readEpoch = 0;
 
-  function load() { return loadPreferences(true); }
-
-  async function loadPreferences(clearError: boolean) {
+  async function load() {
     if (!visible || busy) return;
+    busy = true;
+    error = '';
+    observationRetry++;
+    await tick();
+    if (!visible) { busy = false; return; }
     const epoch = ++readEpoch;
-    loading = true;
-    if (clearError) error = '';
     try {
       const current = await invoke<Preferences>('desktop_preferences');
-      if (epoch === readEpoch) preferences = current;
+      if (epoch === readEpoch && !current.autostartObserved) {
+        fallbackAutostart = { enabled: current.autostartEnabled, registrationHash: current.autostartRegistrationHash, error: current.autostartError };
+      }
     } catch (e) {
       if (epoch === readEpoch) error = String(e);
     } finally {
-      if (epoch === readEpoch) loading = false;
+      busy = false;
     }
   }
 
@@ -70,12 +72,23 @@
   });
 
   $effect(() => {
-    if (visible) untrack(() => { void load(); });
-    else if (desktop) {
+    if (!visible) return;
+    observationRetry;
+    const observations = new SharedObservations();
+    observations.subscribe('settings.desktop-behavior', state => {
+      const current = desktopBehavior(state);
+      preferences = current;
+      loading = state.status === 'connecting';
+      behaviorError = !current && state.status !== 'connecting' ? state.error ?? 'Desktop behavior status is unavailable.' : '';
+    });
+    return () => {
+      observations.close();
       readEpoch++;
       preferences = undefined;
+      behaviorError = '';
+      fallbackAutostart = undefined;
       loading = true;
-    }
+    };
   });
 
   $effect(() => {
@@ -111,6 +124,7 @@
   async function toggle(key: 'closeToTray' | 'minimizeToTray' | 'autostartEnabled') {
     const current = preferences;
     if (!visible || !current || busy) return;
+    const epoch = readEpoch;
     busy = true;
     error = ''; message = '';
     try {
@@ -121,20 +135,22 @@
           enabled, expectedRegistrationHash: autostartRegistrationHash,
         });
         if (!current.autostartObserved && preferences === current) {
-          preferences = { ...current, autostartEnabled: applied.enabled, autostartRegistrationHash: applied.registrationHash, autostartError: null };
+          fallbackAutostart = { enabled: applied.enabled, registrationHash: applied.registrationHash, error: null };
         }
         if (applied.enabled !== enabled) throw new Error('The operating system did not apply the auto-start change.');
       } else {
         const next = { ...$tray.value, [key]: !$tray.value[key] };
         await tray.save(next);
-        if (preferences === current) current.settingsError = null;
       }
-      message = 'Preference saved.';
-    } catch (e) { error = String(e); }
+      if (epoch === readEpoch) message = 'Preference saved.';
+    } catch (e) {
+      if (epoch === readEpoch) error = String(e);
+      if (key === 'autostartEnabled' && !current.autostartObserved && preferences === current) {
+        fallbackAutostart = { enabled: null, registrationHash: null, error: 'Retry to read the current auto-start status.' };
+      }
+    }
     finally {
       busy = false;
-      if (!preferences) void load();
-      else if (error && key === 'autostartEnabled' && !current.autostartObserved) void loadPreferences(false);
     }
   }
 </script>
@@ -162,10 +178,10 @@
       <div class="preference-row"><p class="geometry-error" role="status">Window geometry could not be saved or restored: {windowStateError}</p></div>
     {/if}
     {#if preferences.trayError}<Notification message={'The system tray is unavailable: ' + String(preferences.trayError)} kind="error" />{/if}
-    {#if preferences.settingsError}<Notification message={'Saved desktop preferences could not be read: ' + String(preferences.settingsError) + '. Normal window behavior is active.'} kind="error" />{/if}
     {#if autostartError}<div class="preference-row"><Notification message={'Auto-start status could not be read: ' + autostartError} kind="error" /><button class="secondary-button" disabled={busy} onclick={load}><Icon name="refresh" size={14} />Retry</button></div>{/if}
   {/if}
   {#if $tray.error}<div class="preference-row"><Notification message={$tray.error} kind="error" /><button class="secondary-button" onclick={() => { void uiPreferences.hydrate(); }}><Icon name="refresh" size={14} />Retry</button></div>{/if}
+  {#if behaviorError}<div class="preference-row"><Notification message={behaviorError} kind="error" /><button class="secondary-button" disabled={busy} onclick={load}><Icon name="refresh" size={14} />Retry</button></div>{/if}
   {#if error}<div class="preference-row"><Notification message={String(error)} kind="error" />{#if !preferences}<button class="secondary-button" onclick={load}><Icon name="refresh" size={14} />Retry</button>{/if}</div>{/if}
   {#if message}<Notification message={String(message)} />{/if}
 </section>

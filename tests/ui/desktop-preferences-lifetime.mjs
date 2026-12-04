@@ -4,8 +4,9 @@ import { browserPage, nativePage, until } from '../../scripts/reactive/cdp.mjs';
 
 const browserUrl = process.env.OSG_DESKTOP_PREFERENCES_BROWSER_URL;
 const transport = browserUrl ? 'browser-dev' : 'native';
+const topic = 'settings.desktop-behavior';
 
-test(`${transport} General settings reconcile saved desktop preferences on reopen`, {
+test(`${transport} General uses retained desktop status across visibility and reopen`, {
   skip: !browserUrl && process.env.OSG_DESKTOP_PREFERENCES_NATIVE !== '1',
   timeout: 60_000,
 }, async () => {
@@ -26,16 +27,17 @@ test(`${transport} General settings reconcile saved desktop preferences on reope
   const trayValue = () => page.evaluate(`document.querySelector('[aria-label="Close to tray"]')?.getAttribute('aria-checked')`);
   const progressValue = () => page.evaluate(`document.querySelector('[aria-label="Progress notification position"]')?.value`);
   let reads = 0;
-  let held;
-  let completed = false;
+  const opening = new Set(), tokens = [], retired = new Set(), errors = [];
   const stopTrace = page.listen(({method, params}) => {
-    if (method === 'Network.loadingFinished' && params.requestId === held?.networkId) completed = true;
-    if (!params.request || new URL(params.request.url).pathname !== '/desktop_preferences') return;
-    if (method === 'Network.requestWillBeSent' && params.request.method === 'POST') reads++;
-    if (method === 'Fetch.requestPaused') {
-      if (params.request.method === 'POST') held = params;
-      else void page.call('Fetch.continueRequest', {requestId:params.requestId});
+    if (method === 'Network.loadingFinished' && opening.delete(params.requestId)) {
+      void page.call('Network.getResponseBody', {requestId:params.requestId})
+        .then(({body}) => tokens.push(JSON.parse(body))).catch(error => errors.push(error));
     }
+    if (method !== 'Network.requestWillBeSent' || params.request.method !== 'POST') return;
+    const path = new URL(params.request.url).pathname;
+    if (path === '/desktop_preferences') reads++;
+    if (path === '/observation_subscribe' && JSON.parse(params.request.postData).topic === topic) opening.add(params.requestId);
+    if (path === '/observation_unsubscribe') retired.add(JSON.parse(params.request.postData).subscriptionId);
   });
   const restore = new Map();
   async function commit(key, value) {
@@ -45,10 +47,7 @@ test(`${transport} General settings reconcile saved desktop preferences on reope
   }
   try {
     await until(() => page.evaluate(`!!(${settingsButton})`));
-    if (!browserUrl) {
-      await page.call('Network.enable');
-      await page.call('Fetch.enable', {patterns:[{urlPattern:'*/desktop_preferences'}]});
-    }
+    await page.call('Network.enable', {maxPostDataSize:65536});
     await page.evaluate(`(${settingsButton}).click()`);
     await until(desktopPane);
     const progress = (await read('progress')).value;
@@ -61,48 +60,46 @@ test(`${transport} General settings reconcile saved desktop preferences on reope
       await commit('progress', {...progress, position:progressPosition});
       await tab('general');
       await until(progressValue, position => position === progressPosition);
-      assert.equal(await page.evaluate(`document.querySelector('[aria-label="Progress notification position"]').disabled`), true);
+      assert.equal(reads, 0);
+      assert.equal(opening.size + tokens.length, 0, 'Browser dev must not subscribe to native desktop status');
       return;
     }
 
     const tray = (await read('tray')).value;
-    await until(() => held);
+    await until(trayValue, value => value === String(tray.closeToTray));
+    await until(() => tokens.length === 1);
     await visibility(true);
-    await page.call('Fetch.continueRequest', {requestId:held.requestId});
-    await until(() => completed);
-    await page.call('Fetch.disable');
-    await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))');
-    assert.equal(await trayValue(), undefined, 'A retired read must not restore the hidden snapshot');
+    await until(() => retired.has(tokens[0]));
+    assert.equal(await trayValue(), undefined, 'Hidden General must withdraw desktop status');
     await tab('styling');
-    assert.equal(await desktopPane(), false, 'Other tabs must hide desktop status');
+    assert.equal(await desktopPane(), false);
     await commit('tray', {...tray, closeToTray:!tray.closeToTray});
     await commit('progress', {...progress, position:progressPosition});
     await tab('general');
-    await until(desktopPane);
-    assert.equal(reads, 1, 'Hidden General must make no desktop status reads');
-    assert.equal(await trayValue(), undefined, 'Hidden General must withdraw the editable desktop snapshot');
+    assert.equal(await trayValue(), undefined, 'Hidden reopen must not restore retired status');
+    assert.equal(tokens.length, 1);
 
     await visibility(false);
     await until(trayValue, value => value === String(!tray.closeToTray));
     await until(progressValue, position => position === progressPosition);
-    assert.equal(reads, 2, 'Visible reopen must request desktop status exactly once');
-    assert.equal(await trayValue(), String(!tray.closeToTray));
-
+    await until(() => tokens.length === 2);
+    assert.notEqual(tokens[0], tokens[1], 'Visible reopen needs a fresh retained baseline');
     await commit('tray', tray);
     await commit('progress', progress);
     await until(trayValue, value => value === String(tray.closeToTray));
     await until(progressValue, position => position === progress.position);
-    assert.equal(reads, 2, 'Visible preference commits must not reread desktop status');
+    assert.equal(tokens.length, 2, 'Preference commits must not reopen desktop status');
     await tab('styling');
-    assert.equal(await trayValue(), undefined, 'Leaving General must retire its desktop snapshot');
-    assert.equal(reads, 2);
+    await until(() => retired.has(tokens[1]));
+    assert.equal(await trayValue(), undefined);
     await tab('general');
     await until(trayValue, value => value === String(tray.closeToTray));
-    assert.equal(reads, 3, 'Returning to General must read the current desktop status once');
-    console.log(JSON.stringify({transport,desktopReads:3,hiddenReads:0,visibleCommitReads:0}));
+    await until(() => tokens.length === 3);
+    assert.equal(reads, 0, 'Mount, visibility and reopen must never read desktop_preferences');
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({transport,desktopReads:reads,retainedBaselines:tokens.length}));
   } finally {
     try {
-      if (!browserUrl) await page.call('Fetch.disable');
       await visibility(false);
       for (const [key, value] of restore) {
         const current = await read(key);

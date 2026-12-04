@@ -24,7 +24,7 @@ async function qualify() {
   try {
     (await waitFor(() => [...document.querySelectorAll('.sidebar-bottom button')].find(b => b.textContent.trim() === 'Settings'), 'Settings')).click();
     await expect(false);
-    if (reads() !== 1) throw Error('Expected one initial preferences read, got ' + reads());
+    if (reads() !== 0) throw Error('Expected no initial preferences read, got ' + reads());
     settings = await status();
     if (settings.enabled) throw Error('Expected disposable MCP configuration');
     credential = await invoke('mcp_credential_create', {name:'LaunchAgent acceptance',scope:'read',expectedSettingsRevision:settings.settingsRevision});
@@ -38,13 +38,13 @@ async function qualify() {
     document.querySelector('#settings-tab-styling').click();
     await waitFor(() => !document.querySelector(toggle)?.getClientRects().length, 'hidden General settings');
     await step('create');
-    if (reads() !== 1) throw Error('Preferences read during visible updates or while hidden');
+    if (reads() !== 0) throw Error('Preferences read during visible updates or while hidden');
     document.querySelector('#settings-tab-general').click();
     await expect(true);
     await step('remove');
     await expect(false);
     await new Promise(resolve => setTimeout(resolve, 1500));
-    if (reads() !== 2) throw Error('Expected two baseline reads, got ' + reads());
+    if (reads() !== 0) throw Error('Expected no baseline reads, got ' + reads());
   } finally {
     if (credential) await invoke('mcp_credential_revoke',{id:credential.credential.id,expectedSettingsRevision:(await status()).settingsRevision});
     if (settings) await invoke('mcp_settings_update',{settings:{enabled:settings.enabled,port:settings.port,expectedSettingsRevision:(await status()).settingsRevision}});

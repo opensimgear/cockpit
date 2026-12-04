@@ -63,7 +63,7 @@ test('General observes a real window save failure, reader retirement, and recove
     const resized = await windowAction('resize', ['-Width', String(width), '-Background', '-WindowHandle', initialWindow.handle]);
     assert.equal(resized.width, width);
     await until(windowError);
-    assert.equal(reads, 1, 'The visible error must arrive without reading desktop preferences again');
+    assert.equal(reads, 0, 'The visible error must arrive without reading desktop preferences again');
 
     await tab('styling');
     await until(() => retired.has(tokens[0]));
@@ -72,13 +72,13 @@ test('General observes a real window save failure, reader retirement, and recove
     await until(() => tokens.length === 2 && acknowledged.has(tokens[1]));
     assert.notEqual(tokens[0], tokens[1]);
     await until(windowError);
-    assert.equal(reads, 2, 'Visible reopen must read desktop preferences only once');
+    assert.equal(reads, 0, 'Visible reopen must use retained desktop status');
 
     lock.exec('ROLLBACK');
     lock.close();
     lock = undefined;
     await until(windowError, value => value === false);
-    assert.equal(reads, 2, 'Successful retry must clear the visible error without another read');
+    assert.equal(reads, 0, 'Successful retry must clear the visible error without another read');
     const persisted = await invoke('gateway_request', {request:{command:'ui_preferences_get', key:'windows', clientId:'window-state-fixture'}});
     assert.equal(persisted.ok, true, persisted.error);
     const geometry = persisted.state.uiPreferences.value;

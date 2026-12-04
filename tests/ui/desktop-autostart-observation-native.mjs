@@ -200,19 +200,19 @@ test('native auto-start follows both Windows registry sources and retires its hi
       'Unrelated startup entries must not change this app registration fingerprint');
     await remove(runKey, unrelatedName);
     unrelatedCreated = false;
-    assert.equal(reads, 1, 'Visible registry changes must deliver values without status requests');
+    assert.equal(reads, 0, 'Visible registry changes must deliver values without status requests');
 
     await tab('styling');
     await until(() => retired.has(tokens[0]));
     await remove(approvedKey);
     overrideCreated = false;
     assert.equal(await current(), undefined);
-    assert.equal(reads, 1);
+    assert.equal(reads, 0);
     await tab('general');
     await expect(true);
     await until(() => tokens.length === 2);
     assert.notEqual(tokens[0], tokens[1]);
-    assert.equal(reads, 2);
+    assert.equal(reads, 0);
     const reopenedHash = await desktopAutostart();
     assert.equal(reopenedHash.enabled, true);
     assert.notEqual(reopenedHash.registrationHash, approvedHash.registrationHash);
@@ -221,7 +221,7 @@ test('native auto-start follows both Windows registry sources and retires its hi
     await expect(false);
     await assert.rejects(reg('query', runKey, '/v', name), {code:1});
     runCreated = false;
-    assert.equal(reads, 2);
+    assert.equal(reads, 0);
 
     const beforeEnable = await desktopAutostart();
     enableAttempted = true;
