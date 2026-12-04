@@ -1,6 +1,7 @@
 //! Controlled ACP transport fixture. Never represents a real Claude/Codex turn.
 //! It uses only the supplied loopback bridge in the isolated test Cockpit.
 use serde_json::{json, Value};
+mod conversation_reset;
 mod destructive_approval;
 use std::{
     fs::OpenOptions,
@@ -207,7 +208,7 @@ fn main() {
     let session = "synthetic-session";
     log(
         &log_path,
-        json!({"event":"started","provider":provider,"pid":std::process::id(),"cwd":std::env::current_dir().unwrap()}),
+        json!({"event":"started","provider":provider,"pid":std::process::id(),"cwd":std::env::current_dir().unwrap(),"conversationReset":true}),
     );
     let stdin = io::stdin();
     let mut input = stdin.lock().lines();
@@ -452,6 +453,15 @@ fn main() {
                     json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,
                     "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}}),
                 );
+                if conversation_reset::handle(
+                    prompt,
+                    session,
+                    &id,
+                    &mut input,
+                    &log_path,
+                ) {
+                    continue;
+                }
                 if prompt.ends_with("SYNTHETIC_BACKGROUND") {
                     let release = root.join(format!("{provider}.release-background"));
                     log(&log_path, json!({"event":"waitingInBackground"}));
