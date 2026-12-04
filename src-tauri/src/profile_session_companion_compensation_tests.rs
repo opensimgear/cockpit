@@ -47,6 +47,59 @@ fn phase_journal_failure_after_panel_acquisition_compensates_without_restart_rep
 }
 
 #[test]
+fn baseline_admission_failure_after_native_panel_acquisition_compensates_without_replay() {
+    let fixture = NativeFixture::new();
+    let journal = fixture._directory.path().join("profile-session.json");
+    let original = fixture
+        .hub
+        .assignment_snapshot(&["instance".into()])
+        .unwrap();
+    let mut coordinator = Coordinator::new(fixture.host(), Some(journal.clone()));
+    // The coordinator saves Baseline admission only after Acquire returned.
+    // Acquire replaces this actual peer's assignment before the next phase.
+    coordinator.fail_save_when_attempting(ApplyPhase::Baseline);
+
+    let error = coordinator.apply(fixture.candidate(false)).unwrap_err();
+    assert!(
+        error.contains("journal failure before phase admission"),
+        "{error}"
+    );
+    assert_eq!(coordinator.status().state, State::RecoveryNeeded);
+    assert!(coordinator.status().owner.is_none());
+    assert_eq!(
+        fixture
+            .hub
+            .assignment_snapshot(&["instance".into()])
+            .unwrap(),
+        original,
+        "Compensation must restore the exact prior peer assignment and ownership"
+    );
+    let saved: Value = serde_json::from_slice(
+        &osg_persistence::test_support::read_evidence(&journal, "recovery-profile").unwrap(),
+    )
+    .unwrap();
+    assert!(saved["active"].is_null());
+    assert!(saved["pending"].is_null());
+    drop(coordinator);
+
+    let mut restarted = Coordinator::new(fixture.host(), Some(journal));
+    assert_eq!(restarted.status().state, State::Stopped);
+    assert!(restarted.status().owner.is_none());
+    restarted.poll().unwrap();
+    restarted.recover().unwrap();
+    assert_eq!(restarted.status().state, State::Stopped);
+    assert!(restarted.status().owner.is_none());
+    assert_eq!(
+        fixture
+            .hub
+            .assignment_snapshot(&["instance".into()])
+            .unwrap(),
+        original,
+        "Reopen and explicit recovery must not replay the compensated peer assignment"
+    );
+}
+
+#[test]
 fn native_restore_survives_cleanup_journal_failure_and_explicit_recovery_is_idempotent() {
     let fixture = NativeFixture::new();
     let journal = fixture._directory.path().join("profile-session.json");
