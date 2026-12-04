@@ -5,8 +5,12 @@ mod validation;
 pub(crate) fn validate_workspace(value: &Value) -> Result<(), String> {
     validation::validate(value)
 }
-pub(super) fn synchronize(mut value: Value, library: &Value) -> Result<Value, String> {
-    validation::validate(&value)?;
+// Callers pass the saved value validated by Runtime::snapshot and a library
+// validated by that snapshot or merge. Only a changed result needs validation.
+pub(super) fn synchronize_validated_snapshot(mut value: Value, library: &Value) -> Result<Value, String> {
+    if value["sources"] == library["definitions"] {
+        return Ok(value);
+    }
     let old = value["sources"].as_array().unwrap();
     let sources = library["definitions"].as_array().unwrap();
     let changed = sources
@@ -167,7 +171,7 @@ impl Runtime {
         let (database, lr, wr, current, saved) = self.snapshot(library.as_ref(), &workspace)?;
         if !write {
             let value = saved
-                .map(|saved| synchronize(saved, &current))
+                .map(|saved| synchronize_validated_snapshot(saved, &current))
                 .transpose()?
                 .unwrap_or_else(
                     || json!({"sources":current["definitions"],"drafts":[],"publications":{}}),

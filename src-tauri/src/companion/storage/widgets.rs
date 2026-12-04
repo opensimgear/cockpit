@@ -175,7 +175,7 @@ impl Runtime {
                 }
                 let next = merge(&current, incoming)?;
                 let updated = saved
-                    .map(|saved| workspace::synchronize(saved, &next))
+                    .map(|saved| workspace::synchronize_validated_snapshot(saved, &next))
                     .transpose()?;
                 let (lr, wr) = self.commit(
                     database,

@@ -70,6 +70,41 @@ fn invalid_workspace_preserves_current_snapshot_and_sources() {
 fn compiled()->Value {serde_json::from_str(include_str!("../../../../crates/companion-service/tests/fixtures/compiled-workspace.json")).unwrap()}
 
 #[test]
+fn unchanged_widget_save_preserves_publication_and_source_change_retires_it() {
+    let runtime = Runtime::new(None);
+    let value = compiled();
+    let saved = write(&runtime, 0, value.clone()).unwrap();
+    let source = value["sources"][0].clone();
+    let unchanged = runtime.request(&json!({"command":"widget_save",
+        "expectedRevision":saved["libraryRevision"],"bundle":{"definitions":[source]}})).unwrap();
+    assert_eq!(read(&runtime)["value"], value);
+
+    let mut changed = value["sources"][0].clone();
+    changed["title"] = json!("Changed source");
+    runtime.request(&json!({"command":"widget_save",
+        "expectedRevision":unchanged["revision"],"bundle":{"definitions":[changed]}})).unwrap();
+    let refreshed = read(&runtime)["value"].clone();
+    assert_eq!(refreshed["sources"][0]["title"], "Changed source");
+    assert_eq!(refreshed["drafts"], value["drafts"]);
+    assert_eq!(refreshed["publications"], json!({}));
+}
+#[test]
+fn equal_sources_cannot_bypass_validation_of_persisted_publications() {
+    let directory = crate::test_directory();
+    let path = directory.path().join("workspace.json");
+    let database = osg_persistence::Database::for_namespace(&path).unwrap();
+    let mut value = compiled();
+    value["publications"]["toggle-native-fixture"][0]["assets"][0]["base64"] = json!("AAAA");
+    let sources = serde_json::to_vec(&json!({"definitions":value["sources"]})).unwrap();
+    let payload = serde_json::to_vec(&value).unwrap();
+    database.commit(&[
+        osg_persistence::Change { domain:"widgets", key:"library", expected_revision:0, payload:Some(&sources) },
+        osg_persistence::Change { domain:"companion", key:"designer-workspace", expected_revision:0, payload:Some(&payload) },
+    ]).unwrap();
+    assert!(Runtime::new(Some(path)).request(&json!({"command":"designer_workspace_read"})).is_err());
+    assert_eq!(database.read("companion", "designer-workspace").unwrap().unwrap().payload, payload);
+}
+#[test]
 fn compiled_publication_assets_and_source_parameters_validate_together() {
     let dir=crate::test_directory();let path=dir.path().join("workspace.json");let r=Runtime::new(Some(path.clone()));
     let value=compiled();write(&r,0,value.clone()).unwrap();assert_eq!(read(&Runtime::new(Some(path)))["value"],value);
