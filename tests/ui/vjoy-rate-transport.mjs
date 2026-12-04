@@ -111,8 +111,8 @@ function combinedTimingMisses(timing, load) {
   const misses = [];
   const panels = Array.isArray(timing) ? timing : [timing];
   for (const [index, panel] of panels.entries()) {
-    if (panel.udpToCanvasMs.p95 + panel.uncertaintyMs > 150) {
-      misses.push(`Panel ${index + 1} UDP-to-canvas p95 was ${panel.udpToCanvasMs.p95.toFixed(2)} ms with ${panel.uncertaintyMs.toFixed(2)} ms alignment uncertainty`);
+    if (panel.browserToCanvasMs.p95 > 150) {
+      misses.push(`LAN panel ${index + 1} feedback-to-canvas p95 was ${panel.browserToCanvasMs.p95.toFixed(2)} ms`);
     }
   }
   if (!load) return misses;

@@ -97,8 +97,12 @@ export async function mcpVjoyObservation(page, owner, {nodeId = 'fixture-vjoy', 
       await stream.next(event => event.params?.uri === uri && sampleFrame(event)?.kind === 'snapshot');
       return stream;
     };
-    const slow = await subscribe(); // Keep the first response open with no further reads until Stop.
-    const slowPausedAt = performance.now();
+    let slow, slowPausedAt, slowRotations=0;
+    const openSlow=async()=>{
+      slow=await subscribe(); // Keep the response open with no further reads until Stop.
+      slowPausedAt=performance.now();
+    };
+    await openSlow();
     const captureBefore = capturePhysical
       ? (await physicalSources()).sort((a,b) => b.controlCount-a.controlCount)[0]
       : undefined;
@@ -120,6 +124,11 @@ export async function mcpVjoyObservation(page, owner, {nodeId = 'fixture-vjoy', 
         return sample;
       },
       samplePorts,
+      async refreshSlow(){
+        await slow.close();
+        await openSlow();
+        slowRotations++;
+      },
       drainFast() {
         fastRetirement = fast.next(event => {
           if (retired(event)) return true;
@@ -142,7 +151,7 @@ export async function mcpVjoyObservation(page, owner, {nodeId = 'fixture-vjoy', 
         const captureAfter = captureBefore && (await physicalSources()).find(source => source.id === captureBefore.id);
         const unreadMs = performance.now() - slowPausedAt;
         const retirement = await slow.next(retired, allowClosed);
-        return {unreadMs, retired:Boolean(retirement), captureBefore, captureAfter};
+        return {unreadMs, retired:Boolean(retirement), slowRotations, captureBefore, captureAfter};
       },
       close,
     };

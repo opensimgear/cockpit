@@ -43,20 +43,48 @@ export async function measurePanelPresentation(target, submitOwnship) {
   const traces=pages.map(()=>[]);
   for(let index=0;index<24;index++){
     const lit=index%2===0;
+    const marker=220+index;
     const offsets=await Promise.all(pages.map(page=>page.evaluate(()=>({feedback:window.__combinedLamp.length,paint:window.__panelPaints.length}))));
-    const submission=await submitOwnship(lit);
+    const submission=await submitOwnship(lit,marker);
     await Promise.all(pages.map(async(page,panel)=>{
       const match=await page.waitForFunction(({lit,offsets})=>{
         const feedback=window.__combinedLamp.slice(offsets.feedback).find(row=>row.status==='fresh'&&row.value===lit);
         const paint=feedback&&window.__panelPaints.slice(offsets.paint).find(row=>row.lit===lit&&row.at>=feedback.receivedAt);
         return paint?{feedback,paint}:null;
       },{lit,offsets:offsets[panel]},{timeout:3500});
-      try {traces[panel].push({lit,...submission,...await match.jsonValue()});} finally {await match.dispose();}
+      try {traces[panel].push({lit,marker,...submission,...await match.jsonValue()});} finally {await match.dispose();}
     }));
   }
   const final=await Promise.all(pages.map(alignClock));
   const results=traces.map((samples,index)=>summarizePresentation(samples,initial[index],final[index]));
   return Array.isArray(target)?results:results[0];
+}
+
+export function attachReducerTiming(presentation, reducerTiming) {
+  const panels=Array.isArray(presentation)?presentation:[presentation];
+  const rowsByValue=new Map();
+  for(const row of reducerTiming.rows){
+    const value=Number(row.value);
+    if(Number.isFinite(value)&&!rowsByValue.has(value))rowsByValue.set(value,row);
+  }
+  for(const panel of panels){
+    const samples=panel.samples.map(sample=>{
+      const row=rowsByValue.get(sample.marker);
+      assert.ok(row,`Native reducer trace omitted presentation marker ${sample.marker}`);
+      return {...sample,reducer:{producer:row.producer,generation:row.generation,sequence:row.sequence,
+        capturedUs:row.capturedUs,appliedUs:row.appliedUs,clockId:row.clockId,
+        captureToReducerMs:Number(BigInt(row.appliedUs)-BigInt(row.capturedUs))/1000}};
+    });
+    panel.samples=samples;
+    panel.nativeReducerTiming={
+      source:reducerTiming.source,port:reducerTiming.port,
+      captureSequenceGaps:reducerTiming.captureSequenceGaps,
+      captureCadenceMs:reducerTiming.captureIntervalsMs,
+      captureToReducerBatchMs:summarize(samples.map(sample=>sample.reducer.captureToReducerMs)),
+      rows:samples.map(sample=>sample.reducer),
+    };
+  }
+  return presentation;
 }
 
 function summarizePresentation(samples,initial,final) {
@@ -74,5 +102,8 @@ function summarizePresentation(samples,initial,final) {
   const udpToBrowserMs=summarize(samples.map(row=>row.feedback.receivedAt-row.submittedMs-offset));
   const udpToCanvasMs=summarize(samples.map(row=>row.paint.at-row.submittedMs-offset));
   const browserToCanvasMs=summarize(samples.map(row=>row.paint.at-row.feedback.receivedAt));
-  return {initial,final,uncertaintyMs,udpToBrowserMs,udpToCanvasMs,browserToCanvasMs,samples};
+  const markerOfferIntervalsMs=summarize(samples.slice(1).map((row,index)=>row.submittedMs-samples[index].submittedMs));
+  const markerOfferHz=(samples.length-1)*1000/(samples.at(-1).submittedMs-samples[0].submittedMs);
+  return {initial,final,uncertaintyMs,markerPacketCount:samples.length,markerOfferHz,markerOfferIntervalsMs,
+    udpToBrowserMs,udpToCanvasMs,browserToCanvasMs,samples};
 }

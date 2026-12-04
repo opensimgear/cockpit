@@ -316,11 +316,12 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
     emitPhysics = true; await live(); await checkpoint('stale ownship withdraws physics while BIOS gauges remain live');
     biosMode = 'counter-only';
     const owner = (await status()).profileSession.owner;
-    const setAirborne = airborne => {
+    const setAirborne = (airborne, speedMarker) => {
       nativeValues['flight.ownship.inAir'] = airborne;
       selected['flight.ownship.inAir'] = airborne;
+      if (speedMarker !== undefined) nativeValues['flight.airspeed.true'] = speedMarker;
     };
-    const submitOwnship = airborne => submitOwnshipUpdate(() => setAirborne(airborne));
+    const submitOwnship = (airborne, speedMarker) => submitOwnshipUpdate(() => setAirborne(airborne, speedMarker));
     if (seconds) {
       await checkpoint('Starting the combined desktop soak');
       evidence.phases.soak = await combined.soak({owner,directory,status,live,setAirborne,submitOwnship,fixtureClientId,biosId});
@@ -368,6 +369,7 @@ test(`${browserUrl ? 'browser-dev' : 'native'} managed DCS ownship physics and B
       assert.equal(afterExpiry.error, null);
       assert.ok(afterExpiry.fast > stalled.fast, 'Fast notifications must continue through BIOS expiry');
       evidence.phases.biosExpiryUnderBackpressure = {missing, ownship, fastNotifications: afterExpiry.fast - stalled.fast};
+      await combined?.refreshSlowObserver();
       evidence.phases.telemetryTiming = await measureDcsTelemetryBackpressure(cdp, nativeValues, submitOwnshipUpdate);
       await cdp.evaluate('window.__dcsSlowReader.release()');
       await until(async () => (await readers()).slow > 1, 'Slow reader did not resume after acknowledgement');

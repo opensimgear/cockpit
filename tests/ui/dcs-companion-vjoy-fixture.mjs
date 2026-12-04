@@ -10,7 +10,8 @@ import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {connect} from 'node:tls';
 import {until} from '../../scripts/reactive/cdp.mjs';
-import {measurePanelPresentation,tracePanelCanvas} from './dcs-panel-presentation-timing.mjs';
+import {attachReducerTiming,measurePanelPresentation,tracePanelCanvas} from './dcs-panel-presentation-timing.mjs';
+import {openReducerTiming} from './native-reducer-timing.mjs';
 import {verifyDcsTransportLifecycle} from './dcs-transport-lifecycle.mjs';
 import {airborneChannel,withInspectorPresentation} from './dcs-inspector-presentation.mjs';
 import {mcpVjoyObservation} from './mcp-vjoy-observation.mjs';
@@ -22,6 +23,8 @@ import {runDcsSoak} from './dcs-feature-soak.mjs';
 import {startDualRateSoak} from './dcs-dual-rate-soak.mjs';
 import {installSoakPanel} from './dcs-soak-panel.mjs';
 import {dualRateLanes,dualRateResults,submitBrowserRate,summarizeMilliseconds} from './vjoy-rate-transport.mjs';
+import {createVjoyStageTraceReader} from './dcs-vjoy-stage-timing.mjs';
+import {nativeMcpPanelBurst,runPanelInputSeries,withPanelInputSeries} from './dcs-panel-input-series.mjs';
 
 const panelNode = 'combined-browser-panel';
 const debugNode = 'combined-debug';
@@ -30,6 +33,7 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
   const inspectorTiming=process.env.OSG_DCS_INSPECTOR_PRESENTATION==='1';
   const feedbackIsolation=process.env.OSG_DCS_FEEDBACK_FAMILIES==='1';
   const checkLifecycle=process.env.OSG_DCS_TRANSPORT_LIFECYCLE==='1';
+  const panelInputSeries=observeMcp&&!nativeRates&&!seconds&&!browserUrl&&!!process.env.OSG_VJOY_ACCEPTANCE_TRACE_DIR;
   if(inspectorTiming)assert.ok(nativeRates&&extendedNativeRates&&!seconds,'Inspector timing requires the extended native dual-rate burst');
   if(feedbackIsolation)assert.ok(!browserUrl&&observeMcp&&!seconds,'Feedback family isolation requires a paired Windows fixture');
   const companion = async (command, params={}) =>
@@ -37,7 +41,8 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
   const listener = async () => (await companion('companion_inventory')).listener;
   const inventory = async () => (await request({command:'system_inventory'})).systemInventory.virtualDevices;
   let browser, page, slot, probe, report, probeStart, probeReady, listenerEnabled=false, dualSubmissions, presentation;
-  let observation, nativeSubmissions, dualRateSoak, feedbackFamilies;
+  let observation, nativeSubmissions, dualRateSoak, feedbackFamilies, panelSeries;
+  const vjoyStageTrace=createVjoyStageTraceReader();
   const commands=process.env.OSG_DCS_COMMANDS_NATIVE==='1'?nativeDcsCommands(cdp,request):null;
   const paired=Boolean(browserUrl || observeMcp);
   const panels=[];
@@ -116,9 +121,10 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
   async function publishPanel() {
     const original=await readFile(new URL('../../scripts/fixtures/compiled-flight-timing-publication.json',import.meta.url));
     let publication=JSON.parse(original);
+    if(panelInputSeries)publication=await withPanelInputSeries(publication);
     if(feedbackIsolation)publication=await withBiosFeedback(publication);
     if(commands)publication=await commandPanelPublication(publication);
-    const bytes=commands||feedbackIsolation?Buffer.from(JSON.stringify(publication)):original;
+    const bytes=commands||feedbackIsolation||panelInputSeries?Buffer.from(JSON.stringify(publication)):original;
     const {uploadId}=await companion('companion_publish_begin',{size:bytes.length});
     for(let offset=0;offset<bytes.length;offset+=8192){
       await companion('companion_publish_chunk',{uploadId,offset,bytes:[...bytes.subarray(offset,offset+8192)]});
@@ -127,6 +133,7 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
     return publication.publicationHash;
   }
   async function prepare(document, assignments, aircraft, biosPortId) {
+    await vjoyStageTrace.prepare();
     await enableListener();
     const first=await connectPanel();
     page=first.page;
@@ -166,7 +173,19 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
     await Promise.all(panels.map(panel=>waitLamp(0,sample=>sample.status==='fresh'&&sample.value===false,panel.page)));
     if(observeMcp&&!observation)observation=await mcpVjoyObservation(cdp,owner,{nodeId:outputNode,capturePhysical:false});
     if(feedbackIsolation)feedbackFamilies=await verifyDcsFeedbackFamilies(panels,submitOwnship,traffic);
-    presentation=await measurePanelPresentation(paired?panels.map(panel=>panel.page):page,submitOwnship);
+    let finishReducer;
+    if(process.env.OSG_DCS_NATIVE_REDUCER_TIMING==='1'){
+      finishReducer=await openReducerTiming(cdp,{source:'telemetry',port:'flight.airspeed.true',minimumSamples:24});
+    }
+    try{
+      presentation=await measurePanelPresentation(paired?panels.map(panel=>panel.page):page,submitOwnship);
+      if(finishReducer){
+        const timing=await finishReducer();
+        finishReducer=undefined;
+        presentation=attachReducerTiming(presentation,timing);
+      }
+    }finally{await finishReducer?.().catch(()=>{});}
+    await submitOwnship(false,210.25);
     return presentation;
   }
 
@@ -327,46 +346,6 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
     return submissions;
   }
 
-  async function nativeMcpBurst(owner,{setAirborne,setPaused}) {
-    const offsets=await paintOffsets();
-    setAirborne(true);
-    const [debug, observed]=await Promise.allSettled([
-      sendNativeBurst(owner),
-      (async()=>{
-        const debugSample=await observation.sample(true,'button-1');
-        const canvases=await litCanvases(offsets);
-        await page.getByRole('button',{name:'probe: press',exact:true}).click();
-        const panelSample=await observation.sample(true,'button-2');
-        assert.equal(panelSample.generation,debugSample.generation);
-        assert.ok(BigInt(panelSample.revision)>BigInt(debugSample.revision));
-        return {debugSample,panelSample,canvases,panelSampleAtMs:Number(process.hrtime.bigint()-probeStart)/1e6};
-      })(),
-    ]);
-    if(debug.status==='rejected')throw debug.reason;
-    if(observed.status==='rejected')throw observed.reason;
-    nativeSubmissions=debug.value;
-    const overlapStart=nativeSubmissions[0].at, overlapEnd=nativeSubmissions.at(-1).at;
-    const actualHz=(nativeSubmissions.length-1)*1000/(overlapEnd-overlapStart);
-    assert.ok(Math.abs(actualHz/125-1)<=.05,`Native debug sustained ${actualHz.toFixed(2)} Hz against 125 Hz`);
-    assert.ok(observed.value.panelSampleAtMs>=overlapStart&&observed.value.panelSampleAtMs<=overlapEnd,
-      'MCP must see the panel press during the native debug burst');
-    for(const panel of observed.value.canvases){
-      assert.ok(panel.earliestMs>=overlapStart&&panel.latestMs<=overlapEnd,
-        `Panel ${panel.panel} must update during the native debug burst`);
-    }
-    const mark=(await samples()).length;
-    setPaused(true);
-    const paused=await waitLamp(mark,sample=>sample.status!=='fresh');
-    const afterPause=(await samples()).length;
-    setPaused(false);
-    const resumed=await waitLamp(afterPause,sample=>sample.status==='fresh'&&sample.value===true);
-    const after=(await samples()).length;
-    setAirborne(false);
-    const inactive=await waitLamp(after,sample=>sample.status==='fresh'&&sample.value===false);
-    return {...observed.value,paused,resumed,inactive,overlapStart,overlapEnd,
-      authoredTransitions:nativeSubmissions.length,actualHz};
-  }
-
   async function burst(owner, {setAirborne,setPaused,submitOwnship}) {
     await page.getByText('Connected · panel active',{exact:true}).waitFor();
     await waitLamp(0,sample=>sample.status==='fresh'&&sample.value===false);
@@ -382,7 +361,13 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
       dualSubmissions=submissions;
       return {...load,nativeRateEvidence,submissionTimestamp:'source offer'};
     }
-    if(observation)return nativeMcpBurst(owner,{setAirborne,setPaused});
+    if(observation){
+      const result=await nativeMcpPanelBurst({owner,setAirborne,setPaused,observation,sendNativeBurst,
+        paintOffsets,litCanvases,page,probeStart,runPanelInputSeries,panelSeriesEnabled:panelInputSeries,samples,waitLamp});
+      nativeSubmissions=result.submissions; panelSeries=result.panelSeries;
+      const {submissions,...evidence}=result;
+      return evidence;
+    }
     const mark=(await samples()).length;
     setAirborne(true);
     const active=await waitLamp(mark,sample=>sample.status==='fresh'&&sample.value===true);
@@ -415,6 +400,9 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
     assert.ok(raw.receiverEndedTicks,'Use a Raw Input probe with a capture end timestamp');
     const probeAfterStopMs=Number(qpcNs(BigInt(raw.receiverEndedTicks))-stopNs)/1e6;
     assert.ok(probeAfterStopMs>0,`Raw Input must keep capturing through Stop (${probeAfterStopMs.toFixed(2)} ms)`);
+    let vjoyWorkerTiming;
+    vjoyWorkerTiming=await vjoyStageTrace.read(raw,events,slot.slot,probeStart,
+      {button1:debugNode,button2:browserUrl||nativeRates?dualRateLanes[1].nodeId:panelNode});
     if(browserUrl||nativeRates){
       const receiver=event=>Number(qpcNs(start+BigInt(event.receivedTicks))-probeStart)/1e6;
       const lanes=dualRateResults(dualSubmissions,events,raw.receiverTickHz,receiver,{low:0,high:0},Number(stopNs-probeStart)/1e6);
@@ -422,12 +410,19 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
         assert.deepEqual(lane.received,lane.expected,`${lane.nodeId} ordered delivery and Stop release`);
         assert.ok(lane.stopReleaseMs>=0,`${lane.nodeId} must remain held until Stop`);
       }
-      return {slot:slot.slot,lanes,submissions:dualSubmissions,slotFree:true,probeAfterStopMs};
+      return {slot:slot.slot,lanes,submissions:dualSubmissions,slotFree:true,probeAfterStopMs,
+        ...(vjoyWorkerTiming&&{vjoyWorkerTiming})};
     }
     const edges=field=>events.filter((event,index)=>event[field]!==(events[index-1]?.[field]??false));
     const debug=edges('pressed'), panel=edges('peerPressed');
     assert.deepEqual(debug.map(event=>event.pressed),[...expected,false,true,false]);
-    assert.deepEqual(panel.map(event=>event.peerPressed),[true,false]);
+    const expectedPanel=panelInputSeries?[true,...Array.from({length:11},()=>[false,true]).flat(),false]:[true,false];
+    assert.deepEqual(panel.map(event=>event.peerPressed),expectedPanel);
+    if(panelInputSeries){
+      assert.equal(panel.length,24,'Panel sequence must produce the authored edge count and Stop release');
+      assert.equal(vjoyWorkerTiming?.byButton.button2.sampleCount,24,
+        'vJoy worker trace and independent Raw Input must contain all panel edges');
+    }
     const closedPreviewEdges=debug.slice(expected.length,-1);
     assert.equal(closedPreviewEdges.length,2);
     assert.ok(closedPreviewEdges.every(event=>qpcNs(start+BigInt(event.receivedTicks))>=closedPreviewAt));
@@ -445,7 +440,10 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
       timing={submissionToRawInputMs,pendingFramesPeak};
     }
     return {slot:slot.slot,debugTransitions:expected.length,closedPreviewTransitions:closedPreviewEdges.length,
-      panelTransitions:1,stopReleaseMs,probeAfterStopMs,slotFree:true,...timing};
+      panelTransitions:panel.length,stopReleaseMs,probeAfterStopMs,slotFree:true,...timing,
+      ...(panelSeries&&{panelSeries:{receipts:panelSeries.receipts.length,transitions:panelSeries.transitions,
+        lastRevision:panelSeries.lastRevision}}),
+      ...(vjoyWorkerTiming&&{vjoyWorkerTiming})};
   }
   async function close() {
     probe?.kill();
@@ -466,12 +464,14 @@ export function combinedDcsFixture(cdp, request, probeExecutable, {browserUrl, o
       return stopped(stopNs);
     }
     const stopReplyMs=await observation.stop();
-    const {unreadMs,retired}=await observation.resumeSlow({allowClosed:seconds>0||nativeRates&&extendedNativeRates});
+    const {unreadMs,retired,slowRotations}=await observation.resumeSlow({allowClosed:seconds>0||nativeRates&&extendedNativeRates});
     const fastUpdates=observation.fastUpdates();
     await observation.close();
     observation=undefined;
-    return {...await stopped(stopNs),feedbackFamilies,mcp:{stopReplyMs,unreadMs,fastRetired:true,slowRetired:retired,fastUpdates}};
+    return {...await stopped(stopNs),feedbackFamilies,mcp:{stopReplyMs,unreadMs,fastRetired:true,slowRetired:retired,
+      fastUpdates,slowRotations}};
   }
-  return {prepare,bind,openInspector,measurePresentation,burst,withPreviewsClosed,stop,soak,close,openCommands:()=>commands?.open()};
+  return {prepare,bind,openInspector,measurePresentation,burst,withPreviewsClosed,stop,soak,close,
+    refreshSlowObserver:()=>panelInputSeries?observation?.refreshSlow():undefined,openCommands:()=>commands?.open()};
 }
 export {combinedTimingMisses} from './vjoy-rate-transport.mjs';
