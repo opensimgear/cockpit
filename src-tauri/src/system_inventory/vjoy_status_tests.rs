@@ -5,7 +5,7 @@ use std::sync::mpsc;
 fn snapshot(at: u64) -> Value {
     json!({"observedAt":at,"hiddenDevices":[],"controllerAssociations":[{"controllerId":"kept"}],
         "diagnostics":["Other provider evidence"],"drivers":{"vjoy":{"installed":true}},
-        "virtualDevices":[{"id":"vjoy:3","slot":3,"backend":"vjoy","status":"free","available":true,
+        "virtualDevices":[{"id":"vjoy:3","name":"vJoy Device 3","slot":3,"backend":"vjoy","status":"free","available":true,
             "ownerPid":null,"owner":null,"configured":true,"buttons":12}]})
 }
 
@@ -32,7 +32,14 @@ fn ownership_changes_only_the_vjoy_fields_and_rejects_a_newer_inventory_revision
     expected["virtualDevices"][0]["ownerPid"] = json!(83);
     expected["virtualDevices"][0]["owner"] = json!("Process 83");
     assert_eq!(value, expected);
-    assert_eq!(inventory.try_recv().unwrap().unwrap().revision, "3");
+    let update = inventory.try_recv().unwrap().unwrap();
+    assert_eq!(update.revision, "3");
+    let projected = update.payload.unwrap();
+    assert_eq!(projected["observedAt"], revision);
+    assert_eq!(projected["virtualDevices"], json!([{
+        "id":"vjoy:3","name":"vJoy Device 3","status":"busy","owner":"Process 83",
+    }]));
+    assert!(projected.get("controllerAssociations").is_none());
 
     runtime.commit_vjoy_sample(revision, Some(&[owner(83)]));
     runtime.commit_vjoy_sample(1, Some(&[owner(91)]));
@@ -42,7 +49,10 @@ fn ownership_changes_only_the_vjoy_fields_and_rejects_a_newer_inventory_revision
     assert_eq!(value["virtualDevices"][0]["status"], "unknown");
     assert!(value["virtualDevices"][0]["ownerPid"].is_null());
     assert_eq!(value["virtualDevices"][0]["buttons"], 12);
-    assert_eq!(inventory.try_recv().unwrap().unwrap().revision, "4");
+    let unavailable = inventory.try_recv().unwrap().unwrap();
+    assert_eq!(unavailable.revision, "4");
+    assert_eq!(unavailable.payload.as_ref().unwrap()["virtualDevices"][0]["status"], "unknown");
+    assert!(unavailable.payload.unwrap()["virtualDevices"][0]["owner"].is_null());
 }
 
 #[test]

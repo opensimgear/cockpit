@@ -13,6 +13,7 @@ mod associations;
 #[path = "system_inventory/vjoy_status.rs"]
 mod vjoy_status;
 mod driver_watch;
+mod projection;
 pub(crate) use associations::collect as controller_associations;
 
 pub(crate) struct Runtime {
@@ -78,11 +79,16 @@ impl Runtime {
         }
     }
     pub(crate) fn observe(&self, observations: &crate::observations::Runtime) -> Result<(), String> {
+        // Keep registration and capture publication in the same source order.
+        let mut snapshot = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
+        if !self.native && snapshot.is_none() { *snapshot = Some(Snapshot { value: projection::unsupported() }); }
+        let initial = projection::payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
+        let drivers = snapshot.as_ref().map(|snapshot| snapshot.value["drivers"].clone()).unwrap_or_else(|| json!({}));
         let mut slot = self.publishers.lock().unwrap_or_else(|p| p.into_inner());
         let register = |topic: &str, source: &str, audiences: Vec<&str>| observations.broker().register(osg_streams::TopicSpec {
             topic: topic.into(), source: source.into(),
             audiences: audiences.into_iter().map(str::to_owned).collect(),
-        }, json!({}), observations.captured_us(), topic.into()).map_err(|error| error.to_string());
+        }, if topic == TOPIC { initial.clone() } else if topic == DRIVERS_TOPIC { drivers.clone() } else { json!({}) }, observations.captured_us(), topic.into()).map_err(|error| error.to_string());
         observations.watch_reader_lifecycle(self.vjoy_status.wake.clone());
         *slot = Some(Publishers {
             observations: observations.clone(),
@@ -96,7 +102,10 @@ impl Runtime {
     pub(crate) fn changed(&self) {
         self.wake.notify();
         self.notify_activity();
-        if !self.native { self.publish(TOPIC, |publishers| &publishers.inventory); }
+        if !self.native {
+            let snapshot = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
+            self.publish_inventory(snapshot.as_ref().map(|snapshot| &snapshot.value));
+        }
     }
     pub(crate) fn visibility_committed(&self) {
         self.publish(VISIBILITY_TOPIC, |publishers| &publishers.visibility);
@@ -196,8 +205,7 @@ impl Runtime {
         }
         let drivers = drivers_changed.then(|| value["drivers"].clone());
         *snapshot = Some(Snapshot { value });
-        drop(snapshot);
-        if inventory_changed { self.publish(TOPIC, |publishers| &publishers.inventory); }
+        if inventory_changed { self.publish_inventory(snapshot.as_ref().map(|snapshot| &snapshot.value)); }
         if let Some(drivers) = drivers {
             let slot = self.publishers.lock().unwrap_or_else(|p|p.into_inner());
             if let Some(publishers) = slot.as_ref() {

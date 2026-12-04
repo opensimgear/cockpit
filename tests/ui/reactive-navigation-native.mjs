@@ -367,8 +367,6 @@ test(`${transport} main view navigation retires observation readers without dupl
         assert.deepEqual(settingsTopics(), topics);
         if (tab === 'AI integration') assert.equal(mcpSettingsReads,beforeMcp,'MCP settings baseline/reopen must use retained projection without status reads');
         if (tab === 'Devices') {
-          await until(() => systemInventoryReads > beforeInventory);
-          assert.equal(systemInventoryReads - beforeInventory, 1, 'The inventory baseline owns the initial read');
           await until(readDesktopToggle, state => state?.checked === desktop.enabled
             && state.disabled === (!desktop.qualified || !!desktop.error)
             && (desktop.qualified || state.note === desktop.reason));
@@ -376,6 +374,7 @@ test(`${transport} main view navigation retires observation readers without dupl
         await clickTab('General');
         await settled(['settings.activity']);
         await until(async () => pending.size === 0 && settingsTopics().length === 0);
+        if (tab === 'Devices') assert.equal(systemInventoryReads, beforeInventory, 'The Devices tab cycle must use retained inventory without passive reads');
       }
     }
     await navigate('Overview');

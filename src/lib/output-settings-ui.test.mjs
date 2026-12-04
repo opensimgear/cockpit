@@ -8,18 +8,20 @@ import { render } from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import { loadModules } from './test-module-loader.mjs';
+import { outputInventory, outputDrivers } from './output-inventory.ts';
 
-const modules = await loadModules(['./ui-settings-guard','./profile-desktop-runtime','./visible-observation']);
+const modules = await loadModules(['./ui-settings-guard','./profile-desktop-runtime','./visible-observation'],
+  new Map([['./output-inventory', {outputInventory,outputDrivers}]]));
 const plain = value => JSON.parse(JSON.stringify(value));
 const initial = () => ({
   desktop: { enabled: false, qualified: true, state: 'stopped', reason: '', scope: { kind: 'application' } },
   visibility: { enabled: true, qualified: true, settingsError: null, selfAccess: { ready: true, message: 'Capture access configured.' } },
-  inventory: { virtualDevices: [{ id: 'vjoy:1', name: 'vJoy Device 1', status: 'free' }], diagnostics: [],
+  inventory: { ready: true, observedAt: 1, virtualDevices: [{ id: 'vjoy:1', name: 'vJoy Device 1', status: 'free', owner: null }], diagnostics: [],
     drivers: { supported: true, vjoy: { installed: true, version: '2.2.2.0', error: null }, hidhide: { installed: true, version: '1.5.230.0', error: null } } },
 });
 async function harness(send, { nativeApp = true, overrides = {} } = {}) {
   const file = new URL('./OutputSettings.svelte', import.meta.url);
-  const source = (await readFile(file, 'utf8')).replace('</script>', 'visibility=seed.visibility;inventory=seed.inventory;capture({refresh,enableDesktop,manageDriver,observeDesktopSettings,get state(){return {desktop,visibility,inventory,busy,error};}});</script>');
+  const source = (await readFile(file, 'utf8')).replace('</script>', 'visibility=seed.visibility;inventory=seed.inventory;driverSnapshot=seed.inventory.drivers;capture({refresh,enableDesktop,manageDriver,observeDesktopSettings,observeInventory,get state(){return {desktop,visibility,inventory,busy,error};}});</script>');
   const { js } = compile(source, { filename: file.pathname, generate: 'server' });
   const exports = {}, requests = [], invocations = [], setups = [], seed = { ...initial(), ...overrides };
   let handlers,settingsVersion=1;
@@ -123,7 +125,7 @@ test('separate output cards retain unavailable reasons and disable unsupported s
   const h = await harness(null, { overrides: {
     desktop: { ...initial().desktop, qualified: false, reason: 'Desktop output is unsupported.' },
     visibility: { ...initial().visibility, qualified: false, reason: 'HidHide is not installed.' },
-    inventory: { virtualDevices: [], diagnostics: ['vJoy driver is unavailable.'] },
+    inventory: { ready: true, observedAt: 1, virtualDevices: [], diagnostics: ['vJoy driver is unavailable.'] },
   } });
   for (const label of ['Virtual controllers', 'Device hiding', 'Keyboard and mouse']) assert.ok(h.html.includes(`aria-label="${label}"`));
   for (const reason of ['HidHide is not installed.', 'vJoy driver is unavailable.']) assert.ok(h.html.includes(reason));

@@ -11,19 +11,22 @@
   import type { NativeSystemInventory } from './system-inventory-providers';
   import { SharedObservations, type ObservationState } from './streams/shared';
   import { visibleObservation } from './visible-observation';
+  import { outputInventory, outputDrivers, type OutputInventory } from './output-inventory';
 
   const settingsRequest=guardUiSettings(gatewayRequest);
   let visibility = $state.raw<VisibilityStatus | null>(null);
   type DesktopSettings = { enabled: boolean; qualified: boolean; scope: DesktopStatus['scope']; reason: string; error: string | null };
   let desktop = $state.raw<DesktopSettings | null>(null);
-  let inventory = $state.raw<NativeSystemInventory | null>(null);
+  let inventory = $state.raw<OutputInventory | null>(null);
+  let inventoryPending = $state(false), inventoryError = $state('');
   let driverSnapshot = $state.raw<NativeSystemInventory['drivers'] & { observationError?: string }>();
+  let driverPending = $state(false), driverError = $state('');
   let busy = $state(''), error = $state('');
   let disposed = false;
-  let inventoryRequest = 0;
+  let visibleEpoch = 0;
   let visibilityRequest = 0;
   const nativeApp = isTauri();
-  const drivers = $derived(driverSnapshot ?? inventory?.drivers);
+  const drivers = $derived(driverSnapshot);
   const vjoyDriver = $derived(drivers?.vjoy);
   const hidHideDriver = $derived(drivers?.hidhide);
   const virtualIssue = $derived(vjoyDriver?.error || inventory?.diagnostics.find(message => /virtual|vjoy/i.test(message)));
@@ -70,15 +73,14 @@
   }
 
   async function loadInventory(inspect = false) {
-    const request = ++inventoryRequest;
-    try {
-      const result = await gatewayRequest({ command: 'system_inventory', ...(inspect ? { refresh: true } : {}) });
-      if (disposed || request !== inventoryRequest) return;
-      if (!result.systemInventory) throw new Error('Virtual controller inspection is unavailable.');
-      inventory = result.systemInventory;
-    } catch (reason) {
-      if (!disposed && request === inventoryRequest) throw reason;
-    }
+    const result = await gatewayRequest({ command: 'system_inventory', ...(inspect ? { refresh: true } : {}) });
+    if (!result.systemInventory) throw new Error('Virtual controller inspection is unavailable.');
+  }
+  function observeInventory(state: ObservationState) {
+    const current = outputInventory(state);
+    inventory = current?.ready ? current : null;
+    inventoryPending = state.status === 'connecting' || current?.ready === false;
+    inventoryError = !current && state.status !== 'connecting' ? state.error ?? 'Virtual controller inventory observation is unavailable.' : '';
   }
   async function loadVisibility() {
     const request = ++visibilityRequest;
@@ -91,14 +93,15 @@
       if (!disposed && request === visibilityRequest) throw reason;
     }
   }
-  async function refresh(inspect = false) {
+  async function refresh(inspect = true) {
     if (busy) return;
+    const epoch = visibleEpoch;
     busy = 'refresh'; error = '';
     const results = await Promise.allSettled([
       loadInventory(inspect),
       loadVisibility(),
     ]);
-    if (!disposed) {
+    if (!disposed && epoch === visibleEpoch) {
       error = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected').map(result => String(result.reason instanceof Error ? result.reason.message : result.reason)).join(' ');
       busy = '';
     }
@@ -136,7 +139,8 @@
         const unavailable = state.status === 'error' || state.status === 'lost';
         if (state.status === 'ready' || (unavailable && !started)) {
           started = true;
-          void load().catch(showError);
+          const epoch = visibleEpoch;
+          void load().catch(reason => { if (epoch === visibleEpoch) showError(reason); });
         }
       }, () => {
         started = false;
@@ -145,15 +149,22 @@
     };
     const driversReader = visibleObservation(observations, 'system.inventory.drivers', state => {
       const payload = state.frame?.payload;
-      if (state.status === 'ready' && payload && typeof payload === 'object' && 'supported' in payload) {
-        driverSnapshot = payload as typeof driverSnapshot;
-      }
-    }, () => { driverSnapshot = undefined; });
+      const current = state.status === 'ready' && state.frame?.source === 'system-inventory' && outputDrivers(payload) ? payload : undefined;
+      const pending = state.status === 'connecting' || (state.status === 'ready' && state.frame?.source === 'system-inventory'
+        && !!payload && typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0);
+      driverSnapshot = current;
+      driverPending = pending;
+      driverError = !current && !pending ? state.error ?? 'Driver inspection observation is unavailable.' : '';
+    }, () => { driverSnapshot = undefined; driverPending = false; driverError = ''; });
     const readers = [
       visibleObservation(observations, 'system.inventory.vjoy', () => {}),
       visibleObservation(observations, 'settings.desktop', observeDesktopSettings, () => { desktop = null; }),
       driversReader,
-      readOnCommit('system.inventory', loadInventory, () => { inventoryRequest++; inventory = null; }),
+      visibleObservation(observations, 'system.inventory', observeInventory, () => {
+        visibleEpoch++;
+        inventory = null; inventoryPending = false; inventoryError = ''; error = '';
+        if (busy === 'refresh') busy = '';
+      }),
       readOnCommit('controllers.visibility', loadVisibility, () => { visibilityRequest++; visibility = null; }),
     ];
     for (const reader of readers) reader.setVisible(true);
@@ -171,19 +182,21 @@
     <button class="secondary-button" disabled={!!busy} onclick={() => refresh(true)}><Icon name="refresh" size={14} />{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</button>
   </header>
   {#if error}<p class="setup-error" role="alert"><Icon name="alert" size={16} /><span>{error}</span></p>{/if}
+  {#if inventoryError}<p class="setup-error" role="alert"><Icon name="alert" size={16} /><span>{inventoryError}</span></p>{/if}
+  {#if driverError}<p class="setup-error" role="alert"><Icon name="alert" size={16} /><span>{driverError}</span></p>{/if}
   {#if driverSnapshot?.observationError}<p class="status-note">{driverSnapshot.observationError}</p>{/if}
   <section class="panel output-card" aria-label="Virtual controllers">
     <div class="card-heading">
       <span class="output-icon"><Icon name="gamepad" size={21} /></span>
       <div class="card-title"><h3>Virtual controllers</h3><span>vJoy{#if vjoyDriver?.installed && vjoyDriver.version}<span class="driver-version">{' · '}{vjoyDriver.version}</span>{/if}</span></div>
-      <span class="setup-status" class:enabled={virtualEnabled} class:attention={!!virtualIssue} role="status">{inventory ? vjoyDriver?.installed === false ? 'Not installed' : virtualIssue ? 'Needs attention' : virtualEnabled ? 'Enabled' : 'Not configured' : busy === 'refresh' ? 'Checking…' : 'Not inspected'}</span>
+      <span class="setup-status" class:enabled={virtualEnabled} class:attention={!!virtualIssue} role="status">{inventory && drivers ? vjoyDriver?.installed === false ? 'Not installed' : virtualIssue ? 'Needs attention' : virtualEnabled ? 'Enabled' : 'Not configured' : busy === 'refresh' || inventoryPending || driverPending ? 'Checking…' : 'Not inspected'}</span>
     </div>
     <div class="card-body">
       <p>Publish virtual controller inputs on Windows. Configure a layout here, then add a virtual controller block to a profile.</p>
       {#if virtualIssue}<p class="status-note">{virtualIssue}</p>{/if}
-      {#if inventory && vjoyDriver?.installed !== false && virtualSlots.length}
+      {#if inventory && drivers && vjoyDriver?.installed !== false && virtualSlots.length}
         <ul class="virtual-slots" aria-label="Configured virtual controllers">{#each virtualSlots as slot (slot.id)}<li><strong>{slot.name}</strong><span>{slot.status}{slot.owner ? ` · ${slot.owner}` : ''}</span></li>{/each}</ul>
-      {:else if inventory && vjoyDriver?.installed !== false}<p class="status-note">No configured vJoy controllers detected. Configure a controller layout in the vJoy app.</p>{/if}
+      {:else if inventory && drivers && vjoyDriver?.installed !== false}<p class="status-note">No configured vJoy controllers detected. Configure a controller layout in the vJoy app.</p>{/if}
     </div>
     {#if nativeApp && drivers?.supported && (vjoyDriver?.installed === false || driverSetupActive('vjoy'))}<div class="card-footer"><OptionalDependencies only="vjoy" disabled={!!busy} /></div>
     {:else if nativeApp}<div class="card-footer"><span>Open the vJoy configuration app. Windows may ask for administrator approval.</span><button class="secondary-button" disabled={!!busy} onclick={() => manageDriver('open_vjoy')}><Icon name="settings" size={14} />Manage</button></div>{/if}
@@ -192,7 +205,7 @@
     <div class="card-heading">
       <span class="output-icon"><Icon name="eye-off" size={21} /></span>
       <div class="card-title"><h3>Device hiding</h3><span>HidHide{#if hidHideDriver?.installed && hidHideDriver.version}<span class="driver-version">{' · '}{hidHideDriver.version}</span>{/if}</span></div>
-      <span class="setup-status" class:enabled={hidingEnabled} class:attention={!!hidingIssue} role="status">{hidHideDriver?.installed === false ? 'Not installed' : hidingIssue ? 'Needs attention' : visibility ? !visibility.qualified ? 'Unavailable' : hidingEnabled ? 'Enabled' : 'Not configured' : busy === 'refresh' ? 'Checking…' : 'Not inspected'}</span>
+      <span class="setup-status" class:enabled={hidingEnabled} class:attention={!!hidingIssue} role="status">{!drivers ? busy === 'refresh' || driverPending ? 'Checking…' : 'Not inspected' : hidHideDriver?.installed === false ? 'Not installed' : hidingIssue ? 'Needs attention' : visibility ? !visibility.qualified ? 'Unavailable' : hidingEnabled ? 'Enabled' : 'Not configured' : busy === 'refresh' ? 'Checking…' : 'Not inspected'}</span>
     </div>
     <div class="card-body">
       <p id="device-hiding-help">Allow profiles to hide their physical controllers while running. Saved device policies remain in each controller’s visibility settings.</p>

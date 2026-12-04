@@ -15,7 +15,8 @@ export async function checkDeviceSettingsVisibility({page, request, clickTab, de
   const prior = reads();
   await clickTab('Devices');
   await settled(['settings.desktop']);
-  await until(() => reads().visibility > prior.visibility && reads().inventory > prior.inventory);
+  await until(() => reads().visibility > prior.visibility);
+  assert.equal(reads().inventory, prior.inventory, 'Devices settings must use retained inventory without a passive getter');
   const status = () => page.evaluate(`document.querySelector('[aria-label="Device hiding"] [role="status"]')?.textContent.trim()`);
   const original = await until(status, label => label && label !== 'Not inspected');
   let changed = false;
@@ -32,9 +33,9 @@ export async function checkDeviceSettingsVisibility({page, request, clickTab, de
     assert.equal(await status(), 'Not inspected');
     await setHidden(false);
     await settled(deviceTopics);
-    await until(() => reads().inventory > hidden.inventory && reads().visibility > hidden.visibility);
+    await until(() => reads().visibility > hidden.visibility);
     await delay(300);
-    assert.deepEqual(reads(), {inventory:hidden.inventory + 1, visibility:hidden.visibility + 1});
+    assert.deepEqual(reads(), {inventory:hidden.inventory, visibility:hidden.visibility + 1});
     if (canSave) {
       const visible = reads();
       await save(false);
@@ -46,7 +47,7 @@ export async function checkDeviceSettingsVisibility({page, request, clickTab, de
         'A visibility commit must cause one scoped read and leave inventory quiet');
     }
     console.log(JSON.stringify({deviceSettingsDocumentHideAndReopen:'passed', hiddenReads:0,
-      reopenReads:{inventory:1, visibility:1}, visibilityCommitReads:canSave ? 1 : null}));
+      reopenReads:{inventory:0, visibility:1}, visibilityCommitReads:canSave ? 1 : null}));
   } finally {
     await setHidden(false);
     try {
