@@ -4264,3 +4264,6 @@ mod game_cache_tests;
 #[cfg(test)]
 #[path = "../../tests/e2e/dcs-module-fixture.rs"]
 mod dcs_module_fixture;
+
+#[cfg(test)]
+mod backup_cancel_adapter_tests;
