@@ -59,7 +59,7 @@ impl Server {
             let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             let mut slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
             if !state.permits(&review.caller, true)
-                || !self.tools.approval_pending(&client, &operation, &proposal)
+                || !self.tools.approval_pending_in_memory(&client, &operation, &proposal)
             {
                 Err(false)
             } else if slot.as_ref().is_some_and(|current| self.review_pending(current)) {
@@ -80,7 +80,13 @@ impl Server {
                 _ = expiry.cancelled() => {}
                 _ = tokio::time::sleep(remaining) => {
                     if let Some(server) = server.upgrade() {
-                        server.remove_review(|review| review.prompt.proposal == proposal);
+                        // Retain expiry before publishing the native invalidation.
+                        // Failure still removes the local authority; later receipt
+                        // reads explicitly report operation_store_unavailable.
+                        let _ = tauri::async_runtime::spawn_blocking(move || {
+                            let _ = server.tools.retain_expired_operation(&client, &operation);
+                            server.remove_review(|review| review.prompt.proposal == proposal);
+                        }).await;
                     }
                 }
             }
@@ -90,7 +96,7 @@ impl Server {
 
     fn review_pending(&self, review: &Review) -> bool {
         let client = review.caller.client_key();
-        self.tools.approval_pending(&client, &review.prompt.operation, &review.prompt.proposal)
+        self.tools.approval_pending_in_memory(&client, &review.prompt.operation, &review.prompt.proposal)
     }
 
     pub(super) fn notify_approval_review(&self, show: bool) {
@@ -142,8 +148,10 @@ impl Server {
     fn pending_approval_review(&self) -> Option<Value> {
         let mut slot = self.approval_review.lock().unwrap_or_else(|p| p.into_inner());
         if slot.as_ref().is_some_and(|review| !self.review_pending(review)) {
-            slot.take();
+            let review = slot.take().expect("checked review");
             drop(slot);
+            self.tools.approval_pending(&review.caller.client_key(), &review.prompt.operation, &review.prompt.proposal);
+            drop(review);
             self.notify_approval_review(false);
             return None;
         }
@@ -163,8 +171,10 @@ impl Server {
                 .filter(|review| review.prompt.proposal == proposal)
                 .ok_or(NOT_PENDING)?;
             if !self.review_pending(review) {
-                slot.take();
+                let review = slot.take().expect("checked review");
                 drop(slot);
+                self.tools.approval_pending(&review.caller.client_key(), &review.prompt.operation, &review.prompt.proposal);
+                drop(review);
                 self.notify_approval_review(false);
                 return Err(NOT_PENDING.into());
             }
@@ -191,6 +201,11 @@ impl Server {
         let Caller::Assistant(run) = &review.caller else { return None };
         if !state.permits(&review.caller, true) || !self.review_pending(review)
             || review.prompt.expires <= Instant::now() {
+            let client = review.caller.client_key().into_owned();
+            let operation = review.prompt.operation.clone();
+            drop(slot);
+            drop(state);
+            let _ = self.tools.retain_expired_operation(&client, &operation);
             return None;
         }
         Some((run.clone(), review.prompt.operation.clone(), review.display["title"].as_str()?.into(), review.display["summary"].as_str()?.into(),

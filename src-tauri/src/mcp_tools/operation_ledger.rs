@@ -219,6 +219,15 @@ impl Ledger {
         std::mem::take(&mut self.audit)
     }
 
+    pub(super) fn expired_proposal(&mut self, client: &str, operation: &str) -> Option<String> {
+        let entry = if let Some((entry, _)) = self.completion_entry(client, operation) {
+            entry
+        } else {
+            self.recovered(client, operation)?
+        };
+        matches!(entry.state, State::Terminal(Expired, _)).then(|| entry.proposal_id.clone()).flatten()
+    }
+
     pub(super) fn replay(
         &mut self,
         client: &str,

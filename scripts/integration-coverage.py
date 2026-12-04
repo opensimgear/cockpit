@@ -81,7 +81,8 @@ def main():
                          'mcp/server/assistant/approval_state.rs',
                          'mcp_tools/operation_ledger.rs', 'mcp_tools/operation_ledger/assistant.rs',
                          'mcp_tools/operation_ledger/admission.rs',
-                         'mcp_tools/approval_journal.rs'])
+                         'mcp_tools/approval_journal.rs', 'mcp_tools/approval_boundary.rs',
+                         'mcp_tools/durable_approval.rs', 'mcp_tools/approval.rs'])
     module_names.extend(['profile_game_orchestration.rs', 'profile_game_orchestration_runtime.rs',
                          'mcp_tools/game_library.rs', 'mcp_tools/game_launch_approval.rs',
                          'mcp_tools/debug_device.rs', 'stm32/debug_input_ownership.rs',

@@ -57,6 +57,8 @@ mod approval_execution;
 mod approval_journal;
 #[path = "mcp_tools/durable_approval.rs"]
 mod durable_approval;
+#[path = "mcp_tools/approval_boundary.rs"]
+mod approval_boundary;
 #[path = "mcp_tools/integration_approval.rs"]
 mod integration_approval;
 #[path = "mcp_tools/integration_removal.rs"]
@@ -162,7 +164,9 @@ impl Tools {
     }
 
     pub(crate) fn assistant_operation_receipt(&self, client: &str, operation: uuid::Uuid) -> Option<OperationReceipt> {
-        self.with_ledger(|ledger| ledger.assistant_receipt(client, operation))
+        let receipt = self.with_ledger(|ledger| ledger.assistant_receipt(client, operation));
+        self.retain_expired_operation(client, &operation.to_string()).ok()?;
+        receipt
     }
 
     fn with_ledger<R>(&self, change: impl FnOnce(&mut Ledger) -> R) -> R {
@@ -202,7 +206,7 @@ impl Tools {
     pub fn call(&self, name: &str, args: Value, client: &str) -> Value {
         self.call_with_authority(name, args, client, || Err::<(), _>("The requester cannot change assistant settings.".into()))
     }
-    pub(crate) fn call_with_authority<Guard>(&self, name: &str, args: Value, client: &str, authorize: impl FnOnce() -> Result<Guard, String>) -> Value {
+    fn call_with_authority_inner<Guard>(&self, name: &str, args: Value, client: &str, authorize: impl FnOnce() -> Result<Guard, String>) -> Value {
         let effect = match Self::validate_call(name, &args, client) {
             Ok(effect) => effect,
             Err(error) => return error,

@@ -7,63 +7,13 @@ use crate::gateways::McpAuthorization;
 mod actions;
 pub(crate) use actions::{ApprovalAction, BackupAction};
 
-#[derive(Clone)]
-pub(super) enum TargetEvidence {
-    Profile { owner: Value },
-    ProfileReset { hash: String, owner: Value },
-    DriverUtility { hash: String, owner: Value },
-    DriverInstall(Arc<crate::gateways::DriverInstallPlan>),
-    RetiredOutput { reference: crate::profile_retired_recovery::JournalRef },
-    CompanionPairing(osg_companion_service::PairingApproval),
-    CompanionRevocation(osg_companion_service::CompanionRevocation),
-    CompanionListener(crate::companion_host::ListenerApproval),
-    CompanionAssignment { action: ApprovalAction, plan: osg_companion_service::CompanionAssignmentChange },
-    CompanionPrune { plan: osg_companion_service::CompanionPrune, request: Arc<Value> },
-    CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
-    CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
-    CompanionUsbProvision(Arc<crate::companion_host::UsbProvisionApproval>),
-    Game,
-    GameLaunch { arguments: Arc<Value> },
-    GameArtworkReset,
-    DesktopOutputSettings(Arc<crate::gateways::DesktopSettingsApproval>),
-    ProcessMonitor(Arc<crate::gateways::ProcessMonitorApproval>),
-    GameIntegrationRemoval { plan: crate::games::IntegrationRemovalPlan, folder: Option<String> },
-    Discovery { actions: Arc<Value>, plan: String },
-    TagDefinitions { arguments: Arc<Value> },
-    ActivityClear,
-    ActivityRetention { days: u32 },
-    Integration(IntegrationChange),
-    Backup { action: BackupAction, epoch: String },
-    StorageRestart(crate::persistence::backup::RestartApproval),
-    HidRecordingDiscard(osg_controller_input::HidRecordingDiscard),
-    DesignerDiscard,
-    ProfileEditorDiscard,
-    ControllerIdentity { action: ApprovalAction, plan: Arc<crate::gateways::ControllerIdentityPlan> },
-    DeviceHistoryRemove { client: String },
-    GatewayHistoryRemove { client: String },
-    DeviceCleanup(Arc<super::device_cleanup_batch::Batch>),
-    GatewayModuleForget(Arc<crate::gateways::GatewayModuleForget>),
-    GatewayControllerLifecycle { action: ApprovalAction, plan: Arc<crate::gateways::ControllerLifecyclePlan> },
-    StandaloneDeviceAction(Arc<crate::gateways::StandaloneActionApproval>),
-    UsbConfiguration {
-        plan: Arc<crate::module_usb::UsbConfigurationApproval>,
-        owner: Option<crate::profile_session::RunOwner>,
-    },
-    CanConfiguration { gateway: String, plan: Arc<crate::stm32::CanConfigurationApproval>, owner: Option<crate::profile_session::RunOwner> },
-}
-
-pub(crate) struct ApprovalPrompt {
-    pub(crate) action: ApprovalAction,
-    pub(crate) operation: String,
-    pub(crate) proposal: String,
-    pub(crate) target: String,
-    pub(crate) name: String,
-    pub(crate) revision: u64,
-    pub(crate) expires: Instant,
-}
+#[path = "approval/types.rs"]
+mod types;
+pub(crate) use types::ApprovalPrompt;
+pub(super) use types::TargetEvidence;
 
 impl Tools {
-    pub(crate) fn prepare_approval(
+    pub(super) fn prepare_approval_inner(
         &self,
         manager: &GatewayManager,
         authorization: &McpAuthorization,
@@ -243,7 +193,7 @@ impl Tools {
         self.submit_approval(client, operation, signature, action, name, proposal)
     }
 
-    pub(crate) fn prepare_conditional_approval(
+    pub(super) fn prepare_conditional_approval_inner(
         &self,
         manager: &GatewayManager,
         authorization: &McpAuthorization,
@@ -439,11 +389,17 @@ impl Tools {
     }
 
     pub(crate) fn approval_pending(&self, client: &str, operation: &str, proposal: &str) -> bool {
+        let pending = self.approval_pending_in_memory(client, operation, proposal);
+        matches!(self.retain_expired_operation(client, operation), Ok(false)) && pending
+    }
+
+    pub(crate) fn approval_pending_in_memory(&self, client: &str, operation: &str, proposal: &str) -> bool {
         self.with_ledger(|ledger| ledger.approval_pending(client, operation, proposal))
     }
 
     pub(crate) fn retire_proposal(&self, client: &str, operation: &str, proposal: &str, busy: bool) -> Value {
-        self.with_ledger(|ledger| ledger.retire_proposal(client, operation, proposal, busy))
+        let reply = self.with_ledger(|ledger| ledger.retire_proposal(client, operation, proposal, busy));
+        match self.retain_expired_operation(client, operation) { Ok(_) => reply, Err(error) => error }
     }
 
     pub(crate) fn decide_approval(
@@ -474,6 +430,7 @@ impl Tools {
     ) {
         let proposal = self.with_ledger(|ledger| ledger.decide(client, operation, proposal_id, approved));
         let Some(proposal) = proposal else {
+            if self.retain_expired_operation(client, operation).is_err() { return; }
             if !approved {
                 let status = self.with_ledger(|ledger| ledger.status(client, operation));
                 if status["data"]["state"] == "rejected" && status["data"]["proposalId"] == proposal_id {

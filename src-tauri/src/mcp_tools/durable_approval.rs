@@ -77,48 +77,5 @@ pub(super) fn store_unavailable() -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use super::super::approval_journal::Record;
-
-    #[test]
-    fn interrupted_durable_approval_recovers_as_uncertain_without_new_dispatch() {
-        let root = crate::test_directory();
-        let path = root.path().join("mcp-v1.json");
-        let client = format!("mcp-{}", uuid::Uuid::new_v4());
-        let clients = [client.clone()];
-        let operation = uuid::Uuid::new_v4().to_string();
-        let proposal = uuid::Uuid::new_v4().to_string();
-        let args = json!({"operationId":operation,"retentionDays":14});
-        let signature = digest(&json!(["activity_settings_save", args]));
-        let mut before = Journal::open(&path, &clients).unwrap();
-        before.insert(Record {
-            client: client.clone(), operation: operation.clone(), signature,
-            proposal: proposal.clone(), phase: Phase::Awaiting, cleanup: None,
-        }).unwrap();
-        before.advance(&client, &operation, &proposal, Phase::Executing).unwrap();
-        drop(before);
-
-        let mut tools = Tools::new(Arc::new(GatewayManager::mcp_test_manager()));
-        tools.enable_durable_approvals(&path, Some(&clients));
-        let receipt = tools.call("operation_status", json!({"operationId":operation}), &client);
-        assert_eq!(receipt["data"]["state"], "uncertain");
-        assert_eq!(receipt["data"]["proposalId"], proposal);
-        let replay = tools.call("activity_settings_save", args, &client);
-        assert_eq!(replay["error"]["code"], "outcome_uncertain");
-        assert_eq!(tools.call("activity_settings_get", json!({}), &client)["data"]["retentionDays"], 7);
-    }
-
-    #[test]
-    fn unavailable_approval_history_rejects_writes_and_keeps_profiles_stoppable() {
-        let root = crate::test_directory();
-        let mut tools = Tools::new(Arc::new(GatewayManager::mcp_test_manager()));
-        tools.enable_durable_approvals(&root.path().join("mcp-v1.json"), None);
-        let client = format!("mcp-{}", uuid::Uuid::new_v4());
-        let operation = || uuid::Uuid::new_v4().to_string();
-        let denied = tools.call("profile_create", json!({"name":"Unavailable journal","operationId":operation()}), &client);
-        assert_eq!(denied["error"]["code"], "operation_store_unavailable");
-        let stop = tools.call("profile_stop", json!({"operationId":operation()}), &client);
-        assert_eq!(stop["ok"], true, "{stop}");
-    }
-}
+#[path = "durable_approval/tests.rs"]
+mod tests;
