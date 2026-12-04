@@ -251,7 +251,7 @@ async function appHarness() {
   const history={pushState(_state,_unused,url){location=new URL(url,location);},replaceState(_state,_unused,url){location=new URL(url,location);}};
   const Icon=await component('./Icon.svelte');
   vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,URL,window,history,crypto:webcrypto,CustomEvent:class{constructor(type,{detail}){this.type=type;this.detail=detail;}},captureAppNavigation(value){navigation=value;},require(name){name=libModuleName(name,filename);
-    if(name==='./json')return packageInfo;
+    if(name===libModuleName('../../package.json',import.meta.url))return packageInfo;
     if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;
     if(name.endsWith('/Icon.svelte'))return{default:Icon};
     if(name.endsWith('/ProfilesPanel.svelte'))return{default:()=>{throw new Error('Profiles mounted before its section was opened.');}};
