@@ -91,16 +91,19 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
         return send(message,...rest);
        };
       }
-      if(slowFeedback){
+      if(slowFeedback||provenanceUi){
        const send=this.port.postMessage.bind(this.port);
-       const stall={enabled:false,received:0,held:[]};
+       const stall={enabled:false,received:0,held:[],channelId:null};
        window.__feedbackStall=stall;
        stall.release=()=>{
         stall.enabled=false;
         for(const ack of stall.held.splice(0))send(ack);
        };
        this.port.postMessage=(message,...rest)=>{
-        if(stall.enabled&&message.type==='feedback-ack')stall.held.push(message);
+        const frame=window.__feedbackTrace.findLast(item=>item.deliveryId===message.id)?.frame;
+        if(stall.enabled&&message.type==='feedback-ack'&&(!stall.channelId
+          ||frame?.values.some(value=>value.channelId===stall.channelId&&value.status==='fresh'
+            &&value.provenance==='local'&&value.sourceKind==='host')))stall.held.push(message);
         else send(message,...rest);
        };
        this.port.addEventListener('message',({data})=>{
@@ -112,7 +115,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
        if(frame){
         window.__feedbackProbe.push(frame);
         if(window.__feedbackProbe.length>64)window.__feedbackProbe.shift();
-        window.__feedbackTrace.push({frame,receivedAt:performance.now()});
+        window.__feedbackTrace.push({frame,deliveryId:data.id,receivedAt:performance.now()});
         if(window.__feedbackTrace.length>64)window.__feedbackTrace.shift();
        }
       });
@@ -241,14 +244,19 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
     }
     if(qualifyHostWake)await assertHostWake('quiet-1100ms');
    }
-   if(provenanceUi){await assertProvenanceDisclosure(page,quietStart,t);return;}
+   const readInstance=async()=>(await companion('companion_status')).host.instances.find(row=>row.instanceId===id);
+   if(provenanceUi){
+    await assertProvenanceDisclosure(page,quietStart,t,async()=>{
+     const current=await readInstance();assert.ok(current?.connected&&current?.armed,'Receipt hold must preserve the real peer lease');
+     assert.deepEqual((await request('profile_status')).profiles.profileSession.owner,owner);
+    });return;
+   }
    await page.getByRole('button',{name:'probe: press',exact:true}).click();
    await until(()=>page.evaluate(()=>window.__feedbackProbe.some(frame=>frame.values.some(value=>
     value.channelId==='flight-channel-0'&&value.outputId==='flight-output-0'
     &&value.value===true&&value.status==='fresh'&&value.provenance==='local'&&value.sourceKind==='host'))),Boolean,7000);
    const inspection=(await request('profile_runtime_inspect',{owner,nodeId:'browser-panel'})).profileInspection;
    assert.deepEqual(inspection.ports.map(port=>port.sample.value.value),panelValues(true));
-   const readInstance=async()=>(await companion('companion_status')).host.instances.find(row=>row.instanceId===id);
    const before=await readInstance();
    assert.equal(before.values['flight-input-0'],true);
    assert.equal(before.profileOwned,true);
