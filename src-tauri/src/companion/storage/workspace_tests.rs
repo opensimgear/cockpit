@@ -121,6 +121,29 @@ fn compiled_publication_assets_and_source_parameters_validate_together() {
     let mut wrong=value.clone();let archive=wrong["publications"].as_object_mut().unwrap().remove(key).unwrap();wrong["publications"]["other-panel"]=archive;assert!(validation::validate(&wrong).is_err());
 }
 #[test]
+fn workspace_writes_validate_incoming_and_preserve_publications_across_source_merges() {
+    let runtime = Runtime::new(None);
+    let value = compiled();
+    let first = write(&runtime, 0, value.clone()).unwrap();
+    let same = write(&runtime, first["revision"].as_u64().unwrap(), value.clone()).unwrap();
+    assert_eq!(same["value"], value);
+
+    let mut invalid = value.clone();
+    invalid["publications"]["toggle-native-fixture"][0]["assets"][0]["base64"] = json!("AAAA");
+    assert!(write(&runtime, same["revision"].as_u64().unwrap(), invalid).is_err());
+    assert_eq!(read(&runtime), same);
+
+    let mut external = value["sources"][0].clone();
+    external["id"] = json!("external-widget");
+    runtime.request(&json!({"command":"widget_save","expectedRevision":same["libraryRevision"],
+        "bundle":{"definitions":[external]}})).unwrap();
+    let current = read(&runtime);
+    let merged = write(&runtime, current["revision"].as_u64().unwrap(), value.clone()).unwrap();
+    assert_eq!(merged["value"]["sources"].as_array().unwrap().len(), value["sources"].as_array().unwrap().len() + 1);
+    assert_eq!(merged["value"]["drafts"], value["drafts"]);
+    assert_eq!(merged["value"]["publications"], value["publications"]);
+}
+#[test]
 fn native_draft_admission_rejects_invalid_shapes_bounds_and_source_references() {
     let value=compiled();
     let changes=vec![

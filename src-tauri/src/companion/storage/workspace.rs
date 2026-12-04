@@ -192,8 +192,10 @@ impl Runtime {
             .clone();
         validation::validate(&value)?;
         let next = merge(&current, &json!({"definitions":value["sources"]}))?;
-        value["sources"] = next["definitions"].clone();
-        validation::validate(&value)?;
+        if value["sources"] != next["definitions"] {
+            value["sources"] = next["definitions"].clone();
+            validation::validate(&value)?;
+        }
         let (lr, wr) = self.commit(database, lr, wr, &next, Some(&value))?;
         *library = Some(next);
         *workspace = (wr, Some(value.clone()));
