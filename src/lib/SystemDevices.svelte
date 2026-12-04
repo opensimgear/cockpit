@@ -7,6 +7,7 @@
 
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { companionObservations } from './companion-observations';
+  import { observeCompanionPresence } from './companion-presence/shared';
   import { SharedObservations } from './streams/shared';
   import { visibleObservation } from './visible-observation';
   import { observeProfileResources } from './profile-resources-shared';
@@ -157,14 +158,10 @@
       void controller.rememberedChanged().catch(reason => { error = String(reason); });
     });
     const stopResources = observeProfileResources((page, error) => { void controller.observeResources(page?.resources ?? null, error); });
-    const refreshCompanions = () => { void controller.refreshCompanions().catch(reason => { error = String(reason); }); };
     const observations = companionObservations();
-    const stopCompanions = observations.subscribe('companion.presence', state => {
-      if (state.status === 'ready') refreshCompanions();
-      if (state.status === 'lost' || state.status === 'error') controller.loseCompanions(state.error);
-    });
+    const stopCompanions = observeCompanionPresence(state => { void controller.observeCompanions(state).catch(reason => { error = String(reason); }); });
     const stopListener = observations.subscribe('companion.listener', state => {
-      if (state.status === 'ready') refreshCompanions();
+      void controller.observeCompanionListener(state).catch(reason => { error = String(reason); });
     });
     snapshot = controller.snapshot;
     void refresh();

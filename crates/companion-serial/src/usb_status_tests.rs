@@ -1,4 +1,33 @@
 use super::*;
+#[test]
+fn committed_status_snapshot_is_ordered_cache_only_and_keeps_disconnected_rows() {
+    let manager = Manager::default();
+    let mut receivers = Vec::new();
+    let mut states = Vec::new();
+    for (port, connected) in [("fixture-current", true), ("fixture-disconnected", false)] {
+        let (tx, rx) = mpsc::sync_channel(2);
+        let state = Arc::new(Mutex::new(json!({"port":port,"connected":connected,"ready":connected,
+            "device":{"companionId":port},"_statusObservedMs":42})));
+        manager.links.lock().unwrap().insert(port.into(), Link {
+            forget_fence: Arc::new(Mutex::new(false)), port: port.into(), tx,
+            wake: Arc::new(NativeWake::default()), state: state.clone(), join: None,
+        });
+        receivers.push(rx); states.push(state);
+    }
+    let first = manager.with_committed_status(|rows| {
+        assert!(manager.links.try_lock().is_err());
+        assert!(states.iter().all(|state| state.try_lock().is_err()));
+        rows
+    });
+    assert_eq!(first.len(), 2);
+    assert_eq!(first.iter().filter(|row| row["connected"] == true).count(), 1);
+    assert!(first.iter().all(|row| row["_statusObservedMs"] == 42));
+    assert_eq!(manager.with_committed_status(|rows| rows), first);
+    states[0].lock().unwrap()["connected"] = json!(false);
+    assert!(manager.with_committed_status(|rows| rows.iter().all(|row| row["connected"] == false)));
+    assert!(receivers.iter().all(|rx| rx.try_recv().is_err()));
+    assert!(manager.links.lock().unwrap().values().all(|link| link.join.is_none() && link.wake.observed() == 0));
+}
 use crate::native_duplex::{BlockingReceiver, CancelIo, DeadlineWriter, DuplexParts};
 mod wire;
 mod startup;

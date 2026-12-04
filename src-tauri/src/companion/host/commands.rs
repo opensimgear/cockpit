@@ -60,6 +60,13 @@ impl Runtime {
             return Err("ESP32 pairing is temporarily unavailable.".into());
         }
         match command {
+            "companion_pairing_intent" => {
+                if external { return Err("Review companion pairing from the local Cockpit UI.".into()); }
+                if !payload.as_object().is_some_and(|fields|fields.is_empty()) { return Err("Pairing review accepts no fields.".into()); }
+                let mut state=json!({"pairingRequest":null});
+                self.add_pairing_intent(&mut state,None);
+                return Ok(state);
+            }
             "companion_inventory" => {
                 let mut state = self.inventory(payload["listenerOnly"] == true)?;
                 if payload["listenerOnly"] != true {

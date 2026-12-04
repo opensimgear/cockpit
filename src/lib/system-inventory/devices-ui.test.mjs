@@ -22,6 +22,7 @@ async function harness({active=false,send=async()=>({systemInventory:{}})}={}){
   constructor(options){this.options=options;models.push(this);}
   async refresh(){this.refreshes++;return this.snapshot;}
   async workspaceChanged(){}async rememberedChanged(){}async observeResources(){}async refreshCompanions(){}loseCompanions(){}async refreshUsb(){}loseUsb(){}
+  async observeCompanions(){}async observeCompanionListener(){}
   async observeNative(state){this.native.push(state);this.options.onChange(this.snapshot);}
   dispose(){this.closed=true;}
  }
@@ -36,6 +37,7 @@ async function harness({active=false,send=async()=>({systemInventory:{}})}={}){
   if(name==='./system-device-icons')return{};
   if(name==='./visible-observation')return visible;
   if(name==='./companion-observations')return{companionObservations:()=>new Observations()};
+  if(name==='./companion-presence/shared')return{observeCompanionPresence:listener=>new Observations().subscribe('companion.presence',listener)};
   if(name==='./streams/shared')return{SharedObservations:Observations};
   if(name==='./profile-resources-shared')return{observeProfileResources:()=>()=>{}};
   if(name==='./gateway')return{gatewayRequest:async request=>{requests.push(request);return send(request);}};

@@ -9,7 +9,7 @@
 | `src-tauri/src/companion/host/detection.rs:77` | Source wake and retry | Native port or hub-record changes wake listener and USB detection. An outstanding listener bind or exact USB reconnect can request a retry. |
 | `src-tauri/src/companion/host/detection.rs:109` | Fixture | Wait for an occupied port to become available in the listener recovery test. |
 | `src-tauri/src/companion/host/firmware_observation.rs:70` | Fixture | Bound a wait for the terminal firmware status. |
-| `src-tauri/src/companion/host/presence_observation.rs:46` | Source wake | Wait for committed companion presence or shutdown. |
+| `src-tauri/src/companion/host/presence_observation.rs:114` | Source wake and pairing deadline | Wait for committed Companion source changes, the active pairing intent’s expiry, or shutdown. |
 | `src-tauri/src/designer_compiler/jobs.rs:177` | Source wake | The compiler worker parks while its queue is empty; enqueue or shutdown notifications wake it, and the worker-generation predicate ends the wait. |
 | `src-tauri/src/designer_compiler/try_sessions/queue.rs:83` | Source wake | The preview worker parks while no task is ready and resumes on queue-state notifications. |
 | `src-tauri/src/designer_compiler/try_sessions/queue.rs:295` | Operation deadline | Await the preview task response until the request’s 12-second RPC deadline; queue notifications deliver completion or cancellation sooner. |

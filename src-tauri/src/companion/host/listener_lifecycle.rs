@@ -33,6 +33,7 @@ impl Runtime {
             }).as_ref();
         if initializing {
             self.notify_listener(result.map_err(String::as_str));
+            self.wake_pairing_intent();
         }
         result.map_err(Clone::clone)
     }

@@ -1,28 +1,28 @@
 [
   {
     "workflow": "Companion inventory and connection details",
-    "ui": "src/lib/CompanionConnections.svelte refresh/edit",
-    "native": "src-tauri/src/companion/host/commands.rs request: companion_inventory; host/presentation.rs",
+    "ui": "CompanionConnections.svelte, CompiledCompanionDesigner.svelte, and SystemDevices.svelte consume the retained Companion roster",
+    "native": "src-tauri/src/companion/host/presence_observation.rs; commands.rs handles explicit companion_inventory",
     "mcp": "companion_inventory, companion_usb_status",
     "status": "supported",
     "input": "none; optional observed companionId for USB ports",
-    "output": "Retained identities, assignments, publications, snapshotToken, listener and USB status",
-    "effect": "Passive inventory does not initialize host/TLS authority",
+    "output": "The portal receives public identities, assignments, firmware and USB connection state. Explicit MCP inventory includes caller-scoped pairing state and inventory details.",
+    "effect": "The roster projects committed in-memory state. Explicit MCP inventory preserves caller scope.",
     "guard": "Authenticated read scope; retained identity is not live input authority",
-    "lifecycle": "companion.presence and companion.listener observations; UI readers retire when hidden",
+    "lifecycle": "Portal consumers share companion.presence. The visible settings view observes companion.listener. MCP inventory reads are explicit.",
     "scenario": "Pair browser, close connection, reopen details and compare retained identity versus connected state. Behavioral source: tests/ui/companion-connections-visibility.mjs (not executed by this audit)."
   },
   {
     "workflow": "Browser/desktop/mobile pairing offer and cancellation",
-    "ui": "src/lib/CompanionConnections.svelte offer/cancel",
-    "native": "src-tauri/src/companion/host/pairing_intent.rs; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/hub_pairing_offer.rs",
+    "ui": "src/lib/CompanionConnections.svelte offer, explicit Review pairing, and cancel",
+    "native": "src-tauri/src/companion/host/pairing_intent.rs; local companion_pairing_intent read in host/commands.rs; src-tauri/src/gateways/companion_pairing_approval.rs; crates/companion-service/src/hub_pairing_offer.rs",
     "mcp": "companion_pair_offer, companion_inventory, companion_pair_cancel, companion_approve",
     "status": "supported",
     "input": "kind browser/desktop/mobile; exact pairingId for offer cancellation; exact requestId and companionId for approval",
     "output": "Opaque request identity, expiry, and exact responder state; the local review displays the short-lived link or code",
     "effect": "Stages a request for local review, mints an offer on review, and grants access after a trusted desktop approval",
     "guard": "Write authority, initiating credential, matching offer, exact pending responder and host revision, expiry, and native platform qualification",
-    "lifecycle": "Inspect the request with companion_inventory, cancel the exact pairingId, or poll companion approval by operationId. The native pairing handshake delivers credentials.",
+    "lifecycle": "Review pairing opens the private intent for the local operator. The initiating MCP credential inspects its request with companion_inventory, cancels the exact pairingId, or polls approval by operationId. The native pairing handshake delivers credentials.",
     "scenario": "Open Review pairing in Cockpit, verify the link remains local and the browser remains pending until approved, and reject cross-client cancellation. Behavioral source: tests/ui/mcp-companion-scenarios.mjs."
   },
   {

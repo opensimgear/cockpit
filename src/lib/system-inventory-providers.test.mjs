@@ -35,7 +35,6 @@ function harness(options = {}) {
     if (failures.has(input.command)) throw failures.get(input.command);
     if (custom.has(input.command)) return custom.get(input.command)(input);
     if (input.command === 'module_usb_list') return { moduleUsb: { offset: input.offset, total: state.usb.length, modules: state.usb.slice(input.offset, input.offset + input.limit) } };
-    if (input.command === 'companion_inventory') return { companions: state.companions };
     if (input.command === 'system_inventory_read_model_page') return { systemInventoryReadModelPage: nativePage(pages,input) };
     if (input.command === 'profile_list') return { profiles: { profiles: [] } };
     if (['controller_forget', 'forget', 'companion_revoke'].includes(input.command)) return {};
@@ -56,9 +55,14 @@ function harness(options = {}) {
   const emitRuntime=runtime=>{if(runtimeSubscription.active)runtimeSubscription.listener({status:'ready',value:{profileSession:runtime}});};
   const emitControllers=model=>{controllerModel=model;if(controllerSubscription.active)controllerSubscription.listener(model);};
   const emitNative=()=>controller.observeNative(failures.has('system_inventory')?{status:'error',error:String(failures.get('system_inventory'))}:preparedNative(state.native,pages));
+  const emitCompanions=async()=>{
+    await controller.observeCompanionListener({status:'ready',frame:{source:'companion-listener',payload:{listener:{lastError:state.companions.listener?.lastError}}}});
+    const usb=state.companions.usb;
+    await controller.observeCompanions(failures.has('companion_inventory')?{status:'error',error:String(failures.get('companion_inventory'))}:{status:'ready',value:{...state.companions,firmware:state.companions.firmware??{},usb:{connected:usb?.connected??usb?.devices?.some(row=>row.connected)??false,devices:usb?.devices??(usb?[usb]:[])}}});
+  };
   let refreshTask;
-  controller.refresh=(...args)=>{if(refreshTask)return refreshTask;if(subscription.active)subscription.listener(explicitGamesModel??{status:'ready',value:structuredClone(state.games)});if(controllerSubscription.active&&controllerModel.status==='ready'&&state.controllers!==lastFixtureSources){lastFixtureSources=state.controllers;emitControllers({status:'ready',value:controllerInventory(state.controllers)});}const native=emitNative(),collected=refresh(...args);refreshTask=Promise.all([native,collected]).then(()=>controller.refreshNative()).then(()=>controller.snapshot).finally(()=>{refreshTask=undefined;});return refreshTask;};
-  return { controller, state, requests, failures, custom, changes, emitGames,emitControllers,emitResources,emitRuntime,emitNative,pages,page:input=>nativePage(pages,input),runtimeSubscription,subscription,controllerSubscription, component: id => controller.snapshot.components.find(component => component.id === id) };
+  controller.refresh=(...args)=>{if(refreshTask)return refreshTask;if(subscription.active)subscription.listener(explicitGamesModel??{status:'ready',value:structuredClone(state.games)});if(controllerSubscription.active&&controllerModel.status==='ready'&&state.controllers!==lastFixtureSources){lastFixtureSources=state.controllers;emitControllers({status:'ready',value:controllerInventory(state.controllers)});}const native=emitNative(),companions=args[0]===false?undefined:emitCompanions(),collected=refresh(...args);refreshTask=Promise.all([native,companions,collected]).then(()=>controller.refreshNative()).then(()=>controller.snapshot).finally(()=>{refreshTask=undefined;});return refreshTask;};
+  return { controller, state, requests, failures, custom, changes, emitGames,emitControllers,emitResources,emitRuntime,emitNative,emitCompanions,pages,page:input=>nativePage(pages,input),runtimeSubscription,subscription,controllerSubscription, component: id => controller.snapshot.components.find(component => component.id === id) };
 }
 
 test('workspace updates reproject gateways and discovery loss without provider requests', async () => {
@@ -397,9 +401,9 @@ test('companion installation revoke confirmation includes assigned-instance bind
 });
 
 test('companion transport is evidence-backed, pending requests remain visible, and USB presence prevents revocation', async () => {
- const h=harness({companions:{host:{clients:[{companionId:'serial',name:'USB-only panel',kind:'esp32',connected:false}],instances:[],pending:[{requestId:'request-1',companionId:'unverified',name:'Pending tablet',approved:false}]},usb:{connected:true,port:'COM8',device:{companionId:'serial'}}}});
+ const h=harness({companions:{host:{clients:[{companionId:'serial',name:'USB-only panel',kind:'esp32',connected:false}],instances:[],pending:[{key:'sha256:'+ 'a'.repeat(64),name:'Pending tablet',approved:false}]},usb:{connected:true,port:'COM8',device:{companionId:'serial'}}}});
  await h.controller.refresh();const serial=h.component('companion:serial');assert.deepEqual(plain(serial.connections.map(c=>c.transport)),['usb']);assert.equal(serial.forget.allowed,false);assert.equal(serial.presence,'connected');
- assert.equal(h.component('companion-pending:request-1').presence,'unknown');assert.equal(h.component('companion-pending:request-1').connections.length,0);
+ assert.equal(h.component('companion-pending:sha256:'+ 'a'.repeat(64)).presence,'unknown');assert.equal(h.component('companion-pending:sha256:'+ 'a'.repeat(64)).connections.length,0);
  assert.equal(h.requests.some(r=>/approve|revoke|pair/.test(r.command)),false);
 });
 
@@ -635,7 +639,8 @@ test('a controller stream validation error degrades only that provider while pre
 test('missing capabilities are surfaced as diagnostics instead of silently treating providers as empty', async () => {
   const h = harness();
   h.emitControllers({status:'error',error:'Controller inventory unavailable.'});
-  for (const command of ['module_usb_list', 'companion_inventory', 'system_inventory_read_model_page']) h.custom.set(command, () => ({}));
+  for (const command of ['module_usb_list', 'system_inventory_read_model_page']) h.custom.set(command, () => ({}));
+  h.failures.set('companion_inventory','Companion observation unavailable.');
   await h.emitResources(null, 'Resource inventory unavailable.');
   h.emitGames({status:'error',error:'Game integration inventory is unavailable.'});
   await h.controller.refresh();
@@ -813,38 +818,16 @@ test('offline companions expose configured transports on first load and retain t
  h.state.companions.usb={connected:true,port:'COM7',device:{companionId:'wifi',connectionMode:'serial'}};await h.controller.refresh();assert.ok(h.component('companion:wifi').connections.some(c=>c.transport==='usb'&&c.current));
 });
 
-test('companion changes recapture only that provider and a loss fences an older reply', async () => {
-  const h = harness({companions:{host:{clients:[{companionId:'tablet',name:'Tablet',connected:true}],instances:[]}}});
-  await h.controller.refresh();
-  assert.equal(h.component('companion:tablet').presence, 'connected');
-  h.requests.length = 0;
-  await h.controller.refresh(false);
-  assert.ok(!h.requests.some(request => request.command === 'companion_inventory'));
-  h.requests.length = 0;
-  const old = deferred();
-  h.custom.set('companion_inventory', () => old.promise);
-  const pending = h.controller.refreshCompanions();
-  await h.controller.refresh(false);
-  assert.ok(h.requests.some(request => request.command === 'module_usb_list'));
-  h.controller.loseCompanions('Connection closed');
-  old.resolve({companions:h.state.companions});
-  await pending;
-  assert.equal(h.component('companion:tablet').presence, 'unknown');
-  assert.match(h.controller.snapshot.diagnostics.join(' '), /Connection closed/);
-  h.custom.delete('companion_inventory');
-  h.state.companions.host.clients[0].connected = false;
-  await h.controller.refreshCompanions();
-  assert.equal(h.component('companion:tablet').presence, 'offline');
-  assert.equal(h.requests.filter(request => request.command === 'companion_inventory').length, 2);
-  const inFlight = deferred();
-  h.requests.length = 0;
-  h.custom.set('companion_inventory', () => h.requests.length === 1 ? inFlight.promise : {companions:h.state.companions});
-  const burst = [h.controller.refreshCompanions(), h.controller.refreshCompanions(), h.controller.refreshCompanions()];
-  inFlight.resolve({companions:{host:{clients:[],instances:[]}}});
-  await Promise.all(burst);
-  assert.equal(h.requests.length, 2);
-  assert.equal(h.component('companion:tablet').presence, 'offline');
-  h.controller.dispose();
+test('committed companion observations avoid provider reads and loss survives a parked USB collection',async()=>{
+ const h=harness({companions:{host:{clients:[{companionId:'tablet',name:'Tablet',connected:true}],instances:[]}}});
+ await h.controller.refresh();assert.equal(h.component('companion:tablet').presence,'connected');h.requests.length=0;
+ const gate=deferred();h.custom.set('module_usb_list',()=>gate.promise);const pending=h.controller.refresh(false);
+ await Promise.resolve();h.controller.loseCompanions('Connection closed');gate.resolve({moduleUsb:{offset:0,total:0,modules:[]}});await pending;
+ assert.equal(h.component('companion:tablet').presence,'unknown');assert.match(h.controller.snapshot.diagnostics.join(' '),/Connection closed/);
+ assert.equal(h.requests.some(request=>request.command==='companion_inventory'||request.command==='companion_status'),false);
+ h.state.companions.host.clients[0].connected=false;await h.emitCompanions();assert.equal(h.component('companion:tablet').presence,'offline');
+ h.requests.length=0;await Promise.all([h.emitCompanions(),h.emitCompanions(),h.emitCompanions()]);assert.equal(h.requests.length,0);
+ h.controller.dispose();
 });
 
 test('startup native correlation waits for controller and USB captures before publishing a single count',async()=>{

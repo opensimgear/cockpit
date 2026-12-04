@@ -14,6 +14,7 @@
   import CompiledPanel from '../../packages/companion-ui/src/CompiledPanel.svelte';
   import { gatewayRequest } from './gateway';
   import { companionObservations } from './companion-observations';
+  import { observeCompanionPresence } from './companion-presence/shared';
   import { panelAssignmentTargets, synchronizePanel, removePanelAssignments } from './panel-actions';
   import { restoreCompanionPanels } from './companion-startup';
   import { notify } from './notifications';
@@ -49,7 +50,7 @@
   let widgetDesigner=$state<GenericWidgetDesigner>();
   let connections = $state<CompanionConnections>(), player = $state<CompiledPanel>(), stage = $state<HTMLDivElement>();
   let widgetImport = $state<HTMLInputElement>(), panelImport = $state<HTMLInputElement>();
-  let disposed = false, epoch = 0, hostRequest = 0, appliedHostRequest = 0;
+  let disposed = false, epoch = 0;
   let build = $state<AbortController>();
   let compiledTarget = '';
   let store = new CompiledWorkspaceStore();
@@ -132,35 +133,14 @@
     }));
   }
   async function send(command: CompanionCommand, companion: Record<string, unknown> = {}, current?: () => boolean) {
-    const version = ++hostRequest;
     const result = (await gatewayRequest({ command, companion }, current)).companions;
     if (!result) throw new Error('This operation requires the native Cockpit.');
-    if (!disposed && version >= appliedHostRequest && (!current || current())) {
-      appliedHostRequest = version;
-      host = { ...host, ...result };
-    }
     return result;
   }
   $effect(() => {
     if (!active || !shown || !panelVisible) return;
-    let stopped = false, reading = false, pending = false;
-    const current = () => !stopped && active && panelVisible && !document.hidden;
-    const refresh = async () => {
-      if (!current()) return;
-      if (reading) { pending = true; return; }
-      reading = true;
-      do {
-        pending = false;
-        try { await send('companion_status', {}, current); } catch { /* Offline source editing remains available. */ }
-      } while (pending && current());
-      reading = false;
-    };
-    const observations = companionObservations();
-    const stops = ['companion.presence', 'companion.listener'].map(topic =>
-      observations.subscribe(topic, state => {
-        if (state.status === 'ready') untrack(() => { void refresh(); });
-      }));
-    return () => { stopped = true; stops.forEach(stop => stop()); };
+    const stop=observeCompanionPresence(state => untrack(() => { host=state.status==='ready'&&state.value?state.value:{}; }));
+    return () => { stop(); host={}; };
   });
   onMount(() => {
     const stopSave = connectDesignerSave(saveMounted);

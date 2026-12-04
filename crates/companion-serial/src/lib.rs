@@ -174,6 +174,14 @@ pub struct Manager {
     selected: Mutex<Option<String>>,
 }
 impl Manager {
+    /// Cached public USB state only. Hold source ownership through publication;
+    /// callers must acquire Hub ownership inside this callback, never outside it.
+    pub fn with_committed_status<R>(&self, publish: impl FnOnce(Vec<Value>) -> R) -> R {
+        let links = self.links.lock().unwrap_or_else(|p| p.into_inner());
+        let states = links.values().map(|link| link.state.lock().unwrap_or_else(|p|p.into_inner())).collect::<Vec<_>>();
+        publish(states.iter().map(|state| (**state).clone()).collect())
+    }
+
     pub fn with_observers(
         observer: FlashObserver,
         status_changed: impl Fn() + Send + Sync + 'static,

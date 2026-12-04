@@ -8,6 +8,7 @@ import {checkActivitySettings} from './reactive-navigation/activity-settings.mjs
 import {checkDeviceSettingsVisibility} from './reactive-navigation/device-settings.mjs';
 import {checkBackupSettings, checkQueuedBackupReopen} from './reactive-navigation/backup-settings.mjs';
 import {checkCompanionListenerVisibility} from './reactive-navigation/companion-listener.mjs';
+import {openNewPanel} from './reactive-navigation/workspace-readiness.mjs';
 const browserUrl = process.env.OSG_NAVIGATION_BROWSER_URL;
 const transport = browserUrl ? 'browser development' : 'native';
 const browserOpenId = ({ connectionId, requestId }) => JSON.stringify([connectionId, requestId]);
@@ -19,7 +20,6 @@ const endpoints = new Map([
   ['/api/observe/unsubscribe','unsubscribe'],
   ['/api/observe/ack','ack'],
 ]);
-
 test(`${transport} main view navigation retires observation readers without duplicate baselines`, {timeout:240000}, async () => {
   const page = browserUrl ? await browserPage(browserUrl) : await nativePage();
   const attemptedGames = new Map();
@@ -35,6 +35,7 @@ test(`${transport} main view navigation retires observation readers without dupl
   const retired = new Set();
   const abortedOpens = new Map();
   let companionReads = 0;
+  let companionInventoryReads = 0;
   let listenerOnlyReads = 0;
   let systemInventoryReads = 0;
   let visibilityReads = 0;
@@ -63,6 +64,7 @@ test(`${transport} main view navigation retires observation readers without dupl
         const body = JSON.parse(params.request.postData);
         const request = body.request ?? body;
         if (request.command === 'companion_status') companionReads++;
+        if (request.command === 'companion_inventory') companionInventoryReads++;
         if (request.command === 'companion_inventory' && request.companion?.listenerOnly === true) listenerOnlyReads++;
         if (request.command === 'system_inventory') systemInventoryReads++;
         if (request.command === 'controller_visibility_status') visibilityReads++;
@@ -183,6 +185,8 @@ test(`${transport} main view navigation retires observation readers without dupl
         await until(async () => pending.size === 0 && active.size === 0);
       }
     }
+    assert.equal(companionReads,0,'View navigation and the background Devices roster must not read companion status');
+    assert.equal(companionInventoryReads,0,'View navigation and the background Devices roster must not read companion inventory');
     await navigate('Debug');
     const clickDebugTab = label => page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Debug sections"] [role="tab"]'))
       .find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
@@ -248,18 +252,14 @@ test(`${transport} main view navigation retires observation readers without dupl
     await until(() => pending.size === 0 && active.size === 0);
     for (let cycle = 0; cycle < 2; cycle++) {
       const before = companionReads;
+      const beforeInventory = companionInventoryReads;
       await navigate('Companions');
       await settled(companionLibraryTopics, true);
-      await until(() => companionReads > before);
+      await until(()=>page.evaluate(`!!document.querySelector('.companions[aria-label="Companions"]')`));
       await new Promise(resolve => setTimeout(resolve, 200));
-      assert.ok(companionReads - before <= 2, 'The visible list alone reads companion status at open');
-      await until(() => page.evaluate(`(() => {
-        const button = [...document.querySelectorAll('section[aria-label="Panels"] button')]
-          .find(button => button.textContent.trim() === 'New');
-        if (!button || button.disabled) return false;
-        button.click();
-        return true;
-      })()`));
+      assert.equal(companionReads,before,'The main roster must use its current retained baseline without status reads');
+      assert.equal(companionInventoryReads,beforeInventory,'The main roster must not read companion inventory');
+      await openNewPanel(page,!!browserUrl);
       await until(() => page.evaluate(`!!document.querySelector('[aria-label="Panel name"]')`));
       await settled(browserUrl ? [] : ['designer.workspace'], true);
       await page.evaluate(`(() => {
@@ -273,6 +273,9 @@ test(`${transport} main view navigation retires observation readers without dupl
       })()`);
       await until(() => page.evaluate(`!!document.querySelector('section[aria-label="Panels"]')`));
       await settled(companionLibraryTopics, true);
+      assert.equal(companionReads,before,'Panel target lists and roster reopen must not request companion status');
+      assert.equal(companionInventoryReads,beforeInventory,'Panel target lists and roster reopen must not request companion inventory');
+      console.log(JSON.stringify({transport,cycle,rosterAndPanelPassiveStatusReads:0,rosterAndPanelPassiveInventoryReads:0}));
       await navigate('Overview');
       await settled([], true);
     }

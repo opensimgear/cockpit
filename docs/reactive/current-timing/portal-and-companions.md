@@ -38,11 +38,11 @@
 | `src/lib/activity/ActivityPanel.svelte:28` | User debounce | Apply the search text 250 ms after the last edit. |
 | `src/lib/companion-settings.ts:61` | Declaration | Handle for the next companion settings autosave. |
 | `src/lib/companion-settings.ts:87` | User debounce | Flush an edited settings draft at the selected save deadline. |
-| `src/lib/CompanionConnections.svelte:242` | Presentation | While visible, update the pairing countdown at the next second boundary or offer expiry. Native owns approval and expiry. |
-| `src/lib/CompanionConnections.svelte:271` | Command recovery | Wait once after a finished USB flash for the board to re-enumerate before requesting connection. |
+| `src/lib/CompanionConnections.svelte:269` | Presentation | While visible, update the pairing countdown at the next second boundary or offer expiry. Native owns approval and expiry. |
+| `src/lib/CompanionConnections.svelte:298` | Command recovery | Wait once after a finished USB flash for the board to re-enumerate before requesting connection. |
 | `src/lib/companions/UsbProvisionApproval.svelte:25` | Declaration | Own the scheduled expiry handle for the current USB provisioning approval. |
 | `src/lib/companions/UsbProvisionApproval.svelte:45` | Approval expiry | Expire the current USB provisioning approval at the server-provided proposal deadline. |
-| `src/lib/CompiledCompanionDesigner.svelte:349` | Resource cleanup | Revoke the export blob URL after its download click. |
+| `src/lib/CompiledCompanionDesigner.svelte:329` | Resource cleanup | Revoke the export blob URL after its download click. |
 | `src/lib/controller-observations.ts:15` | Declaration | Testable interface for a display-frame callback. |
 | `src/lib/controller-observations.ts:219` | Presentation | Present the first continuous report immediately and coalesce subsequent reports to the latest sample at the next frame. An empty frame reopens immediate presentation. Hiding cancels the frame and releases the preview reader. |
 | `src/lib/game-read-models/test-fixture.mjs:38` | Fixture | Bound the test helper's wait for a read-model condition. |

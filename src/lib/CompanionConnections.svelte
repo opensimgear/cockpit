@@ -9,7 +9,10 @@
   import { invoke } from '@tauri-apps/api/core';
   import { gatewayRequest } from './gateway';
   import { companionObservations } from './companion-observations';
-  import { visibleObservation } from './visible-observation';
+  import { visibleObservation, visibleSubscription } from './visible-observation';
+  import { observeCompanionPresence } from './companion-presence/shared';
+  import type { CompanionPresenceState } from './companion-presence/model';
+  import { capturePairingIntent, StagedPairingOffer } from './companion-presence/pairing';
   import { notify } from './notifications';
   import { type CompanionCommand, type CompanionHostState } from './companions';
   import { createCompanionSettingsAutosave } from './companion-settings';
@@ -19,7 +22,13 @@
   type Releases = Pick<CompanionHostState, 'firmwareSource' | 'firmwareChecked' | 'firmwareVersion' | 'firmwareError' | 'firmwareProfiles'>;
   let hostStatus = $state.raw<CompanionHostState>({});
   let releases = $state.raw<Releases>();
-  const hostState = $derived({ ...hostStatus, ...releases });
+  let listenerStatus = $state.raw<Pick<CompanionHostState,'listener'>>({});
+  let pairingRequest = $state<CompanionHostState['pairingRequest']>();
+  let pairingReviewable = $state(false);
+  let lastPairingRevision = '', checkedPairingRevision = '', intentVersion = 0;
+  let intentRead:{revision:string}|undefined;
+  const stagedOffer = new StagedPairingOffer();
+  const hostState = $derived({ ...hostStatus, ...listenerStatus, ...releases, pairingRequest });
   let pendingCompanionId = $state(untrack(() => initialCompanionId));
   let disposed = false;
   let mounted = $state(false);
@@ -45,7 +54,7 @@
   let pairing = $state<CompanionHostState['pairing']>();
   let secondsLeft = $state(0), expires = 0;
   let baseline = new Set<string>();
-  let reading = false, refreshQueued = false, statusEpoch = 0;
+  let statusEpoch = 0;
   let updateOpen=$state(false), updatePort=$state(''), updateProfile=$state(''), updating=$state(false);
   let finishingFlash=$state(false);
   let flashStatus = $state.raw<CompanionHostState['usb']>();
@@ -87,12 +96,13 @@
   let requestVersion = 0, appliedVersion = 0;
   const currentStatus = (epoch: number) => !disposed && active && !document.hidden && epoch === statusEpoch;
   async function send(command: CompanionCommand, companion: Record<string, unknown> = {}, passiveEpoch?: number) {
-    const version = ++requestVersion;
+    const version = ++requestVersion, epoch = statusEpoch;
     const current = passiveEpoch === undefined ? undefined : () => currentStatus(passiveEpoch);
     const result = (await gatewayRequest({ command, companion }, current)).companions;
     if (!result) throw new Error('Companion pairing requires the native Cockpit app.');
     if (!disposed && version >= appliedVersion && (!current || current())) {
-      appliedVersion=version; hostStatus = { ...hostStatus, ...result };
+      appliedVersion=version;
+      if (currentStatus(epoch) && ['companion_pair_offer','companion_pair_cancel'].includes(command) && 'pairingRequest' in result) pairingRequest = result.pairingRequest;
     }
     return result;
   }
@@ -109,49 +119,67 @@
     settingsAutosave.schedule({ companionId: selectedId, ...draft, publications }, delayMs);
   }
   async function action(work: () => Promise<void>) {
-    if (busy) return; busy=true;
-    try { await work(); } catch (error) { notify(String(error),'error'); } finally { busy=false; }
+    if (busy) return; const epoch=statusEpoch;busy=true;
+    try { await work(); } catch (error) { if(currentStatus(epoch))notify(String(error),'error'); } finally { busy=false; }
   }
-  async function refresh() {
-    const epoch = statusEpoch;
-    if (!currentStatus(epoch)) return;
-    rosterCurrent = false;
-    if (reading || settingsSaving) { refreshQueued = true; return; }
-    refreshQueued = false;
-    reading = true;
-    try {
-      await send('companion_status', {}, epoch);
-      if (!currentStatus(epoch)) return;
-      if (pendingCompanionId && hostState.host?.clients) {
-        const client = clients.find(client => text(client, 'companionId') === pendingCompanionId);
-        pendingCompanionId = '';
-        if (client) edit(client, false);
-        else notify('This companion is no longer paired with Cockpit.', 'error');
-      }
-      if (pairingOpen && newPairingConnected(kind,baseline,hostState)) {
-        pairingOpen=false; pairing=undefined; kind=''; stagedPairingId=''; notify('Companion paired and saved.');
-      }
-      if (stagedPairingId && hostState.pairingRequest?.id !== stagedPairingId) {
-        pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
-      }
-      if (!refreshQueued) rosterCurrent = true;
-    } catch (error) { if (currentStatus(epoch)) notify(String(error),'error'); }
-    finally {
-      reading = false;
-      if (refreshQueued && !settingsSaving) void refresh();
+  function reconcileRoster() {
+    if (!currentStatus(statusEpoch) || !rosterCurrent) return;
+    if (pendingCompanionId && hostStatus.host?.clients) {
+      const client = clients.find(client => text(client, 'companionId') === pendingCompanionId);
+      pendingCompanionId = '';
+      if (client) edit(client, false);
+      else notify('This companion is no longer paired with Cockpit.', 'error');
     }
+    if (pairingOpen && newPairingConnected(kind,baseline,hostState)) {
+      pairingOpen=false; pairing=undefined; kind=''; stagedPairingId=''; notify('Companion paired and saved.');
+    }
+  }
+  function acceptPresence(state: CompanionPresenceState) {
+    if (state.status !== 'ready' || !state.value) {
+      statusEpoch++;intentVersion++;intentRead=undefined;checkedPairingRevision='';
+      hostStatus={}; rosterCurrent=false; pairingReviewable=false;
+      if(state.status==='lost'||state.status==='error')lastPairingRevision='';
+      if (state.status === 'error' && state.error) notify(state.error,'error');
+      return;
+    }
+    lastPairingRevision = state.pairingRevision ?? '';
+    hostStatus = state.value; rosterCurrent = true; pairingReviewable = state.pairingReviewable === true;
+    reconcileRoster();
+    if (pairingOpen && stagedPairingId && (checkedPairingRevision!==lastPairingRevision||stagedOffer.has(stagedPairingId))) void readPairingIntent(false);
+  }
+  async function readPairingIntent(review: boolean, force = false) {
+    if(!review&&intentRead?.revision===lastPairingRevision&&!force)return;
+    const epoch=statusEpoch, version=++intentVersion, staged=stagedPairingId, revision=lastPairingRevision, reading={revision};intentRead=reading;
+    try {
+      const result=await send('companion_pairing_intent',{},epoch);
+      if (!currentStatus(epoch) || !rosterCurrent || version !== intentVersion || revision!==lastPairingRevision) return;
+      const request=capturePairingIntent(result);
+      pairingRequest=request;
+      checkedPairingRevision=revision;
+      if (review) {
+        if (!request || request.state !== 'awaiting-desktop') throw Error('This pairing request is no longer available.');
+        void settingsAutosave.flush();
+        pendingCompanionId=''; selectedId=''; baseline=new Set(clients.map(client=>text(client,'companionId')));
+        stagedPairingId=request.id; kind=request.kind; pairing=undefined; browserOfferAttempted=false; pairingOpen=true;
+      } else if (pairingOpen && stagedPairingId === staged && (!request || request.id !== staged || !['awaiting-desktop','presented'].includes(request.state))) {
+        pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';stagedOffer.clear();
+      } else if(stagedPairingId===staged){
+        const held=stagedOffer.accept(staged,request,Date.now());
+        if(held){pairing=held.pairing;expires=held.expires;secondsLeft=Math.ceil((expires-Date.now())/1000);}
+      }
+    } catch (error) { if (currentStatus(epoch) && version === intentVersion) notify(String(error),'error'); }
+    finally{if(intentRead===reading)intentRead=undefined;}
   }
   $effect(() => {
     if (!active || !mounted) return;
-    const observations = companionObservations();
-    const retire = () => { statusEpoch++; refreshQueued = false; rosterCurrent = false; };
-    const readers = ['companion.presence', 'companion.listener'].map(topic => visibleObservation(observations, topic, state => {
-      if (state.status === 'ready') untrack(() => { void refresh(); });
-      else rosterCurrent = false;
-      if (state.status === 'error' && state.error) notify(state.error, 'error');
-    }, retire));
-    readers.forEach(reader => reader.setVisible(true));
-    return () => readers.forEach(reader => reader.close());
+    const retire = () => { statusEpoch++; intentVersion++; intentRead=undefined;hostStatus={}; rosterCurrent=false; pairingReviewable=false; if(!pairing&&!stagedPairingId)browserOfferAttempted=false; };
+    const reader=visibleSubscription(() => observeCompanionPresence(state => untrack(() => acceptPresence(state))),retire);
+    const listener=visibleObservation(companionObservations(),'companion.listener',state => untrack(() => {
+      const payload=state.frame?.payload as Pick<CompanionHostState,'listener'>|undefined;
+      listenerStatus=state.status==='ready' && state.frame?.source==='companion-listener' && typeof payload?.listener?.enabled==='boolean' ? {listener:payload.listener} : {};
+    }),() => { listenerStatus={}; });
+    reader.setVisible(true); listener.setVisible(true);
+    return () => { reader.close(); listener.close(); };
   });
   $effect(() => {
     if (!active || !mounted) return;
@@ -162,10 +190,8 @@
     reader.setVisible(true);
     return () => reader.close();
   });
-  $effect(() => {
-    if (active && mounted && !settingsSaving) untrack(() => { if (refreshQueued) void refresh(); });
-  });
   function openPair(type: typeof kind = '') {
+    stagedOffer.clear();checkedPairingRevision='';
     void settingsAutosave.flush();
     pendingCompanionId = '';
     selectedId='';
@@ -174,23 +200,24 @@
     kind=type; pairing=undefined;browserOfferAttempted=false;pairingOpen=true;
   }
   async function cancel() {
-    const pairingId=stagedPairingId;
-    await send('companion_pair_cancel', pairingId ? {pairingId} : {}); pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
+    const pairingId=stagedPairingId, epoch=statusEpoch;
+    await send('companion_pair_cancel', pairingId ? {pairingId} : {});
+    if(currentStatus(epoch)){pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';stagedOffer.clear();}
   }
   async function offer() {
-    const result=await send('companion_pair_offer',stagedPairingId ? {pairingId:stagedPairingId} : {kind});
+    if(!rosterCurrent)return;
+    const epoch=statusEpoch, staged=stagedPairingId;
+    const result=await send('companion_pair_offer',stagedPairingId ? {pairingId:stagedPairingId} : {kind},epoch);
+    if(!currentStatus(epoch)){
+      if(staged&&staged===stagedPairingId&&pairingOpen&&stagedOffer.capture(staged,result,Date.now())&&shown&&active&&rosterCurrent)void readPairingIntent(false,true);
+      return;
+    }
     const ttl = result.pairing?.ttlMs ?? 0;
     expires = Date.now() + ttl;
     secondsLeft = Math.ceil(ttl / 1000);
     pairing=result.pairing;
   }
-  function reviewPairingRequest() {
-    const request=hostState.pairingRequest;
-    if (!request || request.state!=='awaiting-desktop' || busy) return;
-    void settingsAutosave.flush();
-    pendingCompanionId=''; selectedId=''; baseline=new Set(clients.map(c=>text(c,'companionId')));
-    stagedPairingId=request.id; kind=request.kind; pairing=undefined; browserOfferAttempted=false; pairingOpen=true;
-  }
+  function reviewPairingRequest() { if (rosterCurrent && pairingReviewable) void action(() => readPairingIntent(true)); }
   async function remove(client: Record<string,unknown>) {
     if (!window.confirm('Remove '+(text(client,'name') || 'this companion')+'? It must pair again to reconnect.')) return;
     settingsAutosave.discard(text(client,'companionId'));
@@ -213,7 +240,7 @@
     pairingOpen=false; pairing=undefined; kind=''; stagedPairingId='';
     const client=clients.find(client => text(client, 'companionId')===companionId);
     if (client) edit(client, false);
-    else { selectedId=''; pendingCompanionId=companionId; void refresh(); }
+    else { selectedId=''; pendingCompanionId=companionId; reconcileRoster(); }
   }
   export function requestNavigation(continueNavigation: () => void, cancelNavigation?: () => void): void {
     if (busy || updateOpen || updating) { cancelNavigation?.(); return; }
@@ -301,8 +328,8 @@
 <section class="companions" aria-label="Companions">
   {#if !pendingCompanionId && !selected}
   <PageHeader title="Companions" eyebrow="YOUR PAIRED SCREENS" subtitle="Your paired screens and their connection state.">{#snippet actions()}
-    {#if !pairingOpen && rosterCurrent && hostState.pairingRequest?.state==='awaiting-desktop'}<button class="primary-button" disabled={busy || updateOpen || updating} onclick={reviewPairingRequest}><Icon name="mobile" size={14} />Review pairing</button>{/if}
-    {#if !pairingOpen}<button class="primary-button" disabled={updateOpen || updating} onclick={() => openPair()}><Icon name="plus" size={14} />Pair</button>{/if}
+    {#if !pairingOpen && rosterCurrent && pairingReviewable}<button class="primary-button" disabled={busy || updateOpen || updating} onclick={reviewPairingRequest}><Icon name="mobile" size={14} />Review pairing</button>{/if}
+    {#if !pairingOpen}<button class="primary-button" disabled={!rosterCurrent || updateOpen || updating} onclick={() => openPair()}><Icon name="plus" size={14} />Pair</button>{/if}
   {/snippet}</PageHeader>
   {/if}
   {#if pairingOpen}
@@ -321,7 +348,7 @@
             ? (busy ? 'Creating pairing link…' : 'Open the pairing link in the browser you want to pair.')
             : 'Open the companion and use the QR code or eight-character code to request pairing.'}</p>
           <div class="pair-actions">
-            {#if kind==='mobile' || kind==='desktop'}<button class="secondary-button" disabled={busy || !hostState.listener?.enabled} onclick={() => action(offer)}><Icon name="link" size={14} />Generate pairing QR code</button>{/if}
+            {#if kind==='mobile' || kind==='desktop'}<button class="secondary-button" disabled={!rosterCurrent || busy || !hostState.listener?.enabled} onclick={() => action(offer)}><Icon name="link" size={14} />Generate pairing QR code</button>{/if}
             {#if !hostState.listener?.enabled}
               <div class="listener-actions">
                 <CompanionMessage kind="warning" message="Enable the companion listener in Settings before pairing over the network."/>
@@ -427,6 +454,7 @@
         {#if messages.length}<div class="tile-messages">{#each messages as message (`${message.source}:${message.message}`)}<CompanionMessage message={message.message} kind={message.kind}/>{/each}</div>{/if}
       </article>
     {/each}</div>
+  {:else if !rosterCurrent}<p role="status">Waiting for current companion connections…</p>
   {:else}<div class="empty"><Icon name="monitor" size={30} /><h3>No companions paired</h3><p>Pair a browser or mobile device to get started.</p></div>{/if}
 </section>
 <style>

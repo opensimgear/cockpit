@@ -26,6 +26,8 @@ mod listener_lifecycle;
 mod listener_approval;
 pub(crate) use listener_approval::ListenerApproval;
 mod presence_observation;
+mod roster_projection;
+mod roster_firmware;
 mod firmware_observation;
 mod firmware_approval;
 pub(crate) use firmware_approval::FlashApproval;
@@ -73,6 +75,8 @@ pub struct Runtime {
     upload: Mutex<Option<Upload>>,
     listener_observation: Mutex<Option<listener_observation::Observation>>,
     presence_observation: Mutex<Option<presence_observation::Observation>>,
+    roster_firmware: Mutex<roster_firmware::Cache>,
+    roster_error: Mutex<Option<String>>,
     firmware_observation: Arc<OnceLock<osg_companion_serial::FlashObserver>>,
     firmware_releases: crate::firmware_releases::Resolver,
     detection: detection::Detection,
@@ -114,6 +118,8 @@ impl Runtime {
             upload: Mutex::new(None),
             listener_observation: Mutex::new(None),
             presence_observation: Mutex::new(None),
+            roster_firmware: Mutex::default(),
+            roster_error: Mutex::default(),
             firmware_observation: Arc::new(OnceLock::new()),
             firmware_releases: crate::firmware_releases::Resolver::default(),
             detection: detection::Detection::default(),
@@ -135,10 +141,14 @@ impl Runtime {
     }
     /// Startup owns retained-state I/O; Activity only reads the resulting cache.
     pub(crate) fn hydrate_retained_metadata(&self) -> Result<(), String> {
-        self.existing_metadata()?;
+        let result = self.existing_metadata().map(|metadata| {
+            if let Some(metadata) = metadata { self.roster_firmware.lock().unwrap_or_else(|p|p.into_inner()).ensure(&metadata.directory); }
+        });
+        *self.roster_error.lock().unwrap_or_else(|p|p.into_inner()) = result.as_ref().err().cloned();
         self.retained_metadata_ready.store(true, Ordering::SeqCst);
         self.notify_activity();
-        Ok(())
+        self.wake_pairing_intent();
+        result
     }
     fn metadata(&self, create: bool) -> Result<&Metadata, String> {
         if self.stopped.load(Ordering::SeqCst) { return Err("Companion service is stopped.".into()); }
@@ -157,6 +167,8 @@ impl Runtime {
         } else { return Err("Set up and pair a companion before applying this assignment.".into()); };
         let _ = self.metadata.set(Metadata {hub, directory});
         let metadata = self.metadata.get().expect("metadata initialized under its gate");
+        *self.roster_error.lock().unwrap_or_else(|p|p.into_inner()) = None;
+        self.roster_firmware.lock().unwrap_or_else(|p|p.into_inner()).ensure(&metadata.directory);
         self.register_panel_operation_wakes(&metadata.hub);
         self.register_presence_wake(&metadata.hub);
         self.register_resource_inventory_wake(&metadata.hub);
@@ -249,39 +261,14 @@ impl Runtime {
     }
     fn status(&self, services: &Services) -> Result<Value, String> {
         let interfaces=interface_addresses();
-        let (firmware_repository,mut firmware)=crate::companion_settings::firmware(&services.directory)?;
-        let previous_firmware=firmware.clone();
+        let mut cache=self.roster_firmware.lock().unwrap_or_else(|p|p.into_inner());
+        cache.load(&services.directory);
         let mut host=services.hub.command(&json!({"command":"companion_status"}))?;
-        firmware.as_object_mut().unwrap().retain(|id,_|host["clients"].as_array().is_some_and(|clients|clients.iter().any(|client|client["companionId"]==*id)));
-        describe_usb_presence(&mut host,&services.usb.statuses());
-        for usb in services.usb.statuses(){
-        if let Some(id)=usb["device"]["companionId"].as_str().filter(|id|host["clients"].as_array().is_some_and(|rows|rows.iter().any(|c|c["companionId"]==*id))){
-            let mut info=json!({"version":usb["device"]["firmwareVersion"].as_str().unwrap_or("unknown"),"profile":usb["device"]["boardProfile"].as_str().or_else(||firmware[id]["profile"].as_str()),"connectionMode":usb["device"]["connectionMode"].as_str().filter(|mode|matches!(*mode,"wifi"|"serial")).or_else(||firmware[id]["connectionMode"].as_str())});
-            if let Ok(profile)=osg_companion_service::render_profile::validate(&firmware[id]["renderProfile"]){if profile["firmwareVersion"]==info["version"]&&profile["boardProfile"]==info["profile"]{info["renderProfile"]=profile;}}
-            firmware[id]=info;
-        }
-        }
-        if let Some(clients)=host["clients"].as_array(){for client in clients{
-            if client["kind"]!="esp32"{continue;}
-            let Some(id)=client["companionId"].as_str() else{continue};
-            if client["renderProfileError"].is_null(){if let Ok(profile)=osg_companion_service::render_profile::validate(&client["renderProfile"]){
-                if !firmware[id].is_object(){firmware[id]=json!({});}
-                firmware[id]["version"]=profile["firmwareVersion"].clone();firmware[id]["profile"]=profile["boardProfile"].clone();firmware[id]["renderProfile"]=profile;
-                continue;
-            }}
-            if client["connected"]==true{if let Some(info)=firmware[id].as_object_mut(){info.remove("renderProfile");}}
-        }}
-        if firmware!=previous_firmware{firmware_repository.save(&firmware)?;}
-        if let Some(metadata)=firmware.as_object_mut(){for info in metadata.values_mut(){
-            if let Ok(profile)=osg_companion_service::render_profile::validate(&info["renderProfile"]){info["width"]=profile["screen"]["width"].clone();info["height"]=profile["screen"]["height"].clone();}
-            else if let Some((width,height))=screen_dimensions(info["profile"].as_str().unwrap_or("")){info["width"]=json!(width);info["height"]=json!(height);}
-        }}
-        if let Some(clients)=host["clients"].as_array_mut(){for client in clients{if client["kind"]=="esp32"{
-            if let Ok(profile)=osg_companion_service::render_profile::validate(&client["renderProfile"]){client["screen"]=profile["screen"].clone();}
-            else if let Some(id)=client["companionId"].as_str(){if let Some(size)=screen_dimensions(firmware[id]["profile"].as_str().unwrap_or("")){client["screen"]=json!({"width":size.0,"height":size.1});}}
-        }}}
+        let firmware=cache.reconcile(&mut host,&services.usb.statuses())?;
+        drop(cache);
         let mut status=json!({"firmware":firmware,"host":host, "listener":Self::listener_state(services)?,"browserUrl":services.server.browser_url().ok(), "interfaces":interfaces,"usb":services.usb.status()});
         status.as_object_mut().unwrap().extend(self.firmware_releases.metadata().as_object().unwrap().clone());
+        self.wake_pairing_intent();
         Ok(status)
     }
     fn listener_state(services: &Services) -> Result<Value, String> {
@@ -414,7 +401,8 @@ impl Runtime {
         self.stopped.store(true, Ordering::SeqCst);
         self.retire_pairing_intent(None);
         self.detection.stop();
-        self.presence_observation.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let presence = { self.presence_observation.lock().unwrap_or_else(|p| p.into_inner()).take() };
+        drop(presence);
         let _listener = self.listener_gate.lock().unwrap_or_else(|p|p.into_inner());
         if let Some(Ok(services)) = self.services.get() {
             services.usb.release();

@@ -2,6 +2,39 @@ use super::*;
 
 const REVIEW_WINDOW: Duration = Duration::from_secs(60);
 
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    #[test]
+    fn exact_deadline_changes_only_lifecycle_fingerprint(){
+        let mut intent=Intent{id:"PRIVATE-ID".into(),owner:"PRIVATE-OWNER".into(),kind:"browser".into(),
+            expires:Instant::now()+Duration::from_secs(1),offer:None};
+        let (first,reviewable,offer,delay)=intent.roster_signal();
+        assert!(reviewable);assert!(offer.is_none());assert!(delay.unwrap()<=Duration::from_secs(1));
+        assert_eq!(intent.roster_signal().0,first);
+        intent.expires=Instant::now()-Duration::from_secs(1);
+        let (expired,reviewable,_,delay)=intent.roster_signal();assert_ne!(expired,first);assert!(!reviewable);assert!(delay.is_none());
+    }
+    #[test]
+    fn public_review_withdraws_at_existing_intent_deadline_without_getter(){
+        let owner=Arc::new(Runtime::new(None,Arc::new(CompanionProvider::new(Arc::new(||1)))));
+        let expires=Instant::now()+Duration::from_secs(1);
+        *owner.pairing_intent.lock().unwrap()=Some(Intent{id:"PRIVATE-ID".into(),owner:"PRIVATE-OWNER".into(),kind:"browser".into(),expires,offer:None});
+        let observations=crate::observations::Runtime::new();owner.observe_presence(&observations).unwrap();
+        let mut reader=observations.broker().subscribe("deadline","mcp","companion.presence").unwrap();
+        let deadline=Instant::now()+Duration::from_secs(3);let mut revision=None;
+        loop{
+            if let Some(frame)=reader.try_recv().unwrap(){if let Some(payload)=frame.payload{
+                assert!(!payload.to_string().contains("PRIVATE"));
+                if payload["pairingReviewable"]==true{revision=Some(payload["pairingRevision"].clone());}
+                else if let Some(previous)=&revision{assert!(Instant::now()>=expires);assert_ne!(&payload["pairingRevision"],previous);break;}
+            }}
+            assert!(Instant::now()<deadline);std::thread::yield_now();
+        }
+        assert!(owner.metadata.get().is_none());assert!(owner.services.get().is_none());owner.shutdown();
+    }
+}
+
 pub(super) struct Intent {
     id: String,
     owner: String,
@@ -11,6 +44,12 @@ pub(super) struct Intent {
 }
 
 impl Intent {
+    pub(super) fn roster_signal(&self) -> (Value, bool, Option<&str>, Option<Duration>) {
+        let remaining=self.expires.saturating_duration_since(Instant::now());
+        let active=!remaining.is_zero();
+        (json!({"id":self.id,"offer":self.offer,"active":active}),active&&self.offer.is_none(),
+            self.offer.as_deref(),active.then_some(remaining))
+    }
     fn receipt(&self) -> Value {
         let remaining = self.expires.saturating_duration_since(Instant::now());
         let state = if remaining.is_zero() {

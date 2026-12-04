@@ -14,6 +14,8 @@ import { SystemInventoryRegistry, type InventoryStorage, type SystemObservation,
 import { DevicesInventoryModel } from './system-inventory/native-read-model';
 import { nativeCapture } from './system-inventory/native-projection';
 import type { ObservationState } from './streams/shared';
+import type { CompanionPresenceState } from './companion-presence/model';
+import { companionInventoryCapture } from './companion-presence/inventory-projection';
 
 export type NativeSystemInventory = {
   drivers: {
@@ -111,10 +113,12 @@ export class SystemInventoryController {
   private epoch = 0;
   private disposed = false;
   private captures = new Map<string, Capture>();
-  private companionResult?: PromiseSettledResult<Capture>;
-  private companionPending?: Promise<void>;
-  private companionQueued = false;
+  private companionState: CompanionPresenceState = {status:'connecting'};
+  private companionListenerError = '';
   private companionVersion = 0;
+  private projectedCompanionVersion = -1;
+  private finishCompanionInitial!: () => void;
+  private companionInitial = new Promise<void>(resolve => { this.finishCompanionInitial = resolve; });
   private usbResult?: PromiseSettledResult<Capture>;
   private usbVersion = 0;
   private usbLost = false;
@@ -199,36 +203,28 @@ export class SystemInventoryController {
     if (this.disposed || !this.readyProjection) return Promise.resolve(this.snapshot);
     return this.projectCurrent(false);
   }
-  async refreshCompanions(): Promise<void> {
-    if (this.disposed) return;
+  observeCompanions(state: CompanionPresenceState): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    if (state.status === this.companionState.status && state.value === this.companionState.value && state.error === this.companionState.error) return Promise.resolve();
+    this.companionState = state;
     this.companionVersion++;
-    this.companionQueued = true;
-    await this.captureCompanions();
-    if (!this.disposed && this.readyProjection) await this.projectCurrent();
+    if (state.status !== 'connecting') this.finishCompanionInitial();
+    return this.refreshCompanions();
+  }
+  async refreshCompanions(): Promise<void> {
+    if (!this.disposed && this.readyProjection && (!this.pending || this.projecting)) await this.projectCurrent();
   }
   loseCompanions(error = 'Companion observation disconnected.'): void {
-    if (this.disposed) return;
-    this.companionVersion++;
-    this.companionQueued = false;
-    this.companionResult = { status: 'rejected', reason: error };
-    if (this.readyProjection) void this.projectCurrent().catch(() => {});
+    void this.observeCompanions({status:'lost',error}).catch(() => {});
   }
-  private captureCompanions(): Promise<void> {
-    if (this.companionPending) return this.companionPending;
-    const pending = (async () => {
-      try {
-        do {
-          this.companionQueued = false;
-          const version = this.companionVersion;
-          const [result] = await Promise.allSettled([this.companions(Date.now())]);
-          if (!this.disposed && version === this.companionVersion) this.companionResult = result;
-        } while (!this.disposed && this.companionQueued);
-      } finally {
-        this.companionPending = undefined;
-      }
-    })();
-    this.companionPending = pending;
-    return pending;
+  observeCompanionListener(state: ObservationState): Promise<void> {
+    const listener = (state.frame?.payload as {listener?:{lastError?:unknown}} | undefined)?.listener;
+    const error = state.status === 'ready' && state.frame?.source === 'companion-listener'
+      ? typeof listener?.lastError === 'string' ? listener.lastError : '' : state.error ?? '';
+    if (this.companionListenerError === error) return Promise.resolve();
+    this.companionListenerError = error;
+    this.companionVersion++;
+    return this.refreshCompanions();
   }
   async refreshNative(): Promise<void> {
     if (this.pending) await this.pending;
@@ -269,7 +265,7 @@ export class SystemInventoryController {
     const epoch = this.epoch;
     const pending = this.collect(epoch, includeCompanions, includeUsb).finally(() => {
       if (this.pending === pending) this.pending = null;
-      if (!this.disposed && this.readyProjection && (this.projectedNativeVersion !== this.nativeModel.version || this.projectedControllers !== this.controllerState || this.projectedResourceVersion !== this.resourceVersion || this.projectedGames !== this.gamesState || this.projectedRuntime !== this.runtimeState)) void this.projectCurrent().catch(() => {});
+      if (!this.disposed && this.readyProjection && (this.projectedCompanionVersion !== this.companionVersion || this.projectedNativeVersion !== this.nativeModel.version || this.projectedControllers !== this.controllerState || this.projectedResourceVersion !== this.resourceVersion || this.projectedGames !== this.gamesState || this.projectedRuntime !== this.runtimeState)) void this.projectCurrent().catch(() => {});
     });
     this.pending = pending; return pending;
   }
@@ -284,9 +280,9 @@ export class SystemInventoryController {
     const [results, usbResult] = await Promise.all([
       Promise.allSettled(providers),
       usbCapture,
-      includeCompanions ? this.captureCompanions() : undefined,
     ]);
     await this.nativeModel.initial;
+    await this.companionInitial;
     if (this.disposed || epoch !== this.epoch) return this.snapshot;
     if (usbResult && usbVersion === this.usbVersion) this.usbResult = usbResult;
     const names = ['controllers'];
@@ -346,7 +342,11 @@ export class SystemInventoryController {
     const discoveryError = this.gatewayError();
     if (discoveryError) diagnostics.push(`Gateway discovery: ${discoveryError}`);
     else complete.push('gateways');
-    for (const [provider, result] of [['companions', this.companionResult], ['usb', this.usbResult]] as const) {
+    this.projectedCompanionVersion = this.companionVersion;
+    const companion: PromiseSettledResult<Capture> = this.companionState.status === 'ready' && this.companionState.value
+      ? {status:'fulfilled',value:companionInventoryCapture({...this.companionState.value,listener:{enabled:false,lastError:this.companionListenerError}},this.snapshot,now)}
+      : {status:'rejected',reason:this.companionState.error ?? 'Companion inventory observation is unavailable.'};
+    for (const [provider, result] of [['companions', companion], ['usb', this.usbResult]] as const) {
       if (result?.status === 'fulfilled' && new Set(result.value.observations.map(row => row.id)).size === result.value.observations.length) {
         this.captures.set(provider, result.value);
         complete.push(provider);
@@ -470,58 +470,6 @@ export class SystemInventoryController {
         forget: { allowed: !s.present && !snapshot.claimedBy, reason: 'Disconnect the module and release its active claim first.', effect: localEffect } });
     }) };
   }
-  private async companions(now: number): Promise<Capture> {
-    const state = (await this.send({ command: 'companion_inventory' })).companions;
-    if (!state?.host) throw Error('Companion inventory unavailable.');
-    const observations: SystemObservation[] = [];
-    for (const c of rows(state.host.clients)) {
-      const key = string(c.companionId); if (!key) continue; const id = `companion:${key}`;
-      const online = c.connected === true || c.online === true || !!c.sessionId;
-      const panelNames = [...new Set(rows(state.host.instances).filter(instance => instance.companionId === key).map(instance => string(instance.name)).filter(Boolean))];
-      const usbSetup = (state.usb?.devices ?? (state.usb ? [state.usb] : [])).find(usb => usb.device?.companionId === key);
-      const mode = usbSetup?.device?.connectionMode ?? state.firmware?.[key]?.connectionMode;
-      const configuredTransport = mode === 'serial' ? 'usb' : mode === 'wifi' || c.kind === 'browser' || c.kind === 'desktop' ? 'network' : undefined;
-      const rememberedConnections = (this.snapshot.components.find(previous => previous.id === id)?.connections ?? []).map(connection => ({ ...connection, current: false }));
-      const observedConnections = rememberedConnections.filter(connection => connection.observed !== false && connection.transport !== 'unknown');
-      const offlineConnections = configuredTransport
-        ? [...observedConnections, ...(observedConnections.some(connection => connection.transport === configuredTransport) ? [] : [{ ...link(id, 'host', configuredTransport, false), observed: false }])]
-        : rememberedConnections;
-      const transports = [...new Set([...(Array.isArray(c.transports) ? c.transports.filter((t): t is string => t === 'network' || t === 'usb') : []), ...rows(state.host.instances).filter(instance => instance.companionId === key && instance.connected === true && ['network', 'usb'].includes(string(instance.transport))).map(instance => string(instance.transport)), ...(c.peer || c.address ? ['network'] : [])])];
-      observations.push(observation(id, string(c.name, key), 'companion', 'companions', now, { role: string(c.kind, 'Installation'), presence: online ? 'connected' : 'offline',
-        status: ['Paired installation', ...panelNames.map(name => `Panel: ${name}`), ...(typeof c.panelError==='string'&&c.panelError?['Panel error: '+c.panelError]:[])].join(' · '), targets: [target('companion', key)], evidence: [`companion:${key}`],
-        connections: online ? (transports.length ? transports : ['unknown']).map(transport => link(id, 'host', transport as 'usb' | 'network' | 'unknown', true, transport === 'network' ? string(c.peer, string(c.address)) || undefined : undefined)) : offlineConnections,
-        forget: { allowed: !online, reason: 'Disconnect the companion before revoking it.', effect: 'Revoke this companion installation and its assignments. Re-pairing will be required. Saved panel definitions and user bindings remain intact.' } }));
-    }
-    for (const pending of rows(state.host.pending)) {
-      const key = string(pending.requestId); if (!key) continue; const id = `companion-pending:${key}`;
-      observations.push(observation(id, string(pending.name, 'Pairing request'), 'companion', 'companions', now, {
-        role: 'Pairing request · Unverified installation', presence: 'unknown', status: pending.approved === true ? 'Approved · Waiting for connection' : 'Waiting for pairing approval',
-        evidence: [`pairing-request:${key}`], connections: pending.transport === 'usb' || pending.transport === 'network' ? [link(id, 'host', pending.transport, false)] : [],
-        forget: { allowed: false, reason: 'Review or cancel this pairing request in Companions.', effect: '' },
-      }));
-    }
-    for (const instance of rows(state.host.instances)) {
-      const key = string(instance.instanceId); if (!key) continue; const id = `companion-instance:${key}`, client = string(instance.companionId);
-      const connected = instance.connected === true, armed = instance.armed === true;
-      observations.push(observation(id, string(instance.name, key), 'companion', 'companions', now, { role: 'Assigned controller instance', presence: connected ? 'connected' : 'offline', owner: connected && instance.sessionId ? string(instance.sessionId) : null,
-        capture: connected && armed ? 'ready' : connected ? 'waiting' : 'unavailable',
-        connections: client ? [link(id, `companion:${client}`, 'software', connected)] : [], targets: [target('companion', client || key)], evidence: [`instance:${key}`],
-        status: armed && connected ? 'Input session active' : 'Not armed', forget: { allowed: false, reason: 'Manage assignments in Companions; revoke an installation explicitly.', effect: '' } }));
-    }
-    for (const usb of state.usb?.devices ?? (state.usb ? [state.usb] : [])) {
-      const key = usb.device?.companionId, existing = observations.find(c => c.id === `companion:${key}`);
-      if (!usb.port) continue;
-      const id = existing?.id ?? `companion-usb:${usb.port}`;
-      const edge = link(id, 'host', 'usb', usb.connected, usb.port);
-      if (existing) {
-        if (usb.connected) existing.connections = existing.connections.filter(c => c.transport !== 'unknown');
-        existing.connections = existing.connections.filter(c => c.transport !== 'usb'); existing.connections.push(edge);
-        if (usb.connected) { existing.presence = 'connected'; existing.forget.allowed = false; existing.forget.reason = 'Disconnect this USB companion before revoking its installation.'; }
-      }
-      else observations.push(observation(id, usb.device?.name ?? 'USB companion', 'companion', 'companions', now, { role: usb.device?.boardProfile ?? 'ESP32', presence: usb.connected ? 'connected' : 'offline', connections: [edge], targets: key ? [target('companion', key)] : [], evidence: [usb.port], status: usb.stage ?? '' }));
-    }
-    return { provider: 'companions', observations, diagnostics: state.listener?.lastError ? [state.listener.lastError] : [] };
-  }
   private async integrations(now: number, state: GameModelState<GamesSummaryState>, profile: ModelState<RuntimeModel>): Promise<Capture> {
     if (state.status !== 'ready' || !state.value?.catalogue) throw Error(state.error || 'Game integration inventory is loading.');
     const runtime = profile.status === 'ready' ? profile.value?.profileSession : undefined;
@@ -609,6 +557,6 @@ export class SystemInventoryController {
     else if (t?.kind === 'companion') { await this.send({ command: 'companion_revoke', companion: { companionId: t.id } }); activityRecorded = true; }
     await this.registry.forget(id, { activityRecorded }); this.onChange(this.snapshot);
   }
-  dispose() { this.disposed = true; this.epoch++; this.nativeModel.close(); this.stopGamesState(); this.stopRuntimeState(); this.stopControllerState(); }
+  dispose() { this.disposed = true; this.epoch++; this.finishCompanionInitial(); this.nativeModel.close(); this.stopGamesState(); this.stopRuntimeState(); this.stopControllerState(); }
 }
 export const integrationGameId = (component: SystemComponent): GameId | undefined => component.targets.find(t => t.kind === 'integration')?.id as GameId | undefined;
