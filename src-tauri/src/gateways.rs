@@ -109,7 +109,7 @@ trait Adapter: Send + Sync {
     fn try_publication_fence(&self) -> Option<Option<crate::stm32::PublicationFence>> { Some(None) }
     fn workspace_snapshot(&self)->(Arc<Value>,BTreeMap<String,String>){(Arc::new(self.cached_state()),BTreeMap::new())}
     fn set_workspace_owned(&self,_owned:bool) {}
-    fn renew_workspace_client(&self,_client:&str)->Result<Vec<String>,String>{Err("Workspace lease renewal is unsupported.".into())}
+    fn renew_workspace_client(&self,_client:&str,_admission:Option<crate::stm32::workspace::RenewalAdmission>)->Result<Vec<String>,String>{Err("Workspace lease renewal is unsupported.".into())}
     fn retire_debug_inputs(&self, _client: &str, _generation: u64) {}
     fn publication(&self,_request:crate::stm32::PublicationRequest)->Result<crate::stm32::PublicationReply,String>{Err("This transport does not support native controller publication overrides.".into())}
     fn output_activity(&self)->bool{false}
@@ -159,7 +159,7 @@ impl Adapter for PicoService {
     fn watch_workspace(&self,wake:Arc<osg_streams::NativeWake>){self.watch_workspace(wake)}
     fn workspace_snapshot(&self)->(Arc<Value>,BTreeMap<String,String>){self.workspace_snapshot()}
     fn set_workspace_owned(&self,owned:bool){self.set_workspace_owned(owned)}
-    fn renew_workspace_client(&self,client:&str)->Result<Vec<String>,String>{self.renew_workspace_client(client)}
+    fn renew_workspace_client(&self,client:&str,admission:Option<crate::stm32::workspace::RenewalAdmission>)->Result<Vec<String>,String>{self.renew_workspace_client(client,admission)}
     fn retire_debug_inputs(&self, client: &str, generation: u64) {
         self.retire_debug_inputs(client, generation);
     }
@@ -217,7 +217,7 @@ impl Adapter for Stm32Service {
     fn watch_workspace(&self,wake:Arc<osg_streams::NativeWake>){self.watch_workspace(wake)}
     fn workspace_snapshot(&self)->(Arc<Value>,BTreeMap<String,String>){self.workspace_snapshot()}
     fn set_workspace_owned(&self,owned:bool){self.set_workspace_owned(owned)}
-    fn renew_workspace_client(&self,client:&str)->Result<Vec<String>,String>{self.renew_workspace_client(client)}
+    fn renew_workspace_client(&self,client:&str,admission:Option<crate::stm32::workspace::RenewalAdmission>)->Result<Vec<String>,String>{self.renew_workspace_client(client,admission)}
     fn publication(&self,request:crate::stm32::PublicationRequest)->Result<crate::stm32::PublicationReply,String>{self.publication(request)}
     fn output_activity(&self)->bool{self.output_activity()}
     fn configuration_claims(&self) -> Vec<crate::module_configuration_routes::WriterPin> { self.configuration_claims() }
@@ -1886,7 +1886,8 @@ impl GatewayManager {
             let id=request["gatewayId"].as_str().unwrap_or("");
             let adapter=self.sessions.lock().unwrap_or_else(|p|p.into_inner()).get(id).cloned();
             let Some(adapter)=adapter else{return json!({"ok":false,"error":"Unknown gateway session."});};
-            return match adapter.renew_workspace_client(request["clientId"].as_str().unwrap()){
+            let admission = self.workspace_renewal_admission(native_authorization);
+            return match adapter.renew_workspace_client(request["clientId"].as_str().unwrap(), admission){
                 Ok(ids)=>json!({"ok":true,"state":{"workspaceRenewal":{"gatewayId":id,"claimedModules":ids}}}),
                 Err(error)=>json!({"ok":false,"error":error}),
             };

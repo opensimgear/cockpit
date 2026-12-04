@@ -60,7 +60,7 @@ fn pico_inventory_wakes_on_change_and_renews_watchdog_without_reading_state() {
         thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(service.try_cached_state().unwrap()["protocolVersion"], 3);
-    assert!(service.renew_workspace_client("pico-inventory-test").unwrap().is_empty());
+    assert!(service.renew_workspace_client("pico-inventory-test", None).unwrap().is_empty());
     let disconnected = service.request(json!({"command":"disconnect","clientId":"pico-inventory-test"}));
     assert_eq!(disconnected["ok"], true, "{disconnected}");
     assert_eq!(service.workspace_snapshot().0["connected"], false);

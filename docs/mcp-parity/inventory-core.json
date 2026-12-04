@@ -334,11 +334,11 @@
   {
     "workflow": "Read, prepare, claim and configure CAN/gateway module", "status": "supported",
     "ui": "src/App.svelte device setup; src/lib/RuntimeEditor.svelte",
-    "native": "config_read; claim/release; config_apply/config_apply_save/config_save/config_discard/config_reset",
+    "native": "config_read; claim/release; workspace_client_renew; config_apply/config_apply_save/config_save/config_discard/config_reset",
     "mcp": "gateway_config_read; device_config_prepare transport gateway; gateway_config_change; workspace_client_renew",
     "input": "gatewayId/moduleId; complete RuntimeConfig for Apply; action and exact expectedActiveOwner", "output": "Baseline boot/route/generation, deterministic diff, claim/config/readback and persistence result",
     "effect": "Prepare validates only; explicit claim/action applies RAM state or separately persists", "guard": "Native boot/route/writer/lease, firmware semantics, USB preference and cross-transport exclusion; reset/discard require trusted desktop approval bound to the exact firmware revision and draft",
-    "lifecycle": "Renew only owned unexpired config leases while editing; reconnect invalidates baseline; no ambiguous write replay",
+    "lifecycle": "Renew owned unexpired configuration leases while editing. MCP renewal validates the captured credential and parent generation at the timestamp update. Reconnect invalidates the baseline. Read current state after an ambiguous write before issuing another change.",
     "scenario": "Read/prepare config, claim, apply RAM-only, save, discard/reset and release; compare dirty/savedGeneration and stale-route rejection."
   },
   {

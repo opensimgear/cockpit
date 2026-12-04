@@ -1,9 +1,12 @@
-//! Passive native workspace boundary. No reads, commands or lease renewal.
+//! Passive workspace snapshots and explicit native claim renewal.
 use super::*;
 use std::{collections::BTreeMap, sync::Weak};
 
 const MAX_WATCHERS: usize = 8;
 pub(super) type Latest = (Value, Option<PublicationFence>);
+pub(crate) type RenewalAdmission = Arc<
+    dyn Fn(&mut dyn FnMut() -> Result<(), String>) -> Result<(), String> + Send + Sync,
+>;
 
 pub(super) fn native_view(mut state: Value, fence: Option<&PublicationFence>) -> Value {
     if state["controllerPublicationOverride"].is_object() || fence.is_some() {
@@ -132,11 +135,11 @@ impl Stm32Service {
         self.workspace.set_owned(owned);
         if previous != owned { let _ = self.sender.try_send(Message::OwnershipChanged); }
     }
-    pub(crate) fn renew_workspace_client(&self, client: &str) -> Result<Vec<String>, String> {
+    pub(crate) fn renew_workspace_client(&self, client: &str, admission: Option<RenewalAdmission>) -> Result<Vec<String>, String> {
         if self.closed.load(Ordering::Acquire) { return Err(CLOSED.into()); }
         if !crate::protocol::identifier(client, 16, 80) { return Err("Invalid workspace client identity.".into()); }
         let (reply, received) = mpsc::sync_channel(1);
-        self.sender.try_send(Message::RenewWorkspace(client.into(), reply)).map_err(|error| match error {
+        self.sender.try_send(Message::RenewWorkspace(client.into(), admission, reply)).map_err(|error| match error {
             mpsc::TrySendError::Full(_) => "CAN gateway is busy; wait for the current request.".to_string(),
             mpsc::TrySendError::Disconnected(_) => CLOSED.into(),
         })?;
@@ -144,11 +147,16 @@ impl Stm32Service {
     }
 }
 impl Gateway {
-    pub(super) fn renew_workspace(&mut self, client: &str) -> Result<Vec<String>, String> {
-        if self.cancel.load(Ordering::Acquire) { return Err(CLOSED.into()); }
+    pub(super) fn renew_workspace(&mut self, client: &str, admission: Option<RenewalAdmission>) -> Result<Vec<String>, String> {
         if !crate::protocol::identifier(client, 16, 80) { return Err("Invalid workspace client identity.".into()); }
-        self.expire_claims(Some(client));
-        let mut ids = self.claims.iter().filter(|(_, claim)| claim.client == client).map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        let mut ids = Vec::new();
+        let mut renew = || {
+            if self.cancel.load(Ordering::Acquire) { return Err(CLOSED.into()); }
+            self.expire_claims(Some(client));
+            ids = self.claims.iter().filter(|(_, claim)| claim.client == client).map(|(id, _)| id.clone()).collect();
+            Ok(())
+        };
+        match admission { Some(admit) => admit(&mut renew)?, None => renew()? }
         ids.sort();Ok(ids)
     }
     pub(super) fn cache_workspace(&self, latest: &Mutex<Latest>, claims: &Mutex<Vec<(Instant, crate::module_configuration_routes::WriterPin)>>, workspace: &Cache) {

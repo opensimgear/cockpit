@@ -6,6 +6,7 @@ use std::{collections::{BTreeMap,VecDeque},sync::{Arc,Weak,Mutex,Condvar,atomic:
 mod policy;
 mod publisher;
 mod worker;
+mod renewal;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

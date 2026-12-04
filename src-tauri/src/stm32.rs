@@ -2450,7 +2450,7 @@ enum Message {
     ApplyControllerLifecycle(String,Option<String>,String,controller_lifecycle::Admission,mpsc::Sender<Result<Value,String>>),
     StandaloneActionRead(String,Option<(String,u64)>,mpsc::Sender<Result<Value,String>>),
     StandaloneActionInvoke(String,crate::actions::StandaloneInvocation,crate::actions::StandaloneAdmission,mpsc::Sender<Result<Value,String>>),
-    RenewWorkspace(String, mpsc::SyncSender<Result<Vec<String>, String>>),
+    RenewWorkspace(String, Option<workspace::RenewalAdmission>, mpsc::SyncSender<Result<Vec<String>, String>>),
     RetireDebugInputs(String, u64),
     Shutdown,
 }
@@ -2631,8 +2631,8 @@ impl Stm32Service {
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _=response.send(result);
                         }
-                        Ok(Message::RenewWorkspace(client, response)) => {
-                            let result = gateway.renew_workspace(&client);
+                        Ok(Message::RenewWorkspace(client, admission, response)) => {
+                            let result = gateway.renew_workspace(&client, admission);
                             gateway.cache_workspace(&latest, &latest_claims, &workspace_latest);
                             let _ = response.try_send(result);
                         }
@@ -2659,7 +2659,7 @@ impl Stm32Service {
                         Message::ApplyControllerLifecycle(_,_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::StandaloneActionRead(_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
                         Message::StandaloneActionInvoke(_,_,_,response)=>{let _=response.send(Err(CLOSED.into()));}
-                        Message::RenewWorkspace(_, response)=>{let _=response.try_send(Err(CLOSED.into()));}
+                        Message::RenewWorkspace(_, _, response)=>{let _=response.try_send(Err(CLOSED.into()));}
                         Message::Shutdown | Message::SerialWake | Message::OwnershipChanged | Message::RetireDebugInputs(_,_)=>{}
                     }
                 }

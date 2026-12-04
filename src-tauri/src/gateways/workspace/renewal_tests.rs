@@ -14,8 +14,10 @@ impl Adapter for RenewalOnly {
     fn workspace_snapshot(&self) -> (Arc<Value>, BTreeMap<String, String>) {
         panic!("lease renewal must not collect workspace snapshots")
     }
-    fn renew_workspace_client(&self, client: &str) -> Result<Vec<String>, String> {
-        self.clients.lock().unwrap().push(client.into());self.result.clone()
+    fn renew_workspace_client(&self, client: &str, admission: Option<crate::stm32::workspace::RenewalAdmission>) -> Result<Vec<String>, String> {
+        let mut renew = || { self.clients.lock().unwrap().push(client.into()); Ok(()) };
+        match admission { Some(admit) => admit(&mut renew)?, None => renew()? }
+        self.result.clone()
     }
     fn shutdown(&self) {}
 }
@@ -128,5 +130,95 @@ fn mcp_workspace_page_is_read_only_and_serves_issued_cache_without_adapter_queri
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(reply["data"]["offset"], 0);assert_eq!(reply["data"]["chunk"].as_str().unwrap().len(), 8192);
     assert!(adapter.clients.lock().unwrap().is_empty());
+    manager.shutdown();
+}
+
+#[test]
+fn renewal_commit_rejects_retired_reissued_parent_and_restored_authority() {
+    for boundary in ["reissue", "parent", "restore"] {
+        let manager = GatewayManager::mcp_test_manager();
+        manager.mcp_authorize_client(CLIENT, true);
+        let child = format!("{}{}", crate::mcp_tools::NATIVE_ASSISTANT_CLIENT_PREFIX, uuid::Uuid::new_v4());
+        let client = if boundary == "parent" {
+            manager.mcp_authorize_assistant_child(&child, CLIENT).unwrap();
+            child.as_str()
+        } else { CLIENT };
+        let authorization = manager.mcp_approval_authorization(client).unwrap();
+        let admit = manager.workspace_renewal_admission(Some(authorization)).unwrap();
+        if boundary == "restore" {
+            manager.stop_runtime_for_restore();
+        } else {
+            manager.mcp_authorize_client(CLIENT, false);
+            manager.mcp_authorize_client(CLIENT, true);
+        }
+        let mut refreshed = false;
+        assert!(admit(&mut || { refreshed = true; Ok(()) }).is_err(), "{boundary}");
+        assert!(!refreshed, "{boundary} reached timestamp mutation");
+        manager.shutdown();
+    }
+}
+
+#[test]
+fn renewal_holds_only_exact_registry_authority_through_timestamp_mutation() {
+    let manager = GatewayManager::mcp_test_manager();
+    manager.mcp_authorize_client(CLIENT, true);
+    let authorization = manager.mcp_approval_authorization(CLIENT).unwrap();
+    let admit = manager.workspace_renewal_admission(Some(authorization)).unwrap();
+    let profile = manager.profile_admission.write().unwrap();
+    let coordinator = manager.profile_session.lock().unwrap();
+    let mut refreshed = false;
+    let result = admit(&mut || {
+        assert!(manager.mcp_clients.try_lock().is_err(), "registry authority escaped before mutation");
+        refreshed = true;
+        Ok(())
+    });
+    drop(coordinator);
+    drop(profile);
+    result.unwrap();
+    assert!(refreshed);
+    assert!(manager.mcp_clients.try_lock().is_ok(), "authority outlived timestamp mutation");
+    assert!(manager.workspace_renewal_admission(None).is_none());
+    manager.shutdown();
+}
+
+struct DeferredRenewal {
+    entered: mpsc::SyncSender<()>,
+    resume: Mutex<mpsc::Receiver<()>>,
+    refreshed: Mutex<bool>,
+}
+
+impl Adapter for DeferredRenewal {
+    fn request(&self, _: Value) -> Value { panic!("renewal must not dispatch device commands") }
+    fn shutdown(&self) {}
+    fn renew_workspace_client(&self, _: &str, admission: Option<crate::stm32::workspace::RenewalAdmission>) -> Result<Vec<String>, String> {
+        self.entered.send(()).unwrap();
+        self.resume.lock().unwrap().recv_timeout(Duration::from_secs(2)).unwrap();
+        admission.expect("MCP renewal lost its captured authority")(&mut || {
+            *self.refreshed.lock().unwrap() = true;
+            Ok(())
+        })?;
+        Ok(vec!["module-1".into()])
+    }
+}
+
+#[test]
+fn queued_mcp_renewal_cannot_refresh_after_its_authority_is_reissued() {
+    let manager = Arc::new(GatewayManager::mcp_test_manager());
+    let (entered, waiting) = mpsc::sync_channel(1);
+    let (resume, next) = mpsc::channel();
+    let adapter = Arc::new(DeferredRenewal { entered, resume: Mutex::new(next), refreshed: Mutex::new(false) });
+    manager.sessions.lock().unwrap().insert(ID.into(), adapter.clone());
+    manager.mcp_authorize_client(CLIENT, true);
+    let caller = {
+        let manager = manager.clone();
+        std::thread::spawn(move || manager.mcp_request(request(CLIENT)))
+    };
+    waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+    manager.mcp_authorize_client(CLIENT, false);
+    manager.mcp_authorize_client(CLIENT, true);
+    resume.send(()).unwrap();
+    let reply = caller.join().unwrap();
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(!*adapter.refreshed.lock().unwrap());
     manager.shutdown();
 }
