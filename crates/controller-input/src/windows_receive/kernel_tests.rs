@@ -161,6 +161,57 @@ fn real_overlapped_pipe_reads_preserve_frames_timeout_and_kernel_cancellation() 
 }
 
 #[test]
+fn peer_removal_completes_pending_read_as_error_and_fresh_pipe_has_fresh_bytes() {
+    let _serial = SERIAL.lock().unwrap();
+    let (mut removed, peer, removed_path) = pipe();
+
+    // Arm the production overlapped ReadFile while the peer is still open.
+    assert!(removed.poll(64, Duration::ZERO).unwrap().is_none());
+    drop(peer);
+
+    // Closing the real named-pipe peer completes that exact pending kernel
+    // operation. It must not be reported as an ordinary receive timeout.
+    let error = removed.poll(64, Duration::from_secs(1)).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Os);
+    assert_eq!(error.code, Some(ERROR_BROKEN_PIPE));
+    assert!(removed.poll(64, Duration::ZERO).is_err());
+    drop(removed);
+
+    // A replacement native handle uses a distinct pipe and only receives its
+    // own bytes. This is kernel removal/reopen evidence, not a physical HID
+    // unplug test or a device-report write.
+    let (mut replacement, replacement_peer, replacement_path) = pipe();
+    let frame = [3, 0x81, 0x7f];
+    write(replacement_peer.0, &frame);
+    assert_eq!(
+        replacement.poll(64, Duration::from_secs(1)).unwrap(),
+        Some(frame.to_vec())
+    );
+    drop(replacement);
+    drop(replacement_peer);
+
+    for path in [removed_path, replacement_path] {
+        for _ in 0..100 {
+            reap();
+            if !RETIRED
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|entry| entry.file.path == path)
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!RETIRED
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.file.path == path));
+    }
+}
+
+#[test]
 fn real_open_rejects_non_hid_handles_and_failed_wait_is_not_a_timeout() {
     let _serial = SERIAL.lock().unwrap();
     let name = format!(r"\\.\pipe\osg-hid-metadata-{}", uuid::Uuid::new_v4());
