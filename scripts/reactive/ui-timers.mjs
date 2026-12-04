@@ -35,7 +35,7 @@ const timeouts = new Map([
   ]],
   ['packages/companion-ui/src/PanelCanvas.svelte', [
     '()=>controller.tick(),Math.max(0,Math.ceil(deadline-performance.now()))',
-    '()=>{now=performance.now();},Math.max(0,Math.ceil(deadline-performance.now()))',
+    '()=>{clockRevision+=1;},Math.max(0,Math.ceil(deadline-performance.now()))',
   ]],
   ['packages/widget-compiler/src/compiler.ts', ['resolve,0']],
   // Visible pairing countdown and the user-initiated firmware settle deadline.
