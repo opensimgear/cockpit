@@ -2,6 +2,8 @@
   import { onMount, tick, untrack } from 'svelte';
   import { devicePixelRatio } from 'svelte/reactivity/window';
   import CompiledPanel from '../../../packages/companion-ui/src/CompiledPanel.svelte';
+  import FeedbackProvenance from './FeedbackProvenance.svelte';
+  import { nextFeedbackDeadline } from '../../../packages/companion-ui/src/presentation.ts';
   import {prepareCompiledSurfaces,disposeCompiledSurfaces,type PreparedCompiledSurfaces} from '../../../packages/companion-ui/src/compiled-surface.ts';
   import { BROWSER_WIDGET_CAPABILITIES } from '../../../packages/widget-runtime/src/artifact.ts';
   import type { CompiledPanelPublication } from '../../../packages/widget-runtime/src/panel.ts';
@@ -30,9 +32,22 @@
   let panelError=$state(false);
   let active=$state(false), name=$state('Browser companion'), secret=$state(''), fullscreen=$state(false);
   let hasFocus=$state(true), inputReady=$state(false);
+  let feedbackProvenanceVisible=$state(true);
   let feedback=$state<FeedbackSamples>({}), feedbackNotice=$state('');
+  let feedbackProvenanceOpen=$state(false), feedbackProvenanceNow=$state(0), feedbackProvenanceClockRevision=$state(0);
   let suppressFeedbackCues=$state(true);
   const feedbackView=createBrowserFeedback();
+  $effect(()=>{
+    if(!feedbackProvenanceOpen||!feedbackProvenanceVisible)return;
+    const currentPanel=panel;if(!currentPanel)return;
+    const samples=feedback, revision=feedbackProvenanceClockRevision;
+    const at=performance.now();feedbackProvenanceNow=at;
+    const deadline=nextFeedbackDeadline(samples,at);
+    if(Number.isFinite(deadline)){
+      const timer=setTimeout(()=>{feedbackProvenanceClockRevision=revision+1;},Math.max(0,Math.ceil(deadline-at)));
+      return()=>clearTimeout(timer);
+    }
+  });
   let installPrompt=$state<any>(null), installHelp=$state(false), owner=$state(false);
   let connection:BrowserTransport|null=null, epoch=0, sequence=0, heartbeat=0, resyncSequence=0; let session=$state.raw<Record<string,any>|null>(null);
   let connecting=$state(false);
@@ -319,13 +334,15 @@
   function blurred(){hasFocus=false;return refreshControls();}
   function gainedFocus(){hasFocus=document.hasFocus();if(focused()&&!disposed)return refreshControls();}
   function visibilityChanged(){
+    feedbackProvenanceVisible=visible();
     if(!visible()){if(secret){secret='';stop('Pairing paused while hidden');}else return blurred();}
     else{hasFocus=document.hasFocus();return refreshControls();}
   }
-  function pageHiding(){pageHidden=true;secret='';stop('Panel page unloaded',null);}
-  function pageShowing(){pageHidden=false;return resumeVisible();}
+  function pageHiding(){pageHidden=true;feedbackProvenanceVisible=false;secret='';stop('Panel page unloaded',null);}
+  function pageShowing(){pageHidden=false;feedbackProvenanceVisible=visible();return resumeVisible();}
   onMount(()=>{
     hasFocus=document.hasFocus();
+    feedbackProvenanceVisible=visible();
     try{credential=readCredential(localStorage);}catch(e){error=String(e);}
     secret=new URLSearchParams(location.hash.slice(1)).get('pair')??'';
     history.replaceState(null,'','/');
@@ -372,7 +389,7 @@
       {#if panel && panel.document.ui.pages.length>1}<label>Page<select value={pageId} onchange={e=>changedPage(e.currentTarget.value)}>{#each panel.document.ui.pages as page}<option value={page.id}>{page.title}</option>{/each}</select></label>{/if}
     </div>
     {#if panel}<main class:inactive={!active} bind:clientWidth={displayWidth} bind:clientHeight={displayHeight}>{#key viewRevision}<CompiledPanel bind:this={panelView} publication={panel} prepared={panelSurfaces} {pageId} {feedback} {suppressFeedbackCues} {muted} interactive={active&&inputReady&&focused()} onoutput={emitOutput} onerror={runtimeError} onaudio={value=>audioAvailability=value}/>{/key}</main>
-      <div class="toolbar"><span>Visuals: requested, host accepted, host submitted and game confirmed are separate states.</span><button onclick={resetFeedback}>↻ Clear visual state</button>{#if panel.document.presentation.artifacts.some(entry=>entry.artifact.sounds.length>0)}<label><input type="checkbox" bind:checked={muted}/>Mute</label><button onclick={()=>void panelView?.enableAudio()} disabled={audioAvailability==="unsupported"||audioAvailability==="muted"}>♪ Enable sound</button><span role="status">Audio: {audioAvailability}</span>{/if}<button onclick={resyncFeedback} disabled={!active}>↻ Resync visuals</button>{#if feedbackNotice}<span role="status">{feedbackNotice}</span>{/if}</div>
+      <div class="toolbar">{#if panel.document.ui.feedbackWidgets.length}<FeedbackProvenance bind:open={feedbackProvenanceOpen} channels={panel.document.ui.feedbackWidgets} samples={feedback} now={feedbackProvenanceNow} visible={feedbackProvenanceVisible}/>{/if}<button onclick={resetFeedback}>↻ Clear visual state</button>{#if panel.document.presentation.artifacts.some(entry=>entry.artifact.sounds.length>0)}<label><input type="checkbox" bind:checked={muted}/>Mute</label><button onclick={()=>void panelView?.enableAudio()} disabled={audioAvailability==="unsupported"||audioAvailability==="muted"}>♪ Enable sound</button><span role="status">Audio: {audioAvailability}</span>{/if}<button onclick={resyncFeedback} disabled={!active}>↻ Resync visuals</button>{#if feedbackNotice}<span role="status">{feedbackNotice}</span>{/if}</div>
     {:else}<section class="empty"><h1>{status}</h1><p>{panelError?'Edit and save this panel in Cockpit to retry.':'Choose a panel for this companion in Cockpit. It will appear here automatically.'}</p></section>{/if}
   {/if}
   {#if panel && resolutionWarning && dismissedResolution!==resolutionKey}<aside class="resolution-warning" role="status">{resolutionWarning}<button aria-label="Dismiss resolution warning" onclick={()=>dismissedResolution=resolutionKey}>×</button></aside>{/if}

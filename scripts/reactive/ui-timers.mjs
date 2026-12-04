@@ -18,6 +18,7 @@ const timeouts = new Map([
   // Connection retries and protocol deadlines.
   ['apps/companion/src/lib/lease-heartbeat.ts', ['send,Math.max(0,Math.ceil(deadline-now()))']],
   ['apps/browser-companion/src/App.svelte', [
+    '()=>{feedbackProvenanceClockRevision=revision+1;},Math.max(0,Math.ceil(deadline-at))',
     '()=>{retryTimer=undefined;void scheduleConnect();},Math.ceil(delay)',
     'runMaintenance,Math.ceil(delay)',
     'sendPreparationHeartbeat,Math.max(0,Math.ceil(sentAt+500-performance.now()))',

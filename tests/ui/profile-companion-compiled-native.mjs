@@ -12,13 +12,17 @@ import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativePage,until} from '../../scripts/reactive/cdp.mjs';
 import {openCompanionTunnel} from './companion-transport-tunnel.mjs';
+import {assertProvenanceDisclosure} from './profile-companion/provenance-ui.mjs';
 test('compiled browser input reaches the profile and returns host feedback', {timeout:90000}, async(t)=>{
   const qualifyHostWake=process.env.OSG_COMPANION_HOST_WAKE_NATIVE==='1';
-  const qualifyFeedback=process.env.OSG_COMPANION_FEEDBACK_NATIVE==='1';
+  const provenanceUi=process.env.OSG_COMPANION_PROVENANCE_UI_ONLY==='1';
+  const qualifyFeedback=provenanceUi||process.env.OSG_COMPANION_FEEDBACK_NATIVE==='1';
   const recoveryProbe=process.env.OSG_COMPANION_RECOVERY_VJOY_PROBE;
   const slowFeedback=process.env.OSG_COMPANION_SLOW_FEEDBACK_NATIVE==='1';
   const qualifyReplacement=process.env.OSG_COMPANION_REPLACEMENT_NATIVE==='1';
   const abruptLoss=process.env.OSG_COMPANION_ABRUPT_LOSS_NATIVE==='1';
+  if(provenanceUi)assert.ok(!qualifyHostWake&&!recoveryProbe&&!slowFeedback&&!qualifyReplacement&&!abruptLoss,
+   'Provenance UI qualification requires the hardware-free feedback-only fixture');
   if(slowFeedback)assert.ok(recoveryProbe,'Slow feedback qualification requires the vJoy probe');
   if(abruptLoss)assert.ok(slowFeedback,'Abrupt loss qualification requires a stalled feedback reader');
   if(abruptLoss)assert.ok(process.env.OSG_SQLITE_DATABASE,'Use an isolated native database for transport-loss qualification.');
@@ -72,13 +76,21 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
    browser=await chromium.launch({channel:process.env.OSG_BROWSER_CHANNEL??'msedge',headless:true,
     args:['--ignore-certificate-errors-spki-list='+pin,...(tunnel?.browserArgs??[])]});
    const page=await browser.newPage();
-   await page.addInitScript(slowFeedback=>{
+   await page.addInitScript(({slowFeedback,provenanceUi})=>{
     window.__feedbackProbe=[];
     window.__feedbackTrace=[];
+    window.__provenanceInputCount=0;
     const Original=window.SharedWorker;
     window.SharedWorker=class extends Original {
      constructor(...args){
       super(...args);
+      if(provenanceUi){
+       const send=this.port.postMessage.bind(this.port);
+       this.port.postMessage=(message,...rest)=>{
+        if(message?.frame?.type==='input')window.__provenanceInputCount++;
+        return send(message,...rest);
+       };
+      }
       if(slowFeedback){
        const send=this.port.postMessage.bind(this.port);
        const stall={enabled:false,received:0,held:[]};
@@ -106,7 +118,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
       });
      }
     };
-   },slowFeedback);
+   },{slowFeedback,provenanceUi});
    await page.goto(url.href,{waitUntil:'domcontentloaded'});
    peer=await until(async()=>(await companion('companion_status')).host.clients.find(row=>!existing.has(row.companionId)),Boolean,15000)
     .catch(async error=>{throw new Error('Browser pairing did not finish: '+await page.locator('body').innerText(),{cause:error});});
@@ -183,7 +195,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
    if(qualifyFeedback){
     await until(()=>page.evaluate(()=>['flight-channel-0','flight-channel-1'].every(channel=>
      window.__feedbackProbe.some(frame=>frame.values.some(value=>value.channelId===channel&&value.status==='fresh')))),Boolean,7000);
-    quietStart=await page.evaluate(()=>({frame:window.__feedbackProbe.at(-1),at:performance.now()}));
+     quietStart=await page.evaluate(()=>({frame:window.__feedbackProbe.at(-1),at:performance.now(),inputCount:window.__provenanceInputCount}));
     assert.match(quietStart.frame.sequence,/^\d+$/,'Feedback must expose its publisher sequence');
     for(const key of ['clientId','sessionId','generation','controllerInstanceId','publicationHash','bindingGeneration']){
      assert.ok(quietStart.frame[key]!=null,`Quiet feedback must pin ${key}`);
@@ -229,6 +241,7 @@ test('compiled browser input reaches the profile and returns host feedback', {ti
     }
     if(qualifyHostWake)await assertHostWake('quiet-1100ms');
    }
+   if(provenanceUi){await assertProvenanceDisclosure(page,quietStart,t);return;}
    await page.getByRole('button',{name:'probe: press',exact:true}).click();
    await until(()=>page.evaluate(()=>window.__feedbackProbe.some(frame=>frame.values.some(value=>
     value.channelId==='flight-channel-0'&&value.outputId==='flight-output-0'

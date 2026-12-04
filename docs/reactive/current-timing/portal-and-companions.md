@@ -2,10 +2,11 @@
 
 | Site | Category | Owner and trigger |
 | --- | --- | --- |
-| `apps/browser-companion/src/App.svelte:40,41,44` | Declaration | Handles for reconnect, active-session maintenance and preparation heartbeat cancellation. |
-| `apps/browser-companion/src/App.svelte:94` | Reconnect | Retry a disconnected browser companion after its selected backoff. |
-| `apps/browser-companion/src/App.svelte:150` | Lease deadline | Renew the exact preparing panel session 500 ms after its preceding heartbeat until preparation ends. |
-| `apps/browser-companion/src/App.svelte:267` | Session deadlines | Schedule the next connected heartbeat, idle ping or feedback expiry while visible. |
+| `apps/browser-companion/src/App.svelte:47` | Feedback presentation deadline | While feedback provenance is open and visible, wake at the next retained sample’s aging or expiry threshold. Closing or hiding the disclosure cancels its pending wake. |
+| `apps/browser-companion/src/App.svelte:55,56,59` | Declaration | Handles for reconnect, active-session maintenance and preparation heartbeat cancellation. |
+| `apps/browser-companion/src/App.svelte:109` | Reconnect | Retry a disconnected browser companion after its selected backoff. |
+| `apps/browser-companion/src/App.svelte:165` | Lease deadline | Renew the exact preparing panel session 500 ms after its preceding heartbeat until preparation ends. |
+| `apps/browser-companion/src/App.svelte:282` | Session deadlines | Schedule the next connected heartbeat, idle ping or feedback expiry while visible. |
 | `apps/browser-companion/src/connection-worker.ts:8,9` | Declaration | Handles for the worker's next deadline and reconnect cancellation. |
 | `apps/browser-companion/src/connection-worker.ts:20` | Session deadline | Wake the socket worker for the next local or caller-owned maintenance deadline. |
 | `apps/browser-companion/src/connection-worker.ts:38` | Reconnect | Retry a failed worker WebSocket after one second while the worker still owns the connection. |

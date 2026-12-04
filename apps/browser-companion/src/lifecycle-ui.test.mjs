@@ -10,6 +10,7 @@ import * as svelte from 'svelte';
 import { BROWSER_WIDGET_CAPABILITIES } from '../../../packages/widget-runtime/src/artifact.ts';
 import { createOrderedInputQueue } from '../../companion/src/lib/input-queue.ts';
 import * as feedbackApi from './feedback.ts';
+import * as feedbackPresentationApi from '../../../packages/companion-ui/src/presentation.ts';
 import * as resolutionApi from './panel-resolution.ts';
 import * as credentials from './transport.ts';
 const appSource=await readFile(new URL('./App.svelte',import.meta.url),'utf8');
@@ -50,7 +51,7 @@ function harness({pair=false,inlinePairing=false,hold=[],rejectPanel=false,holdV
   notePageActivity(){return worker;}
   close(){this.closed=true;for(const p of this.pending.splice(0))p.reject(Error('Socket closed'));this.onclose?.();}
  }
- const injected=appSource.replace('</script>',`capture({connect,pair,emitOutput,runtimeError,consume,resyncFeedback,queue,resize(width,height){displayWidth=width;displayHeight=height;void reportDisplay();},get epoch(){return epoch;},get active(){return active;},get panel(){return panel;},get surfaces(){return panelSurfaces;},get suppressFeedbackCues(){return suppressFeedbackCues;},get panelError(){return panelError;},get session(){return session;},get status(){return status;},get error(){return error;},get feedbackNotice(){return feedbackNotice;},get feedback(){return feedback;},get credential(){return credential;},get secret(){return secret;}});</script>`);
+ const injected=appSource.replace('</script>',`capture({connect,pair,emitOutput,runtimeError,consume,resyncFeedback,queue,resize(width,height){displayWidth=width;displayHeight=height;void reportDisplay();},get epoch(){return epoch;},get active(){return active;},get panel(){return panel;},get surfaces(){return panelSurfaces;},get suppressFeedbackCues(){return suppressFeedbackCues;},get panelError(){return panelError;},get session(){return session;},get status(){return status;},get error(){return error;},get feedbackNotice(){return feedbackNotice;},get feedback(){return feedback;},get feedbackProvenanceVisible(){return feedbackProvenanceVisible;},get feedbackProvenanceOpen(){return feedbackProvenanceOpen;},set feedbackProvenanceOpen(value){feedbackProvenanceOpen=value;},get credential(){return credential;},get secret(){return secret;}});</script>`);
  const {js}=compile(injected,{filename:'App.svelte',generate:'server'}),exports={};
  vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
   exports,structuredClone,TextEncoder,URLSearchParams,AbortController,performance:{now:()=>clock},crypto,window,document,location,history:{replaceState(){location.hash='';}},navigator:{},localStorage,
@@ -59,7 +60,7 @@ function harness({pair=false,inlinePairing=false,hold=[],rejectPanel=false,holdV
   require(name){
    if(name==='svelte/internal/server')return server;if(name==='svelte')return{...svelte,onMount:cb=>mount=cb};
    if(name==='svelte/reactivity/window')return{devicePixelRatio:{current:1}};
-   if(name==='../../../packages/companion-ui/src/CompiledPanel.svelte')return{default(){}};if(name==='../../../packages/widget-runtime/src/artifact.ts')return{BROWSER_WIDGET_CAPABILITIES};
+   if(name==='../../../packages/companion-ui/src/CompiledPanel.svelte'||name==='./FeedbackProvenance.svelte')return{default(){}};if(name==='../../../packages/companion-ui/src/presentation.ts')return feedbackPresentationApi;if(name==='../../../packages/widget-runtime/src/artifact.ts')return{BROWSER_WIDGET_CAPABILITIES};
    if(name==='../../../packages/companion-ui/src/compiled-surface.ts')return{prepareCompiledSurfaces:async()=>{if(++preparations>failPreparationAfter)throw new RangeError('Candidate Canvas allocation failed');if(holdPreparation)await new Promise(resolve=>finishPreparation=resolve);const surfaces={retained:{pixels:[0,248,255],disposed:false,dispose(){this.disposed=true;this.pixels=[];}}};preparedSurfaces.push(surfaces);return surfaces;},disposeCompiledSurfaces:surfaces=>{for(const surface of Object.values(surfaces??{}))surface.dispose();}};
    if(name==='./compiled-cache')return{browserCompiledCacheStore:()=>({}),createCompiledAssetCache:()=>({haveAssets:async()=>['b'.repeat(64)],save:async()=>{},verifyDelivery:async()=>{if(rejectPanel||++verifications>rejectPanelAfter)throw Error('Unsupported compiled widget');if(holdVerification)await new Promise(resolve=>finishVerification=resolve);return displayOnly?{...publication,document:{...panel,ui:{...panel.ui,controls:[]}}}:publication;}})};
    if(name==='../../companion/src/lib/input-queue')return{createOrderedInputQueue};if(name==='./transport')return{...credentials,BrowserTransport:Socket};if(name==='./feedback')return feedbackApi;if(name==='./panel-resolution')return resolutionApi;throw Error(name);
@@ -293,6 +294,33 @@ test('only accepted live feedback deltas enable cues; snapshots, resync and inva
   const duplicate=socket.response({type:'heartbeat'});duplicate.type='feedback-event';duplicate.feedback.sequence='3';h.handlers.consume(duplicate,h.handlers.epoch);assert.equal(h.handlers.suppressFeedbackCues,false);
   const snapshot=structuredClone(duplicate);snapshot.feedback.sequence='4';h.handlers.consume(snapshot,h.handlers.epoch);assert.equal(h.handlers.suppressFeedbackCues,true);
   const resync=structuredClone(snapshot);resync.type='feedback-resync';resync.feedback.sequence='5';h.handlers.consume(resync,h.handlers.epoch);assert.equal(h.handlers.suppressFeedbackCues,true);
+ }finally{h.close();await flush();}
+});
+test('feedback stages and loss updates never enqueue browser control inputs',async()=>{
+ const h=harness();await flush();try{
+  const socket=h.sockets[0],baseline=socket.requests.filter(frame=>frame.type==='input').length;
+  const stages=['requested','local','host-accepted','host-submitted','game-confirmed'];let sequence=3;
+  for(const provenance of stages){
+   const reply=socket.response({type:'heartbeat'});reply.type='feedback-event';reply.feedback.mode='delta';delete reply.feedback.bindings;reply.feedback.sequence=String(sequence++);
+   reply.feedback.values[0]={channelId:'confirmed',outputId:'confirmed',status:'fresh',value:true,provenance,sourceKind:provenance==='game-confirmed'?'simulator':'host',sourceAgeMs:0,unit:'boolean'};
+   h.handlers.consume(reply,h.handlers.epoch);assert.equal(h.handlers.feedback.confirmed.provenance,provenance);
+   assert.equal(socket.requests.filter(frame=>frame.type==='input').length,baseline,`${provenance} feedback must not enqueue input`);
+  }
+  for(const status of ['stale','disconnected']){
+   const reply=socket.response({type:'heartbeat'});reply.type='feedback-event';reply.feedback.mode='delta';delete reply.feedback.bindings;reply.feedback.sequence=String(sequence++);
+   reply.feedback.values[0]={channelId:'confirmed',outputId:'confirmed',status,...(status==='disconnected'?{}:{value:true}),provenance:'game-confirmed',sourceKind:'simulator',sourceAgeMs:0,unit:'boolean'};
+   h.handlers.consume(reply,h.handlers.epoch);assert.equal(h.handlers.feedback.confirmed.status,status);
+   assert.equal(socket.requests.filter(frame=>frame.type==='input').length,baseline,`${status} feedback must not enqueue input`);
+  }
+ }finally{h.close();await flush();}
+});
+test('feedback disclosure visibility follows page lifecycle and retains its open state',async()=>{
+ const h=harness();await flush();try{
+  h.handlers.feedbackProvenanceOpen=true;assert.equal(h.handlers.feedbackProvenanceVisible,true);
+  await h.visibility('hidden');assert.equal(h.handlers.feedbackProvenanceVisible,false);assert.equal(h.handlers.feedbackProvenanceOpen,true);
+  await h.visibility('visible');assert.equal(h.handlers.feedbackProvenanceVisible,true);assert.equal(h.handlers.feedbackProvenanceOpen,true);
+  await h.pagehide();assert.equal(h.handlers.feedbackProvenanceVisible,false);assert.equal(h.handlers.feedbackProvenanceOpen,true);
+  await h.pageshow();assert.equal(h.handlers.feedbackProvenanceVisible,true);assert.equal(h.handlers.feedbackProvenanceOpen,true);
  }finally{h.close();await flush();}
 });
 test('a player failure releases held output, closes its session and bounds reconnect attempts',async()=>{
