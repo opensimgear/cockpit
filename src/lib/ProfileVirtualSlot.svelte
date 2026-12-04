@@ -2,11 +2,12 @@
   import {onMount,untrack} from 'svelte';
   import Icon from './Icon.svelte';
   import {gatewayRequest} from './gateway';
-  import {virtualBackendSlots,virtualLayoutForSlot,virtualSlotAssignments,virtualSlotLayoutIssue,virtualSlotSummary,type VirtualBackendSlot} from './profile-virtual-slots';
+  import {virtualSlotInventory,virtualLayoutForSlot,virtualSlotAssignments,virtualSlotLayoutIssue,virtualSlotSummary,type VirtualBackendSlot} from './profile-virtual-slots';
   import type {DeepReadonly,ProfileControllerLayout,ProfileVirtualOutput} from './profiles';
   import {observeProfileLibrary} from './profile-read-models/shared';
   import type {LibraryModel,ModelState} from './profile-read-models/models';
   import {SharedObservations} from './streams/shared';
+  import type {ObservationState} from './streams/shared';
   let {output,profileId='',revision=0,disabled=false,active=true,changeLayout}:{output:DeepReadonly<ProfileVirtualOutput>;profileId?:string;revision?:number;disabled?:boolean;active?:boolean;changeLayout:(layout:ProfileControllerLayout)=>void|boolean}=$props();
   let slots=$state.raw<VirtualBackendSlot[]>([]),selected=$state<number|null>(null);
   let pinBusy=$state(false),inventoryBusy=$state(false),saving=$state(false);
@@ -39,19 +40,26 @@
     finally{if(current())pinBusy=false;}
   }
   async function loadInventory(){
-    const requestEpoch=++inventoryEpoch;
+    const requestEpoch=++inventoryEpoch,scope=lifetime;
+    const current=()=>!disposed&&scope===lifetime&&requestEpoch===inventoryEpoch;
     inventoryBusy=true;inventoryError='';
     try{
-      const result=await gatewayRequest({command:'system_inventory'});
-      if(disposed||requestEpoch!==inventoryEpoch)return;
-      slots=virtualBackendSlots(result.systemInventory);inventoryReady=true;
+      const result=await gatewayRequest({command:'system_inventory',refresh:true});
+      if(current()&&!result.systemInventory)throw Error('Virtual controller inventory is unavailable.');
     }catch(reason){
-      if(!disposed&&requestEpoch===inventoryEpoch){
-        inventoryReady=false;inventoryError=reason instanceof Error?reason.message:String(reason);
-      }
-    }finally{if(!disposed&&requestEpoch===inventoryEpoch)inventoryBusy=false;}
+      if(current())inventoryError=reason instanceof Error?reason.message:String(reason);
+    }finally{if(current())inventoryBusy=false;}
+  }
+  function observeInventory(state:ObservationState){
+    const current=virtualSlotInventory(state);
+    slots=current?.ready?current.slots:[];
+    inventoryReady=current?.ready===true;
+    inventoryError=!current&&state.status!=='connecting'?state.error??'Waiting for a current virtual controller inventory.':'';
+    // A newer source result also fences errors from an older inspection.
+    if(state.status!=='connecting'){inventoryEpoch++;inventoryBusy=false;}
   }
   function refresh(){
+    if(disposed||busy)return;
     if(version)void loadPins();
     void loadInventory();
   }
@@ -83,18 +91,11 @@
     disposed=false;
     const stopLibrary=observeProfileLibrary(state=>library=state);
     const observations=new SharedObservations();
-    // The same native reader serves every visible vJoy status view.
-    observations.subscribe('system.inventory.vjoy',()=>{});
-    observations.subscribe('system.inventory',state=>{
-      if(state.status==='ready')void loadInventory();
-      else if(state.status==='lost'||state.status==='error'){
-        inventoryEpoch++;inventoryBusy=false;inventoryReady=false;
-        inventoryError=state.error??'Waiting for a current virtual controller inventory.';
-      }
-    });
+    // The same native owner supplies both demand and retained capabilities.
+    observations.subscribe('system.inventory.vjoy',observeInventory);
     return()=>{
       disposed=true;lifetime++;pinEpoch++;inventoryEpoch++;
-      library={status:'connecting'};inventoryReady=false;pinBusy=false;inventoryBusy=false;saving=false;
+      library={status:'connecting'};slots=[];inventoryReady=false;inventoryError='';pinBusy=false;inventoryBusy=false;saving=false;
       stopLibrary();observations.close();
     };
   });

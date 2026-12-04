@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
 import {browserPage,nativePage,until} from '../../scripts/reactive/cdp.mjs';
+import {isDevicesInventoryPage} from './profile-slot-inventory-trace.mjs';
 
 const browserUrl=process.env.OSG_SLOT_OBSERVATION_BROWSER_URL;
 const enabled=!!browserUrl||process.env.OSG_SLOT_OBSERVATION_NATIVE==='1';
@@ -40,9 +41,9 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     if(!['/gateway_request','/api/gateway/'].includes(new URL(params.request.url).pathname))return;
     const value=JSON.parse(params.request.postData);
     const request=value.request??value;
-    if(request.clientId!=='virtual-slot-observation-writer')calls.push(request.command);
+    if(request.clientId!=='virtual-slot-observation-writer')calls.push(request);
   });
-  const count=command=>calls.filter(call=>call===command).length;
+  const count=command=>calls.filter(call=>call.command===command&&!isDevicesInventoryPage(call)).length;
   const created=[];
   async function profile(name,layout){
     const {document}=(await request({command:'profile_create',name})).profiles;
@@ -99,6 +100,7 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     await page.call('Network.enable',{maxPostDataSize:65536});
     assert.equal((await open(reader)).selected,'');
     const pins=count('profile_virtual_slots_get'),inventory=count('system_inventory');
+    assert.equal(inventory,0,'Opening the picker must use the retained vJoy capability baseline');
     await pin(reader,slot.slot);
     await until(readPicker,value=>value?.selected===String(slot.slot));
     assert.equal(count('profile_virtual_slots_get'),pins+1);
@@ -113,6 +115,7 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     await request({command:'profile_stop'});
     await slotStatus('free');
     assert.equal(count('profile_virtual_slots_get'),pins+1,'A different owner must not reload this pin');
+    assert.equal(count('system_inventory'),0,'Ownership changes must stream without broad inventory reads');
 
     await navigate('Overview');
     await until(()=>page.evaluate(`document.querySelector('[aria-label="Breadcrumb"] [aria-current="page"]')?.textContent.trim()==='Overview'`));
@@ -120,9 +123,18 @@ test(`${transport} virtual slot picker follows committed pin and ownership chang
     await pin(reader,null);
     await delay(250);
     assert.equal(count('profile_virtual_slots_get'),hiddenReads);
+    assert.equal(count('system_inventory'),0,'Hidden changes must not load virtual inventory');
     assert.equal((await open(reader)).selected,'');
     assert.equal(count('profile_virtual_slots_get'),hiddenReads+1);
-    console.log(JSON.stringify({transport,visiblePinReads:1,hiddenPinReads:0,reopenPinReads:1,leaseReleases:true}));
+    assert.equal(count('system_inventory'),0,'Reopen must use fresh retained capabilities');
+    await page.evaluate(`document.querySelector('.virtual-slot [aria-label="Refresh slots"]').click()`);
+    await until(()=>count('system_inventory')===1);
+    await until(readPicker);
+    assert.equal(calls.find(call=>call.command==='system_inventory'&&!isDevicesInventoryPage(call)).refresh,true,'Explicit Refresh requests fresh source inspection');
+    assert.equal(count('system_inventory'),1);
+    console.log(JSON.stringify({transport,visiblePinReads:1,hiddenPinReads:0,reopenPinReads:1,
+      passiveInventoryReads:0,explicitFreshInventoryReads:1,
+      devicesInventoryReads:calls.filter(isDevicesInventoryPage).length,leaseReleases:true}));
   }finally{
     stopTrace();
     try{

@@ -63,3 +63,33 @@ test('Use layout cannot remove inputs that still have graph connections',()=>{
  assert.throws(()=>graphSetVirtual(graph,{...graph.document.virtualOutputs[0],layout:next}),/port|input/i);
  assert.deepEqual(plain(graph),before);
 });
+
+test('retained vJoy capability inventory preserves known, unknown and unsupported layouts',()=>{
+ const {virtualSlotInventory}=modules.get('./profile-virtual-slots');
+ const row={backend:'vjoy',slot:2,status:'free',configured:true,buttons:2,axes:[{usage:48,min:0,max:32767}],continuousHats:1,discreteHats:0,forceFeedback:false};
+ const state=payload=>({status:'ready',frame:{topic:'system.inventory.vjoy',source:'system-inventory',kind:'snapshot',payload}});
+ const result=virtualSlotInventory(state({ready:true,observedAt:1,virtualDevices:[row]}));
+ assert.equal(result.ready,true);assert.equal(result.slots[0].name,'Slot 2');assert.equal(virtualSlotLayoutIssue(result.slots[0],layout()),'');
+ const unknown=virtualSlotInventory(state({ready:true,observedAt:1,virtualDevices:[{...row,configured:null,buttons:null,axes:null,continuousHats:null,discreteHats:null,forceFeedback:null}]}));
+ assert.match(virtualSlotLayoutIssue(unknown.slots[0],layout()),/unavailable/);
+ const unsupported=virtualSlotInventory(state({ready:true,observedAt:1,virtualDevices:[{...row,axes:[{usage:48,min:-1,max:32767},{usage:48,min:0,max:32767}]}]}));
+ assert.match(virtualSlotLayoutIssue(unsupported.slots[0],layout()),/unsupported/);
+ assert.deepEqual(plain(virtualSlotInventory(state({ready:false,observedAt:null,virtualDevices:[]}))),{ready:false,slots:[]});
+ assert.deepEqual(plain(virtualSlotInventory(state({ready:true,observedAt:1,virtualDevices:[]}))),{ready:true,slots:[]});
+});
+test('malformed or retired capability state cannot authorize a partial slot list',()=>{
+ const {virtualSlotInventory}=modules.get('./profile-virtual-slots');
+ const row={backend:'vjoy',slot:2,status:'free',configured:true,buttons:2,axes:[],continuousHats:1,discreteHats:0,forceFeedback:false};
+ const payload={ready:true,observedAt:1,virtualDevices:[row]};
+ const state={status:'ready',frame:{topic:'system.inventory.vjoy',source:'system-inventory',kind:'snapshot',payload}};
+ for(const status of ['connecting','lost','error'])assert.equal(virtualSlotInventory({...state,status}),null);
+ assert.equal(virtualSlotInventory({status:'ready'}),null);
+ for(const frame of [{topic:'system.inventory'},{source:'other'},{kind:'loss'}])assert.equal(virtualSlotInventory({...state,frame:{...state.frame,...frame}}),null);
+ for(const patch of [null,{},[],{...payload,ready:1},{...payload,virtualDevices:null},{...payload,virtualDevices:Array(17).fill(row)},
+  {...payload,observedAt:0},{...payload,observedAt:1.2},{ready:false,observedAt:1,virtualDevices:[]},{ready:false,observedAt:null,virtualDevices:[row]},
+  ...[null,{}, {...row,backend:'other'},{...row,slot:0},{...row,status:null},{...row,configured:1},{...row,buttons:129},
+   {...row,continuousHats:5},{...row,discreteHats:5},{...row,forceFeedback:1},{...row,axes:1},{...row,axes:Array(17).fill({})},
+   {...row,axes:[null]},{...row,axes:[{usage:-1,min:0,max:32767}]},{...row,axes:[{usage:48,min:NaN,max:32767}]},
+   {...row,axes:[{usage:48,min:0,max:Infinity}]}].map(value=>({...payload,virtualDevices:[value]})),
+  {...payload,virtualDevices:[row,row]}])assert.equal(virtualSlotInventory({...state,frame:{...state.frame,payload:patch}}),null);
+});

@@ -1,4 +1,5 @@
 import type {DeepReadonly, ProfileControllerLayout} from './profiles';
+import type {ObservationState} from './streams/shared';
 
 export type VirtualSlotAssignment = {nodeId:string;slot:number|null};
 export type VirtualSlotAssignments = {profileId:string;profileRevision:number;readOnly:boolean;virtualOutputIds:string[];virtualSlots:VirtualSlotAssignment[]};
@@ -7,6 +8,29 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 const integer=(value:unknown,min:number,max:number):value is number=>Number.isInteger(value)&&Number(value)>=min&&Number(value)<=max;
 const slotNumber=(value:unknown):value is number=>integer(value,1,16);
 const usages=[0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0xc4,0xc5,0xc6,0xc8,0xb0,0xba,0xbb];
+
+/** Only the source-owned capability baseline enables the slot picker. */
+export function virtualSlotInventory(state:ObservationState):{ready:boolean;slots:VirtualBackendSlot[]}|null {
+  if(state.status!=='ready'||state.frame?.topic!=='system.inventory.vjoy'||state.frame.source!=='system-inventory'
+    ||!['snapshot','change'].includes(state.frame.kind))return null;
+  const value=state.frame.payload;
+  if(!object(value)||typeof value.ready!=='boolean'||!Array.isArray(value.virtualDevices)||value.virtualDevices.length>16)return null;
+  if(!value.ready)return value.observedAt===null&&value.virtualDevices.length===0?{ready:false,slots:[]}:null;
+  if(!integer(value.observedAt,1,Number.MAX_SAFE_INTEGER))return null;
+  const seen=new Set<number>();
+  for(const row of value.virtualDevices){
+    if(!object(row)||row.backend!=='vjoy'||!slotNumber(row.slot)||seen.has(row.slot)||typeof row.status!=='string'
+      ||!(row.configured===null||typeof row.configured==='boolean')
+      ||!(row.buttons===null||integer(row.buttons,0,128))
+      ||!(row.continuousHats===null||integer(row.continuousHats,0,4))
+      ||!(row.discreteHats===null||integer(row.discreteHats,0,4))
+      ||!(row.forceFeedback===null||typeof row.forceFeedback==='boolean')
+      ||!(row.axes===null||Array.isArray(row.axes)&&row.axes.length<=16&&row.axes.every(axis=>object(axis)
+        &&integer(axis.usage,0,65535)&&integer(axis.min,-2147483648,2147483647)&&integer(axis.max,-2147483648,2147483647))))return null;
+    seen.add(row.slot);
+  }
+  return{ready:true,slots:virtualBackendSlots(value)};
+}
 
 export function virtualSlotAssignments(value:unknown,profileId:string):VirtualSlotAssignments {
   const ids=object(value)&&Array.isArray(value.virtualOutputIds)?value.virtualOutputIds:[];

@@ -7,6 +7,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {browserPage,nativePage,until} from '../../scripts/reactive/cdp.mjs';
+import {isDevicesInventoryPage} from './profile-slot-inventory-trace.mjs';
 
 const browserUrl=process.env.OSG_SLOT_EXTERNAL_OWNER_BROWSER_URL;
 const enabled=!!browserUrl||process.env.OSG_SLOT_EXTERNAL_OWNER_NATIVE==='1';
@@ -33,7 +34,7 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
   const openPath=browserUrl?'/api/observe/subscribe':'/observation_subscribe';
   const closePath=browserUrl?'/api/observe/unsubscribe':'/observation_unsubscribe';
   const gatewayPaths=new Set(['/gateway_request','/api/gateway/']);
-  const pending=new Map(),live=new Set(),retired=new Set(),inventoryReads=[];
+  const pending=new Map(),live=new Set(),retired=new Set(),inventoryReads=[],devicesInventoryReads=[];
   let opens=0,closes=0,traceError,feeder;
   const requestKey=value=>JSON.stringify([value.connectionId,value.requestId]);
   await page.call('Network.enable',{maxPostDataSize:65536});
@@ -45,7 +46,10 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
       const body=JSON.parse(params.request.postData);
       const value=body.request??body;
       if(gatewayPaths.has(path)){
-        if(value.command==='system_inventory'&&value.clientId!=='profile-vjoy-owner-fixture')inventoryReads.push(value.refresh===true);
+        if(value.command==='system_inventory'&&value.clientId!=='profile-vjoy-owner-fixture'){
+          if(isDevicesInventoryPage(value))devicesInventoryReads.push(value);
+          else inventoryReads.push(value.refresh===true);
+        }
         return;
       }
       if(path===openPath&&body.topic===topic)pending.set(id,{opening:true,body});
@@ -145,24 +149,21 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
     await until(picker);
     assert.equal((await picker()).selected,String(slot.slot));
     const initialReads=inventoryReads.length;
+    assert.equal(initialReads,0,'Opening the selector uses retained vJoy capabilities');
     const ready=await startFeeder();
     assert.equal(ready.state,'ready');assert.equal(ready.slot,slot.slot);assert.ok(Number.isInteger(ready.pid));
     await slotStatus('busy');
     await waitDemand(1,1,0);
     assert.equal(opens,1,'The visible selector uses one shared sampler subscription');
-    await until(()=>inventoryReads.length>=initialReads+1&&inventoryReads.length<=initialReads+2);
     await new Promise(resolve=>setTimeout(resolve,400));
     const busyReads=inventoryReads.length;
-    assert.ok(busyReads-initialReads<=2,'Acquisition has bounded cached inventory reads');
-    assert.ok(inventoryReads.slice(initialReads).every(refresh=>!refresh),'Ownership updates must not request a full refresh');
+    assert.equal(busyReads,initialReads,'External acquisition updates retained capabilities without inventory reads');
     await release();
     await slotStatus('free');
     assert.equal(opens,1,'The visible selector keeps its original subscription through release');
-    await until(()=>inventoryReads.length>=busyReads+1&&inventoryReads.length<=busyReads+2);
     await new Promise(resolve=>setTimeout(resolve,400));
     const releasedReads=inventoryReads.length;
-    assert.ok(releasedReads-busyReads<=2,'Release has bounded cached inventory reads');
-    assert.ok(inventoryReads.slice(initialReads).every(refresh=>!refresh),'Ownership updates must not request a full refresh');
+    assert.equal(releasedReads,busyReads,'External release updates retained capabilities without inventory reads');
 
     const second=await startFeeder();
     assert.equal(second.state,'ready');
@@ -177,12 +178,13 @@ test(`${transport} visible Profiles slot selector follows external vJoy ownershi
     await emulateHidden(false);
     await slotStatus('free');
     await waitDemand(1,2,1);
-    await until(()=>inventoryReads.length>=hiddenReads+1&&inventoryReads.length<=hiddenReads+3);
-    assert.ok(inventoryReads.length-hiddenReads<=3,'Reopening has one baseline and bounded cached reads for the change');
-    assert.ok(!inventoryReads.slice(initialReads).some(Boolean),'The selector never requests a full inventory refresh');
+    await new Promise(resolve=>setTimeout(resolve,400));
+    assert.equal(inventoryReads.length,hiddenReads,'Reopening uses the current retained capability baseline without inventory reads');
     await navigate('Overview');
     await waitDemand(0,2,2);
-    console.log(JSON.stringify({transport,slot:slot.slot,opens,closes,visibleBusyFree:true,hiddenReads:0,reopenCurrentFree:true}));
+    console.log(JSON.stringify({transport,slot:slot.slot,opens,closes,visibleBusyFree:true,
+      passiveInventoryReads:inventoryReads.length,devicesInventoryReads:devicesInventoryReads.length,
+      hiddenReads:0,reopenCurrentFree:true}));
   }finally{
     stopTrace();
     for(const child of children){

@@ -14,6 +14,7 @@ mod associations;
 mod vjoy_status;
 mod driver_watch;
 mod projection;
+mod capabilities;
 pub(crate) use associations::collect as controller_associations;
 
 pub(crate) struct Runtime {
@@ -83,12 +84,13 @@ impl Runtime {
         let mut snapshot = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
         if !self.native && snapshot.is_none() { *snapshot = Some(Snapshot { value: projection::unsupported() }); }
         let initial = projection::payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
+        let vjoy = capabilities::payload(snapshot.as_ref().map(|snapshot| &snapshot.value));
         let drivers = snapshot.as_ref().map(|snapshot| snapshot.value["drivers"].clone()).unwrap_or_else(|| json!({}));
         let mut slot = self.publishers.lock().unwrap_or_else(|p| p.into_inner());
         let register = |topic: &str, source: &str, audiences: Vec<&str>| observations.broker().register(osg_streams::TopicSpec {
             topic: topic.into(), source: source.into(),
             audiences: audiences.into_iter().map(str::to_owned).collect(),
-        }, if topic == TOPIC { initial.clone() } else if topic == DRIVERS_TOPIC { drivers.clone() } else { json!({}) }, observations.captured_us(), topic.into()).map_err(|error| error.to_string());
+        }, if topic == TOPIC { initial.clone() } else if topic == DRIVERS_TOPIC { drivers.clone() } else if topic == VJOY_DEMAND { vjoy.clone() } else { json!({}) }, observations.captured_us(), topic.into()).map_err(|error| error.to_string());
         observations.watch_reader_lifecycle(self.vjoy_status.wake.clone());
         *slot = Some(Publishers {
             observations: observations.clone(),
@@ -204,8 +206,10 @@ impl Runtime {
             value["observedAt"] = json!(token);
         }
         let drivers = drivers_changed.then(|| value["drivers"].clone());
+        let vjoy_changed = capabilities::changed(snapshot.as_ref().map(|snapshot| &snapshot.value), &value);
         *snapshot = Some(Snapshot { value });
         if inventory_changed { self.publish_inventory(snapshot.as_ref().map(|snapshot| &snapshot.value)); }
+        if vjoy_changed { self.publish_vjoy_capabilities(snapshot.as_ref().map(|snapshot| &snapshot.value)); }
         if let Some(drivers) = drivers {
             let slot = self.publishers.lock().unwrap_or_else(|p|p.into_inner());
             if let Some(publishers) = slot.as_ref() {

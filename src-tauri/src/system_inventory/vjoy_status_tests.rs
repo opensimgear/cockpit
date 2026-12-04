@@ -18,11 +18,13 @@ fn ownership_changes_only_the_vjoy_fields_and_rejects_a_newer_inventory_revision
     let runtime = Runtime::new(true);
     let observations = crate::observations::Runtime::new();
     runtime.observe(&observations).unwrap();
-    let _demand = observations.broker().subscribe("visible-devices", "ui", VJOY_DEMAND).unwrap();
+    let mut demand = observations.broker().subscribe("visible-devices", "ui", VJOY_DEMAND).unwrap();
+    assert_eq!(demand.try_recv().unwrap().unwrap().payload.unwrap()["ready"], false);
     let mut inventory = observations.broker().subscribe("passive-inventory", "mcp", TOPIC).unwrap();
     inventory.try_recv().unwrap().unwrap();
     runtime.commit(snapshot(1));
     assert_eq!(inventory.try_recv().unwrap().unwrap().revision, "2");
+    assert_eq!(demand.try_recv().unwrap().unwrap().payload.unwrap()["virtualDevices"][0]["status"], "free");
 
     runtime.commit_vjoy_sample(1, Some(&[owner(83)]));
     let value = runtime.snapshot.lock().unwrap().as_ref().unwrap().value.clone();
@@ -40,10 +42,15 @@ fn ownership_changes_only_the_vjoy_fields_and_rejects_a_newer_inventory_revision
         "id":"vjoy:3","name":"vJoy Device 3","status":"busy","owner":"Process 83",
     }]));
     assert!(projected.get("controllerAssociations").is_none());
+    let capability = demand.try_recv().unwrap().unwrap().payload.unwrap();
+    assert_eq!(capability["virtualDevices"][0]["status"], "busy");
+    assert_eq!(capability["virtualDevices"][0]["buttons"], 12);
+    assert!(capability["virtualDevices"][0]["axes"].is_null());
 
     runtime.commit_vjoy_sample(revision, Some(&[owner(83)]));
     runtime.commit_vjoy_sample(1, Some(&[owner(91)]));
     assert!(inventory.try_recv().unwrap().is_none());
+    assert!(demand.try_recv().unwrap().is_none());
     runtime.commit_vjoy_sample(revision, None);
     let value = runtime.snapshot.lock().unwrap().as_ref().unwrap().value.clone();
     assert_eq!(value["virtualDevices"][0]["status"], "unknown");
@@ -53,6 +60,7 @@ fn ownership_changes_only_the_vjoy_fields_and_rejects_a_newer_inventory_revision
     assert_eq!(unavailable.revision, "4");
     assert_eq!(unavailable.payload.as_ref().unwrap()["virtualDevices"][0]["status"], "unknown");
     assert!(unavailable.payload.unwrap()["virtualDevices"][0]["owner"].is_null());
+    assert_eq!(demand.try_recv().unwrap().unwrap().payload.unwrap()["virtualDevices"][0]["status"], "unknown");
 }
 
 #[test]
