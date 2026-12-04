@@ -10,14 +10,14 @@ import {call,rejected,verifyReplayTransfer} from './hid-recording-mcp.mjs';
 const manifest=fileURLToPath(new URL('../../crates/hid-report/Cargo.toml',import.meta.url));
 const corpus=name=>JSON.parse(readFileSync(new URL(`../hid-contract/authored/${name}.json`,import.meta.url),'utf8'));
 
-function archive(fixture, sample) {
+function archive(fixture, sample, identity=fixture.id) {
   const input={descriptorHex:fixture.descriptorHex,reports:[{
     kind:sample.kind,wireHex:sample.wireHex,framing:sample.reportId==null?'unnumbered':'id-prefix',
   }]};
   const decoded=JSON.parse(execFileSync('cargo',['run','--quiet','--locked','--manifest-path',manifest,'--example','qualify'],{
     input:JSON.stringify(input),encoding:'utf8',
   }));
-  const interfaceId=`authored-${fixture.id}`;
+  const interfaceId=`authored-${identity}`;
   const descriptor={interfaceId,product:fixture.id,provenance:'authored portable descriptor',
     descriptorHex:fixture.descriptorHex,descriptor:decoded.descriptor};
   const reason={kind:'stopped'};
@@ -39,8 +39,54 @@ function scenarios() {
     [corpus('relative-mouse'),'-127'],[corpus('boot-keyboard'),'40'],[corpus('vendor-wide'),'18446744073709551615'],
   ];
   const archives=normal.map(([fixture,expected])=>[archive(fixture,fixture.samples[0]),expected]);
+  // Output/feature vectors below are inert archive bytes, never device requests.
+  const extra=[
+    ['consumer-controls',0,'1',12,[[233,'1'],[234,'0']]],
+    ['consumer-controls',1,'1',12,[[233,'0'],[234,'1']],'3f'],
+    ['sensor-scalar',0,'-32768',32,[[1076,'-32768']]],
+    ['sensor-scalar',1,'32767',32,[[1076,'32767']]],
+    ['vendor-multikind',0,'11256099',65280,[[1,'11256099'],[2,'17']]],
+    ['vendor-multikind',1,'100',65280,[[3,'100'],[4,'1']]],
+    ['vendor-multikind',2,'4294967295',65280,[[5,'4294967295']]],
+  ];
+  for(const [name,index,expected,page,usages,opaque] of extra){
+    const fixture=corpus(name),sample=fixture.samples[index];
+    archives.push([archive(fixture,sample,`${fixture.id}-${sample.name}`),expected,
+      {kind:sample.kind,reportId:sample.reportId,wireHex:sample.wireHex,page,usages,opaque}]);
+  }
   archives.push([archive(corpus('hat-domains'),{kind:'input',wireHex:'fe01',reportId:254}),'Unknown report kind/ID layout']);
   return archives;
+}
+function verifyAuthored(record, expected) {
+  assert.equal(record.wireHex,expected.wireHex,'Authored wire bytes must remain exact');
+  const decoded=record.samples;
+  assert.equal(decoded.kind,expected.kind,'Same-ID layouts must retain their report kind');
+  assert.equal(decoded.report_id,expected.reportId);
+  assert.equal(decoded.raw,expected.wireHex);assert.deepEqual(decoded.diagnostics,[]);
+  for(const [id,integer] of expected.usages){
+    const value=decoded.values.find(value=>value.usages.some(usage=>usage.page===expected.page&&usage.id===id));
+    assert.ok(value,`Missing authored usage ${expected.page}:${id}`);
+    assert.equal(value.sample.Integer,integer,'Native scalar must stay an exact decimal string');
+  }
+  if(expected.opaque)assert.ok(decoded.values.some(value=>value.sample.Bytes===expected.opaque),
+    'Nonzero constant padding must remain opaque evidence');
+}
+async function verifyAuthoredUi(page,expected){
+  const raw=await page.evaluate(`(() => {
+    const delivery=document.querySelector('[aria-label="Decoded HID monitor"] .reports details');
+    return {wireHex:delivery.querySelector('code').textContent.trim(),samples:JSON.parse(delivery.querySelector('pre').textContent)};
+  })()`);
+  verifyAuthored(raw,expected);
+  const cards=await page.evaluate(`(() => [...document.querySelectorAll('[aria-label="Decoded HID monitor"] article')].map(card=>{
+    const details=card.querySelector('details');if(!details.open)details.querySelector('summary').click();
+    return JSON.parse(details.querySelector('pre').textContent);
+  }))()`);
+  for(const [id,integer] of expected.usages){
+    const card=cards.find(card=>card.value.usages?.some(usage=>usage.page===expected.page&&usage.id===id));
+    assert.ok(card,`Debug must expose authored usage ${expected.page}:${id}`);
+    assert.equal(card.value.sample.value,integer);assert.equal(card.capability.kind,expected.kind);
+    assert.equal(card.capability.globals.report_id,expected.reportId);
+  }
 }
 
 function largeArchive() {
@@ -72,9 +118,10 @@ test('running Debug renders authored native HID domains through offline file rep
     await verifyReplayTransfer(mcp.writer,mcp.reader,largeArchive());
     await click(page,'Debug');
     await click(page,'HID interfaces');
-    for(const [value,expected] of scenarios()) {
+    for(const [value,expected,authored] of scenarios()) {
       const records=await verifyReplayTransfer(mcp.writer,mcp.reader,value,257,expected);
       assert.equal(records[0].wireHex,value.records[0].wireHex);
+      if(authored)verifyAuthored(records[0],authored);
       const text=JSON.stringify(value);
       await until(()=>page.evaluate(`(() => {
         const input=document.querySelector('input[type=file][accept*="json"]');
@@ -101,6 +148,7 @@ test('running Debug renders authored native HID domains through offline file rep
       }
       assert.ok(await page.evaluate(`document.querySelector('[aria-label="Decoded HID monitor"]').innerText.toLowerCase().includes(${JSON.stringify(value.records[0].wireHex)})`),
         `wire bytes for ${value.interfaceId}`);
+      if(authored)await verifyAuthoredUi(page,authored);
       // An imported observation is visible in Debug but grants no live capture identity.
       const inventory=await call(mcp.reader,'controller_hid_list');
       assert.ok(!inventory.interfaces.some(row=>row.interfaceId===value.interfaceId));
