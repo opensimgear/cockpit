@@ -24,7 +24,12 @@
   let local = $state<PreviewController | undefined>();
   const engine = $derived(controller ?? local);
   let previewState = $state<PreviewSnapshot>({ armed: false, activePointers: 0, values: {}, events: [], reason: 'Disarmed' });
-  let now = $state(performance.now());
+  let clockRevision = $state(0);
+  const now = $derived.by(() => {
+    void feedback;
+    void clockRevision;
+    return performance.now();
+  });
   let localPage = $state<string>();
   const selectedPage = $derived(localPage ?? pageId ?? document.ui.pages[0]?.id);
   const viewport = $derived(document.presentation.viewports.find(item => item.pageId === selectedPage));
@@ -59,17 +64,16 @@
     const timer = setTimeout(() => controller.tick(), Math.max(0, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
   });
-  $effect(() => { void feedback; now = performance.now(); });
   $effect(() => {
     const deadline = nextFeedbackDeadline(feedback, now);
     if (!Number.isFinite(deadline)) return;
-    const timer = setTimeout(() => { now = performance.now(); }, Math.max(0, Math.ceil(deadline - performance.now())));
+    const timer = setTimeout(() => { clockRevision += 1; }, Math.max(0, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
   });
   $effect(() => { engine?.setDocument(document); });
   $effect(() => { pageId; document.ui.id; localPage = undefined; });
   $effect(() => { selectedPage; mode; engine?.disarm('Page or mode changed'); drag = null; viewportDrag = null; });
-  $effect(() => {
+  $effect.pre(() => {
     for (const widget of widgets) if (widget.kind === 'component') {
       const presentation = componentPresentation(document, widget, feedback, now);
       engine?.setWidgetEnabled(widget.id, presentation?.interactionEnabled ?? false);

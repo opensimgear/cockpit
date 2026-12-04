@@ -29,8 +29,8 @@
 | `packages/companion-ui/src/CompiledWidget.svelte:23` | Declaration | Handle for one widget timeout. |
 | `packages/companion-ui/src/CompiledWidget.svelte:62` | Presentation | Request a frame for active widget animation. |
 | `packages/companion-ui/src/CompiledWidget.svelte:71` | Widget deadline | Wake at the next scheduled widget state or cue deadline. |
-| `packages/companion-ui/src/PanelCanvas.svelte:59` | Widget deadline | Advance the panel controller at its next authored transition. |
-| `packages/companion-ui/src/PanelCanvas.svelte:66` | Presentation | Reproject the panel at its visible feedback expiry boundary. |
+| `packages/companion-ui/src/PanelCanvas.svelte:64` | Widget deadline | Advance the panel controller at its next authored transition. |
+| `packages/companion-ui/src/PanelCanvas.svelte:70` | Presentation | Advance the derived presentation clock at the next visible feedback expiry boundary. Feedback replacement refreshes that clock before rendering; no periodic refresh is added. |
 | `packages/widget-compiler/src/compiler.ts:88` | Cooperative yield | Yield between authored raster frames so an explicit compile can report progress and honor cancellation. |
 | `scripts/native-gateway-bridge.mjs:86` | Operation deadline | Fail a timed-out browser-dev gateway request and retire the stalled native service. |
 | `src/lib/activation-progress-presenter.ts:64` | Declaration | Handle for the local progress confirmation deadline. |
