@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {onMount,untrack} from 'svelte';
-  import Icon from './Icon.svelte';
   import {gatewayRequest} from './gateway';
   import {virtualSlotInventory,virtualLayoutForSlot,virtualSlotAssignments,virtualSlotLayoutIssue,virtualSlotSummary,type VirtualBackendSlot} from './profile-virtual-slots';
   import type {DeepReadonly,ProfileControllerLayout,ProfileVirtualOutput} from './profiles';
@@ -108,8 +108,8 @@
 </script>
 
 <section class="virtual-slot" aria-label="Virtual controller slot">
-  <div class="heading"><label for={slotId}>Slot</label><button type="button" class="text-button" aria-label="Refresh slots" title="Refresh slots" disabled={busy} onclick={()=>void refresh()}><Icon name="refresh" size={14}/></button></div>
-  <select id={slotId} aria-label="Slot" value={selected??''} disabled={disabled||busy||!loaded||!inventoryReady||readOnly||!saved} onchange={event=>void select(event.currentTarget.value)}>
+  <div class="heading"><label for={slotId}>Slot</label><Button icon="refresh" variant="icon" aria-label="Refresh slots" title="Refresh slots" disabled={busy} onclick={()=>void refresh()} /></div>
+  <select class="text-input" id={slotId} aria-label="Slot" value={selected??''} disabled={disabled||busy||!loaded||!inventoryReady||readOnly||!saved} onchange={event=>void select(event.currentTarget.value)}>
     <option value="">Automatic</option>
     {#if selected!==null&&!slot}<option value={selected}>Slot {selected} · Unavailable</option>{/if}
     {#each slots as choice(choice.slot)}<option value={choice.slot}>Slot {choice.slot} · {choice.status} · {virtualSlotSummary(choice)}</option>{/each}
@@ -117,7 +117,7 @@
   {#if loaded&&!saved}<p>Save this block before choosing a slot.</p>{:else if loaded}<p>Saved on this computer. Takes effect on the next activation.</p>{/if}
   {#if inventoryReady&&!slots.length}<p>No configured slots. Configure one in Settings → Controller and desktop output.</p>{/if}
   {#if issue}<p class="slot-issue" role="status">{issue}</p>{/if}
-  {#if canUseLayout}<button type="button" class="secondary-button" disabled={disabled||busy||!inventoryReady||readOnly} onclick={useLayout}><Icon name="settings" size={14}/>Use layout</button>{/if}
+  {#if canUseLayout}<Button icon="settings" disabled={disabled||busy||!inventoryReady||readOnly} onclick={useLayout}>Use layout</Button>{/if}
   {#if error}<p class="slot-error" role="alert">{error}</p>{/if}
 </section>
 
@@ -125,9 +125,7 @@
   .virtual-slot { margin:12px 0 16px; min-width:0; }
   .heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
   label,p { color:var(--muted);font-size:var(--ui-text-size); }
-  select { width:100%;min-width:0;box-sizing:border-box;min-height:var(--ui-control-height);background:var(--input-bg);border:1px solid var(--line);border-radius:5px;padding:8px;color:var(--text);font-size:var(--ui-text-size); }
   p { margin:8px 0;line-height:var(--ui-line-height); }
   .slot-issue { color:var(--soft); }
   .slot-error { color:var(--danger,#e67979); }
-  button { font-size:var(--ui-action-size); }
 </style>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { loadComponent } from './test-component-loader.mjs';
 import { loadModules } from './test-module-loader.mjs';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
@@ -20,6 +21,8 @@ const module = { id: 'panel', boot: 9, online: true, enabled: false, published: 
 const state = { backend: 'pico', protocolVersion: 3, canProtocol: 3, connected: true, debug: { devices: [device] } };
 
 test('Pico debug input preview requires CAN streaming while output readback stays available', async () => {
+  const Button = await loadComponent('./Button.svelte');
+  const Switch = await loadComponent('./Switch.svelte');
   const source = await readFile(new URL('./DebugControls.svelte', import.meta.url), 'utf8');
   const { js } = compile(source.replace('</script>', 'capture(refreshReadback);</script>'), { generate: 'server' });
   const code = ts.transpileModule(js.code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -31,6 +34,8 @@ test('Pico debug input preview requires CAN streaming while output readback stay
       require(name) {
         if (name === 'svelte/internal/server') return server;
         if (name === 'svelte') return svelte;
+        if (name === './Button.svelte') return { default: Button };
+        if (name === './Switch.svelte') return { default: Switch };
         if (name.endsWith('.svelte')) return { default() {} };
         if (name === './debug-inputs') return { DebugInputQueue, debugReady, debugDefinition, rawAxisValue };
         if (name === './gateway') return { resetDebugOnExit() {} };
@@ -46,6 +51,7 @@ test('Pico debug input preview requires CAN streaming while output readback stay
       read: async request => { calls.push(plain(request)); if (calls.length === 1) await first.promise; return true; },
     } });
     assert.ok(rendered.body.includes("Refresh readback"));
+    assert.match(rendered.body, /role="switch"[^>]+aria-label="Simulate direct USB input host"/);
     assert.equal(rendered.body.includes('Live calibrated input preview requires'), !streamed);
     return { refresh, calls, release: first.done };
   }

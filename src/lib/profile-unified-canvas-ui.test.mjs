@@ -1,3 +1,4 @@
+import { withoutHydrationMarkers } from './test-component-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -84,7 +85,7 @@ test('unrouted overview pairs have accessible lane buttons that work in read-onl
   assert.match(result.body,/data-missing-overview-route="overview:\[&quot;source-b&quot;,&quot;target&quot;\]"/);
   assert.match(result.body,/aria-label="Inspect signals from Source B to Target"/);
   assert.match(result.body,/<button[^>]*aria-label="Inspect signals from Source B to Target"(?![^>]*disabled)/);
-  assert.match(result.body,/<button[^>]*aria-label="Inspect signals from Source B to Target"[^>]*><svg/s,'Each fallback button includes the required link icon.');
+  assert.match(withoutHydrationMarkers(result.body),/<button[^>]*aria-label="Inspect signals from Source B to Target"[^>]*>\s*<svg/s,'Each fallback button includes the required link icon.');
   result.handlers.openOverview(omitted);
   assert.deepEqual(plain(result.handlers.state.overviewPair),{from:'source-b',to:'target'});
   const arranging=await harness({sourceDocument:document,run({setLayoutBusy}){setLayoutBusy(true);}});

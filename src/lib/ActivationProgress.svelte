@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { showDialog } from './dialog';
+  import Button from './Button.svelte';
   import {onMount} from 'svelte';
   import {gatewayRequest,subscribeProfileCleanup} from './gateway';
   import {nativeProfileActivation,type NativeProfileActivation} from './profile-runtime';
@@ -12,7 +14,6 @@
     try{return !!(await gatewayRequest({command:'profile_activation_cancel',activationId})).profileActivation?.cancelRequested;}
     catch{return false;}
   }
-  function show(node:HTMLDialogElement){node.showModal();return()=>node.close();}
 
   // One application-wide owner also sees native automatic selection and game
   // launch while the Profiles page has never been opened.
@@ -44,9 +45,11 @@
   });
 </script>
 
-{#if fallback}<dialog aria-label="Profile operation progress" oncancel={event=>{event.preventDefault();if(fallback?.canCancel)void cancel(fallback.operationId);}} {@attach show}>
-  <p role="status">{fallback.message}</p>{#if fallback.canCancel || fallback.phase==='cancelling'}<button class="secondary-button" disabled={!fallback.canCancel} onclick={()=>fallback?.canCancel&&cancel(fallback.operationId)}>{fallback.phase==='cancelling'?'Cancelling…':'Cancel'}</button>{/if}
+{#if fallback}<dialog aria-label="Profile operation progress" oncancel={event=>{event.preventDefault();if(fallback?.canCancel)void cancel(fallback.operationId);}} {@attach showDialog}>
+  <p role="status">{fallback.message}</p>{#if fallback.canCancel || fallback.phase==='cancelling'}<Button disabled={!fallback.canCancel} onclick={()=>fallback?.canCancel&&cancel(fallback.operationId)}>{fallback.phase==='cancelling'?'Cancelling…':'Cancel'}</Button>{/if}
 </dialog>{/if}
 <style>
-  dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;display:flex;align-items:center;gap:18px;width:600px;max-width:calc(100vw - 40px);padding:16px 18px;box-sizing:border-box;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px}dialog::backdrop{background:#0005}p{flex:1;min-width:0;font-size:var(--ui-text-size);line-height:20px;overflow-wrap:anywhere}button{flex-shrink:0}
+  dialog[open] { --dialog-width: 600px; display: flex; align-items: center; gap: 18px; padding: 16px 18px; }
+  p { flex: 1; min-width: 0; margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  dialog :global(button) { flex-shrink: 0; }
 </style>

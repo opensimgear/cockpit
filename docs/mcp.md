@@ -294,7 +294,8 @@ observation URIs. Use `cockpit://observations/` followed by a topic such as
 `workspace.state`, `games.state`,
 `games.jobs` or `controllers.inventory`. Use `controller_update` with a write
 credential to change a controller's saved name and role by source ID.
-The streamed UI preferences appear as `preferences.theme`,
+The `text-size` preference accepts the integer percentages 90, 100 (default), 110, 120 and 130.
+The streamed UI preferences appear as `preferences.theme`, `preferences.text-size`,
 `preferences.devices-mode`, `preferences.canvas-navigation`,
 `preferences.canvas-styling`, `preferences.tray`, `preferences.progress`
 and `preferences.remembered`. Remembered inventory frames carry the committed

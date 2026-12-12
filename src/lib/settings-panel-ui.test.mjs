@@ -8,25 +8,30 @@ import { render } from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import { loadModules } from './test-module-loader.mjs';
+import { loadComponent } from './test-component-loader.mjs';
 
+const Button = await loadComponent('./Button.svelte');
+const Switch = await loadComponent('./Switch.svelte');
 const modules = await loadModules(['./canvas-navigation', './canvas-styling', './profile-diagram', './persistence/ui-preferences']);
 const { createCanvasNavigationStore } = modules.get('./canvas-navigation');
 const { createCanvasStylingStore } = modules.get('./canvas-styling');
 const file = new URL('./SettingsPanel.svelte', import.meta.url);
 const { js } = compile(await readFile(file, 'utf8'), { filename: file.pathname, generate: 'server' });
 const code = ts.transpileModule(js.code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-function html(store = createCanvasNavigationStore(null), styling = createCanvasStylingStore(null)) {
+function html(store = createCanvasNavigationStore(null), styling = createCanvasStylingStore(null), theme = {}) {
   const exports = {};
   vm.runInNewContext(code, { exports, TextEncoder, require(name) {
     if (name === 'svelte/internal/server') return server;
     if (name === 'svelte') return svelte;
+    if (name === './Switch.svelte') return { default: Switch };
+    if (name === './Button.svelte') return { default: Button };
     if (name.endsWith('.svelte')) return { default: () => {} };
     if (name === './canvas-navigation') return { ...modules.get(name), canvasNavigation: store, setWheelAction: store.setWheelAction };
     if (name === './canvas-styling') return { ...modules.get(name), canvasStyling: styling, setArrowStyle: styling.setArrowStyle, setCornerRadius: styling.setCornerRadius };
     if (modules.has(name)) return modules.get(name);
     throw Error(`Settings must not issue native or profile requests while rendering: ${name}`);
   } }, { filename: file.pathname });
-  return render(exports.default, { props: { light: false, onToggleTheme() {} } }).body;
+  return render(exports.default, { props: { light: false, onToggleTheme() {}, ...theme } }).body;
 }
 function general(body) { return body.slice(body.indexOf('id="settings-panel-general"'), body.indexOf('id="settings-panel-styling"')); }
 function styling(body) { return body.slice(body.indexOf('id="settings-panel-styling"'), body.indexOf('id="settings-panel-outputs"')); }
@@ -53,6 +58,28 @@ test('General exposes an opt-in persisted Windows process event switch with its 
   assert.match(content, /one shared check every second/);
   assert.match(content, /Changes are saved automatically/);
   assert.match(content, /role="switch" aria-label="Use Windows process events"[^>]*aria-checked="false"/);
+  assert.match(content, /aria-label="Use Windows process events"[^>]*aria-describedby="game-process-events-help"[^>]*title="Windows permission/);
+});
+
+test('theme switch follows the saved value and is disabled while saving', () => {
+  const switchTag = theme => styling(html(undefined, undefined, theme)).match(/<button\b[^>]*aria-label="Light theme"[^>]*>/)[0];
+  const dark = switchTag({ light: false });
+  assert.match(dark, /role="switch"[^>]*aria-checked="false"/);
+  assert.doesNotMatch(dark, /disabled/);
+  const saving = switchTag({ light: true, themeBusy: true });
+  assert.match(saving, /role="switch"[^>]*aria-checked="true"/);
+  assert.match(saving, /disabled/);
+});
+
+test('Styling offers five text sizes with 100% selected by default', () => {
+  const body = html();
+  assert.doesNotMatch(general(body), /id="text-size"/);
+  const control = styling(body).match(/<select\b[^>]*id="text-size"[^>]*>([^]*?)<\/select>/);
+  assert.ok(control);
+  assert.match(styling(body), /<label for="text-size"[^>]*>Text size<\/label>/);
+  const options = [...control[1].matchAll(/<option\b[^>]*value="(\d+)"([^>]*)>(\d+)%<\/option>/g)];
+  assert.deepEqual(options.map(([, value, , label]) => [value, label]), ['90', '100', '110', '120', '130'].map(size => [size, size]));
+  assert.deepEqual(options.filter(([, , attrs]) => attrs.includes('selected')).map(([, value]) => value), ['100']);
 });
 
 test('the rendered selection follows the local navigation store across changes', () => {

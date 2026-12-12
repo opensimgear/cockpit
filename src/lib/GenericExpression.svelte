@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import type { Expression, Scalar } from '../../packages/widget-runtime/src/behavior.ts';
-  import Icon from './Icon.svelte';
   import GenericExpression from './GenericExpression.svelte';
   let { value, references = [], regions = [], onchange, label = 'Expression', depth = 0 }: {
     value: Expression; references?: string[]; regions?: string[]; onchange: (value: Expression) => void; label?: string; depth?: number;
@@ -39,12 +39,12 @@
     <GenericExpression value={value.value} {references} {regions} depth={depth+1} label="Operand" onchange={(v: Expression) => patch('value',v)}/>
     {#if value.op === 'clamp'}<GenericExpression value={value.min} {references} {regions} depth={depth+1} label="Minimum" onchange={(v: Expression) => patch('min',v)}/><GenericExpression value={value.max} {references} {regions} depth={depth+1} label="Maximum" onchange={(v: Expression) => patch('max',v)}/>{/if}
   {:else if 'values' in value}
-    {#each value.values as item,i}<div class="operand"><GenericExpression value={item} {references} {regions} depth={depth+1} label={`Operand ${i+1}`} onchange={(v: Expression) => { if('values' in value) onchange({...value,values:value.values.map((x,j)=>i===j?v:x)}); }}/><button title="Remove operand" aria-label="Remove operand" disabled={value.values.length<=2} onclick={() => {if('values' in value)onchange({...value,values:value.values.filter((_,j)=>j!==i)});}}><Icon name="trash" size={14}/></button></div>{/each}
-    <button onclick={() => {if('values' in value)onchange({...value,values:[...value.values,{literal:true}]});}}><Icon name="plus" size={14}/>Add operand</button>
+    {#each value.values as item,i}<div class="operand"><GenericExpression value={item} {references} {regions} depth={depth+1} label={`Operand ${i+1}`} onchange={(v: Expression) => { if('values' in value) onchange({...value,values:value.values.map((x,j)=>i===j?v:x)}); }}/><Button variant="icon" icon="trash" title="Remove operand" aria-label="Remove operand" disabled={value.values.length<=2} onclick={() => {if('values' in value)onchange({...value,values:value.values.filter((_,j)=>j!==i)});}} /></div>{/each}
+    <Button compact icon="plus" onclick={() => {if('values' in value)onchange({...value,values:[...value.values,{literal:true}]});}}>Add operand</Button>
   {:else if 'left' in value}<GenericExpression value={value.left} {references} {regions} depth={depth+1} label="Left" onchange={(v: Expression) => patch('left',v)}/><GenericExpression value={value.right} {references} {regions} depth={depth+1} label="Right" onchange={(v: Expression) => patch('right',v)}/>
   {:else if 'condition' in value}<GenericExpression value={value.condition} {references} {regions} depth={depth+1} label="Condition" onchange={(v: Expression) => patch('condition',v)}/><GenericExpression value={value.then} {references} {regions} depth={depth+1} label="Then" onchange={(v: Expression) => patch('then',v)}/><GenericExpression value={value.else} {references} {regions} depth={depth+1} label="Else" onchange={(v: Expression) => patch('else',v)}/>{/if}
 </div>
 
 <style>
-  .expression{min-width:0;font-size:var(--ui-text-size);line-height:var(--ui-line-height)}.nested{margin:6px 0 6px 6px;padding-left:8px;border-left:2px solid #36505c}label{display:grid;gap:4px;color:#b6cbd0;margin:5px 0}.literal{display:grid;grid-template-columns:90px minmax(0,1fr);gap:5px}select,input{min-width:0;width:100%;box-sizing:border-box;font:inherit;color:#e0eef0;background:#14232d;border:1px solid #3b5360;border-radius:4px;padding:6px}.operand{display:flex;gap:4px;align-items:start}.operand>:first-child{flex:1}button{display:inline-flex;align-items:center;gap:5px;color:#c5dbde;background:#243945;border:1px solid #3b5360;border-radius:4px;padding:5px;font:inherit;font-size:var(--ui-action-size);cursor:pointer}button:disabled{opacity:.4}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #83d9c1;outline-offset:2px}
+  .expression{min-width:0;font-size:var(--ui-text-size);line-height:var(--ui-line-height)}.nested{margin:6px 0 6px 6px;padding-left:8px;border-left:2px solid var(--line)}label{display:grid;gap:4px;color:var(--soft);margin:5px 0}.literal{display:grid;grid-template-columns:90px minmax(0,1fr);gap:5px}select,input{width:100%}.operand{display:flex;gap:4px;align-items:start}.operand>:global(.expression){flex:1}
 </style>

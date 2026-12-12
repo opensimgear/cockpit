@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import Notification from './Notification.svelte';
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
@@ -104,7 +105,7 @@
       </button>
     {:else}<p>{inventoryState.status === 'ready' ? 'Connect a joystick, gamepad, wheel or other HID controller.' : inventoryLabel}</p>{/each}
   </div>
-  {#if (inventory.sources?.length ?? 0) > 32}<div class="paging"><button class="secondary-button" disabled={page === 0} onclick={() => { page = Math.max(0, page - 32); }}><Icon name="chevron" size={14} class="previous-icon" />Previous controllers</button><span>{page + 1}–{Math.min(page + 32, inventory.sources?.length ?? 0)} / {inventory.sources?.length ?? 0}</span><button class="secondary-button" disabled={page + 32 >= (inventory.sources?.length ?? 0)} onclick={() => { page += 32; }}><Icon name="chevron" size={14} />Next controllers</button></div>{/if}
+  {#if (inventory.sources?.length ?? 0) > 32}<div class="paging"><Button disabled={page === 0} onclick={() => { page = Math.max(0, page - 32); }}><Icon name="chevron" size={14} class="previous-icon" />Previous controllers</Button><span>{page + 1}–{Math.min(page + 32, inventory.sources?.length ?? 0)} / {inventory.sources?.length ?? 0}</span><Button icon="chevron" disabled={page + 32 >= (inventory.sources?.length ?? 0)} onclick={() => { page += 32; }}>Next controllers</Button></div>{/if}
   {/if}
   {#if inventory.diagnostic}<Notification message={String(inventory.diagnostic)} kind="error" />{/if}
   {#if error}<Notification message={String(error)} kind="error" />{/if}
@@ -113,23 +114,23 @@
   {#if detail?.source}
     {@const source = detail.source}
     <section class="panel host-detail" aria-label="Selected host controller">
-      <div class="panel-heading"><div><h2>{detailsOnly ? 'Controller settings' : source.name.trim()}</h2><p>Local identity, visibility preferences, and live input.</p></div>{#if !detailsOnly}<button class="text-button" onclick={() => { selected = ''; detail = null; error = ''; }}><Icon name="close" size={14} />Close</button>{/if}</div>
+      <div class="panel-heading"><div><h2>{detailsOnly ? 'Controller settings' : source.name.trim()}</h2><p>Local identity, visibility preferences, and live input.</p></div>{#if !detailsOnly}<Button icon="close" variant="text" onclick={() => { selected = ''; detail = null; error = ''; }}>Close</Button>{/if}</div>
       <div class="host-detail-body">
       <div class="controller-status"><span class="status-dot" class:offline={!source.online}></span><strong>{source.online ? source.baselineReady ? 'Live input' : 'Waiting for a complete baseline' : 'Offline · input values cleared'}</strong><span>Connection {source.generation} · report {source.sequence}</span></div>
       <div class="metadata">
         <label>Local name<input class="text-input" bind:value={name} maxlength="80" /></label>
-        <label>Role<select bind:value={role}>{#each controllerRoles as option}<option value={option}>{option}</option>{/each}</select></label>
-        <button class="secondary-button" disabled={busy || !inventoryFresh || !name.trim()} onclick={() => mutate({ command: 'controller_update', sourceId: source.id, name, role })}><Icon name="save" size={14} />Save local details</button>
+        <label>Role<select class="text-input" bind:value={role}>{#each controllerRoles as option (option)}<option value={option}>{option}</option>{/each}</select></label>
+        <Button icon="save" disabled={busy || !inventoryFresh || !name.trim()} onclick={() => mutate({ command: 'controller_update', sourceId: source.id, name, role })}>Save local details</Button>
       </div>
-      {#each detail.diagnostics ?? [] as message}<p class="controller-diagnostic">{message}</p>{/each}
+      {#each detail.diagnostics ?? [] as message, index (index)}<p class="controller-diagnostic">{message}</p>{/each}
       {#if source.online && (inventory.sources ?? []).some(s => !s.online)}
-        <div class="metadata"><label>Moved to another USB port?<select bind:value={remembered}><option value="">Choose a remembered offline controller</option>{#each (inventory.sources ?? []).filter(s => !s.online) as previous}<option value={previous.id}>{previous.name}</option>{/each}</select></label><button class="secondary-button" disabled={busy || !inventoryFresh || !remembered} onclick={() => mutate({ command: 'controller_reassign', sourceId: remembered, observedId: source.id })}><Icon name="swap" size={14} />Reassign this connection</button></div>
+        <div class="metadata"><label>Moved to another USB port?<select class="text-input" bind:value={remembered}><option value="">Choose a remembered offline controller</option>{#each (inventory.sources ?? []).filter(s => !s.online) as previous (previous.id)}<option value={previous.id}>{previous.name}</option>{/each}</select></label><Button icon="swap" disabled={busy || !inventoryFresh || !remembered} onclick={() => mutate({ command: 'controller_reassign', sourceId: remembered, observedId: source.id })}>Reassign this connection</Button></div>
       {/if}
       {#key source.id}<DeviceVisibility {source} />{/key}
       <div class="controls-heading"><h3>Live inputs</h3><span class="quiet-tag">{source.controlCount} controls</span></div>
       <SystemControllerInputs controls={detail.controls ?? []} online={source.online} />
       <details class="controller-identity"><summary>Identity and capabilities</summary><dl><div><dt>Local source ID</dt><dd><code>{source.id}</code></dd></div><div><dt>Identity evidence</dt><dd>{source.identityConfidence === 'serial' ? 'Serial and collection; duplicate matches require reassignment' : 'Local path; a port change requires reassignment'}</dd></div><div><dt>Observed path</dt><dd><code>{detail.identity?.path ?? 'Not reported'}</code></dd></div><div><dt>Collection</dt><dd>{detail.identity?.collection ?? 'Not reported'}</dd></div><div><dt>Capability fingerprint</dt><dd><code>{detail.identity?.fingerprint ?? 'Not reported'}</code></dd></div></dl></details>
-      {#if !source.online && !detailsOnly}<button class="secondary-button" disabled={busy || !inventoryFresh} onclick={() => mutate({ command: 'controller_forget', sourceId: source.id })}><Icon name="trash" size={14} />Forget offline controller</button>{/if}
+      {#if !source.online && !detailsOnly}<Button icon="trash" disabled={busy || !inventoryFresh} onclick={() => mutate({ command: 'controller_forget', sourceId: source.id })}>Forget offline controller</Button>{/if}
       </div>
     </section>
   {:else if selected && !error}
@@ -156,7 +157,6 @@
   .paging :global(.previous-icon) { transform: rotate(180deg); }
   .metadata, .paging { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 20px 0; font-size: var(--ui-text-size); color: var(--muted); }
   label { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: min(100%, 180px); font-size: var(--ui-text-size); color: var(--soft); }
-  input, select { min-height: var(--ui-control-height); width: 100%; min-width: 0; background: var(--input-bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 10px 11px; font-size: var(--ui-text-size); }
   .controller-diagnostic { margin: 12px 0; padding: 12px; border: 1px solid var(--line); background: var(--subtle); border-radius: 5px; font-size: var(--ui-text-size); color: var(--muted); line-height: var(--ui-line-height); }
   .controls-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
   .controls-heading h3 { font-size: var(--ui-heading-size); font-weight: 570; }
@@ -168,5 +168,5 @@
   dt { color: var(--muted); }
   dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
   code { font-size: var(--ui-text-size); }
-  @media (max-width: 600px) { .host-detail-body { padding: 16px; } .controller-status > span:last-child { margin-left: 0; width: 100%; } .metadata > button { width: 100%; } dl > div { grid-template-columns: 1fr; gap: 4px; } }
+  @media (max-width: 600px) { .host-detail-body { padding: 16px; } .controller-status > span:last-child { margin-left: 0; width: 100%; } .metadata > :global(button) { width: 100%; } dl > div { grid-template-columns: 1fr; gap: 4px; } }
 </style>

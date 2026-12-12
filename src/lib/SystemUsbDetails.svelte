@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
+  import Button from './Button.svelte';
   import { onMount, untrack } from 'svelte';
   import Notification from './Notification.svelte';
   import RuntimeEditor from './RuntimeEditor.svelte';
@@ -192,18 +192,18 @@
   <div class="usb-body">
   {#if error}<Notification message={error} kind="error" />{/if}
   <div class="usb-actions">
-    <button class="secondary-button" disabled={controlsBusy} onclick={() => run(() => client.status(endpointKey), !editing)}><Icon name="refresh" size={14} />Refresh</button>
-    {#if !module?.snapshot.connected}<button class="secondary-button" disabled={controlsBusy} onclick={connect}><Icon name="usb" size={14} />Connect</button>
-    {:else}<button class="secondary-button" disabled={controlsBusy || editing} onclick={() => run(() => client.disconnect(endpointKey))}><Icon name="close" size={14} />Disconnect</button>{/if}
+    <Button icon="refresh" disabled={controlsBusy} onclick={() => run(() => client.status(endpointKey), !editing)}>Refresh</Button>
+    {#if !module?.snapshot.connected}<Button icon="usb" disabled={controlsBusy} onclick={connect}>Connect</Button>
+    {:else}<Button icon="close" disabled={controlsBusy || editing} onclick={() => run(() => client.disconnect(endpointKey))}>Disconnect</Button>{/if}
     {#if module?.snapshot.connected}
-      {#if editing}<button class="secondary-button" disabled={controlsBusy} onclick={release}><Icon name="close" size={14} />End setup</button>
-      {:else}<button class="secondary-button" disabled={controlsBusy} onclick={claim}><Icon name="settings" size={14} />Begin setup</button>{/if}
+      {#if editing}<Button icon="close" disabled={controlsBusy} onclick={release}>End setup</Button>
+      {:else}<Button icon="settings" disabled={controlsBusy} onclick={claim}>Begin setup</Button>{/if}
     {/if}
   </div>
   {#if snapshot && draft}<div class="usb-configuration"><RuntimeEditor bind:config={draft} {snapshot} {editing} busy={controlsBusy} request={configure} automatic controllerEnabled={false} /></div>{/if}
   {#if module?.snapshot.connected}
     <section class="usb-device-actions" aria-label="USB device actions">
-    <div class="actions-heading"><h3>Device actions</h3><button class="secondary-button" disabled={controlsBusy} onclick={() => run(() => client.describeActions(module!), false)}><Icon name="search" size={14} />Discover</button></div>
+    <div class="actions-heading"><h3>Device actions</h3><Button icon="search" disabled={controlsBusy} onclick={() => run(() => client.describeActions(module!), false)}>Discover</Button></div>
     {#each actions?.actions ?? [] as action (action.id)}<ActionControl action={action as DeviceAction} snapshot={actions!} ready={!controlsBusy} busy={controlsBusy} {invoke} />{/each}
     </section>
   {/if}

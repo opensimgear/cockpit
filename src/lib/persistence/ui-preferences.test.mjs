@@ -7,6 +7,25 @@ function native(){
   writes.push({key,expected,value:structuredClone(value)});if(entries[key].revision!==expected)throw Error('revision conflict');entries[key]={revision:expected+1,value:structuredClone(value)};return structuredClone(entries[key]);
  }};
 }
+test('text size defaults to 100 and only the five supported percentages survive restart', async () => {
+  const disk = native(), store = new UiPreferences(disk);
+  assert.equal(store.get('text-size').value, 100);
+  await store.hydrate();
+  assert.equal(store.get('text-size').value, 100);
+  for (const size of [90, 100, 110, 120, 130]) {
+    await store.save('text-size', size);
+    const restarted = new UiPreferences(disk);
+    assert.ok(await restarted.hydrate());
+    assert.equal(restarted.get('text-size').value, size);
+  }
+  for (const invalid of [80, 95, 105, 110.5, 140, '100', null, false]) {
+    await assert.rejects(store.save('text-size', invalid), /invalid/);
+  }
+  assert.equal(disk.writes.length, 5);
+  store.applyObservation('text-size', {ready: true, revision: '6', value: 110});
+  assert.equal(store.get('text-size').value, 110);
+});
+
 test('native hydration completes before saves and restores all preferences at exact revisions',async()=>{
  const disk=native();disk.entries.theme={revision:4,value:true};disk.entries['devices-mode']={revision:2,value:'topology'};
  const store=new UiPreferences(disk);assert.equal(store.get('theme').ready,false);await assert.rejects(store.save('theme',false),/Refresh/);assert.equal(disk.writes.length,0);

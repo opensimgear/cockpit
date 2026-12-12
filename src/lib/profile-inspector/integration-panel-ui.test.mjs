@@ -1,3 +1,4 @@
+import { withoutHydrationMarkers } from '../test-component-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -30,15 +31,15 @@ const contract={delivery:'state',schema:{type:'boolean'},freshnessMs:1500,fallba
 const port={id:'signal',name:'Saved signal',direction:'output',contract};
 const document={id:'profile',eligibility:{gameIds:['dcs']},resources:[],bindings:[],processingNodes:[],virtualOutputs:[],visibility:[],overrides:[],companionAssignments:[],editor:{positions:[],viewport:{x:0,y:0,zoom:1}}};
 function node(kind='game',observed=true){return {id:'integration',name:'Integration',kind:'resource',category:'Integration',position:{x:0,y:0},resource:{id:'integration',name:'Integration',kind,required:false,ports:[port]},...(observed?{assignment:{resourceId:'integration',sourceId:'native',ports:[]},observation:{id:'native',name:'Native',resourceType:kind==='game'?'game-integration':'companion',attributes:kind==='game'?{gameId:'dcs',aircraftModule:'CommonData'}:{companionId:'panel'},portCount:1,connections:[],diagnostics:[]}}:{})};}
-function body(props={}){return render(Inspector,{props:{node:node(),document,removeNode:()=>{},openGameSettings:()=>{},...props}}).body;}
+function body(props={}){return withoutHydrationMarkers(render(Inspector,{props:{node:node(),document,removeNode:()=>{},openGameSettings:()=>{},...props}}).body);}
 function footer(html){const match=/<footer\b[^>]*class="[^"]*controller-actions[^"]*"[^>]*>([\s\S]*?)<\/footer>/.exec(html);assert.ok(match,'Inspector actions must be in the footer');return match[1];}
 
 test('game inspector places Settings immediately before Remove in its actions footer',()=>{
  const html=body(),actions=footer(html);
- assert.match(actions.replace(/<!--[\s\S]*?-->/g,''),/>Settings<\/button>\s*<button/);
- assert.equal((html.match(/>Settings<\/button>/g)??[]).length,1);
+ assert.match(actions,/>\s*Settings<\/button>\s*<button/);
+ assert.equal((html.match(/>\s*Settings<\/button>/g)??[]).length,1);
  assert.ok(actions.indexOf('Settings')<actions.indexOf('Remove'));
- assert.doesNotMatch(html.slice(0,html.indexOf('<footer')),/settings-link|>Settings<\/button>/);
+ assert.doesNotMatch(html.slice(0,html.indexOf('<footer')),/settings-link|>\s*Settings<\/button>/);
 });
 
 test('game integrations omit metadata, legacy ports and catalogue Details blocks',()=>{
@@ -46,11 +47,11 @@ test('game integrations omit metadata, legacy ports and catalogue Details blocks
 });
 
 test('configured unassigned integration retains Settings through the saved game context',()=>{
- const html=body({node:node('game',false)}),actions=footer(html);assert.match(actions,/>Settings<\/button>/);assert.match(actions,/>Remove<\/button>/);
+ const html=body({node:node('game',false)}),actions=footer(html);assert.match(actions,/>\s*Settings<\/button>/);assert.match(actions,/>\s*Remove<\/button>/);
 });
 
 test('companion inspectors retain Details and show compact selected ports',()=>{
- const html=body({node:node('companion')});assert.match(html,/metadata-section/);assert.match(html,/<summary\b[^>]*>Details<\/summary>/);assert.match(html,/Companion inputs/);assert.match(html,/Companion outputs/);assert.doesNotMatch(html,/ports-section/);assert.doesNotMatch(footer(html),/>Settings<\/button>/);
+ const html=body({node:node('companion')});assert.match(html,/metadata-section/);assert.match(html,/<summary\b[^>]*>Details<\/summary>/);assert.match(html,/Companion inputs/);assert.match(html,/Companion outputs/);assert.doesNotMatch(html,/ports-section/);assert.doesNotMatch(footer(html),/>\s*Settings<\/button>/);
 });
 
 test('read-only game inspector disables Remove while retaining available Settings',()=>{

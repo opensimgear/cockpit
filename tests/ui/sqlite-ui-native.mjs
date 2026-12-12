@@ -26,16 +26,19 @@ test('actual Cockpit SQLite UI preferences, Forget, tray and geometry survive re
   await page.waitForSelector('nav[aria-label="Main navigation"]');const status=await invoke('persistence_status');assert.ok(status.path.replaceAll('\\','/').includes('/s7-ui/'),'Use the isolated S7 acceptance namespace');
   if(process.env.OSG_SQLITE_UI_PHASE==='verify'){
    const before=JSON.parse(await readFile(evidencePath,'utf8'));assert.notEqual(status.processId,before.processId);const snapshot=await read();
-   for(const key of ['theme','devices-mode','canvas-navigation','canvas-styling','tray','progress'])assert.deepEqual(snapshot.entries[key].value,before.entries[key].value,key);
+   for(const key of ['theme','text-size','devices-mode','canvas-navigation','canvas-styling','tray','progress'])assert.deepEqual(snapshot.entries[key].value,before.entries[key].value,key);
    assert.ok(snapshot.entries.remembered.value.forgotten[before.forgottenId]);assert.ok(!snapshot.entries.remembered.value.components.some(c=>c.id===before.forgottenId));
    const geometry=(await native({command:'ui_preferences_get',key:'windows'})).uiPreferences;assert.deepEqual(geometry.value,before.geometry.value);
    const actual=await windowAction('inspect',status.processId);assert.equal(actual.x,geometry.value.x);assert.equal(actual.y,geometry.value.y);const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio}));assert.ok(Math.abs(geometry.value.width-Math.round(viewport.width*viewport.scale))<=2);assert.ok(Math.abs(geometry.value.height-Math.round(viewport.height*viewport.scale))<=2);
    assert.equal(await page.locator('.cockpit').evaluate(node=>node.classList.contains('light')),true);
+   assert.equal(await page.evaluate(()=>document.documentElement.style.fontSize),'120%');
    await nav('Devices');await page.getByRole('button',{name:'Topology',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Topology',exact:true}).getAttribute('aria-pressed'),'true');
    const after={previousProcessId:before.processId,processId:status.processId,allSettingsRestored:true,forgetTombstoneRetained:true,geometryRestored:true,noBrowserStorageAuthority:true};await writeFile(resolve('.research/sqlite/ui-settings-verified.json'),JSON.stringify(after,null,2));console.log(JSON.stringify(after));return;
   }
   await page.addInitScript(()=>{Object.defineProperty(window,'localStorage',{get(){throw Error('Retired browser settings are unavailable.');}});});await page.reload();await page.waitForSelector('nav[aria-label="Main navigation"]');
   await nav('Settings');await page.getByRole('tab',{name:'Styling',exact:true}).click();const light=page.getByRole('switch',{name:'Light theme',exact:true});if(await light.getAttribute('aria-checked')!=='true')await light.click();await stored('theme',value=>value===true);
+  const textSize=page.getByRole('combobox',{name:'Text size',exact:true});
+  await textSize.selectOption('120');await stored('text-size',value=>value===120);
   await page.getByRole('tab',{name:'General',exact:true}).click();
   await page.getByLabel('Canvas mouse wheel',{exact:true}).selectOption('zoom');await stored('canvas-navigation',value=>value.wheelAction==='zoom');
   await page.getByRole('tab',{name:'Styling',exact:true}).click();await page.getByLabel('Arrow style',{exact:true}).selectOption('orthogonal');await stored('canvas-styling',value=>value.arrowStyle==='orthogonal');

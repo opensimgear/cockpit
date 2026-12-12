@@ -1,4 +1,6 @@
+import { loadComponent, withoutHydrationMarkers } from './test-component-loader.mjs';
 import assert from'node:assert/strict';import test from'node:test';import{readFile}from'node:fs/promises';import vm from'node:vm';import ts from'typescript';import{compile}from'svelte/compiler';import{render}from'svelte/server';import*as server from'svelte/internal/server';import*as svelte from'svelte';
+const Button = await loadComponent('./Button.svelte');
 const file=new URL('./DeviceVisibility.svelte',import.meta.url),source=await readFile(file,'utf8'),physical={id:'exact-physical-source',online:true,baselineReady:true},plain=v=>JSON.parse(JSON.stringify(v));
 const status=platform=>({platform,modes:[{mode:'visible',label:'Visible',supported:true,qualified:true,reason:'Local preference only.'},{mode:'hide-from-process',label:'Hide from a process',supported:true,qualified:true,reason:'Profile-controlled hiding.'}],enabled:true,qualified:true,reason:'Native inspection evidence.',intent:{mode:'hide-from-process',executable:'C:\\Games\\Game.exe'},selected:['exact-physical-source','other-physical'],selectedCount:2,global:{inspected:true,active:true,inverse:false,hiddenCount:2,applicationCount:1,applications:['C:\\Tools\\Tool.exe']},effective:{hidden:true,configured:true,inverse:false,scope:'global'},job:null,recovery:{required:true,id:'native-recovery-session'}});
 const transpile = source => ts.transpileModule(source, {
@@ -40,6 +42,7 @@ function harness(seed, {send, hidden = false} = {}) {
         }
         close() { closed = true; listeners.clear(); }
       }};
+      if (name === './Button.svelte') return { default: Button };
       if (name.endsWith('.svelte')) return {default: () => {}};
       if (name === './gateway') return {gatewayRequest: async request => {
         requests.push(plain(request));
@@ -48,7 +51,7 @@ function harness(seed, {send, hidden = false} = {}) {
       throw Error(name);
     },
   });
-  const html = render(exports.default, {props: {source: physical}}).body;
+  const html = withoutHydrationMarkers(render(exports.default, {props: {source: physical}}).body);
   return {
     html, handlers, requests, listeners, mount,
     notify: (topic, state) => listeners.get(topic)(state),
@@ -165,6 +168,6 @@ test('startup HidHide access reports every native outcome without changing hidde
  assert.ok(!harness(status('windows')).html.includes('Startup HidHide access:'),'Older services without this result remain usable.');
 });
 test('an already active isolated child retains only native cleanup and a lost restoration reply is surfaced once without replay',async()=>{
- const native=status('linux');native.qualified=false;native.launch={job:{jobId:'exact-retained-child',active:true,phase:'running',message:'An existing owned child is running.'}};const h=harness(native,{send:async()=>{throw Error('Restoration reply unavailable.');}});assert.ok(h.html.includes('Previous isolated application'));assert.ok(h.html.includes(native.launch.job.message));assert.match(h.html,/<button[^>]*>(?:<!--.*?-->)*Stop retained isolated application<\/button>/);assert.ok(!h.html.includes('Application directory'));await h.handlers.action({command:'controller_visibility_restore',jobId:native.launch.job.jobId});assert.deepEqual(h.requests,[{command:'controller_visibility_restore',jobId:'exact-retained-child',sourceId:physical.id}]);assert.match(h.handlers.error,/Restoration reply unavailable/);assert.equal(h.handlers.status.launch.job.active,true);
+ const native=status('linux');native.qualified=false;native.launch={job:{jobId:'exact-retained-child',active:true,phase:'running',message:'An existing owned child is running.'}};const h=harness(native,{send:async()=>{throw Error('Restoration reply unavailable.');}});assert.ok(h.html.includes('Previous isolated application'));assert.ok(h.html.includes(native.launch.job.message));assert.match(h.html,/<button[^>]*>\s*<svg\b[^>]*>[^]*?<\/svg>\s*Stop retained isolated application<\/button>/);assert.ok(!h.html.includes('Application directory'));await h.handlers.action({command:'controller_visibility_restore',jobId:native.launch.job.jobId});assert.deepEqual(h.requests,[{command:'controller_visibility_restore',jobId:'exact-retained-child',sourceId:physical.id}]);assert.match(h.handlers.error,/Restoration reply unavailable/);assert.equal(h.handlers.status.launch.job.active,true);
  const types=await readFile(new URL('./visibility.ts',import.meta.url),'utf8'),gateway=await readFile(new URL('./gateway.ts',import.meta.url),'utf8');assert.ok(!types.includes('controller_visibility_apply'));assert.ok(!types.includes('controller_visibility_launch'));assert.ok(!types.includes('IsolatedLaunch'));assert.ok(!gateway.includes('launch?:'));
 });

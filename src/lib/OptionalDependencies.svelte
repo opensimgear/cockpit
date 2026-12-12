@@ -28,8 +28,8 @@
 </script>
 
 <script lang="ts">
+  import Button from './Button.svelte';
   import Notification from './Notification.svelte';
-  import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
   import { isTauri } from '@tauri-apps/api/core';
 
@@ -57,7 +57,7 @@
   {:else if supported && dependency}
     <div class="setup-row" role="group" aria-label={`${dependency.name} setup`}>
       <div><strong>Install {dependency.name} {dependency.version}</strong><p>Close games and controller tools first. Windows will ask for administrator approval and may require a restart.</p></div>
-      <button class="secondary-button" disabled={disabled || active !== null} onclick={() => install(only)}><Icon name="download" size={14} />{active === only ? 'Waiting for setup…' : 'Set up'}</button>
+      <Button icon="download" disabled={disabled || active !== null} onclick={() => install(only)}>{active === only ? 'Waiting for setup…' : 'Set up'}</Button>
     </div>
   {:else if !error}<p>Driver setup is available in the Windows desktop app.</p>{/if}
   {#if error}<p class="setup-error" role="alert">{error}</p>{/if}
@@ -70,6 +70,6 @@
   .setup-row > div { flex: 1; min-width: min(100%, 240px); }
   strong { font-size: var(--ui-heading-size); font-weight: 570; color: var(--soft); }
   p { margin-top: 6px; font-size: var(--ui-text-size); line-height: var(--ui-line-height); color: var(--muted); overflow-wrap: anywhere; }
-  .setup-row button { flex-shrink: 0; margin-left: auto; }
-  .setup-error { color: #d3a078; }
+  .setup-row :global(button) { flex-shrink: 0; margin-left: auto; }
+  .setup-error { color: var(--danger); }
 </style>

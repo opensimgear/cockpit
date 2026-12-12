@@ -1,0 +1,114 @@
+/* This stylesheet is loaded only by the standalone guide. Component previews inherit Cockpit's CSS. */
+.guide {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  --guide-gutter: clamp(24px, 3.2vw, 56px);
+  --guide-bar: 62px;
+}
+.guide > aside {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+}
+.guide .brand { padding: 24px; color: var(--text); line-height: 1.1; }
+.guide .brand img { width: 36px; height: 36px; }
+.guide .brand > span { display: block; font-size: 1.1875rem; }
+.guide .brand small { color: var(--soft); }
+.guide-search { position: relative; margin: 0 16px 18px; }
+.guide-search kbd { position: absolute; right: 12px; top: 11px; pointer-events: none; }
+.guide nav { flex: 1; overflow: auto; padding: 0 14px 28px; gap: 2px; }
+.guide nav a {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  min-height: 35px;
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: var(--soft);
+  font-weight: 500;
+}
+.guide nav a svg { color: var(--muted); }
+.guide nav a:hover { background: var(--surface-raised); color: var(--text); }
+.guide nav a.current { background: var(--accent-bg); color: var(--accent); }
+.guide nav a.current svg { color: inherit; }
+.guide .nav-count { background: var(--bg); font-size: var(--ui-caption-size); padding: 0 6px; }
+.guide nav h2, .example-label {
+  display: block;
+  font-size: var(--ui-caption-size);
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1.35px;
+}
+.guide nav h2 { margin: 20px 12px 6px; }
+.guide nav p { margin: 18px 12px; }
+.guide .workspace { min-height: 0; display: flex; flex-direction: column; }
+.guide .toolbar {
+  height: var(--guide-bar);
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0 var(--guide-gutter);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.guide .toolbar .breadcrumb { font-size: var(--ui-text-size); gap: 10px; }
+.guide .toolbar .breadcrumb a:hover, .guide .tools button:hover { color: var(--accent); }
+.guide .tools button { color: var(--soft); gap: 8px; }
+.guide .tools .divider { height: 18px; }
+.guide .mobile-menu { display: none; }
+.guide main:focus { outline: none; }
+.guide-content { max-width: 1440px; margin: auto; padding: 34px var(--guide-gutter) 60px; }
+.guide-content > .page-header { margin-bottom: 28px; }
+.guide-content > .page-header .header-subtitle { font-size: 0.8125rem; color: var(--soft); max-width: 75ch; }
+.guide .sources { display: flex; gap: 8px; flex-wrap: wrap; margin: -10px 0 30px; }
+.guide .sources code { color: var(--accent); background: var(--accent-bg); padding: 3px 8px; font-size: var(--ui-action-size); border-radius: 4px; overflow-wrap: anywhere; }
+.guide .component-grid { display: grid; gap: 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.specimen, .example { min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; }
+.specimen { display: flex; flex-direction: column; }
+.preview { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; min-height: 168px; padding: 22px; }
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--sidebar);
+  border-radius: 0 0 8px 8px;
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+.caption svg { color: var(--muted); }
+.caption:hover, .caption:focus-visible { background: var(--accent-bg); color: var(--accent); }
+.caption:hover svg, .caption:focus-visible svg { color: inherit; }
+.examples { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
+.example { padding: 24px; }
+.example-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.example-label { margin-bottom: 16px; }
+.example-note { color: var(--muted); overflow-wrap: anywhere; }
+.guide .empty-state { text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 1230px) {
+  .guide { grid-template-columns: 224px minmax(0, 1fr); --guide-gutter: 26px; }
+  .guide .component-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .guide { grid-template-columns: minmax(0, 1fr); --guide-gutter: 20px; --guide-bar: 56px; }
+  .guide .mobile-menu { display: flex; }
+  .guide > aside { display: none; }
+  .guide > aside.open { display: flex; position: absolute; z-index: 20; inset: var(--guide-bar) 0 0; }
+  .guide > aside.open + .workspace main { visibility: hidden; }
+  .guide nav a { min-height: 42px; }
+  .guide-content { padding-top: 24px; }
+}
+@media (max-width: 660px) {
+  .guide { --guide-gutter: 16px; }
+  .guide .tools .text-button span, .guide .tools .divider { display: none; }
+  .guide .component-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .example { padding: 16px; }
+  .guide .toolbar .breadcrumb { gap: 5px; }
+  .guide main { scrollbar-gutter: auto; }
+}

@@ -25,7 +25,11 @@
   import { connectDesignerOpen } from './lib/designer-compiler/open-bridge';
   import { openProfileEditor, type ProfileEditorOpenConfirmation, type ProfileEditorOpenSource, type ProfileEditorOpenTicket } from './lib/profile-editor-open';
   import McpApprovalReview from './lib/companions/UsbProvisionApproval.svelte';
+  import Switch from './lib/Switch.svelte';
   import Icon from './lib/Icon.svelte';
+  import { showDialog } from './lib/dialog';
+  import Notice from './lib/Notice.svelte';
+  import Button from './lib/Button.svelte';
   import DeviceIllustration from './lib/DeviceIllustration.svelte';
   import RuntimeEditor from './lib/RuntimeEditor.svelte';
   import DebugControls from './lib/DebugControls.svelte';
@@ -60,10 +64,6 @@
     { id: 'activity', label: 'Activity', icon: 'activity' },
     { id: 'debug', label: 'Debug', icon: 'bug' },
   ];
-  function showDialog(node: HTMLDialogElement) {
-    node.showModal();
-    return () => node.close();
-  }
   const deviceKey = (gatewayId: string, moduleId: string) => `${gatewayId}/${moduleId}`;
   const nameForGateway = (backend?: string) => backend === 'stm32' ? 'OpenSimGear CAN gateway' : 'Pico W USB gateway';
   const inputSummary = (module: GatewayModule) => module.outputOnly ? 'Output device' : [module.buttonCount ? `${module.buttonCount} buttons` : '', module.hatCount ? `${module.hatCount} hats` : '', module.axisCount ? `${module.axisCount} axes` : ''].filter(Boolean).join(' · ');
@@ -524,28 +524,38 @@
 <div class:light class="cockpit">
   <Notifications />
   <McpApprovalReview />
-  {#if $theme.error}<div role="alert"><Notification message={$theme.error} kind="error" /><button class="secondary-button" onclick={() => { void uiPreferences.hydrate(); }}><Icon name="refresh" size={14} />Retry</button></div>{/if}
   <ActivationProgress />
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="https://www.opensimgear.org" target="_blank" rel="noreferrer" onclick={openLink}><img src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" /><span><strong>Open</strong>SimGear<small>COCKPIT</small></span></a>
-      <button class="nav-label cockpit-home" onclick={() => navigate('overview')}>COCKPIT</button>
+      <Button variant="text" class="nav-label cockpit-home" onclick={() => navigate('overview')}>COCKPIT</Button>
       <nav aria-label="Main navigation">
         {#each navigation as item (item.id)}
-          <button title={item.label} class:current={view === item.id || (item.id === 'devices' && view === 'device')} onclick={() => navigate(item.id)}><Icon name={item.icon} size={19} />{item.label}{#if item.id === 'devices'}<span class="nav-count">{systemSnapshot?.components.filter(isVisibleSystemComponent).length ?? '…'}</span>{/if}</button>
+          {@const current = view === item.id || (item.id === 'devices' && view === 'device')}
+          <Button variant="nav" icon={item.icon} iconSize={19} title={item.label}
+            aria-current={current ? 'page' : undefined} onclick={() => navigate(item.id)}>
+            {item.label}{#if item.id === 'devices'}<span class="nav-count">{systemSnapshot?.components.filter(isVisibleSystemComponent).length ?? '…'}</span>{/if}
+          </Button>
         {/each}
       </nav>
       <div class="sidebar-bottom">
-        <button class="sidebar-link" class:current={view === 'preferences'} onclick={() => navigate('preferences')}><Icon name="settings" size={18} />Settings</button>
+        <Button variant="nav" class="sidebar-link" icon="settings" iconSize={18}
+          aria-current={view === 'preferences' ? 'page' : undefined} onclick={() => navigate('preferences')}>Settings</Button>
         <a class="sidebar-link" href="https://www.opensimgear.org/docs/architecture/desktop-cockpit/" target="_blank" rel="noreferrer" onclick={openLink}><Icon name="help" size={18} />Documentation<Icon name="external" size={13} /></a>
         <div class="sidebar-version"><span>Open hardware. Your control.</span><small>v{cockpitVersion}</small></div>
       </div>
     </aside>
 
     <div class="main-shell">
-      <header class="topbar"><div class="breadcrumb" role="navigation" aria-label="Breadcrumb"><button onclick={() => navigate('overview')}>Cockpit</button><Icon name="chevron" size={13} />{#if view === 'device' || (view === 'games' && selectedGameName)}<button onclick={() => navigate(section)}>{sectionLabel}</button><Icon name="chevron" size={13} /><strong aria-current="page">{view === 'device' ? selected?.settings.label || selected?.name || 'Device' : selectedGameName}</strong>{:else}<strong aria-current="page">{sectionLabel}</strong>{/if}</div><div class="topbar-actions"><HeaderStatus {games} {gamesStale} {profileState} profiles={profileSummaries} /></div></header>
+      <header class="topbar"><div class="breadcrumb" role="navigation" aria-label="Breadcrumb"><Button variant="text" onclick={() => navigate('overview')}>Cockpit</Button><Icon name="chevron" size={13} />{#if view === 'device' || (view === 'games' && selectedGameName)}<Button variant="text" onclick={() => navigate(section)}>{sectionLabel}</Button><Icon name="chevron" size={13} /><strong aria-current="page">{view === 'device' ? selected?.settings.label || selected?.name || 'Device' : selectedGameName}</strong>{:else}<strong aria-current="page">{sectionLabel}</strong>{/if}</div><div class="topbar-actions"><HeaderStatus {games} {gamesStale} {profileState} profiles={profileSummaries} /></div></header>
       <main>
         <div class="main-content">
+        {#if $theme.error}
+          <Notice variant="banner" title="Preferences unavailable" role="alert">
+            {$theme.error}
+            {#snippet actions()}<Button icon="refresh" onclick={() => { void uiPreferences.hydrate(); }}>Retry</Button>{/snippet}
+          </Notice>
+        {/if}
         <div hidden={view !== 'devices'}><SystemDevices bind:this={devicesPanel} active={view === 'devices'} {entries} gatewayError={inventoryError} openModule={(gatewayId, moduleId) => selectDevice(deviceKey(gatewayId, moduleId))} openCompanions={openCompanion} openIntegration={openGameSettings} onNavigate={() => {if(view==='devices')recordRoute();}} {gatewayDetails} oninventory={snapshot => { systemSnapshot = snapshot; }} /></div>
         {#if profilesMounted || view === 'profiles' || settingsVisit?.origin.view === 'profiles'}<div hidden={view !== 'profiles'}><ProfilesPanel bind:this={profilesPanel} {openGameSettings} onNavigate={() => {if(view==='profiles')recordRoute();}} active={view==='profiles'} /></div>{/if}
         {#if companionsMounted || view === 'companions'}<div hidden={view !== 'companions'}><CompanionDesigner bind:this={companionsPanel} active={view==='companions'} initialCompanionId={selectedCompanionId} onNavigate={() => {if(view==='companions')recordRoute();}} openSettings={() => navigate('preferences')} /></div>{/if}
@@ -567,8 +577,8 @@
           <!-- Shared inventory stays mounted during configuration. -->
         {:else if view === 'device' && selected}
           <PageHeader title={selected.settings.label} eyebrow="DEVICE WORKSPACE" subtitle="Configuration, live controller inputs and manual device actions." onback={() => { view = 'devices';recordRoute(); }} backLabel="Back to devices"/>
-          {#if lifecycle && gateway?.layoutPending}<div class="reconnect-notice" role="status"><Icon name="usb" size={19} /><div><strong>Updating USB controllers…</strong><p>The gateway saves this change and reconnects automatically.</p></div></div>
-          {:else if needsReconnect}<div class="reconnect-notice"><Icon name="alert" size={19} /><div><strong>{physicalGateway ? 'Controller layout changes pending' : `${gatewayName} needs a reconnect`}</strong><p>Apply the pending controller layout to reconnect USB. Check your game bindings afterward.</p></div><button class="secondary-button" disabled={gatewayBusy || !gatewayConnected || gateway?.reconnecting || !!gateway?.claimedModules?.length} onclick={() => reconnectGateway(selected.gatewayId)}><Icon name="usb" size={15} />{physicalGateway ? 'Apply layout' : 'Reconnect gateway'}</button></div>{/if}
+          {#if lifecycle && gateway?.layoutPending}<Notice variant="banner" role="status" icon="usb" title="Updating USB controllers…">The gateway saves this change and reconnects automatically.</Notice>
+          {:else if needsReconnect}<Notice variant="banner" title={physicalGateway ? 'Controller layout changes pending' : `${gatewayName} needs a reconnect`}>Apply the pending controller layout to reconnect USB. Check your game bindings afterward.{#snippet actions()}<Button icon="usb" iconSize={15} disabled={gatewayBusy || !gatewayConnected || gateway?.reconnecting || !!gateway?.claimedModules?.length} onclick={() => reconnectGateway(selected.gatewayId)}>{physicalGateway ? 'Apply layout' : 'Reconnect gateway'}</Button>{/snippet}</Notice>{/if}
 
           {#if gatewayError}<Notification message={String(gatewayError)} kind="error" />{/if}
           {#if lifecycle && gateway?.layoutError}<Notification message={'The gateway could not update its USB controllers (' + String(gateway.layoutError) + '). The previous USB controller layout remains published.'} kind="error" />{/if}
@@ -581,32 +591,32 @@
             </div>
             <section class="panel inspector" aria-label="Selected device settings">
               <div class="inspector-heading"><div><span class="eyebrow">CONFIGURATION</span><h2>{selected.settings.label}</h2></div><span class="model-badge">{selected.kind === 'shifter' ? 'SQ' : selected.kind === 'pedals' ? 'PD' : selected.kind === 'panel' ? 'BP' : selected.kind === 'wheel' ? 'WH' : 'HB'}</span></div>
-              <div class="inspector-tabs" aria-label="Device sections">{#each ['setup', 'details'] as item (item)}<button class:active={tab === item} aria-pressed={tab === item} onclick={() => { tab = item; }}>{item.charAt(0).toUpperCase() + item.slice(1)}</button>{/each}</div>
+              <div class="inspector-tabs" aria-label="Device sections">{#each ['setup', 'details'] as item (item)}<Button variant="tab" aria-pressed={tab === item} onclick={() => { tab = item; }}>{item.charAt(0).toUpperCase() + item.slice(1)}</Button>{/each}</div>
               <div class="inspector-body">
-                {#if !selected.online}<div class="notice offline-notice"><Icon name="alert" size={17} /><div><strong>Device is offline</strong><p>Reconnect this module to configure it. Its saved identity and settings are preserved.</p></div></div>{/if}
+                {#if !selected.online}<Notice variant="warning" title="Device is offline">Reconnect this module to configure it. Its saved identity and settings are preserved.</Notice>{/if}
                 {#if physicalGateway && tab === 'setup'}
                   {#if runtimeSnapshot&&runtimeDrafts[selectedId]}<RuntimeEditor bind:config={runtimeDrafts[selectedId]} snapshot={runtimeSnapshot} {editing} busy={gatewayBusy} request={runtimeRequest} automatic={lifecycle} controllerEnabled={hidModule?.enabled !== false} />
-                  {:else}<div class="notice"><Icon name="info" size={17} /><p>{hidModule?.canConfigure ? 'Read module configuration by opening a setup session.' : 'This module firmware does not expose runtime configuration. Inputs remain available.'}</p></div>{/if}
+                  {:else}<Notice>{hidModule?.canConfigure ? 'Read module configuration by opening a setup session.' : 'This module firmware does not expose runtime configuration. Inputs remain available.'}</Notice>{/if}
                   <dl class="device-details"><div><dt>{lifecycle ? 'USB controller' : 'Controller registration'}</dt><dd>{lifecycle ? controllerStatus(hidModule) : hidModule?.registered ? 'Registered' : 'Discovered'}</dd></div><div><dt>USB report ID</dt><dd>{hidModule?.reportId ?? (lifecycle && !hidModule?.enabled ? 'None' : 'Pending')}</dd></div><div><dt>Input owner</dt><dd>{hidModule?.directUsb ? 'Device USB' : 'Gateway'}</dd></div></dl>
                   {#if lifecycle && !hidModule?.outputOnly}
-                    <div class="controller-actions">{#if hidModule?.enabled}<button class="secondary-button" disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'disable')} onclick={() => confirmController(selected, 'disable')}>Disable controller</button>{:else}<button class="secondary-button" disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'enable')} onclick={() => changeController(selected, 'enable')}>Enable controller</button>{/if}
-                    {#if !selected.online}<button class="secondary-button" disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'forget')} onclick={() => confirmController(selected, 'forget')}>Remove offline device</button>{/if}</div>
-                    {#if hidModule?.enabled && hidModule.profileMatch === false && selected.online}<div class="notice amber-notice"><Icon name="alert" size={17} /><div><p>The device controls changed. The previous USB layout remains neutral until you update its profile.</p><button class="secondary-button" disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'update-profile')} onclick={() => confirmController(selected, 'update-profile')}>Update controller profile</button></div></div>{/if}
-                    {#if hidModule?.enabled === false}<div class="notice"><Icon name="info" size={17} /><p>{hidModule.published ? 'Disable is pending. The previous USB controller remains published until the gateway saves and reconnects successfully.' : 'This device is remembered and can be configured while online. It has no gateway USB controller until you enable it.'}</p></div>{/if}
-                  {:else if hidModule?.profileMatch === false && (hidModule?.activeSlot ?? -1) >= 0}<div class="notice amber-notice"><Icon name="alert" size={17} /><p>The device profile has changed. Update its registration and apply the controller layout to resume inputs.</p></div>{/if}
+                    <div class="controller-actions">{#if hidModule?.enabled}<Button disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'disable')} onclick={() => confirmController(selected, 'disable')}>Disable controller</Button>{:else}<Button disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'enable')} onclick={() => changeController(selected, 'enable')}>Enable controller</Button>{/if}
+                    {#if !selected.online}<Button disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'forget')} onclick={() => confirmController(selected, 'forget')}>Remove offline device</Button>{/if}</div>
+                    {#if hidModule?.enabled && hidModule.profileMatch === false && selected.online}<Notice variant="warning">The device controls changed. The previous USB layout remains neutral until you update its profile.{#snippet actions()}<Button disabled={gatewayBusy || !canChangeController(gateway, hidModule, 'update-profile')} onclick={() => confirmController(selected, 'update-profile')}>Update controller profile</Button>{/snippet}</Notice>{/if}
+                    {#if hidModule?.enabled === false}<Notice>{hidModule.published ? 'Disable is pending. The previous USB controller remains published until the gateway saves and reconnects successfully.' : 'This device is remembered and can be configured while online. It has no gateway USB controller until you enable it.'}</Notice>{/if}
+                  {:else if hidModule?.profileMatch === false && (hidModule?.activeSlot ?? -1) >= 0}<Notice variant="warning">The device profile has changed. Update its registration and apply the controller layout to resume inputs.</Notice>{/if}
                 {:else if tab === 'setup'}
                   <div class="session-notice" class:session-active={editing}><Icon name={editing ? 'lock' : 'usb'} size={17} /><div><strong>{editing ? 'Setup session active' : sessionId ? `Setup active: ${sessionDevice?.settings.label}` : !selected.online ? 'Reconnect to configure' : 'Ready to configure'}</strong><p>{editing ? 'Cockpit has configuration access.' : sessionId ? 'End that session before configuring this module.' : !selected.online ? 'Setup needs a connected module.' : 'Start a session to edit this device.'}</p></div></div>
                   <label class="field-label" for="device-name">Device name<span>Saved on gateway</span></label><input class="text-input" id="device-name" bind:value={draft.label} disabled={!editing} maxlength="80" />
                   <div class="setting-heading"><label for="debounce">Input debounce</label><span>{draft.debounce}<small> ms</small></span></div><input id="debounce" aria-label="Input debounce" type="range" min="1" max="50" step="1" bind:value={draft.debounce} disabled={!editing} /><div class="range-labels"><span>1 ms</span><span>50 ms</span></div><p class="field-help">Ignore brief contact noise for a clean input.</p>
-                  {#if selected.kind !== 'panel'}<div class="toggle-row"><div><strong>Invert {selected.kind === 'shifter' ? 'shift direction' : 'input direction'}</strong><p>{selected.kind === 'shifter' ? 'Swap the upshift and downshift inputs.' : 'Reverse the reported input direction.'}</p></div><button class="toggle" class:on={draft.inverted} role="switch" aria-checked={draft.inverted} aria-label="Invert input direction" disabled={!editing} onclick={() => { draft.inverted = !draft.inverted; }}><span></span></button></div>{/if}
+                  {#if selected.kind !== 'panel'}<div class="toggle-row"><div><strong>Invert {selected.kind === 'shifter' ? 'shift direction' : 'input direction'}</strong><p>{selected.kind === 'shifter' ? 'Swap the upshift and downshift inputs.' : 'Reverse the reported input direction.'}</p></div><Switch checked={draft.inverted} label="Invert input direction" disabled={!editing} onclick={() => { draft.inverted = !draft.inverted; }} /></div>{/if}
                   <div class="configuration-status"><span class="status-dot" class:draft-dot={dirty}></span>{dirty ? 'Unsaved changes' : 'Configuration up to date'}<span>{dirty ? 'Draft' : 'Saved'}</span></div>
                 {:else}
-                  <dl class="device-details"><div><dt>Stable identity</dt><dd>{selected.id}</dd></div><div><dt>Connection</dt><dd>{selected.route}</dd></div><div><dt>Firmware</dt><dd>{selected.firmware}</dd></div><div><dt>Capabilities</dt><dd>{selected.inputs}</dd></div><div><dt>Configuration owner</dt><dd>{editing ? 'Cockpit' : 'None'}</dd></div></dl><div class="notice"><Icon name="info" size={17} /><p>{lifecycle ? `The gateway serial is ${gateway?.gatewaySerial ?? ''}. Enabled devices append to its USB controller order. Disable removes the controller but remembers the device. Changes are saved by the gateway automatically.` : physicalGateway ? `The gateway serial is ${gateway?.gatewaySerial ?? ''}. This older gateway uses manual registration and layout Apply.` : `USB interfaces share the Pico serial ${gateway?.gatewaySerial ?? ''}. This module maps to USB interface ${hidModule?.hidInterface ?? 'pending'}. Settings stay in RAM until the Pico resets.`}</p></div>
+                  <dl class="device-details"><div><dt>Stable identity</dt><dd>{selected.id}</dd></div><div><dt>Connection</dt><dd>{selected.route}</dd></div><div><dt>Firmware</dt><dd>{selected.firmware}</dd></div><div><dt>Capabilities</dt><dd>{selected.inputs}</dd></div><div><dt>Configuration owner</dt><dd>{editing ? 'Cockpit' : 'None'}</dd></div></dl><Notice>{lifecycle ? `The gateway serial is ${gateway?.gatewaySerial ?? ''}. Enabled devices append to its USB controller order. Disable removes the controller but remembers the device. Changes are saved by the gateway automatically.` : physicalGateway ? `The gateway serial is ${gateway?.gatewaySerial ?? ''}. This older gateway uses manual registration and layout Apply.` : `USB interfaces share the Pico serial ${gateway?.gatewaySerial ?? ''}. This module maps to USB interface ${hidModule?.hidInterface ?? 'pending'}. Settings stay in RAM until the Pico resets.`}</Notice>
                 {/if}
               </div>
               <div class="inspector-footer">
-                <button class={editing || sessionId ? 'secondary-button session-button' : 'primary-button session-button'} disabled={sessionTransition || gatewayBusy || (!selected.online && !sessionId) || (physicalGateway&&!hidModule?.canConfigure&&!sessionId)} onclick={toggleSession}><Icon name={sessionId ? 'stop' : 'play'} size={15} />{sessionId && !editing ? `End ${sessionDevice?.settings.label} session` : sessionId ? 'End setup session' : 'Start setup session'}</button>
-                {#if !physicalGateway&&dirty}<div class="save-actions"><button class="text-button" onclick={discard}>Discard</button><button class="primary-button" disabled={gatewayBusy || !editing || !draft.label.trim()} onclick={applySettings}><Icon name="check" size={15} />Apply & save</button></div>{/if}
+                <Button variant={editing || sessionId ? 'secondary' : 'primary'} class="session-button" icon={sessionId ? 'stop' : 'play'} iconSize={15} disabled={sessionTransition || gatewayBusy || (!selected.online && !sessionId) || (physicalGateway&&!hidModule?.canConfigure&&!sessionId)} onclick={toggleSession}>{sessionId && !editing ? `End ${sessionDevice?.settings.label} session` : sessionId ? 'End setup session' : 'Start setup session'}</Button>
+                {#if !physicalGateway&&dirty}<div class="save-actions"><Button variant="text" onclick={discard}>Discard</Button><Button variant="primary" icon="check" iconSize={15} disabled={gatewayBusy || !editing || !draft.label.trim()} onclick={applySettings}>Apply & save</Button></div>{/if}
               </div>
             </section>
           </div>
@@ -619,15 +629,15 @@
 
   {#if modal}
     <div class="modal-backdrop"><dialog class="modal" aria-labelledby="modal-title" {@attach showDialog} onclose={() => { modal = null; }}>
-      <button class="modal-close icon-button" aria-label="Close dialog" onclick={() => { modal = null; }}><Icon name="close" /></button>
+      <Button variant="icon" class="modal-close" icon="close" iconSize={20} aria-label="Close dialog" onclick={() => { modal = null; }} />
       {#if modal === 'controller'}
         <span class="modal-icon"><Icon name="alert" size={30} /></span><span class="eyebrow">USB CONTROLLER</span><h2 id="modal-title">{controllerTarget.action === 'forget' ? 'Remove' : controllerTarget.action === 'disable' ? 'Disable' : 'Update profile for'} {controllerTarget.label}?</h2>
         <p>{controllerTarget.action === 'forget' ? 'Forget this offline device. If it returns later, the gateway will enable it as a new controller at the end of the order. On-device settings remain on the module.' : controllerTarget.action === 'disable' ? 'Remove its USB controller while remembering the device and its configuration. Announcements will not enable it again. You can enable it explicitly later.' : 'Publish the device’s current controls in its existing controller position. Changed controls may affect existing bindings.'}</p>
-        {#if controllerWarning(controllerModule, controllerTarget.action)}<div class="notice amber-notice"><Icon name="alert" size={18} /><p>{controllerWarning(controllerModule, controllerTarget.action)}</p></div>{/if}
+        {#if controllerWarning(controllerModule, controllerTarget.action)}<Notice variant="warning">{controllerWarning(controllerModule, controllerTarget.action)}</Notice>{/if}
         {#if controllerTarget.action === 'forget' && controllerModule?.online}<Notification message={'This device returned while the dialog was open. Disconnect it before removing its remembered identity.'} kind="error" />{/if}
-        <div class="modal-actions"><button class="secondary-button" onclick={() => { modal = null; }}>Cancel</button><button class="primary-button" disabled={!canConfirmController} onclick={confirmControllerChange}>{controllerTarget.action === 'forget' ? 'Remove device' : controllerTarget.action === 'disable' ? 'Disable controller' : 'Update profile'}</button></div>
+        <div class="dialog-actions"><Button onclick={() => { modal = null; }}>Cancel</Button><Button variant={controllerTarget.action === 'forget' ? 'danger' : 'primary'} disabled={!canConfirmController} onclick={confirmControllerChange}>{controllerTarget.action === 'forget' ? 'Remove device' : controllerTarget.action === 'disable' ? 'Disable controller' : 'Update profile'}</Button></div>
       {:else if modal === 'remove'}
-        <span class="modal-icon"><Icon name="close" size={30} /></span><span class="eyebrow">REMOVE REGISTRATION</span><h2 id="modal-title">Remove {removeTarget.label}?</h2><p>Remove the controller registration for {removeTarget.id}. The device remains discoverable on CAN. Apply the layout to remove its published USB controller.</p><div class="modal-actions"><button class="secondary-button" onclick={() => { modal = null; }}>Cancel</button><button class="primary-button" disabled={!canRemove} onclick={removeModule}>Remove registration</button></div>
+        <span class="modal-icon"><Icon name="close" size={30} /></span><span class="eyebrow">REMOVE REGISTRATION</span><h2 id="modal-title">Remove {removeTarget.label}?</h2><p>Remove the controller registration for {removeTarget.id}. The device remains discoverable on CAN. Apply the layout to remove its published USB controller.</p><div class="dialog-actions"><Button onclick={() => { modal = null; }}>Cancel</Button><Button variant="danger" disabled={!canRemove} onclick={removeModule}>Remove registration</Button></div>
       {/if}
     </dialog></div>
   {/if}
@@ -666,8 +676,8 @@
                     {#if entry.error}<Notification message={String(entry.error)} kind="error" />{/if}
                     {#if state?.hidNaming?.error}<Notification message={'Controller names could not be updated: ' + String(state.hidNaming.error)} kind="error" />{/if}
                   </div>
-                  {#if state?.connected}<button class="secondary-button" aria-label={`Disconnect gateway ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || state?.reconnecting || setupActive} onclick={() => disconnectGateway(entry.id)}>Disconnect gateway</button>
-                  {:else}<button class="secondary-button" aria-label={`${entry.autoConnectPaused ? 'Connect' : 'Retry'} gateway ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || state?.reconnecting} onclick={() => retryGateway(entry.id)}>{entry.autoConnectPaused ? 'Connect gateway' : 'Retry gateway'}</button>{/if}
+                  {#if state?.connected}<Button aria-label={`Disconnect gateway ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || state?.reconnecting || setupActive} onclick={() => disconnectGateway(entry.id)}>Disconnect gateway</Button>
+                  {:else}<Button aria-label={`${entry.autoConnectPaused ? 'Connect' : 'Retry'} gateway ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || state?.reconnecting} onclick={() => retryGateway(entry.id)}>{entry.autoConnectPaused ? 'Connect gateway' : 'Retry gateway'}</Button>{/if}
                 </div>
                 {#if automatic && state?.layoutError}<Notification message={'The gateway could not update its USB controllers (' + String(state.layoutError) + '). Review the device state before retrying a change.'} kind="error" />{/if}
                 {#if automatic && state?.admissionFailure}<Notification message={'Device ' + String(state.admissionFailure.identity) + ' could not be enabled (' + String(state.admissionFailure.error) + '). Limits: ' + String(state.maxModules) + ' discovered, ' + String(state.maxRemembered ?? state.maxModules) + ' remembered and ' + String(state.maxControllers ?? state.maxModules) + ' enabled devices. Remove an offline remembered device to free inventory capacity.'} kind="error" />{/if}
@@ -680,13 +690,13 @@
                       <li class:ghost={device.ghost} class:device-disabled={device.disabled}>
                         <button class="gateway-device-link" onclick={() => selectDevice(device.key)}><span class="status-dot" class:offline={!device.online}></span><span><strong>{device.settings.label}</strong><small>{device.inputs} · {module?.directUsb ? 'Direct USB' : device.online ? 'Online' : 'Offline'}{#if automatic} · {controllerStatus(module)}{:else if canGateway} · {module?.registered ? module.pendingProfileMatch === false ? 'Profile changed' : module.activeSlot === module.pendingSlot ? 'Registered' : 'Pending apply' : (module?.activeSlot ?? -1) >= 0 ? 'Removal pending' : 'Discovered'}{/if}</small></span><Icon name="chevron" size={13} /></button>
                         {#if automatic}
-                          {#if !module?.outputOnly}{#if module?.enabled}<button class="secondary-button" disabled={entry.stale || entry.busy || !canChangeController(state, module, 'disable')} onclick={() => confirmController(device, 'disable')}>Disable</button>
-                          {:else}<button class="secondary-button" disabled={entry.stale || entry.busy || !canChangeController(state, module, 'enable')} onclick={() => changeController(device, 'enable')}>Enable</button>{/if}{/if}
-                          {#if module?.enabled && module.profileMatch === false && device.online}<button class="secondary-button" disabled={entry.stale || entry.busy || !canChangeController(state, module, 'update-profile')} onclick={() => confirmController(device, 'update-profile')}>Update profile</button>{/if}
-                          {#if !device.online}<button class="icon-button delete-device" aria-label={`Remove offline ${device.settings.label} from ${entry.port.serialNumber}`} title={`Remove offline ${device.settings.label}`} disabled={entry.stale || entry.busy || !canChangeController(state, module, 'forget')} onclick={() => confirmController(device, 'forget')}><Icon name="trash" size={15} /></button>{/if}
+                          {#if !module?.outputOnly}{#if module?.enabled}<Button disabled={entry.stale || entry.busy || !canChangeController(state, module, 'disable')} onclick={() => confirmController(device, 'disable')}>Disable</Button>
+                          {:else}<Button disabled={entry.stale || entry.busy || !canChangeController(state, module, 'enable')} onclick={() => changeController(device, 'enable')}>Enable</Button>{/if}{/if}
+                          {#if module?.enabled && module.profileMatch === false && device.online}<Button disabled={entry.stale || entry.busy || !canChangeController(state, module, 'update-profile')} onclick={() => confirmController(device, 'update-profile')}>Update profile</Button>{/if}
+                          {#if !device.online}<Button variant="icon" class="delete-device" icon="trash" iconSize={15} aria-label={`Remove offline ${device.settings.label} from ${entry.port.serialNumber}`} title={`Remove offline ${device.settings.label}`} disabled={entry.stale || entry.busy || !canChangeController(state, module, 'forget')} onclick={() => confirmController(device, 'forget')} />{/if}
                         {:else}
-                          {#if canGateway && (!module?.registered || module.pendingProfileMatch === false)}<button class="secondary-button" disabled={entry.stale || entry.busy || setupActive || !device.online || !!module?.directUsb || (!module?.registered && (state?.modules.filter(item => item.registered).length ?? 0) >= (state?.maxModules ?? 10))} onclick={() => registerDevice(device.key)}>{module?.registered ? 'Update profile' : 'Add controller'}</button>{/if}
-                          {#if canGateway && module?.registered}<button class="icon-button delete-device" aria-label={`Remove ${device.settings.label} registration from ${entry.port.serialNumber}`} title={`Remove ${device.settings.label} registration`} disabled={entry.stale || entry.busy || setupActive || !state?.connected} onclick={() => confirmRemove(device)}><Icon name="trash" size={15} /></button>{/if}
+                          {#if canGateway && (!module?.registered || module.pendingProfileMatch === false)}<Button disabled={entry.stale || entry.busy || setupActive || !device.online || !!module?.directUsb || (!module?.registered && (state?.modules.filter(item => item.registered).length ?? 0) >= (state?.maxModules ?? 10))} onclick={() => registerDevice(device.key)}>{module?.registered ? 'Update profile' : 'Add controller'}</Button>{/if}
+                          {#if canGateway && module?.registered}<Button variant="icon" class="delete-device" icon="trash" iconSize={15} aria-label={`Remove ${device.settings.label} registration from ${entry.port.serialNumber}`} title={`Remove ${device.settings.label} registration`} disabled={entry.stale || entry.busy || setupActive || !state?.connected} onclick={() => confirmRemove(device)} />{/if}
                         {/if}
                       </li>
                     {:else}
@@ -694,8 +704,8 @@
                     {/each}
                   </ul>
                 </div>
-                {#if automatic && state?.layoutPending}<div class="reconnect-notice" role="status"><Icon name="usb" size={19} /><div><strong>Updating USB controllers…</strong><p>The gateway saves this change and reconnects automatically.</p></div></div>
-                {:else if state?.needsReconnect}<div class="reconnect-notice"><Icon name="alert" size={19} /><div><strong>Controller layout changes pending</strong><p>This older gateway requires layout Apply to reconnect its USB controllers.</p></div><button class="secondary-button" aria-label={`Apply layout on ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || setupActive || !state.connected} onclick={() => reconnectGateway(entry.id)}><Icon name="usb" size={15} />{canGateway ? 'Apply layout' : 'Reconnect gateway'}</button></div>{/if}
+                {#if automatic && state?.layoutPending}<Notice variant="banner" role="status" icon="usb" title="Updating USB controllers…">The gateway saves this change and reconnects automatically.</Notice>
+                {:else if state?.needsReconnect}<Notice variant="banner" title="Controller layout changes pending">This older gateway requires layout Apply to reconnect its USB controllers.{#snippet actions()}<Button icon="usb" iconSize={15} aria-label={`Apply layout on ${entry.port.serialNumber}`} disabled={entry.stale || entry.busy || setupActive || !state.connected} onclick={() => reconnectGateway(entry.id)}>{canGateway ? 'Apply layout' : 'Reconnect gateway'}</Button>{/snippet}</Notice>{/if}
               </section>
             {:else}
               <p class="gateway-discovery" role="status">Connect an OpenSimGear gateway to start. Every compatible gateway will appear here automatically.</p>

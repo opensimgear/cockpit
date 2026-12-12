@@ -9,6 +9,29 @@ fn preferences_use_single_sqlite_authority_and_defaults_never_write_records(){
     let memory=json!({"components":[],"forgotten":{"offline":{"signature":"known","sawAbsent":false,"type":"controller","provider":"controllers"}}});service.write("remembered",0,memory.clone()).unwrap();assert_eq!(db.read("inventory","remembered").unwrap().unwrap().payload,serde_json::to_vec(&memory).unwrap());assert_eq!(reopened.read("remembered").unwrap().value,memory);
 }
 #[test]
+fn text_size_defaults_to_100_and_only_persists_supported_percentages() {
+    let (_root, db, service) = setup();
+    let snapshot = service.snapshot(&FRONTEND_KEYS).unwrap();
+    assert_eq!(snapshot["entries"]["text-size"], json!({"revision":0,"value":100}));
+    assert_eq!(db.revision("ui", "text-size").unwrap(), 0);
+
+    for (revision, size) in [90, 100, 110, 120, 130].into_iter().enumerate() {
+        let saved = service.request(&json!({
+            "command":"ui_preferences_save", "key":"text-size",
+            "expectedRevision":revision, "value":size
+        })).unwrap();
+        assert_eq!(saved, json!({"revision":revision+1,"value":size}));
+        let reopened = Preferences::from_database(Ok(db.clone()));
+        assert_eq!(reopened.read("text-size").unwrap().value, size);
+    }
+    for invalid in [json!(80), json!(105), json!(140), json!(110.5), json!("110"), Value::Null] {
+        assert!(service.write("text-size", 5, invalid).is_err());
+    }
+    assert_eq!(service.read("text-size").unwrap().revision, 5);
+    assert_eq!(service.cached("text-size"), 130);
+}
+
+#[test]
 fn assistant_tool_activity_defaults_off_and_roundtrips_through_the_typed_api(){
     let(_root,db,service)=setup();
     assert_eq!(service.read("assistant-tool-calls").unwrap().value,false);

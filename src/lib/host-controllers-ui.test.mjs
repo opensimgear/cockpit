@@ -1,3 +1,4 @@
+import { loadComponent, withoutHydrationMarkers } from './test-component-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import { loadModules } from './test-module-loader.mjs';
 
+const Button = await loadComponent('./Button.svelte');
 const controllers = (await loadModules(['./controllers'])).get('./controllers');
 const file = new URL('./HostControllers.svelte', import.meta.url);
 const source = await readFile(file, 'utf8');
@@ -37,6 +39,7 @@ function harness({ seeded = false, detailsOnly = true, error = '', actionError =
       if (name === 'svelte/internal/server') return server;
       if (name === 'svelte') return { ...svelte, onMount(callback) { mounts.push(callback); } };
       if (name === './Notification.svelte') return { default(_payload, props) { notices.push(props.message); } };
+      if (name === './Button.svelte') return { default: Button };
       if (name.endsWith('.svelte')) return { default() {} };
       if (name === './controllers') return controllers;
       if (name === './controller-read-models/shared') return { observeControllerInventory(listener) {
@@ -56,7 +59,7 @@ function harness({ seeded = false, detailsOnly = true, error = '', actionError =
       throw Error('Unexpected import ' + name);
     },
   }, { filename: file.pathname });
-  const html = render(exports.default, { props: { initialSourceId: current.id, detailsOnly } }).body;
+  const html = withoutHydrationMarkers(render(exports.default, { props: { initialSourceId: current.id, detailsOnly } }).body);
   function flush() {
     if (effectKey === handlers.selected) return;
     stopEffect?.(); effectKey = handlers.selected; stopEffect = effect();
@@ -143,11 +146,11 @@ test('live input preserves a local draft and Save adopts acknowledged fields wit
 test('embedded settings keep outer title and navigation in charge', () => {
   const embedded = harness({ seeded: true });
   assert.match(embedded.html, /Controller settings/);
-  assert.doesNotMatch(embedded.html, />Close<\/button>/);
+  assert.doesNotMatch(embedded.html, />\s*Close<\/button>/);
   assert.doesNotMatch(embedded.html, />Desk pedals<\/h[123]>/);
   assert.match(embedded.html, /Local name/);
   const standalone = harness({ seeded: true, detailsOnly: false });
-  assert.match(standalone.html, />Close<\/button>/);
+  assert.match(standalone.html, />\s*Close<\/button>/);
   assert.match(standalone.html, />Desk pedals<\/h2>/);
 });
 

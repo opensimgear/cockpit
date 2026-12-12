@@ -1,6 +1,7 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import Icon from './Icon.svelte';
+  import Switch from './Switch.svelte';
   import { notify } from './notifications';
   import Notification from './Notification.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -81,18 +82,18 @@
   <div class="panel-heading listener-heading"><h2>Companion listener</h2><div class="listener-state"><span class="quiet-tag" role="status">{observationError ? 'Unavailable' : !current ? 'Loading…' : busy ? 'Saving…' : hostState.listener?.enabled ? 'Listening' : enabled ? 'Waiting to start' : 'Disabled'}</span>{#if hostState.listener?.enabled && hostState.listener.endpoint}<code class="listener-endpoint" title="Listener endpoint">{hostState.listener.endpoint}</code>{/if}</div></div>
   <div class="preference-row">
     <div><strong>Enable companion listener</strong><p>Allow paired Wi-Fi and network companions to connect. Direct USB companions work with this disabled.</p></div>
-    <button class="toggle" class:on={enabled} role="switch" aria-label="Enable companion listener" aria-checked={enabled} disabled={busy || !current || !enabled && (!address || !!portError)} onclick={() => toggle(!enabled)}><span></span></button>
+    <Switch label="Enable companion listener" checked={enabled} disabled={busy || !current || !enabled && (!address || !!portError)} onclick={() => toggle(!enabled)} />
   </div>
   <div class="preference-row connection-row">
     <div class="connection-copy"><strong>Network connection</strong><p id="listener-connection-help">{enabled ? 'Turn off the listener to change its address, port, or LAN discovery.' : 'Choose the address companions can reach. Network settings are saved when you enable the listener.'}</p></div>
     <div class="connection-fields">
-      <label><span class="field-label">LAN address</span><select aria-describedby="listener-connection-help" bind:value={address} disabled={busy || !current || enabled}>{#each [...new Set([address, ...(hostState.interfaces ?? [])])].filter(Boolean) as ip}<option value={ip}>{ip}</option>{/each}</select></label>
+      <label><span class="field-label">LAN address</span><select aria-describedby="listener-connection-help" bind:value={address} disabled={busy || !current || enabled}>{#each [...new Set([address, ...(hostState.interfaces ?? [])])].filter(Boolean) as ip (ip)}<option value={ip}>{ip}</option>{/each}</select></label>
       <label><span class="field-label">Port</span><input class="text-input" type="number" min="1024" max="65535" step="1" bind:value={port} aria-invalid={!!portError} aria-describedby={portError ? 'listener-port-error' : 'listener-connection-help'} disabled={busy || !current || enabled} />{#if portError}<p class="field-error" id="listener-port-error" role="alert">{portError}</p>{/if}</label>
     </div>
   </div>
   <div class="preference-row">
     <div><strong>LAN discovery</strong><p>Advertise Cockpit on your local network so companions can find it automatically.</p>{#if hostState.listener?.enabled && hostState.listener.discovery}<p class="listener-detail">Discovery: {String(hostState.listener.discovery)}</p>{/if}</div>
-    <button class="toggle" class:on={discovery} role="switch" aria-label="LAN discovery" aria-checked={discovery} aria-describedby="listener-connection-help" disabled={busy || !current || enabled} onclick={() => { discovery = !discovery; }}><span></span></button>
+    <Switch label="LAN discovery" checked={discovery} aria-describedby="listener-connection-help" disabled={busy || !current || enabled} onclick={() => { discovery = !discovery; }} />
   </div>
   <div class="preference-row browser-trust">
     <div class="trust-copy">
@@ -112,7 +113,7 @@
       <p>Keep the LAN address and port stable for saved browser apps.</p>
       {#if hostState.listener?.caSpkiSha256}<div class="fingerprint"><span>CA public-key fingerprint</span><code>{hostState.listener.caSpkiSha256}</code></div>{/if}
     </div>
-    <button class="secondary-button" disabled={busy || !current} onclick={exportCertificate}><Icon name="download" size={14} />Export public certificate</button>
+    <Button icon="download" disabled={busy || !current} onclick={exportCertificate}>Export public certificate</Button>
   </div>
   {#if hostState.listener?.lastError || error || observationError}<Notification message={String(error || observationError || hostState.listener?.lastError)} kind="error" />{/if}
 </section>
@@ -123,13 +124,11 @@
   .listener-state .quiet-tag { flex-shrink: 0; }
   .listener-endpoint { min-width: 0; color: var(--soft); line-height: var(--ui-line-height); }
   .preference-row p { line-height: var(--ui-line-height); max-width: 620px; overflow-wrap: anywhere; }
-  .toggle:disabled { opacity: .45; cursor: not-allowed; }
   .connection-row, .browser-trust { align-items: flex-start; flex-wrap: wrap; }
   .connection-copy { flex: 1 1 260px; }
   .connection-fields { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 16px; flex: 1 1 300px; max-width: 420px; }
   .connection-fields label { min-width: 0; }
-  select { width: 100%; background: var(--input-bg); }
-  select:disabled { cursor: not-allowed; opacity: .65; }
+  select { width: 100%; }
   .preference-row .field-error { color: var(--text); font-size: var(--ui-text-size); }
   .trust-copy { flex: 1 1 400px; min-width: 0; }
   .browser-install { margin-top: 14px; max-width: 620px; }
@@ -137,7 +136,7 @@
   .browser-install ol { margin: 12px 0; padding-left: 22px; color: var(--muted); font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
   .browser-install li + li { margin-top: 10px; }
   .browser-install strong { color: var(--text); font-weight: 500; }
-  .browser-trust .secondary-button { flex-shrink: 0; }
+  .browser-trust :global(.secondary-button) { flex-shrink: 0; }
   .fingerprint { display: grid; gap: 7px; margin-top: 14px; }
   .fingerprint > span { color: var(--muted); font-size: var(--ui-text-size); }
   code { font-size: var(--ui-text-size); overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {observeProfileLibrary,observeProfileRuntime} from './profile-read-models/shared';
   import {onDestroy,onMount,untrack} from 'svelte';
   import {gatewayRequest} from './gateway';
@@ -132,49 +133,48 @@
       {#each candidates.profiles as profile (profile.id)}<li class="profile-tile" class:remembered={profile.id===savedId}><span class="profile-mark"><Icon name="network" size={18}/></span><div class="profile-copy"><span class="profile-name" title={profile.name}>{profile.name}</span>{#if profile.id===savedId}<span class="choice-badge"><Icon name="check" size={14}/>Auto select</span>{:else if candidates.profiles.length===1}<span class="choice-badge"><Icon name="zap" size={14}/>Automatic</span>{/if}</div></li>{/each}
     </ul>{:else}<p class="rule-help">No matching profiles. Launch uses Default for hardware only. Set a profile’s game context in the profile editor to add it here.</p>{/if}
   {:else}<p class="rule-help rule-status" role="status"><Icon name={loading?'refresh':'info'} size={14}/><span>{loading?'Loading matching profiles…':'Matching profiles will appear here.'}</span></p>{/if}
-  {#if error}<p class="rule-warning" role="alert"><Icon name="alert" size={14}/><span>{error}</span><button class="text-button" disabled={loading||pending} onclick={refresh}><Icon name="refresh" size={14}/>Retry</button></p>{/if}
+  {#if error}<p class="rule-warning" role="alert"><Icon name="alert" size={14}/><span>{error}</span><Button icon="refresh" variant="text" disabled={loading||pending} onclick={refresh}>Retry</Button></p>{/if}
   <div class="automatic-rule" aria-label="Automatic activation rule">
     <h3><Icon name="zap" size={16}/>Automatic activation rule</h3>
     {#if !currentRule(automatic.status,game.id)}<p class="rule-help">Without a saved rule, Automatic uses matching profile associations at priority 0.</p>{/if}
     <label class="rule-enabled"><input type="checkbox" aria-label="Enable automatic activation" bind:checked={ruleEnabled} disabled={!ready||automatic.stale||automatic.status?.readOnly||!ruleOptions.length||rulePending}/><span>Enable automatic activation</span></label>
     <div class="rule-fields">
       <label><span>Profile</span><select aria-label="Automatic rule profile" bind:value={ruleProfileId} disabled={!ready||automatic.stale||automatic.status?.readOnly||!ruleOptions.length||rulePending}><option value="">Choose a matching profile</option>{#each ruleOptions as profile (profile.id)}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
-      <label><span>Priority</span><input aria-label="Automatic rule priority" type="number" min="-32768" max="32767" step="1" value={rulePriority} oninput={event=>rulePriority=event.currentTarget.value} disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending}/></label>
+      <label><span>Priority</span><input class="text-input" aria-label="Automatic rule priority" type="number" min="-32768" max="32767" step="1" value={rulePriority} oninput={event=>rulePriority=event.currentTarget.value} disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending}/></label>
     </div>
-    <div class="rule-actions"><button class="primary-button" disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending||!ruleOptions.some(profile=>profile.id===ruleProfileId)||rulePriority.trim()===''||!Number.isInteger(Number(rulePriority))||Number(rulePriority)< -32768||Number(rulePriority)>32767} onclick={saveGameRule}><Icon name={rulePending?'refresh':'check'} size={14}/>{rulePending?'Saving…':'Save'}</button>{#if currentRule(automatic.status,game.id)}<button class="text-button" disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending} onclick={removeGameRule}><Icon name="trash" size={14}/>Remove</button>{/if}</div>
+    <div class="rule-actions"><Button icon={rulePending?'refresh':'check'} variant="primary" disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending||!ruleOptions.some(profile=>profile.id===ruleProfileId)||rulePriority.trim()===''||!Number.isInteger(Number(rulePriority))||Number(rulePriority)< -32768||Number(rulePriority)>32767} onclick={saveGameRule}>{rulePending?'Saving…':'Save'}</Button>{#if currentRule(automatic.status,game.id)}<Button icon="trash" variant="text" disabled={!ready||automatic.stale||automatic.status?.readOnly||rulePending} onclick={removeGameRule}>Remove</Button>{/if}</div>
     {#if automatic.stale}<p class="rule-help" role="status">Waiting for current automatic-profile status.</p>{/if}
     {#if ruleError}<p class="rule-warning" role="alert"><Icon name="alert" size={14}/><span>{ruleError}</span></p>{/if}
   </div>
 </section>
 <style>
-  .game-profile-rule{padding:20px;margin-bottom:20px;min-width:0;font-size:var(--game-detail-text-size,12px);line-height:var(--game-detail-line-height,1.6)}
+  .game-profile-rule{padding:20px;margin-bottom:20px;min-width:0;font-size:var(--ui-text-size);line-height:var(--ui-line-height)}
   .rule-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
-  .game-profile-rule h2{display:flex;align-items:center;gap:10px;font-size:var(--game-detail-heading-size,14px);font-weight:600;line-height:var(--game-detail-line-height,1.6)}
+  .game-profile-rule h2{display:flex;align-items:center;gap:10px;font-size:var(--ui-heading-size);font-weight:600;line-height:var(--ui-line-height)}
   .automatic-rule{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
-  .automatic-rule h3{display:flex;align-items:center;gap:8px;margin:0;font-size:var(--game-detail-text-size,12px);font-weight:600}
+  .automatic-rule h3{display:flex;align-items:center;gap:8px;margin:0;font-size:var(--ui-text-size);font-weight:600}
   .rule-enabled{display:flex;align-items:center;gap:8px;margin-top:12px}
   .rule-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,160px);gap:12px;margin-top:12px}
   .rule-fields label{display:grid;gap:5px;color:var(--muted)}
-  .rule-fields select,.rule-fields input{width:100%;min-width:0;font-size:var(--game-detail-text-size,12px);line-height:var(--game-detail-line-height,1.6)}
+  .rule-fields select,.rule-fields input{width:100%;min-width:0}
   .rule-actions{display:flex;align-items:center;gap:8px;margin-top:12px}
-  .game-profile-rule>p,.rule-help{font-size:var(--game-detail-text-size,12px);color:var(--muted);line-height:var(--game-detail-line-height,1.6);margin:12px 0;overflow-wrap:anywhere}
+  .game-profile-rule>p,.rule-help{font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height);margin:12px 0;overflow-wrap:anywhere}
   .matching-profiles{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}
-  .profile-tile{display:flex;align-items:center;gap:10px;min-height:66px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:var(--game-detail-text-size,12px);min-width:0}
+  .profile-tile{display:flex;align-items:center;gap:10px;min-height:66px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:var(--ui-text-size);min-width:0}
   .profile-tile.remembered{border-color:var(--accent);background:var(--accent-bg)}
   .profile-mark{display:grid;place-items:center;flex-shrink:0;width:30px;height:30px;border-radius:5px;background:var(--surface-raised);color:var(--muted)}
   .remembered .profile-mark{color:var(--accent)}
   .profile-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
   .profile-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .choice-badge{display:inline-flex;align-items:center;gap:6px;font-size:var(--game-detail-text-size,12px);color:var(--accent);white-space:nowrap}
+  .choice-badge{display:inline-flex;align-items:center;gap:6px;font-size:var(--ui-text-size);color:var(--accent);white-space:nowrap}
   .preference-choice{display:grid;width:400px;max-width:100%;margin-left:auto}
-  .preference-choice label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;min-width:0;font-size:var(--game-detail-text-size,12px);color:var(--muted)}
-  .preference-choice select{width:100%;min-width:0;font-size:var(--game-detail-text-size,12px);line-height:var(--game-detail-line-height,1.6)}
+  .preference-choice label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;min-width:0;font-size:var(--ui-text-size);color:var(--muted)}
+  .preference-choice select{width:100%;min-width:0}
   .rule-label,.rule-status{display:flex;align-items:center;gap:7px}
   .rule-label{white-space:nowrap}
   .rule-status{align-items:flex-start}
   .choice-saving{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--soft)}
-  .rule-warning button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:var(--game-detail-text-size,12px);line-height:var(--game-detail-line-height,1.6)}
-  .rule-warning{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;font-size:var(--game-detail-text-size,12px);line-height:var(--game-detail-line-height,1.6);color:#c9ab7b!important;padding:10px;border:1px solid #ad875440;border-radius:5px}
+  .rule-warning{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--warning)!important;padding:10px;border:1px solid color-mix(in srgb,var(--warning) 35%,var(--line));border-radius:5px}
   .rule-warning>span{flex:1;min-width:0;overflow-wrap:anywhere}
   .game-profile-rule :global(svg){flex-shrink:0}
 </style>

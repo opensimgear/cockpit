@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { showDialog } from './dialog';
+  import Button from './Button.svelte';
   import { inventoryStorage } from './persistence/inventory-storage';
   import { uiPreference } from './persistence/ui-preferences';
   const devicesMode = uiPreference('devices-mode');
   const rememberedInventory = uiPreference('remembered');
   import PageHeader from './PageHeader.svelte';
+  import SearchField from './SearchField.svelte';
 
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { companionObservations } from './companion-observations';
@@ -143,7 +146,6 @@
     await refresh();
     if (failures.length) error = failures.join('\n');
   }
-  function dialog(node: HTMLDialogElement) { node.showModal(); node.querySelector<HTMLButtonElement>('[data-cleanup-cancel]')?.focus(); return { destroy: () => node.close() }; }
   onMount(() => {
     const retireHidden = () => { if (document.hidden) retireRefresh(); };
     document.addEventListener('visibilitychange', retireHidden);
@@ -180,20 +182,23 @@
 </script>
 
 {#snippet refreshButton()}
-  <button class="secondary-button" disabled={busy} onclick={() => refresh(true)}><Icon name="refresh" size={14}/>Refresh</button>
+  <Button icon="refresh" disabled={busy} onclick={() => refresh(true)}>Refresh</Button>
 {/snippet}
 
 <section aria-label="System devices">
 {#if error}<Notification message={error} kind="error" />{/if}
 <div class="system-inventory" bind:this={inventoryElement} hidden={showingDetails}>
-<PageHeader title="Devices" eyebrow="YOUR CONNECTED SYSTEM" subtitle="Every known component, its current state, and how it connects.">{#snippet actions()}{@render refreshButton()}<button class="secondary-button cleanup-button" disabled={busy || !eligible.length} onclick={() => reviewForget(eligible)}><Icon name="trash" size={14}/>Cleanup ({eligible.length})</button>{/snippet}</PageHeader>
+<PageHeader title="Devices" eyebrow="YOUR CONNECTED SYSTEM" subtitle="Every known component, its current state, and how it connects.">{#snippet actions()}{@render refreshButton()}<Button icon="trash" class="cleanup-button" disabled={busy || !eligible.length} onclick={() => reviewForget(eligible)}>Cleanup ({eligible.length})</Button>{/snippet}</PageHeader>
 <div class="system-toolbar">
-  <label class="search-field"><Icon name="search" size={16} /><input aria-label="Search components" placeholder="Find a component…" bind:value={search} /></label>
-  <button class="secondary-button filter-button" class:active={filtersOpen || filterCount > 0} aria-expanded={filtersOpen} aria-controls={filterPanelId} aria-label="Filter" title={filterCount ? `Filter (${filterCount} selected)` : 'Filter devices'} onclick={() => { filtersOpen = !filtersOpen; }}><Icon name="sliders" size={17} /></button>
-  <div class="mode-switch" role="group" aria-label="Devices presentation"><button disabled={$devicesMode.busy || !$devicesMode.ready} aria-label="List" title="List" class:chosen={mode === 'list'} aria-pressed={mode === 'list'} onclick={() => setMode('list')}><Icon name="grid" size={18} /></button><button disabled={$devicesMode.busy || !$devicesMode.ready} aria-label="Topology" title="Topology" class:chosen={mode === 'topology'} aria-pressed={mode === 'topology'} onclick={() => setMode('topology')}><Icon name="network" size={18} /></button></div>
+  <SearchField label="Search components" placeholder="Find a component…" bind:value={search} />
+  <Button icon="sliders" iconSize={17} class={['filter-button', { active: filtersOpen || filterCount > 0 }]} aria-expanded={filtersOpen} aria-controls={filterPanelId} aria-label="Filter" title={filterCount ? `Filter (${filterCount} selected)` : 'Filter devices'} onclick={() => { filtersOpen = !filtersOpen; }} />
+  <div class="mode-switch" role="group" aria-label="Devices presentation">
+    <Button icon="grid" iconSize={18} disabled={$devicesMode.busy || !$devicesMode.ready} aria-label="List" title="List" aria-pressed={mode === 'list'} onclick={() => setMode('list')} />
+    <Button icon="network" iconSize={18} disabled={$devicesMode.busy || !$devicesMode.ready} aria-label="Topology" title="Topology" aria-pressed={mode === 'topology'} onclick={() => setMode('topology')} />
+  </div>
 </div>
-{#if filtersOpen}<div id={filterPanelId} role="region" aria-label="Device filters" transition:slide={{ duration: reducedMotion ? 0 : 180 }}><SystemDeviceFilters bind:filters /></div>{/if}
-{#if snapshot.diagnostics.length}<details class="provider-diagnostics"><summary>Inventory diagnostics ({snapshot.diagnostics.length})</summary>{#each snapshot.diagnostics as diagnostic}<p>{diagnostic}</p>{/each}</details>{/if}
+{#if filtersOpen}<div id={filterPanelId} transition:slide={{ duration: reducedMotion ? 0 : 180 }}><SystemDeviceFilters bind:filters /></div>{/if}
+{#if snapshot.diagnostics.length}<details class="provider-diagnostics"><summary>Inventory diagnostics ({snapshot.diagnostics.length})</summary>{#each snapshot.diagnostics as diagnostic, index (index)}<p>{diagnostic}</p>{/each}</details>{/if}
 {#if mode === 'topology'}
   <SystemTopology components={visible} context={snapshot.components} {selectedId} onselect={select} />
 {:else}
@@ -202,9 +207,9 @@
       <button class="system-card component-tile" data-component-id={c.id} class:chosen={selectedId === c.id} class:offline={c.presence === 'offline'} aria-pressed={selectedId === c.id} aria-label={`${c.name} · ${systemTypeLabels[c.type]} · ${c.role} · ${systemStateLabel(c)} · ${[...new Set(c.connections.map(x => x.transport))].join(', ') || 'Connection unknown'}`} title={systemStateLabel(c)} onclick={() => select(c.id)}>
         <div class="component-heading"><span class="component-icon"><Icon name={systemDeviceIcon(c)} size={24} /></span><div class="component-copy"><strong>{c.name}</strong><span>{systemTypeLabels[c.type]}{c.role ? ` · ${c.role}` : ''}</span></div></div>
         {#if systemDeviceSubtext(c)}<div class="component-subtext">{systemDeviceSubtext(c)}</div>{/if}
-        <div class="component-transports">{#each [...new Set(c.connections.map(x => x.transport))] as transport}<span class="quiet-tag">{transport === 'software' ? 'Virtual' : transport === 'network' ? 'Network' : transport === 'unknown' ? 'Connection unknown' : transport.toUpperCase()}</span>{:else}<span class="quiet-tag">Connection unknown</span>{/each}</div>
+        <div class="component-transports">{#each [...new Set(c.connections.map(x => x.transport))] as transport (transport)}<span class="quiet-tag">{transport === 'software' ? 'Virtual' : transport === 'network' ? 'Network' : transport === 'unknown' ? 'Connection unknown' : transport.toUpperCase()}</span>{:else}<span class="quiet-tag">Connection unknown</span>{/each}</div>
       </button>
-    {:else}<div class="empty-state"><strong>{components.length ? 'No matching components' : busy ? 'Loading known components…' : 'No known components'}</strong><p>Connected, offline and unavailable components appear here when their providers report them.</p><button class="text-button" onclick={() => { search = ''; filters = emptySystemFilters(); }}><Icon name="close" size={13} />Clear filters</button></div>{/each}
+    {:else}<div class="empty-state"><strong>{components.length ? 'No matching components' : busy ? 'Loading known components…' : 'No known components'}</strong><p>Connected, offline and unavailable components appear here when their providers report them.</p><Button icon="close" iconSize={13} variant="text" onclick={() => { search = ''; filters = emptySystemFilters(); }}>Clear filters</Button></div>{/each}
   </div>
 {/if}
 </div>
@@ -217,9 +222,9 @@
     {/snippet}
     </PageHeader>
     <div class="component-actions">
-      {#each selected.targets.filter(t => t.kind === 'module') as t}<button class="primary-button" onclick={() => openModule(t.gatewayId!, t.id)}><Icon name="settings" size={14} />Configure device</button>{/each}
-      {#if selected.type === 'companion' && companionId}<button class="secondary-button" onclick={() => openCompanions(companionId)}><Icon name="mobile" size={14} />Manage companion</button>{/if}
-      {#if integrationGameId(selected)}<button class="secondary-button" onclick={() => openIntegration(integrationGameId(selected)!)}><Icon name="settings" size={14} />Integration settings</button>{/if}
+      {#each selected.targets.filter(t => t.kind === 'module') as t (t.gatewayId + '/' + t.id)}<Button icon="settings" variant="primary" onclick={() => openModule(t.gatewayId!, t.id)}>Configure device</Button>{/each}
+      {#if selected.type === 'companion' && companionId}<Button icon="mobile" onclick={() => openCompanions(companionId)}>Manage companion</Button>{/if}
+      {#if integrationGameId(selected)}<Button icon="settings" onclick={() => openIntegration(integrationGameId(selected)!)}>Integration settings</Button>{/if}
     </div>
     <div class="detail-summary">
       <section class="panel" aria-label="Device status">
@@ -247,8 +252,8 @@
         </ul>
       </section>
     </div>
-    {#if selected.diagnostics.length}<section class="panel" aria-label="Device diagnostics"><div class="panel-heading"><h2>Diagnostics</h2></div><ul class="diagnostic-list">{#each selected.diagnostics as diagnostic}<li>{diagnostic}</li>{/each}</ul></section>{/if}
-    {#each selected.targets.filter(t => t.kind === 'gateway') as t}{@render gatewayDetails(t.id)}{/each}
+    {#if selected.diagnostics.length}<section class="panel" aria-label="Device diagnostics"><div class="panel-heading"><h2>Diagnostics</h2></div><ul class="diagnostic-list">{#each selected.diagnostics as diagnostic, index (index)}<li>{diagnostic}</li>{/each}</ul></section>{/if}
+    {#each selected.targets.filter(t => t.kind === 'gateway') as t (t.id)}{@render gatewayDetails(t.id)}{/each}
     {#each selected.targets.filter(t => t.kind === 'controller') as t (t.id)}{#key t.id}<HostControllers initialSourceId={t.id} detailsOnly />{/key}{/each}
     {#each selected.targets.filter(t => t.kind === 'usb') as t (t.id)}{#key t.id}<SystemUsbDetails endpointKey={t.id} />{/key}{/each}
     <details class="panel identity-details">
@@ -259,12 +264,12 @@
         <div><dt>Last connected</dt><dd>{date(selected.lastSeen)}</dd></div>
         <div><dt>Observed by</dt><dd>{selected.provider}</dd></div>
         <div><dt>Last observation</dt><dd>{date(selected.observedAt)}{selected.stale ? ' · Observation stale' : ''}</dd></div>
-      </dl>{#if selected.evidence.length}<ul class="evidence-list">{#each selected.evidence as evidence}<li><code>{evidence}</code></li>{/each}</ul>{/if}</div>
+      </dl>{#if selected.evidence.length}<ul class="evidence-list">{#each selected.evidence as evidence, index (index)}<li><code>{evidence}</code></li>{/each}</ul>{/if}</div>
     </details>
   </section>
 {/if}
 {#if confirmation.length}
-  <dialog class="cleanup-dialog" use:dialog oncancel={event => { event.preventDefault(); closeCleanup(); }} aria-labelledby="cleanup-title" aria-describedby="cleanup-help">
+  <dialog class="cleanup-dialog" {@attach showDialog} oncancel={event => { event.preventDefault(); closeCleanup(); }} aria-labelledby="cleanup-title" aria-describedby="cleanup-help">
     <header class="cleanup-heading"><h2 id="cleanup-title">Cleanup devices</h2><p id="cleanup-help">Select the devices to forget. Review what will be removed before confirming.</p></header>
     <div class="cleanup-body">
       <p class="cleanup-summary" role="status">{#if busy}<span class="cleanup-spinner" aria-hidden="true"></span>{/if}{cleanupCancelling ? 'Cancelling after the current device finishes…' : cleanupRunning ? 'Cleaning up selected devices…' : busy ? 'Checking stored references…' : `${cleanupSelected.length} of ${confirmation.length} selected`}</p>
@@ -277,13 +282,13 @@
             <tr class:cleanup-unavailable={!canCleanup(c)} class:cleanup-selectable={!busy && canCleanup(c)} onclick={event => { if (!busy && canCleanup(c) && !(event.target instanceof HTMLInputElement)) selectCleanup(c.id, !cleanupSelection.includes(c.id)); }}>
               <td class="cleanup-checkbox"><input type="checkbox" aria-label={`Select ${c.name}`} checked={cleanupSelected.some(item => item.id === c.id)} disabled={busy || !canCleanup(c)} onchange={event => selectCleanup(c.id, event.currentTarget.checked)} /></td>
               <th scope="row">{#if cleanupCurrentId === c.id}<span class="cleanup-spinner" role="status" aria-label={`Cleaning up ${c.name}`}></span>{/if}{c.name}</th>
-              <td><p>{c.forget.effect}</p>{#each c.diagnostics.filter(d => d.startsWith('Affected stored references')) as diagnostic}<p class="cleanup-reference">{diagnostic}</p>{/each}{#if c.references.length}<p class="cleanup-reference"><strong>Used in profiles — cleanup blocked:</strong> {c.references.map(r => r.name).join(', ')}</p>{/if}{#if !canCleanup(c)}<p class="cleanup-reference">{!c.forget.allowed ? c.forget.reason : snapshot.components.find(item => item.id === c.id)?.forget.reason || 'This device is no longer eligible for cleanup.'}</p>{/if}</td>
+              <td><p>{c.forget.effect}</p>{#each c.diagnostics.filter(d => d.startsWith('Affected stored references')) as diagnostic, index (index)}<p class="cleanup-reference">{diagnostic}</p>{/each}{#if c.references.length}<p class="cleanup-reference"><strong>Used in profiles — cleanup blocked:</strong> {c.references.map(r => r.name).join(', ')}</p>{/if}{#if !canCleanup(c)}<p class="cleanup-reference">{!c.forget.allowed ? c.forget.reason : snapshot.components.find(item => item.id === c.id)?.forget.reason || 'This device is no longer eligible for cleanup.'}</p>{/if}</td>
             </tr>
           {/each}</tbody>
         </table>
       </div>
     </div>
-    <footer class="cleanup-actions"><button class="secondary-button destructive-button" disabled={busy || !cleanupSelected.length} onclick={forget}><Icon name="check" size={14} />Confirm</button><button class="secondary-button" data-cleanup-cancel disabled={cleanupCancelling} onclick={closeCleanup}><Icon name="close" size={14} />{cleanupCancelling ? 'Cancelling…' : 'Cancel'}</button></footer>
+    <footer class="dialog-actions cleanup-actions"><Button icon="check" variant="danger" disabled={busy || !cleanupSelected.length} onclick={forget}>Confirm</Button><Button icon="close" data-dialog-focus disabled={cleanupCancelling} onclick={closeCleanup}>{cleanupCancelling ? 'Cancelling…' : 'Cancel'}</Button></footer>
   </dialog>
 {/if}
 
@@ -293,15 +298,14 @@
   .cleanup-spinner {display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:cleanup-spin .8s linear infinite;vertical-align:middle}
   @keyframes cleanup-spin {to {transform:rotate(360deg)}}
   .system-inventory[hidden] {display:none}
-  .cleanup-button {flex-shrink:0}
+  .system-inventory :global(.cleanup-button) {flex-shrink:0}
 
   .system-toolbar,.component-actions { display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px; }
-  .mode-switch {display:flex;flex-shrink:0;height:var(--ui-control-height);margin-left:auto;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-  .filter-button.active { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
-  .filter-button { display: grid; place-items: center; width: var(--ui-control-height); height: var(--ui-control-height); padding: 0; flex-shrink: 0; }
-  .mode-switch button {display:grid;place-items:center;width:var(--ui-control-height);height:100%;padding:0;background:var(--surface);color:var(--soft);border:0;cursor:pointer}.mode-switch .chosen {background:var(--accent-bg);color:var(--accent)}
-  .system-toolbar .search-field {height:var(--ui-control-height)}
-  .search-field {flex:1;min-width:180px}
+  .mode-switch { display: flex; flex-shrink: 0; margin-left: auto; }
+  .mode-switch :global(button) { width: var(--ui-control-height); padding: 0; }
+  .mode-switch :global(button:first-child) { border-radius: 6px 0 0 6px; }
+  .mode-switch :global(button:last-child) { border-radius: 0 6px 6px 0; }
+  .system-toolbar :global(.search-field) {min-width:180px;background:var(--surface)}
   .system-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr));gap:14px;align-items:stretch}
   .system-card {display:flex;flex-direction:column;align-items:stretch;gap:18px;min-width:0;min-height:184px;padding:var(--ui-panel-padding);background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
   .system-card:hover {background:var(--surface-raised);border-color:var(--muted)}
@@ -347,14 +351,15 @@
   .identity-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .evidence-list { margin: 18px 0 0; padding-left: 16px; }
   .provider-diagnostics {margin:16px 0}.provider-diagnostics p {font-size: var(--ui-text-size)}
-  .cleanup-dialog {width:min(920px,calc(100vw - 48px));max-width:none;max-height:80dvh;margin:auto;padding:0;overflow:hidden;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 80px #0006}
-  .cleanup-dialog[open] {display:flex;flex-direction:column}.cleanup-dialog::backdrop {background:#0009}
+  .cleanup-dialog { --dialog-width: 920px; max-height: 80dvh; padding: 0; overflow: hidden; }
+  .cleanup-dialog[open] {display:flex;flex-direction:column}
   .cleanup-heading {padding:24px;flex-shrink:0}.cleanup-heading h2 {font-size:var(--ui-section-title-size);font-weight:600;letter-spacing:-.35px;line-height:1.35}.cleanup-heading p {margin-top:8px;font-size: var(--ui-text-size);line-height: var(--ui-line-height);color:var(--muted)}
   .cleanup-body {display:flex;flex-direction:column;gap:12px;min-height:0;padding:0 24px 24px}.cleanup-summary {flex-shrink:0;font-size: var(--ui-text-size);line-height: var(--ui-line-height);color:var(--soft)}.cleanup-table-wrap {min-height:0;overflow:auto;border:1px solid var(--line);border-radius:8px}
   .cleanup-table {width:100%;min-width:560px;table-layout:fixed;border-collapse:collapse;text-align:left}.cleanup-select-column {width:108px}.cleanup-name-column {width:24%}.cleanup-table th,.cleanup-table td {padding:16px 12px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.cleanup-table thead th {position:sticky;top:0;background:var(--surface-raised);font-size: var(--ui-text-size);font-weight:600;color:var(--soft);z-index:1}.cleanup-table tbody th {font-size: var(--ui-heading-size);font-weight:600;line-height: var(--ui-line-height);color:var(--text)}.cleanup-table tbody tr:last-child>* {border-bottom:0}
   .cleanup-table .cleanup-checkbox {text-align:left}.cleanup-checkbox label {display:inline-flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer}.cleanup-checkbox input {width:16px;height:16px;margin:0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}.cleanup-checkbox input:disabled {cursor:not-allowed;opacity:.45}.cleanup-table td>p {font-size: var(--ui-text-size);line-height: var(--ui-line-height);color:var(--soft);margin:0}.cleanup-table td>p+p {margin-top:10px}.cleanup-table td>.cleanup-reference {font-size: var(--ui-text-size);color:var(--muted)}.cleanup-reference strong {font-weight:600}.cleanup-table .cleanup-unavailable th,.cleanup-table .cleanup-unavailable td {color:var(--muted)}
   .cleanup-selectable {cursor:pointer}.cleanup-selectable:hover {background:var(--surface-raised)}
-  .cleanup-actions {display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:24px;border-top:1px solid var(--line);flex-shrink:0}.cleanup-actions button {min-width:86px}.cleanup-actions .destructive-button {background:#b32b38;border-color:#cd4552;color:#fff}.cleanup-actions .destructive-button:hover:enabled {background:#98232e;border-color:#e35d69;color:#fff}
+  .cleanup-actions { align-items: center; padding: var(--ui-section-gap); border-top: 1px solid var(--line); flex-shrink: 0; }
+  .cleanup-actions :global(button) { min-width: 86px; }
   @media(max-width:700px){.cleanup-dialog {width:calc(100vw - 32px)}.cleanup-heading {padding:var(--ui-panel-padding)}.cleanup-body {padding:0 20px 20px}.cleanup-actions {padding:var(--ui-panel-padding)}}
   @media(max-width:1000px){.detail-summary {grid-template-columns:minmax(0,1fr)}}
   @media(max-width:700px){.system-list {gap:12px}.system-card {padding:16px;min-height:172px}}

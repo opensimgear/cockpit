@@ -11,8 +11,8 @@ pub(crate) use streams::OBSERVED_KEYS;
 pub(crate) mod commands;
 pub(crate) mod window_writer;
 pub(crate) use validation::{validate,WindowGeometry};
-pub(crate) const FRONTEND_KEYS:[&str;10]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode"];
-pub(crate) const KEYS:[&str;11]=["theme","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode","windows"];
+pub(crate) const FRONTEND_KEYS:[&str;11]=["theme","text-size","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode"];
+pub(crate) const KEYS:[&str;12]=["theme","text-size","devices-mode","canvas-navigation","canvas-styling","remembered","tray","progress","game-process-events","assistant-tool-calls","assistant-permission-mode","windows"];
 type Observer=Arc<dyn Fn(&str,u64)+Send+Sync>;
 #[derive(Clone,Debug,Serialize)]
 #[serde(rename_all="camelCase")]
@@ -29,6 +29,7 @@ fn location(key:&str)->Result<(&str,&str),String>{
 fn limit(key:&str)->usize{if key=="remembered"{1024*1024}else{8192}}
 fn defaults(key:&str)->Value{match key {
     "theme"|"game-process-events"|"assistant-tool-calls"=>json!(false),"devices-mode"=>json!("list"),"canvas-navigation"=>json!({"wheelAction":"pan"}),
+    "text-size"=>json!(100),
     "assistant-permission-mode"=>json!("ask"),
     "canvas-styling"=>json!({"arrowStyle":"smooth","cornerRadius":24}),
     "tray"=>json!({"closeToTray":false,"minimizeToTray":false}),"progress"=>json!({"delivery":"system","position":"bottom-right"}),_=>Value::Null,

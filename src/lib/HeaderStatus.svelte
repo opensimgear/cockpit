@@ -49,10 +49,10 @@
   .badge-separator { width: 1px; flex-shrink: 0; align-self: stretch; margin: 6px 0; background: var(--line); }
   .badge-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
   .badge-dot.active { background: var(--accent); }
-  .badge-dot.attention { background: #d8ad65; }
+  .badge-dot.attention { background: var(--warning); }
   .badge-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .badge-label { color: var(--muted); font-size: 8px; white-space: nowrap; }
-  strong { color: var(--soft); font-size: 10px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge-label { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--ui-micro-size); white-space: nowrap; }
+  strong { color: var(--soft); font-size: var(--ui-caption-size); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 800px) { .header-status { max-width: 145px; } .profile-status { max-width: 330px; } .profile-identity { max-width: 190px; } }
-  @media (max-width: 520px) { .header-statuses { gap: 4px; } .header-status { padding: 5px 6px; gap: 5px; max-width: 100px; } .profile-status { max-width: 240px; padding: 0; gap: 0; } .profile-identity { max-width: 125px; padding: 5px 6px; gap: 5px; } .badge-label { font-size: 7px; } strong { font-size: 9px; } }
+  @media (max-width: 520px) { .header-statuses { gap: 4px; } .header-status { padding: 5px 6px; gap: 5px; max-width: 100px; } .profile-status { max-width: 240px; padding: 0; gap: 0; } .profile-identity { max-width: 125px; padding: 5px 6px; gap: 5px; } .badge-label { font-size: 0.4375rem; } strong { font-size: var(--ui-small-size); } }
 </style>

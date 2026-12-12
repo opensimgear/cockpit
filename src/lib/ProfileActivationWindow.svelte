@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { uiPreference } from './persistence/ui-preferences';
   const theme = uiPreference('theme');
   import { onMount } from 'svelte';
@@ -52,7 +53,7 @@
       {#if snapshot?.progress.profileName}<p class="profile-name" title={snapshot.progress.profileName}>{snapshot.progress.profileName}</p>{/if}
       <p class="progress-message" role="status" aria-live="polite" title={status}>{status}</p>
     </div>
-    {#if showCancel}<button class="secondary-button" disabled={!canCancel} onclick={() => void cancel()}>{cancelling ? 'Cancelling…' : 'Cancel'}</button>{/if}
+    {#if showCancel}<Button compact disabled={!canCancel} onclick={() => void cancel()}>{cancelling ? 'Cancelling…' : 'Cancel'}</Button>{/if}
   </main>
 </div>
 
@@ -61,13 +62,13 @@
   main { height: 100%; padding: 11px 14px; display: flex; align-items: flex-start; gap: 12px; overflow: hidden; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); }
   .progress-indicator { flex: 0 0 18px; height: 18px; margin-top: 2px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
   .notification-copy { flex: 1; min-width: 0; }
-  h1 { margin: 0; font-size: 12px; line-height: 17px; font-weight: 600; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .profile-name { margin-top: 1px; font-size: 10px; line-height: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .progress-message { margin-top: 4px; font-size: 11px; line-height: 17px; color: var(--soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  h1 { margin: 0; font-size: var(--ui-text-size); line-height: 17px; font-weight: 600; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-name { margin-top: 1px; font-size: var(--ui-caption-size); line-height: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .progress-message { margin-top: 4px; font-size: var(--ui-action-size); line-height: 17px; color: var(--soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .warning { border-left-color: #dfb96c; }
   .warning .progress-message { color: #dfb96c; }
   .warning .progress-indicator { border-top-color: #dfb96c; }
-  button { flex-shrink: 0; align-self: center; min-width: 58px; min-height: 28px; padding: 5px 9px; font-size: 10px; }
+  .progress-notification :global(button) { flex-shrink: 0; align-self: center; min-width: 58px; }
   @keyframes turn { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .progress-indicator { animation: none; border-color: var(--accent); border-right-color: transparent; } }
 </style>

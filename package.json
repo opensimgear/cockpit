@@ -17,6 +17,7 @@
     "widgets:native:ui": "node --test --test-concurrency=1 --test-force-exit tests/ui/generic-widget-designer-native.mjs tests/ui/widget-authoring-native.mjs tests/ui/widget-state-signal-native.mjs tests/ui/widget-graph-canvas-native.mjs tests/ui/panel-resolution-native.mjs tests/ui/widget-preview-native.mjs",
     "tauri": "tauri",
     "ui:dev": "vite --host 127.0.0.1",
+    "style-guide": "vite --host 127.0.0.1 --port 6006 --open /style-guide.html",
     "ui:build": "pnpm browser:build && vite build",
     "web:dev": "vite --host 127.0.0.1",
     "web:native": "vite --mode native --host 127.0.0.1",

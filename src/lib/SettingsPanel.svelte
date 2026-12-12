@@ -1,11 +1,12 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
+  import Button from './Button.svelte';
+  import Switch from './Switch.svelte';
   import PageHeader from './PageHeader.svelte';
   import DesktopPreferences from './DesktopPreferences.svelte';
   import BackupSettings from './persistence/BackupSettings.svelte';
   import ProgressNotificationSettings from './ProgressNotificationSettings.svelte';
   import ActivitySettings from './activity/ActivitySettings.svelte';
-  import { uiPreference, uiPreferences } from './persistence/ui-preferences';
+  import { TEXT_SIZES, uiPreference, uiPreferences } from './persistence/ui-preferences';
   import OutputSettings from './OutputSettings.svelte';
   import CompanionListenerSettings from './CompanionListenerSettings.svelte';
   import McpSettings from './McpSettings.svelte';
@@ -14,6 +15,7 @@
   import { canvasStyling, setArrowStyle, setCornerRadius, type CanvasArrowStyle } from './canvas-styling';
   import { canvasNavigation, setWheelAction, type CanvasWheelAction } from './canvas-navigation';
   import { diagramPendingPath } from './profile-diagram';
+  const textSize = uiPreference('text-size');
   const gameProcessEvents = uiPreference('game-process-events');
 
   let { light, onToggleTheme, themeBusy = false, section: selected = $bindable('general') }: {
@@ -40,6 +42,12 @@
     const button = event.currentTarget as HTMLButtonElement;
     button.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
+  async function setTextSize(select: HTMLSelectElement) {
+    const next = TEXT_SIZES.find(size => size === Number(select.value));
+    select.value = String($textSize.value);
+    if (next === undefined || next === $textSize.value) return;
+    try { await textSize.save(next); } catch { /* The preference row shows the save error. */ }
+  }
   async function setGameProcessEvents(enabled: boolean) {
     try { await gameProcessEvents.save(enabled); } catch { /* The shared preference store keeps the visible error. */ }
   }
@@ -50,7 +58,7 @@
 
 <div class="settings-tabs" role="tablist" aria-label="Settings sections">
   {#each tabs as tab, index (tab.id)}
-    <button id={`settings-tab-${tab.id}`} role="tab" aria-selected={selected === tab.id} aria-controls={`settings-panel-${tab.id}`} tabindex={selected === tab.id ? 0 : -1} onclick={() => { selected = tab.id; }} onkeydown={event => tabKeydown(event, index)}><Icon name={tab.icon} size={14} />{tab.label}</button>
+    <Button variant="tab" icon={tab.icon} id={`settings-tab-${tab.id}`} role="tab" aria-selected={selected === tab.id} aria-controls={`settings-panel-${tab.id}`} tabindex={selected === tab.id ? 0 : -1} onclick={() => { selected = tab.id; }} onkeydown={event => tabKeydown(event, index)}>{tab.label}</Button>
   {/each}
 </div>
 
@@ -70,10 +78,10 @@
     <div class="panel-heading"><h2>Game process detection</h2></div>
     <div class="preference-row">
       <div><strong>Use Windows process events</strong><p id="game-process-events-help">Windows may require permission to subscribe to process events. If events are disabled or permission is denied, Cockpit uses one shared check every second to detect game starts and exits. Changes are saved automatically.</p></div>
-      <button class="toggle" class:on={$gameProcessEvents.value} role="switch" aria-label="Use Windows process events" aria-describedby="game-process-events-help" aria-checked={$gameProcessEvents.value} title="Windows permission is required for process events; otherwise Cockpit uses one shared check every second." disabled={!$gameProcessEvents.ready || $gameProcessEvents.busy} onclick={() => { void setGameProcessEvents(!$gameProcessEvents.value); }}><span></span></button>
+      <Switch label="Use Windows process events" aria-describedby="game-process-events-help" checked={$gameProcessEvents.value} title="Windows permission is required for process events; otherwise Cockpit uses one shared check every second." disabled={!$gameProcessEvents.ready || $gameProcessEvents.busy} onclick={() => { void setGameProcessEvents(!$gameProcessEvents.value); }} />
     </div>
     {#if $gameProcessEvents.busy}<div class="preference-row"><p role="status">Saving game process detection settings…</p></div>
-    {:else if !$gameProcessEvents.ready}<div class="preference-row"><p class="settings-error" role="alert">{$gameProcessEvents.error || 'Game process detection settings are unavailable.'}</p><button class="secondary-button" onclick={retryGameProcessEvents}><Icon name="refresh" size={14}/>Retry</button></div>{/if}
+    {:else if !$gameProcessEvents.ready}<div class="preference-row"><p class="settings-error" role="alert">{$gameProcessEvents.error || 'Game process detection settings are unavailable.'}</p><Button icon="refresh" onclick={retryGameProcessEvents}>Retry</Button></div>{/if}
   </section>
   {#if selected === 'general'}<BackupSettings />{/if}
 </div>
@@ -83,8 +91,25 @@
     <div class="panel-heading"><h2>Appearance</h2></div>
     <div class="preference-row">
       <div><strong>Color theme</strong><p>{light ? 'Light' : 'Dark'} theme. Changes are saved automatically.</p></div>
-      <button class="toggle" class:on={light} role="switch" aria-label="Light theme" aria-checked={light} disabled={themeBusy} onclick={onToggleTheme}><span></span></button>
+      <Switch label="Light theme" checked={light} disabled={themeBusy} onclick={onToggleTheme} />
     </div>
+    <div class="preference-row">
+      <div>
+        <strong><label for="text-size">Text size</label></strong>
+        <p id="text-size-help">Adjust text throughout Cockpit. The default is 100%.</p>
+      </div>
+      <select id="text-size" aria-describedby="text-size-help"
+        disabled={!$textSize.ready || $textSize.busy} value={$textSize.value}
+        onchange={event => setTextSize(event.currentTarget)}>
+        {#each TEXT_SIZES as size (size)}<option value={size}>{size}%</option>{/each}
+      </select>
+    </div>
+    {#if $textSize.error}
+      <div class="preference-row">
+        <p class="settings-error" role="alert">{$textSize.error}</p>
+        <Button icon="refresh" onclick={() => void uiPreferences.hydrate(['text-size'])}>Retry</Button>
+      </div>
+    {/if}
   </section>
   <section class="panel preferences-panel arrows-settings" aria-label="Arrow styling">
     <div class="panel-heading"><h2>Arrows</h2></div>
@@ -125,10 +150,7 @@
 
 <style>
   .settings-tabs{display:flex;gap:6px;max-width:900px;border-bottom:1px solid var(--line);margin-bottom:var(--ui-section-gap);overflow-x:auto}
-  .settings-tabs button{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-size:var(--ui-action-size);white-space:nowrap;cursor:pointer}
-  .settings-tabs button:hover{color:var(--text);background:var(--surface-raised)}
-  .settings-tabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--text)}
-  .settings-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-4px;border-radius:4px}
+  .settings-tabs :global(.tab-button) { padding: 12px clamp(10px, 2vw, 18px); outline-offset: -4px; }
   .settings-content{max-width:900px}
   .settings-content > :global(section:first-child){margin-top:0}
   .settings-content:focus{outline:none}
@@ -138,7 +160,8 @@
   .style-field,.radius-field{display:grid;gap:8px;flex-shrink:0}
   .style-field{min-width:200px}
   .radius-field{width:124px}
-  select{min-height:var(--ui-control-height);width:100%;background:var(--input-bg)}
+  select{width:100%}
+  #text-size{width:min(100%,200px)}
   .radius-input{display:flex;align-items:center;gap:8px}
   .radius-input input{width:100%;min-width:0;padding-right:10px}
   .radius-input>span{font-size: var(--ui-text-size);color:var(--muted)}
@@ -147,6 +170,6 @@
   .preview-line,.preview-head{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .arrow-preview circle{fill:currentColor}
   .preference-row .storage-error{color:var(--text)}
-  .preference-row .settings-error{color:var(--danger,#e5b19b)}
-  @media(max-width:620px){.preference-row{flex-wrap:wrap}.style-field{min-width:min(100%,200px)}.settings-tabs button{padding:12px 13px}}
+
+  @media(max-width:620px){.preference-row{flex-wrap:wrap}.style-field{min-width:min(100%,200px)}}
 </style>

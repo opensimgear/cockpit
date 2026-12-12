@@ -115,7 +115,7 @@ test('output cards preserve native setup, enablement, error states and compact r
     await expect(hiding).not.toContainText('Capture access configured.');
     await expect(keyboard.locator('.setup-status')).toHaveCount(0);
     assert.ok(requests.every(request => !request.command.endsWith('_save') && request.command !== 'controller_visibility_enable'));
-    await desktopToggle.check(); await expect(desktopToggle).toBeChecked();
+    await desktopToggle.click(); await expect(desktopToggle).toBeChecked();
     await virtual.getByRole('button', { name: 'Manage', exact: true }).click();
     await hiding.getByRole('button', { name: 'Manage', exact: true }).click();
     assert.ok(invocations.some(call => call.command === 'open_vjoy')); assert.ok(invocations.some(call => call.command === 'open_hidhide'));

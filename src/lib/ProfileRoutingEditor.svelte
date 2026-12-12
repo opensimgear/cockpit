@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import{onDestroy,tick,untrack,setContext}from'svelte';
   import {CONTROL_CONNECTION_CONTEXT,controlConnectionIndex} from './profile-control-connections';
   import {routeEndpointChoices,reconnectRouteEndpoint,type RouteEndpointEdit} from './profile-route-endpoints';
@@ -293,7 +294,6 @@
   function openConnection(id:string,laneId?:string){if(readOnly)return;if(incompleteRows.some(row=>row.lane.id===(laneId??id))){activateIncomplete(laneId??id);void tick().then(()=>routingElement?.querySelector<HTMLButtonElement>('.incomplete-connection button[aria-label="Add transform"]')?.click());return;}insertOnEdge(id,'identity',laneId??id);}
   function openPendingConnection(){draftRowOpen=true;addConnectionTransform();}
   function closeConnection(){connectionRoute='';pendingConnection=false;void tick().then(()=>{if(connectionTrigger?.isConnected&&(connectionTrigger instanceof HTMLElement||connectionTrigger instanceof SVGElement))connectionTrigger.focus();else routingElement?.querySelector<HTMLElement>('[aria-label="Profile canvas"]')?.focus();});}
-  function showConnection(node:HTMLDialogElement){node.showModal();return()=>node.close();}
   function insertTransformation(){draftRowOpen=true;addConnectionTransform(preset);}
   function actionPack(mode:'action-pack'|'set-on-change'){if(readOnly||targetAction?.delivery!=='action'||queuedTransforms.length>=32)return;const input=sourceContract,node=processingActionPack(graphFreshId({...document,processingNodes:[...document.processingNodes,...queuedTransforms,...incompleteRows.flatMap(row=>row.transforms)]},'transform'),targetAction,mode,input?.delivery==='event'?input:undefined);queuedTransforms=[...queuedTransforms,node];autoConnect();}
   function updateProcessing(node:ProfileProcessingNode){if(readOnly)return false;if(queuedTransforms.some(item=>item.id===node.id)){try{const next=processingDerivedNode(node),error=processingNodeError(next);if(error)throw Error(error);queuedTransforms=queuedTransforms.map(item=>item.id===node.id?next:item);message='';autoConnect();return true;}catch(error){message=error instanceof Error?error.message:String(error);return false;}}let mapped=node.id;const accepted=apply(()=>{const local=instanceContext(node.id);mapped=local.nodeIds[node.id]??node.id;return graphUpdateProcessing(local.draft,{...node,id:mapped});},'Edit transformation',transformRow(node.id)?.id);if(accepted&&mapped!==node.id)void tick().then(()=>canvas?.focusConnectionTransform(mapped));return accepted;}
@@ -324,27 +324,27 @@
       {#each queuedInputSpecs as slot (slot.key)}
         {@const assigned=queuedInputs[slot.key]}
         {@const port=assigned?incompletePort(assigned):undefined}
-        <div class="source-input-row" data-input-key={slot.key}><ProfilePortCombobox compact allowEmpty label={slot.label} placeholder={'Choose '+slot.port.name+' input'} options={inputOptionsFor(toNode)} value={assigned&&port?JSON.stringify([assigned.nodeId,port.key]):''} onselect={key=>chooseTransformInput(slot.nodeId,slot.port.id,key)} showClearWhenEmpty onclear={slot.canRemove?()=>removeTransformInput(activeIncompleteRowId,slot.nodeId,slot.port.id):undefined} clearLabel={'Remove '+slot.port.name+' input'} disabled={readOnly}/></div>{#if slot.addAfter}<button class="add-input" aria-label={'Add input to '+slot.nodeName} disabled={readOnly||!slot.canAdd} onclick={()=>addTransformInput(activeIncompleteRowId,slot.nodeId)}><Icon name="plus" size={13}/>Add</button>{/if}
+        <div class="source-input-row" data-input-key={slot.key}><ProfilePortCombobox compact allowEmpty label={slot.label} placeholder={'Choose '+slot.port.name+' input'} options={inputOptionsFor(toNode)} value={assigned&&port?JSON.stringify([assigned.nodeId,port.key]):''} onselect={key=>chooseTransformInput(slot.nodeId,slot.port.id,key)} showClearWhenEmpty onclear={slot.canRemove?()=>removeTransformInput(activeIncompleteRowId,slot.nodeId,slot.port.id):undefined} clearLabel={'Remove '+slot.port.name+' input'} disabled={readOnly}/></div>{#if slot.addAfter}<Button compact icon="plus" iconSize={13} class="add-input" aria-label={'Add input to '+slot.nodeName} disabled={readOnly||!slot.canAdd} onclick={()=>addTransformInput(activeIncompleteRowId,slot.nodeId)}>Add</Button>{/if}
       {/each}
       {#if discoveryBusy.includes(fromNode)}<p role="status">Discovering outputs…</p>{/if}
-      {#if discoveryErrors[fromNode]}<p role="alert">{discoveryErrors[fromNode]}</p><button class="text-button" onclick={()=>retryDiscovery(fromNode)}><Icon name="refresh" size={14}/>Retry</button>{/if}
+      {#if discoveryErrors[fromNode]}<p role="alert">{discoveryErrors[fromNode]}</p><Button icon="refresh" variant="text" onclick={()=>retryDiscovery(fromNode)}>Retry</Button>{/if}
     </div>
     <div class="draft-chain">
       <div class="draft-transforms">{#each queuedTransforms as node (node.id)}
         <div class="draft-transform" data-transform-id={node.id}>
-          <button class="transform-chip" title="Click to edit · Middle-click to delete" onpointerdown={event=>{if(event.button===1){event.preventDefault();event.stopPropagation();}}} onauxclick={event=>{if(event.button===1){event.preventDefault();event.stopPropagation();removeConnectionTransform(node.id);}}} onclick={()=>canvas?.focusConnectionTransform(node.id)}><strong>{PROCESSING_PRESETS.find(([kind])=>kind===node.operation.kind)?.[1]??node.name}</strong></button>
+          <Button variant="chip" title="Click to edit · Middle-click to delete" onpointerdown={event=>{if(event.button===1){event.preventDefault();event.stopPropagation();}}} onauxclick={event=>{if(event.button===1){event.preventDefault();event.stopPropagation();removeConnectionTransform(node.id);}}} onclick={()=>canvas?.focusConnectionTransform(node.id)}><strong>{PROCESSING_PRESETS.find(([kind])=>kind===node.operation.kind)?.[1]??node.name}</strong></Button>
         </div>
       {/each}</div>
       <ProfilePortCombobox compact iconTrigger label="Add transform" placeholder="Choose a transform" options={transformOptions} value="" onselect={kind=>addConnectionTransform(kind as ProcessingPreset)} disabled={readOnly||!sourceContract||!targetAction||queuedTransforms.length>=32}/>
-      {#if targetAction?.delivery==='action'}<div class="draft-actions"><button class="secondary-button" disabled={readOnly} onclick={()=>actionPack('action-pack')}><Icon name="plus" size={14}/>Arguments</button>{#if targetAction.semantics==='setter'}<button class="secondary-button" disabled={readOnly} onclick={()=>actionPack('set-on-change')}><Icon name="plus" size={14}/>Set on change</button>{/if}</div>{/if}
+      {#if targetAction?.delivery==='action'}<div class="draft-actions"><Button icon="plus" disabled={readOnly} onclick={()=>actionPack('action-pack')}>Arguments</Button>{#if targetAction.semantics==='setter'}<Button icon="plus" disabled={readOnly} onclick={()=>actionPack('set-on-change')}>Set on change</Button>{/if}</div>{/if}
     </div>
     <div class="draft-destination">
       <div class="draft-endpoint" class:needs-conversion={!!connectionWarning}>
       <ProfilePortCombobox compact allowEmpty label={activeIncompleteRowId?'Filter destination signals':'Find an input'} placeholder="Choose an input" options={targetOptions} value={toPort} onselect={key=>choosePort('to',key)} disabled={readOnly}/>
       {#if discoveryBusy.includes(toNode)}<p role="status">Discovering inputs…</p>{/if}
-      {#if discoveryErrors[toNode]}<p role="alert">{discoveryErrors[toNode]}</p><button class="text-button" onclick={()=>retryDiscovery(toNode)}><Icon name="refresh" size={14}/>Retry</button>{/if}
+      {#if discoveryErrors[toNode]}<p role="alert">{discoveryErrors[toNode]}</p><Button icon="refresh" variant="text" onclick={()=>retryDiscovery(toNode)}>Retry</Button>{/if}
       </div>
-      <button class="delete-draft" type="button" aria-label={activeIncompleteRowId?'Delete connection row':'Delete new connection row'} title="Delete row" disabled={readOnly} onclick={discardConnectionDraft}><Icon name="trash" size={16}/></button>
+      <Button variant="danger" icon="trash" iconSize={16} class="delete-draft" aria-label={activeIncompleteRowId?'Delete connection row':'Delete new connection row'} title="Delete row" disabled={readOnly} onclick={discardConnectionDraft} />
     </div>
   {/snippet}
   <ProfileCanvas {inventoryLoaded} removeNode={removeNode} bind:this={canvas} {addTransformInput} {routeIssue} companionAuthoring simpleControllerInspector connectionDraft={draftRowOpen?draftConnection:undefined} draftTransforms={[...new Map([...queuedTransforms,...incompleteRows.flatMap(row=>row.transforms)].map(node=>[node.id,node])).values()]} incompleteRows={incompleteRows.map(row=>({lane:row.lane,index:row.index,sourceNodeId:row.from.nodeId,targetNodeId:row.to.nodeId}))} {activeIncompleteRowId} addOverviewConnection={startConnectionDraft} removeOverviewTransform={removeOverviewTransform} selectOverviewTransform={selectOverviewTransform} {document} {activeVehicleId} {assignments} {inventory} {inventoryClient} {readOnly} bind:selectedId {openGameSettings} {paletteDrag} {canDropComponent} {dropComponent} {endPaletteDrag} change={(next,label)=>change({document:next,assignments:copy(assignments) as ProfileLocalAssignment[]},label??'Edit canvas layout')} {connectBlocks} connectionFrom={source} connectionTo={destination} {selectedEdgeId} {selectConnection} {reconnectConnection} {disconnectConnection} connectionSourceId={routeOpen?fromNode:''} connectionTargetId={routeOpen?toNode:''} connectionSourcePort={routeOpen?fromPort:''} connectionTargetPort={routeOpen?toPort:''} reconnectingBindingId={routeOpen?editingRoute:''} selectProviderPort={selectPort} removeProviderPort={(nodeId,portId)=>apply(()=>graphRemovePort(graph,nodeId,portId),'Remove selected port and routes')} highlightedEdges={highlighted} diagnostics={[]} {undo} {redo} {discoveredPorts} {discoveryBusy} {discoveryErrors} connectionOpen={routeOpen} closeConnectionPanel={closeRoute} insertTransform={openConnection} transferTransform={(sourceLane,nodeId,targetLane,before)=>apply(()=>graphTransferProcessing(graph,sourceLane,nodeId,targetLane,before),sourceLane===targetLane?'Move transformation in chain':'Copy transformation to chain',targetLane)}>
@@ -353,7 +353,7 @@
         {#if field.primary&&field.endpoint}{@render routeEndpoint!(lane.id,'from',{nodeId:field.endpoint.nodeId,portId:field.endpoint.port.profilePortId??field.endpoint.port.key})}
         {:else}<div class="source-input-row" data-input-key={field.key}><ProfilePortCombobox compact allowEmpty label={field.label} placeholder={'Choose '+field.portName+' input'} options={optionsForInput(field.endpoint,lane.destination.nodeId)} value={inputSelection(field.endpoint)} onselect={key=>chooseLaneTransformInput(lane.id,field.nodeId,field.portId,key)} showClearWhenEmpty onclear={field.canRemove?()=>removeTransformInput(lane.id,field.nodeId,field.portId):undefined} clearLabel={'Remove '+field.portName+' input'} disabled={readOnly}/></div>{/if}
       {/each}
-      {#each rowInputGroups(lane) as node (node.id)}<button class="add-input" aria-label={'Add input to '+node.name} disabled={readOnly||node.inputs.length>=8} onclick={()=>addTransformInput(lane.id,node.id)}><Icon name="plus" size={13}/>Add</button>{/each}
+      {#each rowInputGroups(lane) as node (node.id)}<Button compact icon="plus" iconSize={13} class="add-input" aria-label={'Add input to '+node.name} disabled={readOnly||node.inputs.length>=8} onclick={()=>addTransformInput(lane.id,node.id)}>Add</Button>{/each}
     {/snippet}
     {#snippet routeEndpoint(laneId,side,endpoint)}
       {@const incomplete=incompleteRows.find(row=>row.lane.id===laneId)}
@@ -402,14 +402,11 @@
 
 </section>
 <style>
-  .routing-workspace button{font-size:var(--ui-action-size)}
   p{font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height);margin:10px 0}
 
   .authoring-inspector{border:0;margin:0;padding:0;min-width:0}
-  .add-input{display:inline-flex;align-items:center;justify-self:start;gap:4px;min-height:24px;padding:2px 6px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--accent);font:inherit;font-size:11px;cursor:pointer}.add-input:disabled{opacity:.4;cursor:default}.draft-endpoint{min-width:0;display:grid;gap:3px;align-content:start}.draft-chain{min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.draft-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .connection-warning-slot{display:grid;place-items:center;width:18px;min-height:28px;color:#d3a078}.draft-destination{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;min-width:0}.needs-conversion :global(.port-combobox input){border-color:#d3a078}.delete-draft{display:grid;place-items:center;justify-self:end;width:26px;height:26px;padding:0;border:1px solid #bc3441;border-radius:4px;background:#9b2430;color:#fff;cursor:pointer}.delete-draft:hover:enabled{background:#b32b38;border-color:#e35d69}.delete-draft:focus-visible{outline:2px solid #ff8993;outline-offset:2px}.delete-draft:disabled{opacity:.4;cursor:default}
+  .routing-workspace :global(.add-input){justify-self:start}.draft-endpoint{min-width:0;display:grid;gap:3px;align-content:start}.draft-chain{min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.draft-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .connection-warning-slot{display:grid;place-items:center;width:18px;min-height:28px;color:var(--warning)}.draft-destination{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;min-width:0}.needs-conversion :global(.port-combobox input){border-color:var(--warning)}.routing-workspace :global(.delete-draft){justify-self:end;width:26px;height:26px;min-height:0;padding:0}
   .draft-transforms:empty{display:none}.draft-transforms{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.draft-transform{position:relative;max-width:100%}
-  .transform-chip{box-sizing:border-box;width:84px;max-width:100%;height:30px;padding:2px 6px;border:1px solid color-mix(in srgb,#9b80d8 40%,var(--line));border-radius:5px;background:color-mix(in srgb,#9b80d8 14%,var(--surface));color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;cursor:pointer}
-  .transform-chip strong{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.transform-chip strong{font-size:11px;line-height:12px}.transform-chip:hover{border-color:#bfa1ff}
   .source-input-row{min-width:0}
 </style>

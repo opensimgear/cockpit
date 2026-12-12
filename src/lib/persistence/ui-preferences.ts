@@ -1,9 +1,11 @@
 /** Revisioned preferences shared by the native and browser service transports. */
-export const UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'remembered', 'tray', 'progress', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
+export const TEXT_SIZES = [90, 100, 110, 120, 130] as const;
+export const UI_KEYS = ['theme', 'text-size', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'remembered', 'tray', 'progress', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
 export type UiKey = typeof UI_KEYS[number];
-export const OBSERVED_UI_KEYS = ['theme', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'tray', 'progress', 'remembered', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
+export const OBSERVED_UI_KEYS = ['theme', 'text-size', 'devices-mode', 'canvas-navigation', 'canvas-styling', 'tray', 'progress', 'remembered', 'game-process-events', 'assistant-tool-calls', 'assistant-permission-mode'] as const;
 export type UiValues = {
   theme: boolean;
+  'text-size': typeof TEXT_SIZES[number];
   'devices-mode': 'list' | 'topology';
   'canvas-navigation': { wheelAction: 'pan' | 'zoom' };
   'canvas-styling': { arrowStyle: 'smooth' | 'orthogonal'; cornerRadius: number };
@@ -22,7 +24,7 @@ export type UiTransport = {
   write(key: UiKey, expectedRevision: number, value: unknown): Promise<{ revision: number; value: unknown }>;
 };
 const defaults: UiValues = {
-  theme: false, 'devices-mode': 'list', 'canvas-navigation': { wheelAction: 'pan' },
+  theme: false, 'text-size': 100, 'devices-mode': 'list', 'canvas-navigation': { wheelAction: 'pan' },
   'canvas-styling': { arrowStyle: 'smooth', cornerRadius: 24 }, remembered: null,
   tray: { closeToTray: false, minimizeToTray: false }, progress: { delivery: 'system', position: 'bottom-right' },
   'game-process-events': false,
@@ -40,6 +42,7 @@ export function validateUiValue<K extends UiKey>(key: K, value: unknown): UiValu
   let valid = false;
   switch (key) {
     case 'theme': valid = typeof value === 'boolean'; break;
+    case 'text-size': valid = TEXT_SIZES.some(size => size === value); break;
     case 'devices-mode': valid = value === 'list' || value === 'topology'; break;
     case 'canvas-navigation': valid = exact(value, ['wheelAction']) && ['pan', 'zoom'].includes(String(value.wheelAction)); break;
     case 'canvas-styling': valid = exact(value, ['arrowStyle', 'cornerRadius']) && ['smooth', 'orthogonal'].includes(String(value.arrowStyle)) && typeof value.cornerRadius === 'number' && Number.isFinite(value.cornerRadius) && value.cornerRadius >= 0 && value.cornerRadius <= 100; break;

@@ -19,6 +19,7 @@
       "{workspaceRoot}/src/**/*",
       "{workspaceRoot}/public/**/*",
       "{workspaceRoot}/index.html",
+      "{workspaceRoot}/style-guide.html",
       "{workspaceRoot}/tsconfig.json",
       "{workspaceRoot}/vite.config.ts",
       "{workspaceRoot}/svelte.config.js",

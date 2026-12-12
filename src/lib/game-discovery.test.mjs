@@ -83,7 +83,7 @@ test('review rows show artwork, name and executable choice, then the action chec
  assert.ok(!rows[2][2].includes('<select'));assert.match(rows[2][2],/aria-label="Remove Gone title"/);assert.ok(!/<input[^>]*checked/.test(rows[2][2]));
  assert.ok(!html.includes('Match and installation'));assert.match(html,/<details[^>]*data-library="steam"[^>]*open/);
  assert.match(html,/<input[^>]*aria-label="Select all games in Steam"[^>]*>/);
- assert.match(html,/<input[^>]*role="switch"[^>]*aria-label="Show all games in Steam"[^>]*>/);
+ assert.match(html,/<button[^>]*role="switch"[^>]*aria-label="Show all games in Steam"[^>]*aria-checked="false"[^>]*>/);
  assert.ok(html.indexOf('Show all games in Steam')<html.indexOf('Select all games in Steam'));
  const source=await readFile(new URL('./GameDiscoveryView.svelte',import.meta.url),'utf8');assert.ok(source.includes('grid-template-columns:216px minmax(0,1fr) 144px'));assert.ok(source.includes('align-items:center;gap:14px'));assert.ok(source.includes('font-size:var(--ui-heading-size)'));assert.ok(source.includes('.entry-details{min-width:0;align-self:stretch}'));assert.ok(source.includes('min-height:120px;max-height:168px'));assert.ok(source.includes('object-position:center'));assert.ok(!source.includes('padding-top:3px'));assert.ok(source.includes('failedImages={...failedImages,[image]:true}'));assert.ok(source.includes('openLibraries[library.id]??'));assert.ok(!source.includes('gameDisplayPath(entry.installPath)'));
 });

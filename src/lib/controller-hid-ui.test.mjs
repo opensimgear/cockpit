@@ -12,7 +12,7 @@ test('Debug exposes the shared HID service only while selected and uses no polli
   assert.ok(view.includes('onclick={()=>controller?.open()}'));
   assert.ok(!view.includes('setInterval'));
   assert.ok(view.includes('Last observed descriptor · offline'));
-  assert.ok(view.includes('<Icon name="close"'));
+  assert.ok(view.includes('<Button icon="close"'));
 });
 
 test('inspector modules compile and bound imported files before allocation or native import',async()=>{

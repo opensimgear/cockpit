@@ -7,7 +7,9 @@ import {compile} from 'svelte/compiler';
 import {render} from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
+import {loadComponent} from '../test-component-loader.mjs';
 
+const Switch=await loadComponent('./Switch.svelte');
 const file=new URL('../CompanionListenerSettings.svelte',import.meta.url);
 const original=await readFile(file,'utf8');
 const source=original.replace('</script>',`
@@ -26,6 +28,7 @@ for (const [reason,status] of [['Companion listener settings are unavailable.','
     vm.runInNewContext(code,{exports,reason,capture:value=>{state=value;},require(name){
       if(name==='svelte/internal/server')return server;
       if(name==='svelte')return svelte;
+      if(name==='./Switch.svelte')return {default:Switch};
       if(name.endsWith('.svelte'))return {default:()=>{}};
       if(name==='@tauri-apps/api/core')return {invoke:()=>assert.fail('Rendering cannot invoke native commands.')};
       if(name==='./notifications')return {notify:()=>{}};

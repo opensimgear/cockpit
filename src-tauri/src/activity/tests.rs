@@ -67,7 +67,7 @@ fn inventory_cache_success_is_silent_but_settings_and_storage_failures_remain_vi
     for _ in 0..100 {assert!(audit::mutation(&request,&json!({"ok":true})).is_none());}
     let failed=audit::mutation(&request,&json!({"ok":false,"error":"SQLite disk full."})).unwrap();
     assert_eq!(failed.level,"error");assert_eq!(failed.message,"Remembered devices could not be saved. SQLite disk full.");assert_eq!(failed.detail,"SQLite disk full.");
-    for (key,label) in [("theme","Appearance"),("devices-mode","Device view"),("canvas-navigation","Canvas navigation"),("canvas-styling","Canvas styling"),("tray","Tray settings"),("progress","Progress notifications"),("windows","Window layout"),("unknown","Preferences")] {
+    for (key,label) in [("theme","Appearance"),("text-size","Text size"),("devices-mode","Device view"),("canvas-navigation","Canvas navigation"),("canvas-styling","Canvas styling"),("tray","Tray settings"),("progress","Progress notifications"),("windows","Window layout"),("unknown","Preferences")] {
         let changed=audit::mutation(&json!({"command":"ui_preferences_save","key":key}),&json!({"ok":true})).unwrap();assert_eq!(changed.message,format!("{label} updated."));
     }
 }

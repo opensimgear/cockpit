@@ -9,7 +9,7 @@ const xplane=(processMonitor={state:'waiting',message:'Start X-Plane to prepare 
 async function setup(game=xplane(),request=async()=>{}){
   games.updateGameCatalogue([game]);
   const built=await loadProcessMonitor(modules,request,true);
-  const html=render(built.exports.default,{props:{gameId:game.id}}).body;
+  const html=render(built.exports.default,{props:{gameId:game.id}}).body.replace(/<!--[\s\S]*?-->/g,'').replace(/>\s+/g,'>');
   return {...built,html};
 }
 

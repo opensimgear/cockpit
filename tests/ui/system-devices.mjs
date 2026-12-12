@@ -121,7 +121,7 @@ test('running Devices shares complete inventory, topology, filtering, lifecycle 
     games: fixture.games, companions: fixture.companions, profiles: listing });
   const result = fields => ({ ok: true, state: { ...base(), ...clone(fields) } });
   const uiPreferences = { entries: Object.fromEntries(Object.entries({
-    theme: false, 'devices-mode': 'list', 'canvas-navigation': { wheelAction: 'pan' },
+    theme: false, 'text-size': 100, 'devices-mode': 'list', 'canvas-navigation': { wheelAction: 'pan' },
     'canvas-styling': { arrowStyle: 'smooth', cornerRadius: 24 }, remembered: null,
     tray: { closeToTray: false, minimizeToTray: false }, progress: { delivery: 'system', position: 'bottom-right' },
   }).map(([key, value]) => [key, { revision: 0, value }])) };
@@ -414,10 +414,10 @@ test('running Devices shares complete inventory, topology, filtering, lifecycle 
     await graph.getByRole('button', { name: 'Fit all components', exact: true }).click();
     const fitControl=graph.getByRole('button',{name:'Fit all components',exact:true});
     await expect(fitControl.locator('svg')).toBeVisible();
-    const fitBounds=await fitControl.boundingBox(),zoomBounds=await graph.locator('.topology-zoom').boundingBox();
+    const fitBounds=await fitControl.boundingBox(),zoomBounds=await graph.locator('.zoom-controls').boundingBox();
     assert.equal(fitBounds.width,32);assert.equal(fitBounds.height,32);assert.ok(fitBounds.x+fitBounds.width<zoomBounds.x);
     await expect(graph.getByLabel('Topology zoom',{exact:true})).toHaveText(/^[0-9]+%$/);
-    await expect(graph.locator('.topology-zoom')).toHaveCSS('border-radius','6px');
+    await expect(graph.locator('.zoom-controls')).toHaveCSS('border-radius','6px');
     const graphIds = await graph.locator('[data-component-id]').evaluateAll(nodes => nodes.map(node => node.dataset.componentId).filter(id => id !== 'host').sort());
     assert.deepEqual(graphIds, listIds);
     await expect(graph.locator('.topology-edges text')).toHaveCount(0);

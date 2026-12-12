@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { isTauri } from '@tauri-apps/api/core';
-  import Icon from './Icon.svelte';
   import { uiPreference, uiPreferences } from './persistence/ui-preferences';
   import { PROGRESS_NOTIFICATION_POSITIONS } from './progress-notification-settings';
   const progress = uiPreference('progress');
@@ -26,11 +26,11 @@
   </div>
   <div class="preference-row">
     <div><strong>Window position</strong><p id="progress-notification-help">Choose the corner for Cockpit progress windows. System notification placement follows your operating system settings.</p></div>
-    <label class="position-field"><span class="field-label">Window position</span><select aria-label="Progress notification position" aria-describedby="progress-notification-help" value={preferences.position} disabled={!preferences.native || !preferences.loaded || !!preferences.busy} onchange={event => { void settings.save(event.currentTarget.value); }}>{#each PROGRESS_NOTIFICATION_POSITIONS as [position, label]}<option value={position}>{label}</option>{/each}</select></label>
+    <label class="position-field"><span class="field-label">Window position</span><select aria-label="Progress notification position" aria-describedby="progress-notification-help" value={preferences.position} disabled={!preferences.native || !preferences.loaded || !!preferences.busy} onchange={event => { void settings.save(event.currentTarget.value); }}>{#each PROGRESS_NOTIFICATION_POSITIONS as [position, label] (position)}<option value={position}>{label}</option>{/each}</select></label>
   </div>
   {#if !preferences.native}<div class="preference-row"><p>Progress notification settings are available in the Cockpit desktop app.</p></div>
   {:else if preferences.busy}<div class="preference-row"><p role="status">{preferences.busy === 'load' ? 'Loading notification settings…' : 'Saving notification settings…'}</p></div>
-  {:else if preferences.error}<div class="preference-row"><p class="settings-error" role="alert">{preferences.error}</p><button class="secondary-button" onclick={() => { void settings.retry(); }}><Icon name="refresh" size={14} />Retry</button></div>
+  {:else if preferences.error}<div class="preference-row"><p class="settings-error" role="alert">{preferences.error}</p><Button icon="refresh" onclick={() => { void settings.retry(); }}>Retry</Button></div>
   {:else if preferences.message}<div class="preference-row"><p role="status">{preferences.message}</p></div>{/if}
 </section>
 
@@ -38,8 +38,6 @@
   .progress-notification-settings { margin-top: var(--ui-section-gap); }
   .preference-row p { line-height: var(--ui-line-height); max-width: 620px; }
   .position-field { display: grid; gap: 8px; flex-shrink: 0; min-width: 160px; }
-  select { width: 100%; background: var(--input-bg); }
-  select:disabled { cursor: not-allowed; opacity: .65; }
-  .preference-row .settings-error { color: #d3a078; }
+  select { width: 100%; }
   @media (max-width: 520px) { .position-field { width: 100%; } }
 </style>

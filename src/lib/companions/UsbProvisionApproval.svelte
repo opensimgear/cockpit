@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { showDialog } from '../dialog';
+  import Button from '../Button.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -25,12 +27,6 @@
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn | undefined;
   let requestSequence = 0;
-
-  function showDialog(node: HTMLDialogElement) {
-    if (!node.open) node.showModal();
-    node.querySelector<HTMLButtonElement>('button[value="decline"]')?.focus();
-    return () => { if (node.open) node.close(); };
-  }
 
   function clearSecret() {
     password = '';
@@ -203,9 +199,9 @@
         </label>
       {/if}
       {#if error}<p class="provision-error" role="alert">{error}</p>{/if}
-      <div class="modal-actions">
-        <button class="secondary-button" value="decline" disabled={submitting} onclick={() => decide(false)}><Icon name="close" size={14} />{review.declineLabel}</button>
-        <button class="primary-button" value="approve" disabled={submitting || (review.secretKind === 'api-key' && !validApiKey)} onclick={() => decide(true)}><Icon name="check" size={14} />{review.approveLabel}</button>
+      <div class="dialog-actions">
+        <Button icon="close" value="decline" data-dialog-focus disabled={submitting} onclick={() => decide(false)}>{review.declineLabel}</Button>
+        <Button icon="check" variant="primary" value="approve" disabled={submitting || (review.secretKind === 'api-key' && !validApiKey)} onclick={() => decide(true)}>{review.approveLabel}</Button>
       </div>
     </dialog>
   </div>
@@ -218,5 +214,5 @@
   .provision-requester strong { color: var(--soft); font-weight: 550; }
   .provision-password { display: grid; gap: 7px; margin: 20px 0 0; color: var(--soft); font-size: var(--ui-text-size); }
   .provision-password small { color: var(--muted); line-height: 1.5; }
-  .provision-error { color: #ff8993; font-size: var(--ui-text-size); margin-top: 12px; }
+  .provision-error { color: var(--danger); font-size: var(--ui-text-size); margin-top: 12px; }
 </style>

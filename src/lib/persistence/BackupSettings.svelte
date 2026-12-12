@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { showDialog } from '../dialog';
+  import Button from '../Button.svelte';
   import {onMount} from 'svelte';
   import {invoke,isTauri} from '@tauri-apps/api/core';
-  import Icon from '../Icon.svelte';
   import {SharedObservations} from '../streams/shared';
   import {visibleObservation} from '../visible-observation';
   type Backup={id:string;createdAt:number;manifestHash:string};
@@ -87,7 +88,6 @@
     await request('storage_restart');
     if(current())message='Restarting Cockpit…';
   });}
-  function show(dialog:HTMLDialogElement){dialog.showModal();return()=>dialog.close();}
   onMount(()=>{
     if(!native)return;
     const observations=new SharedObservations();
@@ -121,26 +121,26 @@
 </script>
 
 <section class="panel preferences-panel backup-settings" aria-label="Backups">
-  <div class="panel-heading"><h2>Backups</h2><button class="secondary-button" disabled={!native||busy||storageBusy||!status||restoreQueued||status.restartRequired||status.backups.length>=status.maximumBackups} onclick={create}><Icon name="plus" size={14}/>Create</button></div>
+  <div class="panel-heading"><h2>Backups</h2><Button icon="plus" disabled={!native||busy||storageBusy||!status||restoreQueued||status.restartRequired||status.backups.length>=status.maximumBackups} onclick={create}>Create</Button></div>
   {#if storageBusy}<p role="status">{phase==='creating'?'Creating backup…':phase==='removing'?'Retiring backup…':'Removing backup files…'}</p>{/if}
-  {#if createId}<button class="secondary-button" disabled={cancelRequested===createId} onclick={cancelCreate}><Icon name="close" size={14}/>{cancelRequested===createId?'Cancelling…':'Cancel'}</button>{/if}
-  <div class="preference-row"><div><strong>Saved settings and content</strong><p>Each backup includes a consistent database snapshot and verified managed assets. Protection keys stay with your operating system. Keep this computer’s backups private.</p></div><button class="secondary-button" disabled={!native||busy} onclick={refresh}><Icon name="refresh" size={14}/>Refresh</button></div>
+  {#if createId}<Button icon="close" disabled={cancelRequested===createId} onclick={cancelCreate}>{cancelRequested===createId?'Cancelling…':'Cancel'}</Button>{/if}
+  <div class="preference-row"><div><strong>Saved settings and content</strong><p>Each backup includes a consistent database snapshot and verified managed assets. Protection keys stay with your operating system. Keep this computer’s backups private.</p></div><Button icon="refresh" disabled={!native||busy} onclick={refresh}>Refresh</Button></div>
   {#if !native}<div class="preference-row"><p>Open the desktop Cockpit to manage backups.</p></div>{/if}
-  {#if restoreQueued||status?.restartRequired}<div class="preference-row" role="status"><div><strong>Restore ready</strong><p>Native workers are stopped. Restart to replace saved settings and content. Pair companions again and issue new AI credentials afterward.</p></div><button class="primary-button" disabled={busy} onclick={restart}><Icon name="refresh" size={14}/>Restart</button></div>{/if}
+  {#if restoreQueued||status?.restartRequired}<div class="preference-row" role="status"><div><strong>Restore ready</strong><p>Native workers are stopped. Restart to replace saved settings and content. Pair companions again and issue new AI credentials afterward.</p></div><Button icon="refresh" variant="primary" disabled={busy} onclick={restart}>Restart</Button></div>{/if}
   {#if status}
-    {#each status.backups as backup (backup.id)}<div class="preference-row backup-row" data-backup-id={backup.id}><div><strong>{date(backup.createdAt)}</strong><p>{backup.id}</p></div><div class="actions"><button class="secondary-button" disabled={busy||storageBusy||restoreQueued||status.restartRequired} onclick={()=>{selected=backup;action='restore';}}><Icon name="refresh" size={14}/>Restore</button><button class="secondary-button" aria-label={'Remove backup '+backup.id} disabled={busy||storageBusy||restoreQueued||status.restartRequired} onclick={()=>{selected=backup;action='remove';}}><Icon name="trash" size={14}/>Remove</button></div></div>{/each}
+    {#each status.backups as backup (backup.id)}<div class="preference-row backup-row" data-backup-id={backup.id}><div><strong>{date(backup.createdAt)}</strong><p>{backup.id}</p></div><div class="actions"><Button icon="refresh" disabled={busy||storageBusy||restoreQueued||status.restartRequired} onclick={()=>{selected=backup;action='restore';}}>Restore</Button><Button icon="trash" aria-label={'Remove backup '+backup.id} disabled={busy||storageBusy||restoreQueued||status.restartRequired} onclick={()=>{selected=backup;action='remove';}}>Remove</Button></div></div>{/each}
     {#if !status.backups.length}<div class="preference-row"><p>No backups yet.</p></div>{/if}
   {/if}
   {#if message}<div class="preference-row"><p role="status">{message}</p></div>{/if}
   {#if error}<div class="preference-row"><p class="storage-error" role="alert">{error}</p></div>{/if}
 </section>
-{#if selected}<dialog aria-labelledby="backup-confirm-title" oncancel={event=>{event.preventDefault();if(!busy)selected=null;}} {@attach show}>
+{#if selected}<dialog aria-labelledby="backup-confirm-title" oncancel={event=>{event.preventDefault();if(!busy)selected=null;}} {@attach showDialog}>
   <h2 id="backup-confirm-title">{action==='restore'?'Restore saved settings?':'Remove this backup?'}</h2>
   <p>{action==='restore'?'This replaces your current saved settings and content after a restart. Stop the profile and complete recovery first. A rollback snapshot is saved before replacement. All companion pairings and AI credentials will need to be issued again. Historical recovery records will stay inactive.':'This retires the saved backup and removes its private export files.'}</p>
   <p>{date(selected.createdAt)}</p>{#if error}<p class="storage-error" role="alert">{error}</p>{/if}
-  <div class="actions"><button class="secondary-button" disabled={busy} onclick={()=>selected=null}><Icon name="close" size={14}/>Cancel</button><button class="primary-button" disabled={busy} onclick={confirm}><Icon name={action==='restore'?'refresh':'trash'} size={14}/>{busy?'Working…':action==='restore'?'Restore':'Remove'}</button></div>
+  <div class="dialog-actions"><Button icon="close" disabled={busy} onclick={()=>selected=null}>Cancel</Button><Button icon={action==='restore'?'refresh':'trash'} variant={action==='restore'?'primary':'danger'} disabled={busy} onclick={confirm}>{busy?'Working…':action==='restore'?'Restore':'Remove'}</Button></div>
 </dialog>{/if}
 <style>
   .backup-settings { margin-top: var(--ui-section-gap); }
-  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.backup-row p{overflow-wrap:anywhere}dialog{position:fixed;inset:0;margin:auto;width:min(520px,calc(100% - 32px));box-sizing:border-box;padding:var(--ui-panel-padding);background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:0 20px 80px #0005}dialog::backdrop{background:#0009}dialog h2{font-size:var(--ui-section-title-size);margin:0}dialog p{color:var(--muted);font-size: var(--ui-text-size);line-height: var(--ui-line-height);margin:16px 0}dialog .actions{justify-content:flex-end}.storage-error{color:var(--danger,#e5b19b)}
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.backup-row p{overflow-wrap:anywhere}dialog{--dialog-width:520px}.storage-error{color:var(--danger)}
 </style>

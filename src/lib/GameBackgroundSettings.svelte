@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { showDialog } from './dialog';
+  import Button from './Button.svelte';
   import {gameImage,gameImageSource,resolveGameImage} from './game-read-models/image';
   import Icon from './Icon.svelte';
   import GameArtworkPicker from './GameArtworkPicker.svelte';
@@ -14,7 +16,6 @@
   let previewController=new AbortController();
   $effect(()=>{game.id;return()=>previewController.abort();});
   function beginPreview(){previewController.abort();previewController=new AbortController();return previewController.signal;}
-  function show(node:HTMLDialogElement){node.showModal();return()=>node.close();}
   async function save(value:GameRequest){
     if(pending||busy||libraryPending)return;pending=true;error='';
     try{const result=await request(value);if(!result||result.error)throw new Error(result&&result.error||'The tile background was not saved.');path='';url='';editor=null;formOpen=false;}
@@ -46,17 +47,22 @@
 </script>
 <section class="background-settings" aria-label="Tile background">
   <div class="background-preview" aria-label="Game tile preview">{#if art.image}{#key art.image}<img src={gameImageSource(art.image)} use:gameImage={art.image} alt="" style={cropImageStyle(art.crop)} style:object-position={`${art.positionX}% ${art.positionY}%`}/>{/key}{/if}</div>
-  <button class="secondary-button update-image" disabled={busy||pending||libraryPending} onclick={()=>{formOpen=true;source='library';error='';void position();}}><Icon name="image" size={14}/>Update image</button>
+  <Button icon="image" disabled={busy||pending||libraryPending} onclick={()=>{formOpen=true;source='library';error='';void position();}}>Update image</Button>
 </section>
 {#if formOpen}
-  <dialog class="image-form" aria-labelledby="update-background-title" oncancel={event=>{event.preventDefault();if(!pending&&!libraryPending){formOpen=false;editor=null;error='';}}} {@attach show}>
+  <dialog class="image-form" aria-labelledby="update-background-title" oncancel={event=>{event.preventDefault();if(!pending&&!libraryPending){formOpen=false;editor=null;error='';}}} {@attach showDialog}>
     <h2 id="update-background-title">Update tile background</h2><p>Choose artwork from your library, disk or a URL, then align the tile frame.</p>
     <div class="background-fields">
-      <div class="source-options" aria-label="Background image source"><button class:active={source==='library'} class="secondary-button" aria-pressed={source==='library'} disabled={pending||busy||libraryPending} onclick={()=>source='library'}><Icon name="image" size={14}/>From library</button><button class:active={source==='disk'} class="secondary-button" aria-pressed={source==='disk'} disabled={pending||busy||libraryPending} onclick={()=>source='disk'}><Icon name="folder" size={14}/>From disk</button><button class:active={source==='url'} class="secondary-button" aria-pressed={source==='url'} disabled={pending||busy||libraryPending} onclick={()=>source='url'}><Icon name="link" size={14}/>From URL</button><button class="secondary-button" disabled={busy||pending||libraryPending||!game.background} onclick={()=>save({command:'game_background_save',gameId:game.id,path:null})}><Icon name="refresh" size={14}/>Reset to default</button></div>
-      {#if source==='library'}<GameArtworkPicker {game} current={art.image} currentCrop={art.crop} selected={editor?.image} disabled={pending||busy} selecting={value=>libraryPending=value} choose={selectArtwork}/>{:else if source==='disk'}<label>Image path<div class="path-row"><input aria-label="Tile background image path" bind:value={path} disabled={busy||pending||libraryPending} placeholder="Choose a PNG, JPEG or WebP image"/><button class="secondary-button" disabled={busy||pending||libraryPending} onclick={browse}><Icon name="folder" size={14}/>Browse</button></div></label>{:else}<label>Image URL<input aria-label="Tile background image URL" type="url" bind:value={url} disabled={busy||pending||libraryPending} placeholder="https://example.com/background.jpg"/></label>{/if}
+      <div class="source-options" aria-label="Background image source">
+        <Button icon="image" aria-pressed={source==='library'} disabled={pending||busy||libraryPending} onclick={()=>source='library'}>From library</Button>
+        <Button icon="folder" aria-pressed={source==='disk'} disabled={pending||busy||libraryPending} onclick={()=>source='disk'}>From disk</Button>
+        <Button icon="link" aria-pressed={source==='url'} disabled={pending||busy||libraryPending} onclick={()=>source='url'}>From URL</Button>
+        <Button icon="refresh" disabled={busy||pending||libraryPending||!game.background} onclick={()=>save({command:'game_background_save',gameId:game.id,path:null})}>Reset to default</Button>
+      </div>
+      {#if source==='library'}<GameArtworkPicker {game} current={art.image} currentCrop={art.crop} selected={editor?.image} disabled={pending||busy} selecting={value=>libraryPending=value} choose={selectArtwork}/>{:else if source==='disk'}<label>Image path<div class="path-row"><input class="text-input" aria-label="Tile background image path" bind:value={path} disabled={busy||pending||libraryPending} placeholder="Choose a PNG, JPEG or WebP image"/><Button icon="folder" disabled={busy||pending||libraryPending} onclick={browse}>Browse</Button></div></label>{:else}<label>Image URL<input class="text-input" aria-label="Tile background image URL" type="url" bind:value={url} disabled={busy||pending||libraryPending} placeholder="https://example.com/background.jpg"/></label>{/if}
       <p>Images are copied into Cockpit when you save. Moving the file or changes to the URL will not affect the saved background.</p>
       {#if error&&!editor}<p class="background-error" role="alert">{error}</p>{/if}
-      <div class="image-actions">{#if !editor}<button class="secondary-button" disabled={pending||libraryPending} onclick={()=>{formOpen=false;error='';}}><Icon name="close" size={14}/>Cancel</button>{/if}{#if source!=='library'}<button class="primary-button" disabled={busy||pending||!(source==='disk'?path.trim():url.trim())} onclick={load}><Icon name="image" size={14}/>{pending?'Loading…':'Use image'}</button>{/if}</div>
+      <div class="dialog-actions">{#if !editor}<Button icon="close" disabled={pending||libraryPending} onclick={()=>{formOpen=false;error='';}}>Cancel</Button>{/if}{#if source!=='library'}<Button icon="image" variant="primary" disabled={busy||pending||!(source==='disk'?path.trim():url.trim())} onclick={load}>{pending?'Loading…':'Use image'}</Button>{/if}</div>
     </div>
     {#if editor}{#key editor}<GameBackgroundCropDialog image={editor.image} initialCrop={editor.crop} positionX={editor.positionX??art.positionX} positionY={editor.positionY??art.positionY} pending={pending||libraryPending} {error} close={()=>{editor=null;formOpen=false;error='';}} save={crop=>void save({command:'game_background_save',gameId:game.id,imageData:editor!.image,crop})}/>{/key}{/if}
   </dialog>
@@ -64,5 +70,5 @@
 
 
 <style>
-  .background-settings{min-width:0;display:grid;gap:12px;align-self:start}.background-preview{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;background:linear-gradient(135deg,var(--accent-bg),var(--surface-raised));border:1px solid var(--line)}.background-preview img{width:100%;height:100%;object-fit:cover}.update-image{width:100%}.image-form{position:fixed;inset:0;margin:auto;width:min(1000px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;box-sizing:border-box;padding:24px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:0 20px 80px #0005}.image-form::backdrop{background:#000b}h2{font-size:var(--ui-section-title-size);margin:0}.background-fields{display:grid;gap:18px;min-width:0}label{display:grid;gap:7px;font-size:var(--ui-text-size);color:var(--soft)}input{width:100%;min-width:0;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:5px;color:var(--text);background:var(--input-bg);font-size:var(--ui-text-size)}.path-row{display:flex;gap:8px;min-width:0}.path-row input{flex:1}.path-row button{flex-shrink:0}.source-options,.image-actions{display:flex;gap:10px;flex-wrap:wrap}.source-options .active{border-color:var(--accent);color:var(--accent)}.image-actions{justify-content:flex-end;margin-top:8px}p{font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height);margin:14px 0 20px}.background-fields p{margin:0}button{font-size:var(--ui-action-size)}.background-error{color:#e5b19b}
+  .background-settings{min-width:0;display:grid;gap:12px;align-self:start}.background-preview{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;background:linear-gradient(135deg,var(--accent-bg),var(--surface-raised));border:1px solid var(--line)}.background-preview img{width:100%;height:100%;object-fit:cover}.image-form{--dialog-width:1000px}.background-fields{display:grid;gap:18px;min-width:0}label{display:grid;gap:7px;color:var(--soft)}.path-row{display:flex;gap:8px;min-width:0}.path-row input{flex:1}.path-row :global(button){flex-shrink:0}.source-options{display:flex;gap:10px;flex-wrap:wrap}.dialog-actions{margin-top:8px}.background-fields p{color:var(--muted)}.background-fields .background-error{color:var(--danger)}
 </style>

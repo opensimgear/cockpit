@@ -7,7 +7,7 @@ test('AI settings compile with labeled access controls, honest native status, an
   const source = await readFile(new URL('./McpSettings.svelte', import.meta.url), 'utf8');
   const result = compile(source, { filename: 'McpSettings.svelte', generate: 'client' });
   assert.deepEqual(result.warnings, []);
-  assert.match(source, /aria-label="Enable MCP server"/);
+  assert.match(source, /<Switch label="Enable MCP server"/);
   assert.match(source, /value="read">Read only/);
   assert.match(source, /value="write">Configure/);
   assert.match(source, /mcpStatusLabel\(preferences\)/);

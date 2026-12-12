@@ -45,7 +45,7 @@ async function component(name, parent = import.meta.url) {
 }
 
 await component('../Icon.svelte');
-await component('./ProfilePortFilter.svelte');
+await component('../SearchField.svelte');
 await component('./ProfilePortPager.svelte');
 await component('./ProfilePortTile.svelte');
 await component('./ControlConnectionBadge.svelte');
@@ -115,6 +115,17 @@ test('input catalogue page shows automatic unpinned inputs without output choice
   assert.match(body, /action · setter/);
 });
 
+test('port searches label the text box and offer a clear action only for active filters', () => {
+  for (const direction of ['input', 'output']) {
+    const empty = harness({ direction }).body;
+    assert.match(empty, new RegExp(`<input\\b[^>]*aria-label="Filter ${direction}s"`));
+    assert.doesNotMatch(empty, /aria-label="Clear (input|output) filter"/);
+    const filtered = harness({ direction, query: 'Speed' }).body;
+    assert.match(filtered, /<input\b[^>]*value="Speed"/);
+    assert.match(filtered, new RegExp(`<button\\b[^>]*aria-label="Clear ${direction} filter"`));
+  }
+});
+
 test('input quick filter finds later catalogue entries beyond the first page', () => {
   const ports = [...Array.from({ length: 36 }, (_, index) => port(`in-${index}`, `Input ${index}`, 'input')),
     port('late-id', 'Tail command', 'input'), port('output-late', 'Tail command output', 'output')];
@@ -156,13 +167,13 @@ test('loading and errors stay visible, retry is disabled while busy, and rows re
   assert.match(body, /Loading outputs…/);
   assert.match(body, /role="alert"/);
   assert.match(body, /Catalogue refresh failed/);
-  assert.match(body, /class="retry[^\"]*" disabled=""/);
+  const retryTag = html => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].find(match => match[2].includes('Retry'))?.[1];
+  assert.match(retryTag(body), /\bdisabled\b/);
   assert.doesNotMatch(body, /<button[^>]*class="port-tile/);
   assert.deepEqual(snapshots, [0, 0]);
   assert.deepEqual(retried, []);
   const retryEnabled = harness({ ports, error: 'Catalogue refresh failed' }).body;
-  assert.match(retryEnabled, /class="retry[^\"]*"/);
-  assert.doesNotMatch(retryEnabled.match(/<button[^>]*class="retry[^>]*>/)?.[0] ?? '', /disabled/);
+  assert.doesNotMatch(retryTag(retryEnabled), /\bdisabled\b/);
 });
 
 test('connected rows come first and use the shared controller badge without row connection actions', () => {

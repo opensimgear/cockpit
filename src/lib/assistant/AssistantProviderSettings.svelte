@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../Button.svelte';
   import { onMount, untrack } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import Icon from '../Icon.svelte';
@@ -235,10 +236,10 @@
           {/each}
         </select>
         {#if adapter}
-          <button id="assistant-provider-test" type="button" class="secondary-button" disabled={saving || testing} aria-busy={testing} onclick={testAdapter}>
+          <Button id="assistant-provider-test" disabled={saving || testing} aria-busy={testing} onclick={testAdapter}>
             {#if testing}<span class="test-spinner" aria-hidden="true"></span>{:else}<Icon name="check" size={14} />{/if}
             {testing ? 'Testing…' : 'Test'}
-          </button>
+          </Button>
         {/if}
       </div>
       {#if unavailableSelection}
@@ -281,7 +282,7 @@
           {/if}
           {#if modelError}
             <p class="field-error" role="alert">{modelError}</p>
-            <button class="secondary-button" type="button" disabled={modelControlsBusy} onclick={() => { void loadModels(); }}><Icon name="refresh" size={14} />Retry</button>
+            <Button icon="refresh" disabled={modelControlsBusy} onclick={() => { void loadModels(); }}>Retry</Button>
           {/if}
         </div>
       {/if}
@@ -296,7 +297,7 @@
       </div>
       {#if !$toolCalls.ready}
         <p class="field-error" role="alert">{$toolCalls.error || 'Assistant display settings are unavailable.'}</p>
-        <button class="secondary-button" type="button" onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}><Icon name="refresh" size={14} />Retry</button>
+        <Button icon="refresh" onclick={() => { void uiPreferences.hydrate(['assistant-tool-calls']); }}>Retry</Button>
       {/if}
       {#if discoveryError}<p class="field-error" role="alert">{discoveryError}</p>{/if}
     </div>
@@ -310,7 +311,7 @@
   .panel-heading { border-bottom: 0; }
   .provider-row { display: flex; align-items: center; gap: 8px; }
   .provider-row select { flex: 1; min-width: 0; }
-  .provider-row button { min-width: 94px; justify-content: center; white-space: nowrap; }
+  .provider-row :global(button) { min-width: 94px; justify-content: center; white-space: nowrap; }
   .test-spinner { width: 14px; height: 14px; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: test-spin .8s linear infinite; }
   @keyframes test-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .test-spinner { animation: none; } }

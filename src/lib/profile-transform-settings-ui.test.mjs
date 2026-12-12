@@ -122,8 +122,8 @@ test('deadzone settings retain bounded percentages without instructional text',a
 
 test('the delete action sits below type in its separated column',async()=>{
  const h=await view(processingTemplate('identity','identity',state('boolean')),{remove(){}});
- assert.match(h.body,/class="transform-type-controls/);
- assert.match(h.body,/class="delete-transform[^\"]*" aria-label="Delete Identity"/);
- assert.ok(h.body.indexOf('Transformation type')<h.body.indexOf('class="delete-transform'));
+ const column=h.body.match(/<div class="transform-type-controls[^"]*">([\s\S]*?)<\/div>/)?.[1];
+ assert.ok(column);
+ assert.match(column,/aria-label="Transformation type"[^]*?<button(?=[^>]*class="[^"]*\bdestructive-button\b)[^>]*aria-label="Delete Identity"/);
  assert.equal((h.body.match(/<button\b/g)??[]).length,1);assert.equal((h.body.match(/<input\b/g)??[]).length,0);
 });

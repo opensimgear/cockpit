@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { showDialog } from './dialog';
+  import Button from './Button.svelte';
   import {onDestroy,untrack,type Snippet} from 'svelte';
   import Icon from './Icon.svelte';
   import {gatewayRequest} from './gateway';
@@ -23,7 +25,6 @@
   const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
   function response(value:unknown):DeepReadonly<NativeProfileStatus>{if(!object(value))throw new Error('Native profile status is unavailable.');return nativeProfileStatus(value.profileSession);}
   function statusLabel(value:DeepReadonly<NativeProfileStatus>):string{return {stopped:'No profile active',running:'Profile active',degraded:'Profile active with unavailable branches',faulted:'Profile needs attention','recovery-needed':'Profile recovery needed',transitioning:'Activating profile…','awaiting-game':'Waiting for the verified game'}[value.state];}
-  function showDialog(node:HTMLDialogElement){node.showModal();return()=>node.close();}
   function cancelSwitch(){switchOpen=false;switchOwner=null;choiceOpen=false;profileId='';rememberChoice=false;epoch++;message='';}
   async function launch(){
     if(disposed||busy||launching||switchOpen||choiceOpen||!game.installed||!game.launchSupported)return;
@@ -70,13 +71,13 @@
   }
 </script>
 
-<div class="unified-launch" class:compact aria-label={`Unified profile launch for ${game.name}`}>
-  <div class="launch-actions"><button class="primary-button" disabled={disabled} aria-label={`Launch ${game.name}`} onclick={launch}><Icon name={launching?'refresh':'play'} size={14}/>{launching?'Preparing launch…':'Launch'}</button>{@render actions?.()}</div>
+<div class="unified-launch" aria-label={`Unified profile launch for ${game.name}`}>
+  <div class="launch-actions"><Button {compact} icon={launching?'refresh':'play'} variant="primary" disabled={disabled} aria-label={`Launch ${game.name}`} onclick={launch}>{launching?'Preparing launch…':'Launch'}</Button>{@render actions?.()}</div>
   {#if unavailable}<p class="launch-help"><Icon name="info" size={14}/><span>{unavailable}</span></p>{/if}
   {#if message}<p class="launch-message" role="status" aria-live="polite"><Icon name={launching?'refresh':'info'} size={14}/><span>{message}</span></p>{/if}
   {#if status}<p class="launch-help"><Icon name={status.state==='running'?'check':'info'} size={14}/><span>{statusLabel(status)}</span></p>{#if status.degradation.length}<ul class="launch-degradation" aria-label="Unavailable profile branches">{#each status.degradation as diagnostic,index (index)}<li>{diagnostic}</li>{/each}</ul>{/if}{#if status.fault}<p class="launch-error" role="status"><Icon name="alert" size={14}/><span>{status.fault}</span></p>{/if}{/if}
   {#if error}<p class="launch-error" role="alert"><Icon name="alert" size={14}/><span>{error}</span></p>{/if}
-  {#if error||status}<button class="text-button status-read" disabled={reading} onclick={refreshStatus}><Icon name="refresh" size={14}/>{reading?'Reading status…':'Refresh profile status'}</button>{/if}
+  {#if error||status}<Button icon="refresh" variant="text" class="status-read" disabled={reading} onclick={refreshStatus}>{reading?'Reading status…':'Refresh profile status'}</Button>{/if}
 </div>
 {#if choiceOpen}
   <dialog class="profile-switch-dialog profile-choice-dialog" aria-modal="true" aria-labelledby="game-profile-choice-title" oncancel={event=>{event.preventDefault();cancelSwitch();}} {@attach showDialog}>
@@ -84,19 +85,19 @@
     <p>These profiles share this game context. The selected profile will be activated before the game launches.</p>
     <label class="profile-choice-label"><span><Icon name="network" size={14}/>Profile</span><select aria-label="Profile for game launch" bind:value={profileId}><option value="" disabled>Choose a profile</option>{#each candidates?.profiles??[] as profile (profile.id)}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
     <label class="remember-choice"><input type="checkbox" bind:checked={rememberChoice}/> Remember my choice</label>
-    <div class="launch-actions"><button class="secondary-button" onclick={cancelSwitch}><Icon name="close" size={14}/>Cancel</button><button class="primary-button" disabled={busy||launching||!profileId} onclick={confirmChoice}><Icon name="play" size={14}/>Launch</button></div>
+    <div class="dialog-actions"><Button icon="close" onclick={cancelSwitch}>Cancel</Button><Button icon="play" variant="primary" disabled={busy||launching||!profileId} onclick={confirmChoice}>Launch</Button></div>
   </dialog>
 {/if}
 {#if switchOpen}
   <dialog class="profile-switch-dialog" role="alertdialog" aria-modal="true" aria-labelledby="game-profile-switch-title" oncancel={event=>{event.preventDefault();cancelSwitch();}} {@attach showDialog}>
     <h2 id="game-profile-switch-title"><Icon name="refresh" size={18}/>Switch active profile?</h2>
     <p>A profile is already active. Launching {game.name} will deactivate it and activate the profile for this game.</p>
-    <div class="launch-actions"><button class="secondary-button" onclick={cancelSwitch}><Icon name="close" size={14}/>Cancel</button><button class="primary-button" disabled={busy||launching} onclick={confirmSwitch}><Icon name="refresh" size={14}/>Switch profile</button></div>
+    <div class="dialog-actions"><Button icon="close" onclick={cancelSwitch}>Cancel</Button><Button icon="refresh" variant="primary" disabled={busy||launching} onclick={confirmSwitch}>Switch profile</Button></div>
   </dialog>
 {/if}
 
 <style>
-  .profile-switch-dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(100% - 40px);max-width:480px;padding:24px;margin:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 20px 80px #0005}.profile-switch-dialog::backdrop{background:#0009}.profile-switch-dialog h2{display:flex;align-items:center;gap:9px;font-size:var(--game-detail-heading-size,14px);line-height:var(--game-detail-line-height,1.6)}.profile-switch-dialog p{font-size:var(--ui-text-size);line-height:var(--game-detail-line-height,1.6);color:var(--muted);margin:16px 0}.profile-switch-dialog .launch-actions{justify-content:flex-end}
-  .profile-choice-label{display:grid;gap:8px;font-size:var(--ui-text-size);line-height:var(--game-detail-line-height,1.6);color:var(--muted)}.profile-choice-label>span{display:flex;align-items:center;gap:7px}.profile-choice-label select{width:100%;min-width:0;font-size:var(--ui-text-size)}.remember-choice{display:flex;align-items:center;gap:9px;font-size:var(--ui-text-size);line-height:var(--game-detail-line-height,1.6);color:var(--soft);margin:18px 0 24px}
-  .unified-launch{min-width:0;}.launch-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px;}.unified-launch>.launch-actions{justify-content:flex-end;align-items:stretch;}.launch-actions button,.unified-launch>.launch-actions :global(button){display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:var(--ui-action-size);line-height:var(--ui-line-height);}.launch-help,.launch-message,.launch-error{display:flex;align-items:flex-start;gap:7px;font-size:var(--ui-text-size);line-height:var(--game-detail-line-height,1.6);margin-top:10px;max-width:480px;overflow-wrap:anywhere;}.launch-help :global(svg),.launch-message :global(svg),.launch-error :global(svg){flex-shrink:0;margin-top:3px;}.profile-switch-dialog :global(svg){flex-shrink:0;}.launch-help{color:var(--muted);}.launch-message{color:var(--soft);}.launch-error{color:#d3a078;}.launch-degradation{font-size:var(--ui-text-size);color:#d3a078;line-height:var(--game-detail-line-height,1.6);padding-left:16px;margin-top:9px;}.status-read{font-size:var(--ui-action-size);margin-top:7px;padding-left:0;}.compact .launch-actions button{font-size:var(--ui-action-size);}.compact .launch-help,.compact .launch-message,.compact .launch-error{font-size:var(--ui-text-size);}
+  .profile-switch-dialog h2{display:flex;align-items:center;gap:9px}
+  .profile-choice-label{display:grid;gap:8px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted)}.profile-choice-label>span{display:flex;align-items:center;gap:7px}.profile-choice-label select{width:100%;min-width:0}.remember-choice{display:flex;align-items:center;gap:9px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--soft);margin:18px 0 24px}
+  .unified-launch{min-width:0;}.launch-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px;}.unified-launch>.launch-actions{justify-content:flex-end;align-items:stretch;}.launch-help,.launch-message,.launch-error{display:flex;align-items:flex-start;gap:7px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);margin-top:10px;max-width:480px;overflow-wrap:anywhere;}.launch-help :global(svg),.launch-message :global(svg),.launch-error :global(svg){flex-shrink:0;margin-top:3px;}.profile-switch-dialog :global(svg){flex-shrink:0;}.launch-help{color:var(--muted);}.launch-message{color:var(--soft);}.launch-error{color:var(--danger);}.launch-degradation{font-size:var(--ui-text-size);color:var(--warning);line-height:var(--ui-line-height);padding-left:16px;margin-top:9px;}.unified-launch :global(.status-read){margin-top:7px}
 </style>

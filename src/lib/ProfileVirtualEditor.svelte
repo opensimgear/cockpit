@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { tick } from 'svelte';
-  import Icon from './Icon.svelte';
   import ProfileVirtualInputs from './ProfileVirtualInputs.svelte';
   import ProfileVirtualSlot from './ProfileVirtualSlot.svelte';
   import { graphVirtualPorts } from './profile-graph';
@@ -56,29 +56,27 @@
   }
 </script>
 <section class="virtual-editor" aria-label="Virtual controller layout editor">
-  <label>Label<input maxlength="80" value={output.name} onchange={event => update({ name: event.currentTarget.value })}/></label>
+  <label>Label<input class="text-input" maxlength="80" value={output.name} onchange={event => update({ name: event.currentTarget.value })}/></label>
   <label class="check"><input type="checkbox" checked={output.required} onchange={event => update({ required: event.currentTarget.checked })}/> Required</label>
   <ProfileVirtualSlot {output} {profileId} {revision} {disabled} {active} changeLayout={layout=>update({layout})}/>
-  <div class="counts">{#each kinds as kind}<label>{kind.label}<input aria-label={kind.label} type="number" min="0" max={limit(kind.key, kind.limit)} step="1" value={output.layout[kind.key].length} onchange={event => resize(kind.key, event.currentTarget)}/></label>{/each}</div>
+  <div class="counts">{#each kinds as kind (kind.key)}<label>{kind.label}<input class="text-input" aria-label={kind.label} type="number" min="0" max={limit(kind.key, kind.limit)} step="1" value={output.layout[kind.key].length} onchange={event => resize(kind.key, event.currentTarget)}/></label>{/each}</div>
   {#each output.layout.axes as item, index (item.portId)}<div class="axis-settings">
     <span>Axis {index + 1}</span>
-    <label>Range<select aria-label={`Axis ${index + 1} range`} value={item.range} onchange={event => axis(index, 'range', event.currentTarget)}><option value="bipolar">−32768…32767</option><option value="unipolar">0…32767</option></select></label>
-    <label>Neutral<input aria-label={`Axis ${index + 1} neutral`} type="number" min={item.range === 'bipolar' ? -32768 : 0} max="32767" step="1" value={item.fallback} onchange={event => axis(index, 'fallback', event.currentTarget)}/></label>
+    <label>Range<select class="text-input" aria-label={`Axis ${index + 1} range`} value={item.range} onchange={event => axis(index, 'range', event.currentTarget)}><option value="bipolar">−32768…32767</option><option value="unipolar">0…32767</option></select></label>
+    <label>Neutral<input class="text-input" aria-label={`Axis ${index + 1} neutral`} type="number" min={item.range === 'bipolar' ? -32768 : 0} max="32767" step="1" value={item.fallback} onchange={event => axis(index, 'fallback', event.currentTarget)}/></label>
   </div>{/each}
   {#if layoutError}<p class="layout-error" role="alert">{layoutError}</p>{/if}
   <ProfileVirtualInputs {output} {profileId} {revision} {active}/>
-  {#if remove}<button type="button" class="secondary-button remove-button" onclick={remove}><Icon name="trash" size={14}/>Remove</button>{/if}
+  {#if remove}<Button icon="trash" variant="danger" class="remove-button" onclick={remove}>Remove</Button>{/if}
 </section>
 <style>
   .virtual-editor { min-width: 0; }
   label { display: grid; gap: 7px; margin: 12px 0; color: var(--muted); font-size: var(--ui-text-size); }
-  input:not([type="checkbox"]), select { width: 100%; min-width: 0; min-height: var(--ui-control-height); box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--line); border-radius: 5px; padding: 8px; color: var(--text); font-size: var(--ui-text-size); }
   .check { display: flex; align-items: center; gap: 8px; }
   .counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .axis-settings { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; }
   .axis-settings span { color: var(--soft); font-size: var(--ui-text-size); }
   .axis-settings label { margin: 6px 0; }
   .layout-error { color: var(--danger, #e67979); font-size: var(--ui-text-size); }
-  .remove-button { margin-top: 18px; border: 1px solid var(--danger, #e67979); color: var(--danger, #e67979); background: transparent; font-size: var(--ui-action-size); }
-  .remove-button:hover:enabled { background: color-mix(in srgb, var(--danger, #e67979) 12%, transparent); }
+  .virtual-editor :global(.remove-button) { margin-top: 18px; }
 </style>

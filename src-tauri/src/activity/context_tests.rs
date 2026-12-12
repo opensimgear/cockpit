@@ -53,6 +53,7 @@ fn game_uses_matching_catalogue_and_tag_names_with_safe_fallback() {
 fn ui_preferences_and_retention_show_before_and_acknowledged_after() {
     for (key,before,after,expected) in [
         ("theme",json!(false),json!(true),"Dark theme: disabled → enabled"),
+        ("text-size",json!(100),json!(120),"Text size (%): 100 → 120"),
         ("devices-mode",json!("list"),json!("topology"),"Device view: “list” → “topology”"),
         ("canvas-styling",json!({"cornerRadius":24,"arrowStyle":"smooth"}),json!({"cornerRadius":30,"arrowStyle":"smooth"}),"Corner radius: 24 → 30"),
         ("tray",json!({"closeToTray":false}),json!({"closeToTray":true}),"Close to tray: disabled → enabled"),

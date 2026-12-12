@@ -16,7 +16,9 @@ import * as library from './compiled-companion-library.ts';
 import * as panelActions from './panel-actions.ts';
 import * as saveWorkflow from './designer-compiler/save-workflow.ts';
 import { PendingDesignerInputs } from './designer-compiler/pending-inputs.ts';
+import {loadComponent} from './test-component-loader.mjs';
 
+const Button=await loadComponent('./Button.svelte');
 const filename=new URL('./GenericWidgetDesigner.svelte',import.meta.url);
 const source=await readFile(filename,'utf8');
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
@@ -28,6 +30,7 @@ function harness(initial='',active=true){
     exports,structuredClone,crypto,console,AbortController,capture:value=>api=value,document,
     require(name){
       if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;
+      if(name==='./Button.svelte')return {default:Button};
       if(name.endsWith('.svelte'))return {default(){}};
       if(name==='../../packages/widget-compiler/src/index.ts')return {...compiler,compileWidget:(snapshot,options)=>new Promise((resolve,reject)=>builds.push({snapshot,options,resolve,reject}))};
       if(name==='../../packages/widget-runtime/src/artifact.ts')return artifact;
@@ -38,7 +41,7 @@ function harness(initial='',active=true){
       throw Error(name);
     },
   });
-  const html=render(exports.default,{props:{source:compiler.createToggleSource(),active,onsave:async()=>{},oncancel(){closed++;}}}).body;
+  const html=render(exports.default,{props:{source:compiler.createToggleSource(),active,onsave:async()=>{},oncancel(){closed++;}}}).body.replaceAll('<!---->', '');
   return {api,builds,html,document,get closed(){return closed;}};
 }
 
@@ -82,6 +85,7 @@ function panelHarness(initial='',native=async()=>({host:{snapshotToken:'host'}})
     exports,structuredClone,crypto,console,AbortController,capture:value=>api=value,document,widgetView,
     require(name){
       if(name==='svelte/internal/server')return server;if(name==='svelte')return {...svelte,onMount:callback=>mounts.push(callback)};
+      if(name==='./Button.svelte')return {default:Button};
       if(name.endsWith('.svelte'))return {default(){}};
       if(name==='./compiled-companion-library')return {...library,CompiledWorkspaceStore:class extends library.CompiledWorkspaceStore{constructor(){super({readSnapshot:async()=>({revision:0,libraryRevision:0,value:library.emptyCompiledWorkspace()}),read:async()=>library.emptyCompiledWorkspace(),write:async()=>{throw Error('manual write unexpected');}});}}};
       if(name==='./designer-compiler/mounted-editor')return mountedEditor;
@@ -158,7 +162,7 @@ test('pending input guards ignore unfocused controls and events without targets'
   focused=control;fence.change({target:control});assert.equal(fence.busy,false);
 });
 test('Preview replaces Try and opening it compiles once, tracks progress and reuses a current build',async()=>{
-  const h=harness();assert.match(h.html,/>Preview<\/button>/);assert.doesNotMatch(h.html,/>Try<\/button>/);
+  const h=harness();assert.match(h.html,/>\s*Preview<\/button>/);assert.doesNotMatch(h.html,/>\s*Try<\/button>/);
   h.api.openWorkspace('Preview');assert.equal(h.builds.length,1);assert.equal(h.api.busy,true);
   assert.equal(h.api.progress,undefined);
   h.builds[0].options.onProgress({phase:'rasterizing',completed:2,total:8});assert.equal(h.api.progress,.25);
@@ -185,7 +189,7 @@ test('loading renders an accessible progress bar and cancel action in the previe
   const h=harness("tab='Preview';busy=true;compilationProgress=.25;");
   assert.match(h.html,/class="preview-loading[^\"]*"[^>]*aria-label="Preparing preview"[^>]*aria-busy="true"/);
   assert.match(h.html,/<progress[^>]*aria-label="Widget compilation"[^>]*value="0.25"/);
-  assert.match(h.html,/25%/);assert.match(h.html,/>Cancel<\/button>/);assert.doesNotMatch(h.html,/Compile this design to try it/);
+  assert.match(h.html,/25%/);assert.match(h.html,/>\s*Cancel<\/button>/);assert.doesNotMatch(h.html,/Compile this design to try it/);
 });
 
 test('mounted widget save capture uses actual compile fence and ignores only its owned save lock',async()=>{

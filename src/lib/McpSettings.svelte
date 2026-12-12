@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { onMount } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
-  import Icon from './Icon.svelte';
+  import Switch from './Switch.svelte';
   import Notification from './Notification.svelte';
   import { notify } from './notifications';
   import { SharedObservations } from './streams/shared';
@@ -67,14 +68,14 @@
   <div class="panel-heading"><h2>AI integration</h2><span class="quiet-tag" role="status">{mcpStatusLabel(preferences)}</span></div>
   <div class="preference-row">
     <div><strong>Enable MCP server</strong><p>Connect an AI assistant to this running Cockpit to inspect resources and configure profiles. Clients connect from this computer and need a token with the access you choose.</p></div>
-    <button class="toggle" class:on={preferences.status?.enabled ?? false} role="switch" aria-label="Enable MCP server" aria-checked={preferences.status?.enabled ?? false} disabled={unavailable || !preferences.status?.enabled && !!portError} onclick={() => { void toggle(); }}><span></span></button>
+    <Switch label="Enable MCP server" checked={preferences.status?.enabled ?? false} disabled={unavailable || !preferences.status?.enabled && !!portError} onclick={() => { void toggle(); }} />
   </div>
   {#if !preferences.native}
     <div class="preference-row"><p>Open the Cockpit desktop app to manage AI connections.</p></div>
   {:else}
     <div class="preference-row connection-row">
       <div class="connection-copy"><strong>Local connection</strong><p id="mcp-port-help">Turn off the server before changing its port. The endpoint accepts connections from this computer only. Port changes are saved when you enable the server.</p>{#if preferences.status}<p class="endpoint"><code>{preferences.status.endpoint}</code></p>{/if}</div>
-      <div class="connection-controls"><label><span class="field-label">Port</span><input class="text-input" type="number" min="1024" max="65535" step="1" bind:value={port} aria-invalid={!!portError} aria-describedby={portError ? 'mcp-port-error' : 'mcp-port-help'} disabled={unavailable || preferences.status?.enabled} />{#if portError}<p class="field-error" id="mcp-port-error" role="alert">{portError}</p>{/if}</label><button class="secondary-button" disabled={unavailable} onclick={() => { void copy('endpoint'); }}><Icon name="copy" size={14} />Copy endpoint</button></div>
+      <div class="connection-controls"><label><span class="field-label">Port</span><input class="text-input" type="number" min="1024" max="65535" step="1" bind:value={port} aria-invalid={!!portError} aria-describedby={portError ? 'mcp-port-error' : 'mcp-port-help'} disabled={unavailable || preferences.status?.enabled} />{#if portError}<p class="field-error" id="mcp-port-error" role="alert">{portError}</p>{/if}</label><Button icon="copy" disabled={unavailable} onclick={() => { void copy('endpoint'); }}>Copy endpoint</Button></div>
     </div>
     {#if preferences.status?.enabled && !preferences.status.running && !preferences.status.error}<div class="preference-row"><p role="status">The server is enabled but has not started listening. Refresh to check its current preferences.</p></div>{/if}
     <div class="preference-row credential-form">
@@ -82,13 +83,13 @@
       <form onsubmit={event => { event.preventDefault(); void settings.create(name, scope); }}>
         <label><span class="field-label">Client name</span><input class="text-input" aria-describedby="mcp-access-help" autocomplete="off" maxlength="80" placeholder="My assistant" bind:value={name} disabled={unavailable || !!preferences.secret} /></label>
         <label><span class="field-label">Access</span><select aria-describedby="mcp-access-help" bind:value={scope} disabled={unavailable || !!preferences.secret}><option value="read">Read only</option><option value="write">Configure</option></select></label>
-        <button class="secondary-button" type="submit" disabled={unavailable || !!preferences.secret || !name.trim()}><Icon name="plus" size={14} />{preferences.busy === 'create' ? 'Creating…' : 'Create token'}</button>
+        <Button icon="plus" type="submit" disabled={unavailable || !!preferences.secret || !name.trim()}>{preferences.busy === 'create' ? 'Creating…' : 'Create token'}</Button>
       </form>
     </div>
     {#if preferences.secret}
       <div class="preference-row secret-row">
         <div class="secret-copy"><strong>New token for {preferences.secret.credential.name}</strong><p id="mcp-secret-help">Save this token in your client now. Copying it or its client configuration hides it. Leaving this section also hides it.</p><textarea class="text-input secret-value" aria-label="New MCP token" aria-describedby="mcp-secret-help" readonly autocomplete="off" spellcheck="false" value={preferences.secret.token}></textarea></div>
-        <div class="secret-actions"><button class="secondary-button" disabled={unavailable} onclick={() => { void copy('token'); }}><Icon name="copy" size={14} />Copy token</button><button class="secondary-button" disabled={unavailable} onclick={() => { void copy('config'); }}><Icon name="copy" size={14} />Copy client configuration</button><button class="secondary-button" disabled={unavailable} onclick={() => settings.hideSecret()}><Icon name="close" size={14} />Hide token</button></div>
+        <div class="secret-actions"><Button icon="copy" disabled={unavailable} onclick={() => { void copy('token'); }}>Copy token</Button><Button icon="copy" disabled={unavailable} onclick={() => { void copy('config'); }}>Copy client configuration</Button><Button icon="close" disabled={unavailable} onclick={() => settings.hideSecret()}>Hide token</Button></div>
       </div>
     {/if}
     {#if preferences.status?.credentials.length}
@@ -96,34 +97,32 @@
         {#if preferences.status.approvedTokenId}
           {@const approved = preferences.status.credentials.find(item => item.id === preferences.status?.approvedTokenId)}
           {#if approved}
-            <div class="preference-row"><div><strong>Approved token ready</strong><p>A desktop approval has a one-time token available for {approved.name}.</p></div><button class="secondary-button" aria-label={`Show token for ${approved.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.revealApproved(approved.id); }}><Icon name="lock" size={14} />Show token</button></div>
+            <div class="preference-row"><div><strong>Approved token ready</strong><p>A desktop approval has a one-time token available for {approved.name}.</p></div><Button icon="lock" aria-label={`Show token for ${approved.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.revealApproved(approved.id); }}>Show token</Button></div>
           {/if}
         {/if}
         {#each preferences.status.credentials as credential (credential.id)}
-          <div class="preference-row credential-row"><div><strong>{credential.name}</strong><p>{credential.scope === 'read' ? 'Read only' : 'Configure'} · Created {formatDate(credential.createdAt)}</p><p class="credential-id">ID: {credential.id}</p></div><div class="credential-actions"><button class="secondary-button" aria-label={`Replace token for ${credential.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.rotate(credential.id); }}><Icon name="refresh" size={14} />{preferences.busy === `rotate:${credential.id}` ? 'Replacing…' : 'Replace token'}</button><button class="secondary-button" aria-label={`Revoke token for ${credential.name}`} disabled={unavailable} onclick={() => { void settings.revoke(credential.id); }}><Icon name="close" size={14} />{preferences.busy === `revoke:${credential.id}` ? 'Revoking…' : 'Revoke'}</button></div></div>
+          <div class="preference-row credential-row"><div><strong>{credential.name}</strong><p>{credential.scope === 'read' ? 'Read only' : 'Configure'} · Created {formatDate(credential.createdAt)}</p><p class="credential-id">ID: {credential.id}</p></div><div class="credential-actions"><Button icon="refresh" aria-label={`Replace token for ${credential.name}`} disabled={unavailable || !!preferences.secret} onclick={() => { void settings.rotate(credential.id); }}>{preferences.busy === `rotate:${credential.id}` ? 'Replacing…' : 'Replace token'}</Button><Button icon="close" aria-label={`Revoke token for ${credential.name}`} disabled={unavailable} onclick={() => { void settings.revoke(credential.id); }}>{preferences.busy === `revoke:${credential.id}` ? 'Revoking…' : 'Revoke'}</Button></div></div>
         {/each}
       </div>
     {:else if preferences.loaded}<div class="preference-row"><p>No clients have access yet. Create a token to connect your first assistant.</p></div>{/if}
     {#if preferences.status}
-      <div class="preference-row client-config-row"><div class="client-config"><strong>Client configuration</strong><p id="mcp-config-help">Use these HTTP connection settings in a compatible MCP client. Replace YOUR_COCKPIT_TOKEN with your saved token. Replacing a token immediately revokes the original when successful.</p><textarea class="text-input config-value" aria-label="MCP client configuration" aria-describedby="mcp-config-help" readonly spellcheck="false" value={config}></textarea>{#if preferences.status.protocolVersions.length}<p class="protocols">Protocol versions: {preferences.status.protocolVersions.join(', ')}</p>{/if}</div><button class="secondary-button" disabled={unavailable} onclick={() => { void copy('config'); }}><Icon name="copy" size={14} />Copy configuration</button></div>
+      <div class="preference-row client-config-row"><div class="client-config"><strong>Client configuration</strong><p id="mcp-config-help">Use these HTTP connection settings in a compatible MCP client. Replace YOUR_COCKPIT_TOKEN with your saved token. Replacing a token immediately revokes the original when successful.</p><textarea class="text-input config-value" aria-label="MCP client configuration" aria-describedby="mcp-config-help" readonly spellcheck="false" value={config}></textarea>{#if preferences.status.protocolVersions.length}<p class="protocols">Protocol versions: {preferences.status.protocolVersions.join(', ')}</p>{/if}</div><Button icon="copy" disabled={unavailable} onclick={() => { void copy('config'); }}>Copy configuration</Button></div>
     {/if}
-    <div class="settings-result">{#if error}<Notification message={error} kind="error" />{/if}<button class="secondary-button" disabled={!!preferences.busy} onclick={refreshStatus}><Icon name="refresh" size={14} />Refresh status</button></div>
+    <div class="settings-result">{#if error}<Notification message={error} kind="error" />{/if}<Button icon="refresh" disabled={!!preferences.busy} onclick={refreshStatus}>Refresh status</Button></div>
   {/if}
 </section>
 
 <style>
   .mcp-settings { margin-top: var(--ui-section-gap); }
   .preference-row p { line-height: var(--ui-line-height); max-width: 620px; overflow-wrap: anywhere; }
-  .toggle:disabled { opacity: .45; cursor: not-allowed; }
   .connection-row,.credential-form,.secret-row,.client-config-row { align-items: flex-start; flex-wrap: wrap; }
   .connection-copy { flex: 1 1 280px; }
   .connection-controls { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
   .connection-controls label { width: 110px; }
   label { display: grid; gap: 8px; min-width: 0; }
   .credential-form form { display: grid; grid-template-columns: minmax(120px,1fr) 130px; gap: 12px; flex: 1 1 320px; }
-  .credential-form form button { justify-self: start; grid-column: 1 / -1; }
-  select { width: 100%; background: var(--input-bg); }
-  select:disabled { cursor: not-allowed; opacity: .65; }
+  .credential-form form :global(button) { justify-self: start; grid-column: 1 / -1; }
+  select { width: 100%; }
   .field-error { font-size: var(--ui-text-size); }
   code,.credential-id,.protocols { font-size: var(--ui-text-size); overflow-wrap: anywhere; }
   .secret-copy,.client-config { flex: 1 1 440px; min-width: 0; }
@@ -134,7 +133,7 @@
   .secret-actions { flex: 1 1 160px; }
   .credential-row { gap: 12px; flex-wrap: wrap; }
   .credential-row > div:first-child { min-width: 0; flex: 1 1 200px; }
-  .client-config-row > button { flex-shrink: 0; }
+  .client-config-row > :global(button) { flex-shrink: 0; }
   .settings-result { padding: 0 var(--ui-panel-padding) var(--ui-panel-padding); }
-  @media(max-width:520px) { .connection-copy,.connection-controls,.credential-form form,.secret-copy,.client-config { flex-basis: 100%; } .credential-form form { grid-template-columns: 1fr; } .credential-form form button { grid-column: auto; } }
+  @media(max-width:520px) { .connection-copy,.connection-controls,.credential-form form,.secret-copy,.client-config { flex-basis: 100%; } .credential-form form { grid-template-columns: 1fr; } .credential-form form :global(button) { grid-column: auto; } }
 </style>

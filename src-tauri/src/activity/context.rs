@@ -177,6 +177,7 @@ fn scalar_change(label: &str, before: &Value, after: &Value) -> Vec<String> {
 fn preference_details(key: &str, before: &Value, after: &Value) -> Vec<String> {
     if key=="remembered" { return vec![]; }
     if key=="theme" { return scalar_change("Dark theme",before,after); }
+    if key=="text-size" { return scalar_change("Text size (%)",before,after); }
     if key=="devices-mode" { return scalar_change("Device view",before,after); }
     let fields: &[(&str,&str)] = match key {
         "canvas-navigation" => &[("wheelAction","Mouse wheel")],

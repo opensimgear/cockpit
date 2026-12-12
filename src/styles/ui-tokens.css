@@ -1,13 +1,19 @@
 :root {
-  --ui-text-size: 12px;
-  --ui-action-size: 11px;
-  --ui-heading-size: 14px;
-  --ui-title-size: 26px;
-  --ui-section-title-size: 20px;
+  --widget-preview-bg: #0d1820;
+  /* Type scales with the user's root font size. Keep canvas and device geometry in pixels. */
+  --ui-micro-size: 0.5rem;
+  --ui-small-size: 0.5625rem;
+  --ui-caption-size: 0.625rem;
+  --ui-text-size: 0.75rem;
+  --ui-action-size: 0.6875rem;
+  --ui-heading-size: 0.875rem;
+  --ui-title-size: 1.625rem;
+  --ui-section-title-size: 1.25rem;
   --ui-line-height: 1.6;
   --ui-section-gap: 24px;
   --ui-panel-padding: 20px;
   --ui-control-height: 40px;
+  --ui-compact-height: 32px;
   --ui-input-cell-height: 32px;
   --ui-input-cell-min-width: 48px;
   --ui-input-cell-gap: 5px;

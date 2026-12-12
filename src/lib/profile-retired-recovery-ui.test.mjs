@@ -1,3 +1,5 @@
+import { loadComponent, withoutHydrationMarkers } from './test-component-loader.mjs';
+const Button = await loadComponent('./Button.svelte');
 import assert from'node:assert/strict';import test from'node:test';import{readFile}from'node:fs/promises';import vm from'node:vm';import ts from'typescript';import{compile}from'svelte/compiler';import{render}from'svelte/server';import*as server from'svelte/internal/server';import*as svelte from'svelte';import{loadModules}from'./test-module-loader.mjs';
 const api=(await loadModules(['./profile-retired-recovery'])).get('./profile-retired-recovery'),uuid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',hash=`sha256:${'a'.repeat(64)}`,plain=v=>JSON.parse(JSON.stringify(v));
 const reference=()=>({id:{kind:'manual'},owner:{session:uuid,generation:'1'},recordHash:hash}),provision=()=>({operation:uuid,recordHash:hash,target:2,refreshUncertain:true});
@@ -39,13 +41,14 @@ async function harness(native, {active = true, send} = {}) {
     require(name) {
       if (name === 'svelte/internal/server') return {...server, derived: read => read};
       if (name === 'svelte') return svelte;
+      if (name === './Button.svelte') return {default: Button};
       if (name === './profile-retired-recovery') return api;
       if (name === './streams/shared') return {SharedObservations};
       if (name === './gateway') return {gatewayRequest(){throw Error('Supplied controller must own every request.');}};
       throw Error(name);
     },
   });
-  const html = render(exports.default, {props:{controller,active}}).body;
+  const html = withoutHydrationMarkers(render(exports.default, {props:{controller,active}}).body);
   const open = () => effects[0]();
   const setHidden = hidden => {
     document.hidden = hidden;

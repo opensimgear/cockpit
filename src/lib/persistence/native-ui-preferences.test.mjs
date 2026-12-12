@@ -131,7 +131,7 @@ test('bootstrap snapshot race preserves later stream state and loss; pagehide fe
 
 test('activation and unidentified windows subscribe only common topics', async () => {
   for (const options of [{label:'profile-activation'},{labelError:true}]) {
-    const h=harness(options);const cleanup=await h.bootstrap();assert.deepEqual(h.opens.map(row=>row.topic),['preferences.theme','preferences.progress']);cleanup();
+    const h=harness(options);const cleanup=await h.bootstrap();assert.deepEqual(h.opens.map(row=>row.topic),['preferences.theme','preferences.text-size','preferences.progress']);cleanup();
   }
 });
 

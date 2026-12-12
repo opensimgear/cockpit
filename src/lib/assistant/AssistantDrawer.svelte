@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../Button.svelte';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -412,14 +413,14 @@
     <header>
       <div class="heading"><h2>Assistant</h2><p>ACP · {connection.ready ? connection.model : 'Setup required'}</p></div>
       <div class="header-actions">
-        {#if connection.ready}<button id="assistant-new-conversation" class="secondary-button" type="button" disabled={resetting} onclick={() => { void newConversation(); }}><Icon name="plus" size={14} />New conversation</button>{/if}
+        {#if connection.ready}<Button icon="plus" id="assistant-new-conversation" disabled={resetting} onclick={() => { void newConversation(); }}>New conversation</Button>{/if}
       </div>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll conversation history.) -->
     <div class="conversation" bind:this={transcript} role="region" aria-label="Conversation" tabindex="0">
       {#if !connection.ready}<p class="empty">Install and sign in to the selected ACP adapter in Settings → AI integration.</p>
       {:else if !turns.length && !pendingPrompt}<p class="empty">Ask about your Cockpit or request a change. Native actions use Cockpit's approval controls.</p>{/if}
-      {#each turns as turn}
+      {#each turns as turn (turn.requestId)}
         <article class="turn" data-turn-outcome={turn.outcome}>
           <div class="user-message"><h3>You</h3><p>{turn.prompt}</p></div>
           <div aria-label="Assistant response">

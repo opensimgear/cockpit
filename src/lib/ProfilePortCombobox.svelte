@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
 
@@ -155,6 +156,7 @@
     <input
       id={`${uid}-input`}
       bind:this={inputElement}
+      class="text-input" class:compact-field={compact}
       role="combobox"
       aria-label={label}
       aria-autocomplete="list"
@@ -178,7 +180,7 @@
 <div class="port-combobox" class:compact class:icon-trigger={iconTrigger} onfocusout={focusout}>
   <label id={`${uid}-label`} for={iconTrigger?undefined:`${uid}-input`}>{label}</label>
   {#if iconTrigger}<button bind:this={triggerElement} class="add-trigger" type="button" aria-label={label} title={label} aria-expanded={open&&!disabled} aria-controls={`${uid}-listbox`} {disabled} onclick={()=>open?close():show()}><Icon name="plus" size={16}/></button>
-  {:else}<div class="input-wrap" class:has-clear={!!onclear&&(!!value||showClearWhenEmpty)} class:has-source-number={!!selected?.sourceNumber&&!open}>{@render searchInput()}{#if selected?.sourceNumber&&!open}<span id={`${uid}-source`} class="source-number-badge input-source-number" data-source-number={selected.sourceNumber} aria-label={`Controller ${selected.sourceNumber}: ${selected.sourceName??''}`}>{selected.sourceNumber}</span>{/if}{#if onclear&&(value||showClearWhenEmpty)}<button class="clear-assignment" type="button" aria-label={clearLabel} title={clearLabel} {disabled} onpointerdown={event=>event.preventDefault()} onclick={()=>{close();onclear?.();}}><Icon name="close" size={12}/></button>{/if}<span class="chevron" aria-hidden="true"><Icon name="chevron" size={12}/></span></div>{/if}
+  {:else}<div class="input-wrap" class:has-clear={!!onclear&&(!!value||showClearWhenEmpty)} class:has-source-number={!!selected?.sourceNumber&&!open}>{@render searchInput()}{#if selected?.sourceNumber&&!open}<span id={`${uid}-source`} class="source-number-badge input-source-number" data-source-number={selected.sourceNumber} aria-label={`Controller ${selected.sourceNumber}: ${selected.sourceName??''}`}>{selected.sourceNumber}</span>{/if}{#if onclear&&(value||showClearWhenEmpty)}<Button variant="icon" icon="close" iconSize={12} class="clear-assignment" aria-label={clearLabel} title={clearLabel} {disabled} onpointerdown={event=>event.preventDefault()} onclick={()=>{close();onclear?.();}} />{/if}<span class="chevron" aria-hidden="true"><Icon name="chevron" size={12}/></span></div>{/if}
   {#if open && !disabled}
     <div class="port-dropdown" popover={compact?'manual':undefined} use:dropdownPopover class:above={dropdownAbove} style={compact?dropdownPosition:undefined}>
       {#if iconTrigger}<div class="dropdown-search">{@render searchInput()}</div>{/if}
@@ -219,16 +221,14 @@
   .port-combobox { position: relative; display: grid; gap: 6px; min-width: 0; }
   .icon-trigger{flex:0 0 24px}.add-trigger{display:grid;place-items:center;width:24px;height:24px;padding:0;background:transparent;border:1px solid var(--line);color:var(--accent);border-radius:4px;cursor:pointer}.add-trigger:disabled{opacity:.4;cursor:default}.dropdown-search{padding:8px;border-bottom:1px solid var(--line)}
   .compact label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .port-combobox.compact{gap:0}.port-combobox.compact input{height:28px;padding:4px 24px 4px 6px;font-size:11px}
-  label { color: var(--muted); font-size: 10px; }
+  .port-combobox.compact{gap:0}
+  label { color: var(--muted); font-size: var(--ui-caption-size); }
   .input-wrap { position: relative; min-width: 0; }
   .has-source-number input,.compact .has-source-number input{padding-left:30px}.input-source-number{position:absolute;left:6px;top:50%;transform:translateY(-50%);pointer-events:none}
-  .has-clear input,.compact .has-clear input{padding-right:46px}.clear-assignment{position:absolute;right:23px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}.clear-assignment:hover:enabled{color:var(--text)}.clear-assignment:disabled{opacity:.4;cursor:default}
-  input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 29px 9px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 11px; text-overflow: ellipsis; }
+  .has-clear input,.compact .has-clear input{padding-right:46px}.input-wrap :global(.clear-assignment){position:absolute;right:23px;top:50%;transform:translateY(-50%);width:20px;height:20px;padding:0}
+  input { padding-right: 32px; text-overflow: ellipsis; }
   input:focus, input:focus-visible { outline: none; outline-offset: 0; border-color: var(--accent); }
-  input:disabled { opacity: .55; cursor: not-allowed; }
-  input::placeholder { color: var(--muted); }
-  .chevron { position: absolute; right: 8px; top: 50%; display: flex; transform: translateY(-50%) rotate(90deg); color: var(--text); pointer-events: none; }
+  .chevron { position: absolute; right: 8px; top: 50%; display: flex; transform: translateY(-50%) rotate(90deg); color: var(--muted); pointer-events: none; }
   .port-dropdown { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); box-shadow: 0 8px 22px #0004; overflow: hidden; }
   .port-dropdown:popover-open{margin:0;padding:0;color:var(--text)}
   .port-dropdown.above{top:auto;bottom:100%;margin-top:0;margin-bottom:4px}
@@ -238,8 +238,8 @@
   .port-options button.active, .port-options button:hover { background: var(--surface-raised); box-shadow: inset 2px 0 var(--accent); }
   .port-options button[aria-selected='true'] { background: var(--accent-bg); }
   .port-options button[aria-selected='true'] .port-name { color: var(--accent); }
-  .port-name { display:flex;align-items:center;gap:6px;font-size: 11px; line-height: 1.4; }.port-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .port-description { color: var(--muted); font-size: 10px; line-height: 1.4; white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis; }
-  .port-name{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.port-reason{color:#d3a078;font-size:9px;line-height:1.3;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.virtual-spacer{pointer-events:none}
-  .port-count { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; line-height: 1.5; }
+  .port-name { display:flex;align-items:center;gap:6px;font-size: var(--ui-action-size); line-height: 1.4; }.port-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .port-description { color: var(--muted); font-size: var(--ui-caption-size); line-height: 1.4; white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis; }
+  .port-name{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.port-reason{color:var(--warning);font-size:var(--ui-small-size);line-height:1.3;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.virtual-spacer{pointer-events:none}
+  .port-count { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--ui-caption-size); line-height: 1.5; }
 </style>

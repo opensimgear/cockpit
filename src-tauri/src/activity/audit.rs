@@ -40,7 +40,7 @@ fn mutation_event(request:&Value,response:&Value,context:Option<&super::context:
     let message = super::messages::operation(command, name.as_deref(), id.as_deref(), failed);
     let mut captured=event(category, &format!("{command}{}", if failed { "_failed" } else { "" }), if failed { "error" } else { "info" }, message, id, name);
     if command=="ui_preferences_save" {
-        let label=match request["key"].as_str().unwrap_or("") {"theme"=>"Appearance","devices-mode"=>"Device view","canvas-navigation"=>"Canvas navigation","canvas-styling"=>"Canvas styling","tray"=>"Tray settings","progress"=>"Progress notifications","windows"=>"Window layout","remembered"=>"Remembered devices",_=>"Preferences"};
+        let label=match request["key"].as_str().unwrap_or("") {"theme"=>"Appearance","text-size"=>"Text size","devices-mode"=>"Device view","canvas-navigation"=>"Canvas navigation","canvas-styling"=>"Canvas styling","tray"=>"Tray settings","progress"=>"Progress notifications","windows"=>"Window layout","remembered"=>"Remembered devices",_=>"Preferences"};
         captured.message=format!("{label} {}.",if failed {"could not be saved"} else {"updated"});
         captured.entity_name=Some(label.into());
     }

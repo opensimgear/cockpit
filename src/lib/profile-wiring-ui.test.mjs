@@ -57,6 +57,21 @@ async function loadInspector(name) {
   return exports.default;
 }
 const Inspector = await loadInspector('./profile-inspector/ProfileBlockInspector.svelte');
+const Button = await loadInspector('./Button.svelte');
+const SearchField = await loadInspector('./SearchField.svelte');
+
+test('canvas controls can omit layout and label the view independently', async () => {
+  const ViewControls = await loadInspector('./CanvasViewControls.svelte');
+  const props = { zoom: 1.25, onfit: noRequest, onzoom: noRequest };
+  const topology = render(ViewControls, { props: { ...props, fitLabel: 'Fit topology', zoomLabel: 'Topology zoom' } }).body;
+  assert.match(topology, /aria-label="Fit topology"/);
+  assert.match(topology, /aria-label="Topology zoom"[^>]*>125%/);
+  assert.doesNotMatch(topology, /Auto-layout/);
+  const canvas = render(ViewControls, { props: { ...props, onlayout: noRequest, readOnly: true } }).body;
+  assert.match(canvas, /aria-label="Fit all"/);
+  assert.match(canvas, /aria-label="Auto-layout"[^>]*disabled/);
+  assert.match(canvas, /aria-label="Canvas zoom"/);
+});
 
 // Invoke the production Svelte closures with explicit pointer-capture and hit-test fixtures.
 // Actual browser dispatch and hit testing are covered by the running cockpit UI checks.
@@ -76,6 +91,8 @@ function harness(props = {}, arrowStyle='smooth',cornerRadius=24,wheelAction='pa
       if (name === './ProfileSignalLanes.svelte') return {default:Lanes};
       if (name === './CanvasViewControls.svelte') return {default:Controls};
       if (name === './profile-inspector/ProfileBlockInspector.svelte') return {default:Inspector};
+      if (name === './Button.svelte') return { default: Button };
+      if (name === './SearchField.svelte') return { default: SearchField };
       if (name === './Icon.svelte') return { default: Icon };
       const key = name.replace(/\.ts$/, '');
       if (modules.has(key)) return modules.get(key);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {onDestroy,untrack} from 'svelte';
   import Icon from './Icon.svelte';
   import ProfilePortTile from './profile-inspector/ProfilePortTile.svelte';
@@ -98,10 +99,10 @@
 </script>
 
 <section class="companion-authoring" aria-label="Companion panel">
-  <label>Companion<select value={target} disabled={readOnly||!active} onchange={event=>chooseTarget(event.currentTarget.value)}><option value="">Choose companion</option>{#each companionChoices as item (item.id)}<option value={item.id}>{item.name} · {item.availability}</option>{/each}{#if assignment&&!inventory.some(item=>item.id===assignment.sourceId)}<option value={assignment.sourceId}>Saved companion · refresh inventory</option>{/if}</select></label>
+  <label>Companion<select class="text-input" value={target} disabled={readOnly||!active} onchange={event=>chooseTarget(event.currentTarget.value)}><option value="">Choose companion</option>{#each companionChoices as item (item.id)}<option value={item.id}>{item.name} · {item.availability}</option>{/each}{#if assignment&&!inventory.some(item=>item.id===assignment.sourceId)}<option value={assignment.sourceId}>Saved companion · refresh inventory</option>{/if}</select></label>
   <div class="panel-select-row">
-    <label>Panel<select value={choice?.publicationHash??chosen} disabled={!catalogue||!active||readOnly||busy} onchange={event=>choose(event.currentTarget.value)}><option value="">Choose panel</option>{#if captured&&!selectedPanel&&chosen===captured.publicationHash}<option value={chosen} disabled>Selected panel unavailable</option>{/if}{#each compatiblePanels as panel (panel.panelId??panel.publicationHash)}<option value={panel.publicationHash}>{panel.title} · {panel.controlCount} controls</option>{/each}{#if choiceReason&&choice}<option value={choice.publicationHash} disabled>{choice.title} · incompatible</option>{/if}</select></label>
-    <button type="button" class="icon-button" aria-label="Refresh panels" title="Refresh panels" disabled={!active||busy} onclick={refresh}><Icon name="refresh" size={15}/></button>
+    <label>Panel<select class="text-input" value={choice?.publicationHash??chosen} disabled={!catalogue||!active||readOnly||busy} onchange={event=>choose(event.currentTarget.value)}><option value="">Choose panel</option>{#if captured&&!selectedPanel&&chosen===captured.publicationHash}<option value={chosen} disabled>Selected panel unavailable</option>{/if}{#each compatiblePanels as panel (panel.panelId??panel.publicationHash)}<option value={panel.publicationHash}>{panel.title} · {panel.controlCount} controls</option>{/each}{#if choiceReason&&choice}<option value={choice.publicationHash} disabled>{choice.title} · incompatible</option>{/if}</select></label>
+    <Button icon="refresh" iconSize={15} variant="icon" aria-label="Refresh panels" title="Refresh panels" disabled={!active||busy} onclick={refresh} />
   </div>
   {#if captured&&!selectedPanel&&chosen}<p class="panel-warning" role="status">Selected panel is missing from the local library.</p>{/if}
   {#if catalogue&&!panels.length&&!captured}<p class="inspector-note">No saved panels. Create one in the panel designer.</p>{/if}
@@ -110,18 +111,18 @@
   {#if needsReconciliation}<p class="panel-warning" role="status">Map existing ports before replacing this companion.</p>{/if}
   {#if replacing}<label class="check"><input type="checkbox" bind:checked={clearPorts} disabled={readOnly||!active}/> Clear this panel and remove {resource?.ports.length??0} ports and {routeCount} routes before replacement</label>{/if}
   {#if choice||captured}<div class="panel-actions">
-    {#if choice}<button type="button" class="secondary-button" disabled={readOnly||!active||busy||!target||(target!==assignment?.sourceId&&!source)||needsReconciliation||changingToUsedCompanion||!!choiceReason||(replacing&&!clearPorts)} onclick={capture}><Icon name="check" size={14}/>Use</button>
-    <button type="button" class="text-button" disabled={!active||busy||!target||!!choiceReason} onclick={()=>browse('open')}><Icon name="search" size={14}/>Inspect</button>{/if}
-    {#if captured}<button type="button" class="text-button" aria-label="Clear selected panel while retaining graph ports and routes" title="Clear selected panel; retain ports and routes" disabled={readOnly||!active} onclick={release}><Icon name="close" size={14}/>Clear</button>{/if}
+    {#if choice}<Button icon="check" disabled={readOnly||!active||busy||!target||(target!==assignment?.sourceId&&!source)||needsReconciliation||changingToUsedCompanion||!!choiceReason||(replacing&&!clearPorts)} onclick={capture}>Use</Button>
+    <Button icon="search" variant="text" disabled={!active||busy||!target||!!choiceReason} onclick={()=>browse('open')}>Inspect</Button>{/if}
+    {#if captured}<Button icon="close" variant="text" aria-label="Clear selected panel while retaining graph ports and routes" title="Clear selected panel; retain ports and routes" disabled={readOnly||!active} onclick={release}>Clear</Button>{/if}
     {#if choice}<span class="control-count">{choice.controlCount} controls</span>{/if}
   </div>{/if}
   {#if error}<p class="panel-warning" role="alert">{error}</p>{/if}
   {#each catalogue?.diagnostics??[] as diagnostic,index (index)}<p class="panel-warning" role="status">{diagnostic}</p>{/each}
   {#if page}
     {#if captured?.publicationHash!==page.publicationHash}<p class="panel-warning" role="status">Use this panel before adding its ports.</p>{/if}
-    {#if source&&choice}<details class="mapping-details"><summary>Port mapping</summary><p>Map every selected port. Compatible routes are retained.</p>{#each resource?.ports??[] as logical (logical.id)}<label>{logical.id}<select value={mappings[logical.id]?optionKey(mappings[logical.id].observed):''} disabled={readOnly||!active} onchange={event=>chooseMapping(logical.id,event.currentTarget.value)}><option value="">Choose matching port</option>{#each mappingOptions.filter(item=>item.observed.descriptor.direction===logical.direction) as item (optionKey(item.observed))}<option value={optionKey(item.observed)}>{item.observed.descriptor.name} · {item.observed.descriptor.id}</option>{/each}</select><small>{portContractLabel(logical.contract)}</small></label>{/each}<button type="button" class="secondary-button" disabled={readOnly||!active||busy||changingToUsedCompanion||!!choiceReason||resource?.ports.some(port=>!mappings[port.id])} onclick={reconcile}><Icon name="link" size={14}/>Apply mapping</button></details>{/if}
+    {#if source&&choice}<details class="mapping-details"><summary>Port mapping</summary><p>Map every selected port. Compatible routes are retained.</p>{#each resource?.ports??[] as logical (logical.id)}<label>{logical.id}<select class="text-input" value={mappings[logical.id]?optionKey(mappings[logical.id].observed):''} disabled={readOnly||!active} onchange={event=>chooseMapping(logical.id,event.currentTarget.value)}><option value="">Choose matching port</option>{#each mappingOptions.filter(item=>item.observed.descriptor.direction===logical.direction) as item (optionKey(item.observed))}<option value={optionKey(item.observed)}>{item.observed.descriptor.name} · {item.observed.descriptor.id}</option>{/each}</select><small>{portContractLabel(logical.contract)}</small></label>{/each}<Button icon="link" disabled={readOnly||!active||busy||changingToUsedCompanion||!!choiceReason||resource?.ports.some(port=>!mappings[port.id])} onclick={reconcile}>Apply mapping</Button></details>{/if}
     <p>Only selected ports are added.</p>
-    {#each ['input','output'] as direction}
+    {#each ['input','output'] as direction (direction)}
       {@const label=direction==='input'?'Inputs':'Outputs'}
       {@const ports=page.ports.filter(port=>port.descriptor.direction===direction)}
       <section class="companion-ports" aria-label={`Companion ${label.toLowerCase()}`}>
@@ -135,7 +136,7 @@
                 {#if selectedPin}
                   <span class="port-state" title={selectedPin.expectedContractHash===port.contractHash?'Selected exact port':'Contract changed; reconcile this port'}><Icon name={selectedPin.expectedContractHash===port.contractHash?'check':'info'} size={13}/>{selectedPin.expectedContractHash===port.contractHash?'Selected':'Changed'}</span>
                 {:else}
-                  <button type="button" class="text-button" aria-label={`Add ${port.descriptor.name}`} disabled={readOnly||!active||assignment?.sourceId!==page.resourceId||captured?.publicationHash!==page.publicationHash||(resource?.ports.length??0)>=128} onclick={()=>addPort(port)}><Icon name="plus" size={13}/>Add</button>
+                  <Button icon="plus" iconSize={13} variant="text" aria-label={`Add ${port.descriptor.name}`} disabled={readOnly||!active||assignment?.sourceId!==page.resourceId||captured?.publicationHash!==page.publicationHash||(resource?.ports.length??0)>=128} onclick={()=>addPort(port)}>Add</Button>
                 {/if}
               {#snippet details()}<details class="port-details"><summary>Port details</summary><code>{port.descriptor.id}</code><span>{portContractLabel(port.descriptor.contract)}</span></details>{/snippet}
             </ProfilePortTile>
@@ -143,25 +144,20 @@
         </div>
       </section>
     {/each}
-    <div class="page-actions"><span>{#if page.total}{page.offset+1}–{page.offset+page.ports.length} of {page.total}{:else}0 ports{/if}</span><button type="button" class="text-button" disabled={!active||busy||!browser.hasPrevious} onclick={()=>browse('previous')}><Icon name="chevron" size={13}/><span>Previous</span></button><button type="button" class="text-button next" disabled={!active||busy||!browser.hasNext} onclick={()=>browse('next')}><span>Next</span><Icon name="chevron" size={13}/></button></div>
+    <div class="page-actions"><span>{#if page.total}{page.offset+1}–{page.offset+page.ports.length} of {page.total}{:else}0 ports{/if}</span><Button icon="chevron" iconSize={13} variant="text" disabled={!active||busy||!browser.hasPrevious} onclick={()=>browse('previous')}><span>Previous</span></Button><Button variant="text" class="next" disabled={!active||busy||!browser.hasNext} onclick={()=>browse('next')}><span>Next</span><Icon name="chevron" size={13}/></Button></div>
   {/if}
 </section>
 
 <style>
   .companion-authoring{border-top:1px solid var(--line);padding-top:12px;margin-top:14px;min-width:0}
   label{display:grid;gap:6px;margin:8px 0;color:var(--muted);font-size:var(--ui-text-size)}
-  select{width:100%;box-sizing:border-box;min-width:0;min-height:var(--ui-control-height);padding:7px 8px;border:1px solid var(--line);border-radius:5px;background:var(--input-bg);color:var(--text);font-size:var(--ui-text-size)}
-  button{font-size:var(--ui-action-size)}
   .panel-select-row{display:grid;grid-template-columns:minmax(0,1fr) var(--ui-control-height);gap:8px;align-items:end}
   .panel-select-row label{min-width:0}
-  .icon-button{display:grid;place-items:center;width:var(--ui-control-height);height:var(--ui-control-height);margin-bottom:8px;padding:0;border:1px solid var(--line);border-radius:5px;background:var(--input-bg);color:var(--muted);cursor:pointer}
-  .icon-button:hover:enabled{border-color:var(--accent);color:var(--accent)}
-  .icon-button:disabled{opacity:.5;cursor:default}
+  .panel-select-row :global(.icon-button){width:var(--ui-control-height);height:var(--ui-control-height);margin-bottom:8px;border:1px solid var(--line)}
   .panel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
-  .panel-actions button,.page-actions button{display:inline-flex;align-items:center;gap:5px}
   .control-count,.page-actions>span{margin-left:auto;color:var(--muted);font-size:var(--ui-text-size)}
   p{margin:7px 0;color:var(--muted);font-size:var(--ui-text-size);line-height:var(--ui-line-height)}
-  .panel-warning{color:#d3a078}
+  .panel-warning{color:var(--warning)}
   .inspector-note{color:var(--muted)}
   .check{display:flex;align-items:flex-start;gap:8px;line-height:var(--ui-line-height)}
   .mapping-details{margin:10px 0;border-top:1px solid var(--line);padding-top:8px}
@@ -182,5 +178,5 @@
   .companion-ports+.page-actions{margin-top:12px}
   .page-actions{display:flex;align-items:center;gap:8px}
   .page-actions>span{margin:0 auto 0 0}
-  .page-actions button:not(.next) :global(svg){transform:rotate(180deg)}
+  .page-actions :global(button:not(.next) svg){transform:rotate(180deg)}
 </style>

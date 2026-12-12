@@ -187,7 +187,7 @@
     "native": "src-tauri/src/persistence/ui/mod.rs request; gateways.rs ui_preferences dispatch",
     "mcp": "ui_preferences_get, ui_preferences_save for UI settings; device_history_preview and device_history_remove for local history rows",
     "status": "supported",
-    "input": "key theme/devices-mode/canvas-navigation/canvas-styling; exact expectedRevision and typed value. For remembered history, supply the row ID and stored revision.",
+    "input": "key theme/text-size/devices-mode/canvas-navigation/canvas-styling; exact expectedRevision and typed value. For remembered history, supply the row ID and stored revision.",
     "output": "Saved preference/revision",
     "effect": "Persist UI appearance/navigation/bounded remembered metadata",
     "guard": "Strict key-specific native validation; remembered data never device authority",

@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
-import ts from 'typescript';
-import {compile} from 'svelte/compiler';
 import {render} from 'svelte/server';
-import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
+import {loadComponent} from './test-component-loader.mjs';
 
-async function component(name){
-  const file=new URL(name,import.meta.url),{js}=compile(await readFile(file,'utf8'),{filename:file.pathname,generate:'server'}),dependencies=new Map(),exports={};
-  for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g))dependencies.set(match[1],{default:await component(match[1])});
-  vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require(name){if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(dependencies.has(name))return dependencies.get(name);throw Error(name);}});
-  return exports.default;
-}
-const PageHeader=await component('./PageHeader.svelte');
+const PageHeader=await loadComponent('./PageHeader.svelte');
 const html=props=>render(PageHeader,{props}).body.replace(/<!--[\s\S]*?-->/g,'');
 const snippet=markup=>svelte.createRawSnippet(()=>({render:()=>markup}));
 

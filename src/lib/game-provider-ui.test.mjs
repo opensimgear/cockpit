@@ -1,3 +1,4 @@
+import { loadComponent } from './test-component-loader.mjs';
 import {installGameReadModelFixture,prepareGameComponentSource} from './game-read-models/ui-fixture.mjs';
 import {readModelFixture} from './profile-read-models/test-fixture.mjs';
 import {discoveredGames} from './game-test-fixtures.mjs';
@@ -10,8 +11,9 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
-import { loadModules } from './test-module-loader.mjs';
+import { loadModules, libModuleName } from './test-module-loader.mjs';
 const modules = await loadModules(['./game-discovery','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-provider-settings','./game-settings-navigation']);
+modules.set('./Button.svelte', { default: await loadComponent('./Button.svelte') });
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {gameUiState}=await installGameReadModelFixture(modules);
 modules.set('./profile-read-models/shared',readModelFixture());
@@ -24,7 +26,7 @@ async function component(name, hook) {
   const prepared=prepareGameComponentSource(source);
   const { js } = compile(hook ? hook.source(prepared) : prepared, {filename:filename.pathname,generate:'server'});
   const dependencies = new Map();
-  for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)) dependencies.set(match[1],{default:await component(match[1])});
+  for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)) dependencies.set(match[1],{default:await component(libModuleName(match[1],filename))});
   const exports = {};
   const code = ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   vm.runInNewContext(code,{exports,AbortController,TextEncoder,captureGameRequests:hook?.receive,require(name){
@@ -53,6 +55,17 @@ test('detail rescan refreshes only its game in place while library rescan stays 
   const library=handlers.discoverInstallation();assert.deepEqual(calls.at(-1),{command:'game_discovery_start'});release(state(g));await library;assert.equal(handlers.discoveryView,true);
 });
 
+test('the game list starts with filters collapsed and an icon-only toggle', () => {
+  const html = render(GamesPanel, { props: { status: { catalogue: [] }, busy: false, request: noRequest } }).body;
+  const toggle = html.match(/<button\b[^>]*aria-label="Filter games"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(toggle);
+  assert.match(toggle[0], /aria-expanded="false"/);
+  assert.match(toggle[0], /class="[^"]*filter-button/);
+  assert.match(toggle[1], /<svg/);
+  assert.equal(toggle[1].replace(/<[^>]*>/g, '').trim(), '');
+  assert.ok(!html.includes('category-filter'));
+});
+
 test('all games share presentation and only assigned tags add tile badges',()=>{
   const titles=[{id:'dcs',name:'Renamed flight title',provider:null,installed:true,launchSupported:false},{id:'assetto-corsa',name:'Renamed driving title',provider:'assetto-corsa',installed:true,launchSupported:false},{id:'game-any-title',name:'Another title',provider:null,installed:true,launchSupported:false},{id:'game-assigned',name:'Assigned title',provider:null,tagIds:['mine','racing'],installed:true,launchSupported:false}];
   const status={catalogue:titles,tags:{mine:'My tag',racing:'Racing'}};
@@ -75,7 +88,7 @@ test('Add has a separate folder/executable/name/image form and sends no discover
   for(const label of ['Game root folder','New game executable','New game name','Upload image'])assert.ok(html.includes(label));
   handlers.setRoot('C:/Games/Local');handlers.setName('My local game');handlers.setExecutable('bin/Game.exe');await handlers.add();
   assert.deepEqual(plain(calls),[{command:'game_add',name:'My local game',installPath:'C:/Games/Local',executable:'C:\\Games\\Local\\bin\\Game.exe'}]);assert.equal(result.addedGameId,'game-added');
-  const list=render(GamesPanel,{props:{status:{catalogue:[]},busy:false,request:noRequest}}).body;assert.match(list,/>Add<\/button>/);assert.ok(list.includes('Rescan'));
+  const list=render(GamesPanel,{props:{status:{catalogue:[]},busy:false,request:noRequest}}).body;assert.match(list.replace(/<!--.*?-->/g, ''), />\s*Add<\/button>/);assert.ok(list.includes('Rescan'));
 });
 
 test('game metadata dialogs receive the original actionable native failure while ordinary panel requests retain inline errors',async()=>{
@@ -224,6 +237,21 @@ test('native folder choices autosave and cancelled pickers leave settings untouc
 });
 
 const discoveryFixture=()=>({scanId:'scan-1',status:'ready',firstStart:true,libraries:[{id:'steam',name:'Steam',status:'complete',found:2},{id:'local',name:'Local paths',status:'complete',found:1}],entries:[{id:'add',name:'Found game',action:'add',library:'Steam',installPath:'C:/Games/New',executableCandidates:['C:/Games/New/game.exe']},{id:'update',name:'Moved game',action:'update',library:'Local paths',installPath:'C:/Games/Moved',previousPath:'C:/Games/Old',executableCandidates:[]},{id:'remove',name:'Missing game',action:'remove',library:'Steam',installPath:'C:/Games/Missing',executableCandidates:[]}],diagnostics:[]});
+test('discovery uses Add as its only submit action and keeps Browse independent', async () => {
+  const View = await component('./GameDiscoveryView.svelte', {
+    source: source => source.replace('</script>', 'showLocations = true;</script>'),
+  });
+  const html = render(View, { props: {
+    gameState: { catalogue: [], discovery: discoveryFixture() },
+    busy: false, request: noRequest, close: noRequest,
+  } }).body;
+  const form = html.match(/<form\b[^>]*>([\s\S]*?)<\/form>/)?.[1];
+  assert.ok(form);
+  const buttons = [...form.matchAll(/<button\b[^>]*type="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
+  assert.deepEqual(buttons.map(([, type, content]) => [type, content.replace(/<[^>]*>/g, '').trim()]),
+    [['button', 'Browse'], ['submit', 'Add']]);
+});
+
 test('discovery detail renders library sections, two review lists and opt-in removals',async()=>{
  const View=await component('./GameDiscoveryView.svelte');
  const html=render(View,{props:{gameState:{catalogue:[],discovery:discoveryFixture()},busy:false,request:noRequest,close:noRequest}}).body;

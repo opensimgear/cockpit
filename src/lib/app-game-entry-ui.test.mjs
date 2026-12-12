@@ -10,10 +10,10 @@ import {compile} from 'svelte/compiler';
 import {render} from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
-import {loadModules} from './test-module-loader.mjs';
+import {loadModules,libModuleName} from './test-module-loader.mjs';
 import packageInfo from '../../package.json' with {type:'json'};
 
-const modules=await loadModules(['./game-discovery','./persistence/ui-preferences','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-telemetry','./game-provider-settings','./game-settings-navigation','./cockpit-history','./assistant/page-context','./gateway-capabilities','./controller-lifecycle','./devices','./system-inventory',]);
+const modules=await loadModules(['./dialog','./game-discovery','./persistence/ui-preferences','./ui-settings-guard','./game-profile-context','./profiles','./profile-runtime','./profile-runtime-controller','./profile-automatic','./profile-automatic-controller','./runtime-config','./panel-input-metadata','./games','./game-artwork','./game-background-crop','./game-telemetry','./game-provider-settings','./game-settings-navigation','./cockpit-history','./assistant/page-context','./gateway-capabilities','./controller-lifecycle','./devices','./system-inventory',]);
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {gameUiState}=await installGameReadModelFixture(modules);
 modules.set('./profile-read-models/shared',readModelFixture());
@@ -27,7 +27,7 @@ function evaluate(code,filename,require,extra={}){
 async function component(name){
   if(components.has(name))return components.get(name);
   const filename=new URL(name,import.meta.url),original=await readFile(filename,'utf8'),source=prepareGameComponentSource(original),{js}=compile(source,{filename:filename.pathname,generate:'server'}),dependencies=new Map();
-  for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g))dependencies.set(match[1],{default:await component(match[1])});
+  for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g))dependencies.set(match[1],{default:await component(libModuleName(match[1],filename))});
   const result=evaluate(js.code,filename.pathname,name=>{
     if(name==='svelte/internal/server')return server;
     if(name==='svelte')return svelte;
@@ -43,7 +43,7 @@ async function appView(view='games',selectedGameId=''){
   const filename=new URL('../App.svelte',import.meta.url),original=await readFile(filename,'utf8');
   const source=original.replace("let view = $state<View>('overview');",`let view = $state<View>(${JSON.stringify(view)});`).replace('let games = $state<GamesState>();','let games = $state<GamesState>(fixtureGameState);').replace('let gamesStale = $state(true);','let gamesStale = $state(false);').replace("let gamesModel = $state<GameModelState<GamesSummaryState>>({status:'connecting'});","let gamesModel = $state<GameModelState<GamesSummaryState>>({status:'ready',value:fixtureGameState});").replace("let selectedGameId = $state<GameId | ''>('');","let selectedGameId = $state<GameId | ''>(fixtureSelectedGame);");
   assert.notEqual(source,original);
-  const {js}=compile(source,{filename:filename.pathname,generate:'server'}),GamesPanel=await component('./GamesPanel.svelte'),Icon=await component('./Icon.svelte');let props;const debugPanels=[];
+  const {js}=compile(source,{filename:filename.pathname,generate:'server'}),GamesPanel=await component('./GamesPanel.svelte'),Icon=await component('./Icon.svelte'),Button=await component('./Button.svelte');let props;const debugPanels=[];
   const game={...discoveredGames.find(game=>game.id==='dcs'),installed:true,launchSupported:true,executable:'C:\\DCS\\bin\\DCS.exe',integrationSetup:{state:'setup-required',message:'Fixture provider has not been set up.',providerSetupRevision:`sha256:${'1'.repeat(64)}`,connection:modules.get('./game-provider-settings').defaultProviderConnection('dcs')},integrationContext:{status:'waiting-profile',message:'No verified matching game context.',processVerified:false,contextSession:null,providerSetupRevision:null,catalogueRevision:null}};
   const App=evaluate(js.code,filename.pathname,name=>{
     if(name==='../package.json')return packageInfo;
@@ -52,6 +52,7 @@ async function appView(view='games',selectedGameId=''){
     if(name==='svelte/internal/server')return server;
     if(name==='svelte')return svelte;
     if(name.endsWith('/Icon.svelte'))return{default:Icon};
+    if(name.endsWith('/Button.svelte'))return{default:Button};
     if(name.endsWith('/GamesPanel.svelte'))return{default:(payload,current)=>{props=current;return GamesPanel(payload,current);}};
     if(name.endsWith('/DebugPanel.svelte'))return{default:(_payload,current)=>{debugPanels.push(current);}};
     if(name.endsWith('.svelte'))return{default:()=>{}};

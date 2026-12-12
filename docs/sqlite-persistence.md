@@ -61,6 +61,7 @@ The portable library retains its document bytes and semantic hashes.
 | Native Companion `companion-client.dpapi` | client DB `secrets/companion-client` ciphertext | existing native client validation; S6 | Native upgrade, reconnect and forget/re-pair |
 | Native Companion IndexedDB `opensimgear-companion-publications` | client DB `companion-client/publications` | existing verified publication/cache bounds; S6 | 4-entry/24 MiB cache, selected panel/page, offline reopen |
 | `osg-light`; `App.svelte` | `ui/theme` | boolean; S7 | Hydration before first render, cross-window/restart |
+| Settings → Styling → Text size | `ui/text-size` | Integer percentage of 90, 100 (default), 110, 120 or 130 | Main and progress windows, including after restart |
 | `osg-devices-mode`; `SystemDevices.svelte` | `ui/devices-mode` | list/topology enum; S7 | Mode survives restart |
 | `osg-canvas-navigation`; canvas navigation store | `ui/canvas-navigation` | wheel-action enum; S7 | Hydration, wheel controls, failed save |
 | `osg-canvas-styling`; canvas styling store | `ui/canvas-styling` | arrow style, bounded radius, collapse boolean; S7 | Canvas appearance/restart, stale cross-window edits |

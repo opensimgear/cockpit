@@ -142,6 +142,23 @@ pnpm web:dev
 
 Open `http://127.0.0.1:5173/`. The development HTTP bridge starts only the native gateway service. `OSG_GATEWAY_SERVICE` can select another absolute service executable. `pnpm web:native` is an alias for this same transport. Avoid concurrent desktop/browser access to the same gateway. `pnpm ui:build` builds frontend assets; `pnpm preview` previews those static assets without a gateway service.
 
+In **Settings → Styling → Appearance**, choose **Text size** to set Cockpit text to 90%, 100% (default), 110%, 120% or 130%. Cockpit saves the selection automatically.
+
+## Cockpit style guide
+
+Run `pnpm style-guide` to open the [component library](http://127.0.0.1:6006/style-guide.html).
+If `pnpm web:dev` is already running, open [the guide on that server](http://127.0.0.1:5173/style-guide.html) instead.
+This development entry uses the desktop UI, its actual theme and sizing tokens, and in-memory sample data. It requires no gateway, device or native build.
+
+- Press `/` to find a component by name, group or implementation. Open a card for live variants and copy the URL to link to that example.
+- Switch between dark and light themes with the sun or moon button. **Reset demo** restores sample data and dismisses notifications.
+- Use `Button` from `src/lib/` for primary, secondary, danger, text, icon, tab, navigation and transformation chip actions. Set `compact` for dense toolbars, `type="submit"` for form submission and an accessible name for icon-only buttons. Keep native controls for specialized interactions such as draggable ports and held controller inputs.
+- Use `Switch` for immediate settings, `SearchField` for queries and `filters/FilterPanel` for grouped filters. Native inputs, selects, textareas and file buttons share theme styles. Use `.text-input` for a full-width field, `.compact-field` for a single dense field or `.compact-fields` on an editor to match compact buttons.
+- Use `{@attach showDialog}` from `src/lib/dialog.ts` on native dialogs. Set `--dialog-width` for a different width, group actions with `.dialog-actions` and add `data-dialog-focus` to the action that should receive initial focus.
+- Add each reusable component to [the catalogue](src/style-guide/catalogue.ts) and render it in [the examples](src/style-guide/Examples.svelte). Reuse the production component with local data and callbacks. Keep demo-only styles and fixtures in `src/style-guide/`.
+
+Run `node --test src/lib/style-guide.test.mjs` to check shared component coverage, search, buttons, dialogs and rendering of every preview and detail view. With the guide running and Playwright installed, run `node --test tests/ui/style-guide.mjs` to check form controls in both themes. Set `OSG_BROWSER_CHANNEL=webkit` to test WebKit.
+
 ## Independent simulations and end-to-end tests
 
 Start ordinary Cockpit, then launch one or more gateways with distinct identities from their own repository and JSON-configured devices from theirs. Point each device at its intended gateway identity. Cockpit discovers all gateways and displays each device under its gateway as it joins. Configuration and automatic controller lifecycle use the production protocol; older firmware retains registration and layout Apply. Closing Cockpit leaves independent gateway and device processes running. See the simulation guides linked above for executable and device JSON commands.

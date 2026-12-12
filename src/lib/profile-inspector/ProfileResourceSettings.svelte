@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../Button.svelte';
   import Icon from '../Icon.svelte';
   import {graphPublicationCapability} from '../profile-graph';
   import {portContractLabel,type CanvasNode} from '../profile-canvas';
@@ -32,26 +33,26 @@
 
 {#if resource}
   <section class="resource-settings" aria-label="Resource settings">
-    <label>Label<input maxlength="80" value={resource.name} onchange={event=>policy('name',event.currentTarget.value)}/></label>
+    <label>Label<input class="text-input" maxlength="80" value={resource.name} onchange={event=>policy('name',event.currentTarget.value)}/></label>
     <label class="check"><input type="checkbox" checked={resource.required} onchange={event=>policy('required',event.currentTarget.checked)}/> Required</label>
     {#if resource.kind==='device'}
-      <label>Visibility<select aria-label="Visibility" value={document.visibility.find(item=>item.resourceId===node.id)?.mode??'visible'} onchange={event=>visibility(event.currentTarget.value)}>
+      <label>Visibility<select class="text-input" aria-label="Visibility" value={document.visibility.find(item=>item.resourceId===node.id)?.mode??'visible'} onchange={event=>visibility(event.currentTarget.value)}>
         <option value="visible">Visible</option><option value="hidden-while-active">Hidden while active</option>
       </select></label>
     {/if}
     {#if (!controller||!node.assignment||!!source||unavailableAssignment)&&resource.kind!=='companion'&&resource.kind!=='game'}
-      <label>Source<select aria-label="Inventory resource" value={selectedSource} disabled={busy} onchange={event=>chooseSource(event.currentTarget.value)}>
+      <label>Source<select class="text-input" aria-label="Inventory resource" value={selectedSource} disabled={busy} onchange={event=>chooseSource(event.currentTarget.value)}>
         <option value="" disabled>Choose a source</option>
         {#each sources as item (item.id)}<option value={item.id}>{item.name} · {sourceStatus(item)}</option>{/each}
       </select></label>
       {#if unavailableAssignment}<p class="error" role="status">The saved source is unavailable. Choose a current source to reassign this resource.</p>{/if}
-      {#if node.assignment&&!source&&selectedSource}<button class="text-button" onclick={()=>chooseSource(node.assignment!.sourceId)}><Icon name="link" size={14}/>Port assignment</button>{/if}
+      {#if node.assignment&&!source&&selectedSource}<Button icon="link" variant="text" onclick={()=>chooseSource(node.assignment!.sourceId)}>Port assignment</Button>{/if}
       {#if busy}<p role="status">Loading ports…</p>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if source}
         <details open class="assignment"><summary>Port assignment <span>{resource.ports.length}</span></summary>
           {#each resource.ports as port (port.id)}
-            <div class="port-assignment"><select aria-label={`Assign ${port.name} (${port.id})`} disabled={busy} value={mappings[port.id]?key(mappings[port.id]):''} onchange={event=>chooseMapping(port.id,event.currentTarget.value)}>
+            <div class="port-assignment"><select class="text-input" aria-label={`Assign ${port.name} (${port.id})`} disabled={busy} value={mappings[port.id]?key(mappings[port.id]):''} onchange={event=>chooseMapping(port.id,event.currentTarget.value)}>
               <option value="" disabled>Choose a source port</option>
               {#each options.filter(item=>item.descriptor.direction===port.direction) as item (key(item))}<option value={key(item)} disabled={!item.current}>{item.descriptor.name} · {item.descriptor.id}{item.current?'':' · Unavailable'}</option>{/each}
             </select><span class="assignment-target" title={`${port.id} · ${portContractLabel(port.contract)}`}><Icon name="arrow" size={14}/><strong>{port.name}{resource.ports.filter(item=>item.name===port.name).length>1?` · ${port.id}`:''}</strong></span></div>
@@ -61,7 +62,7 @@
     {/if}
     {#if resource.kind==='device'&&(node.observation?.resourceType==='osg-module'||publicationMode!==undefined)}
       <details class="publication"><summary>Publication</summary>
-        <label>Policy<select aria-label="Controller publication policy" value={publicationMode===undefined?'configured':publicationMode?'enabled':'disabled'} onchange={event=>publication(event.currentTarget.value)}>
+        <label>Policy<select class="text-input" aria-label="Controller publication policy" value={publicationMode===undefined?'configured':publicationMode?'enabled':'disabled'} onchange={event=>publication(event.currentTarget.value)}>
           <option value="configured">Keep configured</option><option value="enabled" disabled={capability.status==='unsupported'}>Enable while active</option><option value="disabled" disabled={capability.status==='unsupported'}>Disable while active</option>
         </select></label>
         <p role="status">{capability.message}{#if capability.configuredEnabled!==null} Configured: {capability.configuredEnabled?'enabled':'disabled'}.{/if}</p>
@@ -72,5 +73,5 @@
 {/if}
 
 <style>
-  .resource-settings{display:grid;gap:12px;min-width:0}label{display:grid;gap:7px;color:var(--muted);font-size:var(--ui-text-size)}input:not([type="checkbox"]),select{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height);padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--input-bg);color:var(--text);font-size:var(--ui-text-size)}.check{display:flex;align-items:center;gap:8px}details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--soft);font-size:var(--ui-text-size)}summary span{float:right;color:var(--muted)}details label{margin:12px 0}p{margin:0;color:var(--muted);font-size:var(--ui-text-size);line-height:var(--ui-line-height)}.publication p{margin-top:8px}.error{color:var(--danger,#e67979)}button{font-size:var(--ui-action-size);justify-self:start}.port-assignment{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;margin-top:10px}.assignment-target{display:flex;align-items:center;gap:8px;min-width:0;color:var(--soft)}.assignment-target :global(svg){flex-shrink:0;color:var(--muted)}.assignment-target strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:570}
+  .resource-settings{display:grid;gap:12px;min-width:0}label{display:grid;gap:7px;color:var(--muted);font-size:var(--ui-text-size)}.check{display:flex;align-items:center;gap:8px}details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--soft);font-size:var(--ui-text-size)}summary span{float:right;color:var(--muted)}details label{margin:12px 0}p{margin:0;color:var(--muted);font-size:var(--ui-text-size);line-height:var(--ui-line-height)}.publication p{margin-top:8px}.error{color:var(--danger,#e67979)}.resource-settings :global(button){justify-self:start}.port-assignment{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;margin-top:10px}.assignment-target{display:flex;align-items:center;gap:8px;min-width:0;color:var(--soft)}.assignment-target :global(svg){flex-shrink:0;color:var(--muted)}.assignment-target strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:570}
 </style>

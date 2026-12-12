@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../Button.svelte';
   import Icon from '../Icon.svelte';
   import type { AssistantPageContext } from './page-context';
 
@@ -56,7 +57,7 @@
   <div class="composer-actions">
     <label class="permissions">
       <Icon name={permission.icon} size={13} class="permission-icon" />
-      <select aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
+      <select class="compact-field" aria-label="Assistant permissions" aria-describedby="assistant-permissions-description"
         title={permission.description} disabled={active || !permissionReady}
         value={permissionMode} onchange={choosePermission}>
         <option value="ask"><Icon name="lock" size={13} />Ask</option>
@@ -71,10 +72,10 @@
       </span>
     {/if}
     <span class="sr-only" role="status">{status}</span>
-    <button id="assistant-submit" class="primary-button" type="submit"
+    <Button id="assistant-submit" variant="primary" icon={active ? 'stop' : 'send'} compact type="submit"
       disabled={active ? !canStop : !canSend}>
-      <Icon name={active ? 'stop' : 'send'} size={14} />{active ? 'Stop' : 'Send'}
-    </button>
+      {active ? 'Stop' : 'Send'}
+    </Button>
   </div>
 </form>
 
@@ -86,12 +87,11 @@
   .permissions :global(.permission-icon) { position: absolute; inset-inline-start: 7px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
   .permissions option { align-items: center; gap: 7px; }
   .permissions option :global(svg) { flex-shrink: 0; }
-  select { width: 80px; min-height: 26px; align-items: center; gap: 4px; padding: 3px 6px 3px 25px; background: var(--input-bg); font-size: var(--ui-action-size); line-height: 1.2; }
-  select:enabled { cursor: pointer; }
+  select { width: 96px; padding-inline-start: 25px; }
   .page-context { min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--ui-text-size); color: var(--soft); }
   .page-context :global(svg) { flex-shrink: 0; }
   .page-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .primary-button { margin-left: auto; min-height: 30px; padding: 4px 10px; gap: 5px; flex-shrink: 0; }
+  .composer-actions :global(.primary-button) { margin-left: auto; flex-shrink: 0; }
   .error { margin: 0; color: var(--danger, #e5b19b); font-size: var(--ui-text-size); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

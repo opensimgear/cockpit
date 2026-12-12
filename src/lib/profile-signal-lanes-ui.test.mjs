@@ -1,3 +1,5 @@
+import { loadComponent } from './test-component-loader.mjs';
+const Button = await loadComponent('./Button.svelte');
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -21,6 +23,7 @@ const context={captureMiddle:handler=>middleDelete=handler,require(name){
  if(name==='svelte/internal/server')return server;
  if(name==='svelte')return svelte;
  if(name==='svelte/transition')return require('svelte/transition');
+ if(name==='./Button.svelte')return {default:Button};
  if(name==='./Icon.svelte')return {default:Icon};
  if(name==='./profile-processing')return processing;
  if(name==='./profile-signal-overview')return modules.get('./profile-signal-overview');
@@ -47,8 +50,8 @@ test('inactive routes are muted with an offline icon and a visible reason, while
  assert.match(body,/class="route-offline-icon[^"\n]*"[^>]*title="Route inactive: Source: Offline"/);
  assert.match(body,/class="route-unavailable-message[^>]*>Inactive · Source: Offline/);
  assert.doesNotMatch(body,/route-valid-icon/);
- assert.match(body,/<button class="disconnect-route danger[^"\n]*"[^>]*aria-label="Disconnect in"[^>]*>/);
- assert.doesNotMatch(body,/<button class="disconnect-route danger[^"\n]*"[^>]*disabled/);
+ assert.match(body,/<button(?=[^>]*class="[^"]*\bdisconnect-route\b)[^>]*aria-label="Disconnect in"[^>]*>/);
+ assert.doesNotMatch(body,/<button(?=[^>]*class="[^"]*\bdisconnect-route\b)[^>]*disabled/);
  source.observation.availability='online';
  const restored=renderLanes(props);
  assert.match(restored,/route-valid-icon/);
@@ -69,7 +72,7 @@ test('an unavailable destination and vehicle status affect only their own route 
 test('empty connection overview shows endpoints, Add and exact empty hint without editing data',()=>{
  const empty=bundle(),original=JSON.stringify(empty),body=renderLanes({bundle:empty,addConnection(){}});
  assert.match(body,/<h3 class="source-device[^\"]*">Source<\/h3>/);assert.match(body,/<h3 class="destination-device[^\"]*">Destination<\/h3>/);
- assert.match(body,/No connections yet\./);assert.match(body,/<button[^>]*class="add-connection[^\"]*"[^>]*>[\s\S]*?<\/svg><!---->Add<\/button>/);
+ assert.match(body,/No connections yet\./);assert.match(body,/<button[^>]*class="[^"]*\badd-connection\b[^"]*"[^>]*>[\s\S]*?<\/svg>(?:<!--.*?-->|\s)*Add(?:<!--.*?-->|\s)*<\/button>/);
  assert.equal(JSON.stringify(empty),original);assert.doesNotMatch(body,/No signals\./);
 });
 
@@ -153,7 +156,7 @@ test('active incomplete row keeps its identity, draft controls, and the Add foot
  assert.match(body,/<div class="signal-lane[^\"]*"[^>]*data-lane-id="incomplete-1"[^>]*aria-label="Incomplete connection"/);
  assert.match(body,/Source draft[\s\S]*Transform draft[\s\S]*Destination draft/);
  assert.doesNotMatch(body,/pending-connection|New connection draft/);
- assert.match(body,/class="add-connection/,'the footer can add another row while this incomplete row is active');
+ assert.match(body,/class="[^"]*\badd-connection\b/,'the footer can add another row while this incomplete row is active');
 });
 
 test('an unbundled lane editor renders no standalone transform UI',()=>{

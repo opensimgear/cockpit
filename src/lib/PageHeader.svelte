@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import Icon from './Icon.svelte';
+  import Button from './Button.svelte';
 
   let { title, subtitle, eyebrow, level = 1, onback, backLabel = 'Back', backDisabled = false, focusBack = false, titleContent, leading, actions }: {
     title: string;
@@ -20,7 +20,7 @@
 </script>
 
 <header class="page-header" class:section-header={level === 2}>
-  {#if onback}<button class="header-back" onclick={onback} disabled={backDisabled} use:focus><Icon name="back" size={16}/>{backLabel}</button>{/if}
+  {#if onback}<Button variant="text" icon="back" iconSize={16} class="header-back" onclick={onback} disabled={backDisabled} {@attach focus}>{backLabel}</Button>{/if}
   <div class="header-row">
     <div class="header-title">
       {#if leading}<div class="header-leading">{@render leading()}</div>{/if}
@@ -42,15 +42,12 @@
   .header-title{display:flex;align-items:center;gap:16px;min-width:0;flex:1 1 240px}
   .header-copy{min-width:0;flex:1}
   .header-leading{display:flex;align-items:center;flex-shrink:0}
-  .header-eyebrow{color:var(--muted);font-weight:600;font-size:8px;letter-spacing:1.7px;text-transform:uppercase;margin-bottom:8px}
+  .header-eyebrow{color:var(--muted);font-weight:600;font-size:var(--ui-micro-size);letter-spacing:1.7px;text-transform:uppercase;margin-bottom:8px}
   .header-heading{font-size:var(--ui-title-size);font-weight:600;letter-spacing:-.5px;line-height:1.25;margin:0;overflow-wrap:anywhere}
   .section-header .header-heading{font-size:var(--ui-section-title-size)}
   .header-subtitle{font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted);margin:8px 0 0}
   .header-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%;min-width:0;margin-left:auto}
   .header-actions :global(button:not(.icon-button):not(.text-button)){min-height:var(--ui-control-height)}
-  .header-back{display:inline-flex;align-items:center;gap:6px;padding:6px 0;margin:0 0 16px;border:0;border-radius:4px;background:transparent;color:var(--accent);font:inherit;font-size:var(--ui-action-size);cursor:pointer}
-  .header-back:hover:enabled{text-decoration:underline}
-  .header-back:disabled{opacity:.45;cursor:default}
-  .header-back:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-  @media(max-width:700px){.header-row{align-items:flex-start}.header-actions{flex-wrap:wrap}.header-heading{font-size:24px}}
+  .page-header :global(.header-back) { margin-bottom: 16px; }
+  @media(max-width:700px){.header-row{align-items:flex-start}.header-actions{flex-wrap:wrap}.header-heading{font-size:1.5rem}}
 </style>

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {DESKTOP_KEYS} from './profile-desktop';
   import type {DesktopBlockKind} from './profile-desktop-blocks';
   import Icon from './Icon.svelte';
+  import SearchField from './SearchField.svelte';
   import type {DeepReadonly, ProfileEditorGroup} from './profiles';
   import type {ResourceSummary, ResourceType} from './profile-inventory';
   import {profileCategory} from './profile-editor';
@@ -20,7 +22,6 @@
     startDrag?:(drag:ProfilePaletteDrag)=>void;endDrag?:()=>void;
   }=$props();
   let search=$state('');
-  let searchInput:HTMLInputElement;
   let expanded=$state<Record<string,boolean>>({});
   let editingGroup=$state<string|null>(null), groupName=$state('');
   let dragImage:HTMLSpanElement;
@@ -55,13 +56,12 @@
   function saveGroupName(){if(editingGroup&&groupName.trim()&&renameGroup)renameGroup(editingGroup,groupName.trim());editingGroup=null;}
   function groupNameKey(event:KeyboardEvent){if(event.key==='Enter'){event.preventDefault();saveGroupName();}else if(event.key==='Escape'){event.preventDefault();editingGroup=null;}}
   function focusGroupName(input:HTMLInputElement){input.focus();input.select();}
-  function clearSearch(){search='';searchInput?.focus();}
 </script>
 
 <aside class="component-palette" aria-label="Component palette">
   <span class="drag-image" bind:this={dragImage} aria-hidden="true"></span>
-  <header><h2>Components</h2><button class="refresh" aria-label="Refresh components" title="Refresh components" disabled={refreshing} onclick={refresh}><Icon name="refresh" size={15}/></button></header>
-  <div class="palette-search"><Icon name="search" size={14}/><input aria-label="Search components" placeholder="Find a component…" bind:value={search} bind:this={searchInput}/>{#if search}<button type="button" class="clear-search" aria-label="Clear component search" title="Clear component search" onclick={clearSearch}><Icon name="close" size={13}/></button>{/if}</div>
+  <header><h2>Components</h2><Button variant="icon" icon="refresh" iconSize={15} aria-label="Refresh components" title="Refresh components" disabled={refreshing} onclick={refresh} /></header>
+  <SearchField label="Search components" placeholder="Find a component…" clearLabel="Clear component search" bind:value={search} />
   {#if error}<p class="palette-error" role="status">{error}</p>{/if}
   <div class="palette-items">
     {#if !query||visibleGroups.length}
@@ -74,13 +74,13 @@
                 <input class="group-name" aria-label="Group name" maxlength={80} bind:value={groupName} use:focusGroupName onkeydown={groupNameKey} onblur={saveGroupName}/>
               {:else}
                 <button class="group-focus" title={group.name} aria-label={`Focus ${group.name}`} onclick={()=>focusGroup(group.id)}><Icon name="group" size={16}/><span>{group.name}</span><small>{group.members.length}</small></button>
-                {#if renameGroup}<button class="group-action" title="Rename group" aria-label={`Rename ${group.name}`} disabled={disabled} onclick={()=>editGroup(group)}><Icon name="pencil" size={13}/></button>{/if}
+                {#if renameGroup}<Button variant="icon" icon="pencil" iconSize={13} title="Rename group" aria-label={`Rename ${group.name}`} disabled={disabled} onclick={()=>editGroup(group)} />{/if}
               {/if}
-              <button class="group-action" title="Remove group; keep its components" aria-label={`Remove ${group.name} group`} disabled={disabled} onclick={()=>deleteGroup(group.id)}><Icon name="trash" size={14}/></button>
+              <Button variant="icon" icon="trash" title="Remove group; keep its components" aria-label={`Remove ${group.name} group`} disabled={disabled} onclick={()=>deleteGroup(group.id)} />
             </div>
           {/each}
           {#if !editorGroups.length}<p class="group-hint">Drag components into a group on the canvas to organize them.</p>{/if}
-          {#if canAddGroup}<button class="add-group" disabled={disabled||editorGroups.length>=32} onclick={addGroup}><Icon name="plus" size={14}/>Add group</button>{/if}
+          {#if canAddGroup}<Button compact icon="plus" class="add-group" disabled={disabled||editorGroups.length>=32} onclick={addGroup}>Add group</Button>{/if}
         </div>
       </details>
     {/if}
@@ -92,7 +92,7 @@
       {/each}
     </div></details>{/if}
     {#if pairedCompanions.length&&(!query||panelComponents.length||'companion panels'.includes(query))}<details class="editor-accordion" aria-label="Companion panel components" open={isOpen('panels')} ontoggle={event=>rememberOpen(event,'panels')}><summary>Companion panels<span class="category-count">{panelComponents.length}</span></summary><div class="accordion-content">
-      <button class="refresh-panels" disabled={companionPanelsBusy} onclick={refreshPanels}><Icon name="refresh" size={13}/>{companionPanelsBusy?'Reading saved panels…':companionPanelsError?'Retry saved panels':'Refresh saved panels'}</button>
+      <Button variant="text" icon="refresh" iconSize={13} disabled={companionPanelsBusy} onclick={refreshPanels}>{companionPanelsBusy?'Reading saved panels…':companionPanelsError?'Retry saved panels':'Refresh saved panels'}</Button>
       {#if companionPanelsError}<p class="group-hint palette-error" role="status">{companionPanelsError}</p>{/if}
       {#each panelComponents as {source,panel} (`${source.id}/${panel.publicationHash}`)}
         {@const inProfile=added(source)||capturedCompanionIds.has(source.id)}
@@ -127,14 +127,13 @@
 
 <style>
   .drag-image{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none}.component[draggable="true"]{cursor:grab}.component[draggable="true"]:active{cursor:grabbing}
-  .refresh-panels{display:flex;align-items:center;gap:6px;justify-content:flex-start;padding:7px 6px;border:0;background:transparent;color:var(--muted);font-size:var(--ui-action-size)}.refresh-panels:hover:enabled{color:var(--accent)}.refresh-panels:disabled{opacity:.5}
   .component-palette{position:sticky;top:12px;display:flex;flex-direction:column;min-width:0;max-height:calc(100dvh - 130px);border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
-  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 14px 11px}h2{font-size:var(--ui-heading-size)}button{font:inherit;color:var(--text)}.refresh{display:grid;place-items:center;padding:5px;background:transparent;color:var(--muted);border-radius:4px}.refresh:hover:enabled{color:var(--accent);background:var(--surface-raised)}
-  .palette-search{display:flex;align-items:center;gap:8px;margin:0 12px 12px;padding:9px;border:1px solid var(--line);border-radius:5px;background:var(--input-bg);color:var(--muted)}.palette-search input{width:100%;min-width:0;flex:1;font:inherit;font-size:var(--ui-text-size);border:0;background:transparent;color:var(--text);outline:none}.palette-search:focus-within{outline:2px solid var(--accent);outline-offset:2px}.clear-search{display:grid;place-items:center;flex-shrink:0;width:20px;height:20px;margin:-3px 0;padding:0;border:0;border-radius:3px;background:transparent;color:var(--muted)}.clear-search:hover{background:var(--surface-raised);color:var(--text)}.clear-search:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-  .palette-items{min-height:0;overflow:auto}.editor-accordion{margin:0;border-top:1px solid var(--line);interpolate-size:allow-keywords}.editor-accordion>summary{position:relative;padding:14px;font-size:var(--ui-heading-size);font-weight:600;cursor:pointer;color:var(--text);padding-right:36px}.category-count{position:absolute;right:14px;top:14px;font-size:10px;font-weight:400;color:var(--muted)}.accordion-content{padding:0 8px 10px;display:grid;gap:3px;min-width:0}.editor-accordion::details-content{height:0;overflow:clip;transition:height 180ms ease,content-visibility 180ms allow-discrete}.editor-accordion[open]::details-content{height:auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 14px 11px}h2{font-size:var(--ui-heading-size)}button{font:inherit;color:var(--text)}
+  .component-palette > :global(.search-field){flex:none;margin:0 12px 12px}
+  .palette-items{min-height:0;overflow:auto}.editor-accordion{margin:0;border-top:1px solid var(--line);interpolate-size:allow-keywords}.editor-accordion>summary{position:relative;padding:14px;font-size:var(--ui-heading-size);font-weight:600;cursor:pointer;color:var(--text);padding-right:36px}.category-count{position:absolute;right:14px;top:14px;font-size:var(--ui-caption-size);font-weight:400;color:var(--muted)}.accordion-content{padding:0 8px 10px;display:grid;gap:3px;min-width:0}.editor-accordion::details-content{height:0;overflow:clip;transition:height 180ms ease,content-visibility 180ms allow-discrete}.editor-accordion[open]::details-content{height:auto}
   .component{display:flex;align-items:center;gap:9px;width:100%;min-width:0;padding:10px 6px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left}.component:hover:enabled{border-color:var(--line);background:var(--surface-raised)}.component:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.component:disabled{opacity:.5}.component-icon{display:grid;place-items:center;flex-shrink:0;width:28px;height:30px;color:var(--accent)}.component-copy{display:grid;gap:5px;min-width:0;flex:1}.component-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--ui-heading-size);font-weight:600}.component-copy small{display:flex;align-items:center;gap:5px;font-size:var(--ui-text-size);color:var(--muted)}.component :global(>svg){flex-shrink:0;color:var(--muted)}.presence{width:5px;height:5px;flex-shrink:0;border-radius:50%;background:var(--muted)}.presence.online{background:var(--accent)}
-  footer{display:grid;gap:7px;padding:12px 14px;border-top:1px solid var(--line);font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height)}footer span{font-size:var(--ui-text-size)}.palette-error,.palette-empty{padding:0 14px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted)}.palette-error{color:#d3a078}
-  .group-list{gap:6px;padding:0 12px 12px}.group-row{display:flex;align-items:center;gap:3px;min-width:0}.group-focus{display:flex;align-items:center;gap:8px;min-width:0;flex:1;padding:8px 3px;border:0;background:transparent;text-align:left;font-size:var(--ui-action-size)}.group-focus>span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.group-focus>small{color:var(--muted);font-size:var(--ui-text-size)}.group-focus:hover{color:var(--accent)}.group-action{display:grid;place-items:center;flex-shrink:0;width:24px;height:28px;padding:0;background:transparent;color:var(--muted);border:0;border-radius:4px}.group-action:hover:enabled{background:var(--surface-raised);color:var(--text)}.group-action:disabled{opacity:.4}.group-name{min-width:0;flex:1;width:0;padding:6px;font:inherit;font-size:var(--ui-text-size);background:var(--input-bg);color:var(--text);border:1px solid var(--line);border-radius:4px}.group-hint{margin:0 0 3px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted)}.add-group{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px;border:1px solid var(--line);border-radius:5px;background:transparent;font-size:var(--ui-action-size)}.add-group:hover:enabled{background:var(--surface-raised);border-color:var(--accent)}.add-group:disabled{opacity:.4}
+  footer{display:grid;gap:7px;padding:12px 14px;border-top:1px solid var(--line);font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height)}footer span{font-size:var(--ui-text-size)}.palette-error,.palette-empty{padding:0 14px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted)}.palette-error{color:var(--danger)}
+  .group-list{gap:6px;padding:0 12px 12px}.group-row{display:flex;align-items:center;gap:3px;min-width:0}.group-focus{display:flex;align-items:center;gap:8px;min-width:0;flex:1;padding:8px 3px;border:0;background:transparent;text-align:left;font-size:var(--ui-action-size)}.group-focus>span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.group-focus>small{color:var(--muted);font-size:var(--ui-text-size)}.group-focus:hover{color:var(--accent)}.group-name{min-width:0;flex:1;width:0;padding:6px;font:inherit;font-size:var(--ui-text-size);background:var(--input-bg);color:var(--text);border:1px solid var(--line);border-radius:4px}.group-hint{margin:0 0 3px;font-size:var(--ui-text-size);line-height:var(--ui-line-height);color:var(--muted)}
   @media(prefers-reduced-motion:reduce){.editor-accordion::details-content{transition:none}}
   @media(max-width:1050px){.component-palette{position:static;max-height:360px}}
 </style>

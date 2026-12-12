@@ -22,7 +22,7 @@ pub(crate) fn observation_subscribe<R: tauri::Runtime>(
 ) -> Result<String, String> {
     let client = principal(&window)?;
     if window.label() == "profile-activation"
-        && !matches!(topic.as_str(), "preferences.theme" | "preferences.progress" | crate::profile_activation_window::TOPIC)
+        && !matches!(topic.as_str(), "preferences.theme" | "preferences.text-size" | "preferences.progress" | crate::profile_activation_window::TOPIC)
     {
         return Err("The activation window cannot observe this topic.".into());
     }
@@ -151,14 +151,16 @@ mod tests {
             tauri::ipc::Channel::new(|_| Ok(()))
         )
         .is_err());
-        let token = observation_subscribe(
-            progress.clone(),
-            progress.state(),
-            "preferences.progress".into(),
-            tauri::ipc::Channel::new(|_| Ok(())),
-        )
-        .unwrap();
-        observation_unsubscribe(progress.clone(), progress.state(), token).unwrap();
+        for topic in ["preferences.theme", "preferences.text-size", "preferences.progress"] {
+            let token = observation_subscribe(
+                progress.clone(),
+                progress.state(),
+                topic.into(),
+                tauri::ipc::Channel::new(|_| Ok(())),
+            )
+            .unwrap();
+            observation_unsubscribe(progress.clone(), progress.state(), token).unwrap();
+        }
         manager.shutdown();
     }
 

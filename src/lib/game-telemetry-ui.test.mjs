@@ -1,3 +1,4 @@
+import { loadComponent } from './test-component-loader.mjs';
 import {discoveredGames} from './game-test-fixtures.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -12,6 +13,8 @@ import {loadModules} from './test-module-loader.mjs';
 import {loadProcessMonitor} from './process-monitor-ui-loader.mjs';
 import './game-telemetry-reactivity-tests.mjs';
 const modules=await loadModules(['./games','./game-telemetry','./games']);
+modules.set('./Button.svelte', { default: await loadComponent('./Button.svelte') });
+modules.set('./SearchField.svelte', { default: await loadComponent('./SearchField.svelte') });
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {GameTelemetryController}=modules.get('./game-telemetry');
 const noRequest=()=>{throw Error('Rendering telemetry must not send a native request.');};
@@ -42,7 +45,7 @@ test('undocumented native units are explicit rather than described as dimensionl
 test('filtered pages expose exact returned counts and accessible previous/next controls',async()=>{
   const html=await body(fixture({total:130,offset:64,channels:[channel()]}),{gameId:'assetto-corsa',offset:64,limit:64,group:'physics',search:'speed'});
   assert.ok(html.includes('65–65 of 130'));assert.ok(html.includes('130 matching channels'));assert.ok(html.includes('value="speed"'));
-  assert.ok(html.includes('Previous channels'));assert.ok(html.includes('Next channels'));assert.match(html,/aria-pressed="true"[^>]*>Physics/);
+  assert.ok(html.includes('Previous channels'));assert.ok(html.includes('Next channels'));assert.match(html.replace(/<!--.*?-->/g, ''), /aria-pressed="true"[^>]*>\s*Physics/);
   const empty=await body(fixture({total:0,channels:[]}),{gameId:'assetto-corsa',offset:0,limit:64,search:'missing'});assert.ok(empty.includes('No incoming channels match this selection.'));assert.ok(empty.includes('0–0 of 0'));
 });
 

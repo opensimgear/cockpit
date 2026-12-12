@@ -1,3 +1,4 @@
+import { loadComponent, withoutHydrationMarkers } from './test-component-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -9,6 +10,7 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules} from './test-module-loader.mjs';
 const modules=await loadModules(['./profiles','./profile-inventory','./profile-graph','./profile-learning','./profile-learning-controller']);
+modules.set('./Button.svelte',{default:await loadComponent('./Button.svelte')});
 const {ProfileLearningClient}=modules.get('./profile-learning'),{ProfileLearningController}=modules.get('./profile-learning-controller'),{graphSelectProviderPort}=modules.get('./profile-graph');
 const id='11111111-1111-4111-8111-111111111111',physical='22222222-2222-4222-8222-222222222222',hash=`sha256:${'1'.repeat(64)}`;
 const source=()=>({resourceId:'native:controller',generation:'1',capabilityRevision:hash});
@@ -27,7 +29,7 @@ async function component(){
     close(){topics.clear();}
   }
   vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,document,captureLearning(value){handlers=value;},require(name){if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(name==='./streams/shared')return{SharedObservations};if(name==='./Icon.svelte')return{default:function Icon(){}};if(modules.has(name))return modules.get(name);throw new Error(`Unexpected learning UI dependency ${name}`);}},{filename:filename.pathname});
-  return{render(controller,props={}){return{html:render(exports.default,{props:{controller,resource:resource(),context:'editor/1/controller',runtimeIdle:true,choose(){throw new Error('Opening or polling cannot edit a draft.');},...props}}).body,get handlers(){return handlers;}};},topics,events,document};
+  return{render(controller,props={}){return{html:withoutHydrationMarkers(render(exports.default,{props:{controller,resource:resource(),context:'editor/1/controller',runtimeIdle:true,choose(){throw new Error('Opening or polling cannot edit a draft.');},...props}}).body),get handlers(){return handlers;}};},topics,events,document};
 }
 const button=(html,label)=>[...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(match=>match[0]).find(value=>value.includes(label))??'';
 test('learning UI is passive on opening, requires idle exact physical input, and never supplies browser samples',async()=>{

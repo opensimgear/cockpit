@@ -47,10 +47,10 @@ export async function bootstrapUiPreferences(): Promise<() => void> {
   if (native) {
     try {
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      if (getCurrentWindow().label === 'profile-activation') observed = ['theme', 'progress'];
+      if (getCurrentWindow().label === 'profile-activation') observed = ['theme', 'text-size', 'progress'];
     } catch {
       // An unidentified secondary window receives only the common display topics.
-      observed = ['theme', 'progress'];
+      observed = ['theme', 'text-size', 'progress'];
     }
   }
   if (disposed) return cleanup;

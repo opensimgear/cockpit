@@ -1,3 +1,4 @@
+import { loadComponent, withoutHydrationMarkers } from './test-component-loader.mjs';
 import {readModelFixture} from './profile-read-models/test-fixture.mjs';
 import {discoveredGames} from './game-test-fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
 import {loadModules} from './test-module-loader.mjs';
 const modules=await loadModules(['./games','./profiles','./profile-runtime','./profile-runtime-controller']);
+modules.set('./Button.svelte',{default:await loadComponent('./Button.svelte')});
 modules.get('./games').updateGameCatalogue(discoveredGames);
 const {ProfileRuntimeClient}=modules.get('./profile-runtime'),{ProfileRuntimeController}=modules.get('./profile-runtime-controller');
 const id='11111111-1111-4111-8111-111111111111',other='33333333-3333-4333-8333-333333333333',session='22222222-2222-4222-8222-222222222222',hash=`sha256:${'1'.repeat(64)}`;
@@ -30,7 +32,7 @@ async function component({gameContext=''}={}){
   const timers=new Map(),events=new Map(),document={hidden:false,addEventListener(name,listener){events.set(name,listener);},removeEventListener(name,listener){if(events.get(name)===listener)events.delete(name);}};
   const window={setInterval(callback){timers.set(1,callback);return 1;},clearInterval(id){timers.delete(id);}};
   vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,window,document,initialGameContext:gameContext,captureRuntimeControls(value){handlers=value;},require(name){if(name==='./profile-read-models/shared')return models;if(name==='./profile-activation-observation')return{observeProfileActivation:listener=>{progressListeners.add(listener);return()=>progressListeners.delete(listener);}};if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(modules.has(name))return modules.get(name);throw new Error(`Unexpected dependency ${name}`);}},{filename:filename.pathname});
-  return{models,progressListeners,render(props){const html=render(exports.default,{props}).body;return{html,handlers};},timers,events,document};
+  return{models,progressListeners,render(props){const html=withoutHydrationMarkers(render(exports.default,{props}).body);return{html,handlers};},timers,events,document};
 }
 const button=(html,label)=>html.match(new RegExp(`<button\\b[^>]*>\\s*${label}[^]*?<\\/button>`))?.[0]??'';
 

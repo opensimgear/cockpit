@@ -1,3 +1,4 @@
+import { loadComponent } from './test-component-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +11,8 @@ import * as svelte from 'svelte';
 import { loadModules } from './test-module-loader.mjs';
 import { outputInventory, outputDrivers } from './output-inventory.ts';
 
+const Button = await loadComponent('./Button.svelte');
+const Switch = await loadComponent('./Switch.svelte');
 const modules = await loadModules(['./ui-settings-guard','./profile-desktop-runtime','./visible-observation'],
   new Map([['./output-inventory', {outputInventory,outputDrivers}]]));
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -43,6 +46,8 @@ async function harness(send, { nativeApp = true, overrides = {} } = {}) {
         default: (_payload, props) => { setups.push(props.only); },
         driverSetupActive: () => false,
       };
+      if (name === './Button.svelte') return { default: Button };
+      if (name === './Switch.svelte') return { default: Switch };
       if (name.endsWith('.svelte')) return { default: () => {} };
       if (name === '@tauri-apps/api/core') return { isTauri: () => nativeApp, invoke: async command => { invocations.push(command); } };
       if (modules.has(name)) return modules.get(name);
@@ -130,7 +135,7 @@ test('separate output cards retain unavailable reasons and disable unsupported s
   for (const label of ['Virtual controllers', 'Device hiding', 'Keyboard and mouse']) assert.ok(h.html.includes(`aria-label="${label}"`));
   for (const reason of ['HidHide is not installed.', 'vJoy driver is unavailable.']) assert.ok(h.html.includes(reason));
   assert.equal(h.handlers.state.desktop, null, 'unsupported desktop reason is unavailable before a baseline');
-  const switches = h.html.match(/<input[^>]*role="switch"[^>]*>/g);
+  const switches = h.html.match(/<button[^>]*role="switch"[^>]*>/g);
   assert.equal(switches.length, 1);
   assert.ok(switches.every(input => /\bdisabled\b/.test(input)));
   assert.deepEqual(h.requests, []);

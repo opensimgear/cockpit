@@ -7,8 +7,11 @@ import {render} from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import ts from 'typescript';
 import {loadModules} from './test-module-loader.mjs';
+import {loadComponent} from './test-component-loader.mjs';
 
 const modules=await loadModules(['./profile-desktop','./profile-editor','./profile-palette','./profile-companion-authoring']);
+modules.set('./Button.svelte',{default:await loadComponent('./Button.svelte')});
+modules.set('./SearchField.svelte',{default:await loadComponent('./SearchField.svelte')});
 
 const filename=new URL('./ProfileComponentPalette.svelte',import.meta.url);
 const {js}=compile(await readFile(filename,'utf8'),{filename:filename.pathname,generate:'server'});
@@ -55,7 +58,7 @@ test('groups list focuses and renames each frame, with removal explicitly preser
 test('read-only libraries and the group limit prevent palette group mutations without blocking focus',()=>{
   const editorGroups=Array.from({length:32},(_,index)=>({id:`group-${index}`,name:`Group ${index}`,members:[]}));
   const full=body({editorGroups});
-  assert.match(full,/<button[^>]*class="add-group\b[^>]*disabled/);
+  assert.match(full,/<button(?=[^>]*class="[^"]*\badd-group\b)[^>]*disabled/);
   const readonly=body({editorGroups:editorGroups.slice(0,1),disabled:true});
   for(const label of ['Rename Group 0','Remove Group 0 group'])assert.match(readonly,new RegExp(`<button[^>]*aria-label="${label}"[^>]*disabled`));
   assert.ok(!/<button[^>]*aria-label="Focus Group 0"[^>]*disabled/.test(readonly));

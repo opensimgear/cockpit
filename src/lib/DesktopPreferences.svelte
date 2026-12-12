@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
+  import Button from './Button.svelte';
+  import Switch from './Switch.svelte';
   import { uiPreference, uiPreferences } from './persistence/ui-preferences';
   const tray = uiPreference('tray');
   import Notification from './Notification.svelte';
@@ -164,25 +165,25 @@
   {:else if preferences}
     <div class="preference-row">
       <div><strong>Close to tray</strong><p>Keep Cockpit and your connections running when you close the window. Use the tray menu to open Cockpit or quit.</p></div>
-      <button class="toggle" class:on={$tray.value.closeToTray} role="switch" aria-label="Close to tray" aria-checked={$tray.value.closeToTray} disabled={busy || $tray.busy || !$tray.ready || !preferences.trayAvailable} onclick={() => toggle('closeToTray')}><span></span></button>
+      <Switch label="Close to tray" checked={$tray.value.closeToTray} disabled={busy || $tray.busy || !$tray.ready || !preferences.trayAvailable} onclick={() => toggle('closeToTray')} />
     </div>
     <div class="preference-row">
       <div><strong>Minimize to tray</strong><p>Hide the window in the system tray when minimized. Open it again from the tray menu.</p></div>
-      <button class="toggle" class:on={$tray.value.minimizeToTray} role="switch" aria-label="Minimize to tray" aria-checked={$tray.value.minimizeToTray} disabled={busy || $tray.busy || !$tray.ready || !preferences.trayAvailable} onclick={() => toggle('minimizeToTray')}><span></span></button>
+      <Switch label="Minimize to tray" checked={$tray.value.minimizeToTray} disabled={busy || $tray.busy || !$tray.ready || !preferences.trayAvailable} onclick={() => toggle('minimizeToTray')} />
     </div>
     <div class="preference-row">
       <div><strong>Start Cockpit when I sign in</strong><p>{preferences.autostartSupported ? 'Automatically launch Cockpit when you sign in to this computer.' : 'Auto-start is not supported on this platform.'}</p></div>
-      <button class="toggle" class:on={autostartEnabled === true} role="switch" aria-label="Start Cockpit when I sign in" aria-checked={autostartEnabled ?? false} disabled={busy || !preferences.autostartSupported || autostartEnabled == null || !autostartRegistrationHash} onclick={() => toggle('autostartEnabled')}><span></span></button>
+      <Switch label="Start Cockpit when I sign in" checked={autostartEnabled ?? false} disabled={busy || !preferences.autostartSupported || autostartEnabled == null || !autostartRegistrationHash} onclick={() => toggle('autostartEnabled')} />
     </div>
     {#if windowStateError}
       <div class="preference-row"><p class="geometry-error" role="status">Window geometry could not be saved or restored: {windowStateError}</p></div>
     {/if}
     {#if preferences.trayError}<Notification message={'The system tray is unavailable: ' + String(preferences.trayError)} kind="error" />{/if}
-    {#if autostartError}<div class="preference-row"><Notification message={'Auto-start status could not be read: ' + autostartError} kind="error" /><button class="secondary-button" disabled={busy} onclick={load}><Icon name="refresh" size={14} />Retry</button></div>{/if}
+    {#if autostartError}<div class="preference-row"><p class="settings-error" role="alert">Auto-start status is unavailable. {autostartError}</p><Button icon="refresh" disabled={busy} onclick={load}>Retry</Button></div>{/if}
   {/if}
-  {#if $tray.error}<div class="preference-row"><Notification message={$tray.error} kind="error" /><button class="secondary-button" onclick={() => { void uiPreferences.hydrate(); }}><Icon name="refresh" size={14} />Retry</button></div>{/if}
-  {#if behaviorError}<div class="preference-row"><Notification message={behaviorError} kind="error" /><button class="secondary-button" disabled={busy} onclick={load}><Icon name="refresh" size={14} />Retry</button></div>{/if}
-  {#if error}<div class="preference-row"><Notification message={String(error)} kind="error" />{#if !preferences}<button class="secondary-button" onclick={load}><Icon name="refresh" size={14} />Retry</button>{/if}</div>{/if}
+  {#if $tray.error}<div class="preference-row"><p class="settings-error" role="alert">{$tray.error}</p><Button icon="refresh" onclick={() => { void uiPreferences.hydrate(); }}>Retry</Button></div>{/if}
+  {#if behaviorError}<div class="preference-row"><p class="settings-error" role="alert">{behaviorError}</p><Button icon="refresh" disabled={busy} onclick={load}>Retry</Button></div>{/if}
+  {#if error}<div class="preference-row"><p class="settings-error" role="alert">{String(error)}</p>{#if !preferences}<Button icon="refresh" onclick={load}>Retry</Button>{/if}</div>{/if}
   {#if message}<Notification message={String(message)} />{/if}
 </section>
 
@@ -190,5 +191,4 @@
   .desktop-preferences { margin-top: var(--ui-section-gap); }
   .preference-row p { line-height: var(--ui-line-height); max-width: 620px; }
   .geometry-error { color: var(--danger, #e5b19b); }
-  .toggle:disabled { opacity: .45; cursor: not-allowed; }
 </style>

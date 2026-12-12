@@ -32,8 +32,8 @@ and receipt sender and wakes the worker. A stalled sink cannot block a producer 
 another reader. Session, generation and subscription identities fence old work.
 
 Tauri derives the audience and client identity from the owned window. The main
-window can observe all seven preference topics. The activation window can observe
-theme and progress preferences. Navigation start, destruction and application
+window can observe all preference topics. The activation window can observe
+theme, text size and progress preferences. Navigation start, destruction and application
 shutdown release leases. Observation controls cannot invoke general gateway
 commands or choose another client's identity.
 
@@ -63,7 +63,7 @@ context reaches its limit. Both transports wait for pending cancellations before
 opening replacement readers. Existing readers continue to deliver and acknowledge
 frames while those cancellations complete.
 
-The first real producer publishes committed values for `preferences.theme`,
+The first real producer publishes committed values for `preferences.theme`, `preferences.text-size`,
 `preferences.devices-mode`, `preferences.canvas-navigation`,
 `preferences.canvas-styling`, `preferences.tray` and `preferences.progress`.
 Publication occurs under the persistence owner's commit lock. Initial hydration

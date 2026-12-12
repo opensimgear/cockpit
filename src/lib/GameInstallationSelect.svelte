@@ -50,7 +50,7 @@
 <svelte:window onresize={()=>{if(open)close();}}/>
 <svelte:document onscrollcapture={event=>{if(open&&event.target instanceof Node&&!menu?.contains(event.target))close();}}/>
 <div class="installation-select">
-  <button class="installation-trigger" type="button" role="combobox" aria-label="Detected installations" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${uid}-listbox`} aria-activedescendant={open?`${uid}-option-${activeIndex}`:undefined} data-value={value} {disabled} bind:this={trigger} popovertarget={`${uid}-listbox`} onkeydown={keydown} title={selected?gameDisplayPath(selected.installPath):undefined}>
+  <button class="installation-trigger text-input" type="button" role="combobox" aria-label="Detected installations" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${uid}-listbox`} aria-activedescendant={open?`${uid}-option-${activeIndex}`:undefined} data-value={value} {disabled} bind:this={trigger} popovertarget={`${uid}-listbox`} onkeydown={keydown} title={selected?gameDisplayPath(selected.installPath):undefined}>
     <span class="selected-path" class:placeholder={!selected}>{selected?gameDisplayPath(selected.installPath):'Choose an installation'}</span><span class="chevron" class:open aria-hidden="true"><Icon name="chevron" size={14}/></span>
   </button>
   <div class="installation-menu" id={`${uid}-listbox`} role="listbox" aria-label="Detected installations" bind:this={menu} popover="auto" onbeforetoggle={beforeToggle} style:left={`${position.left}px`} style:top={position.above?'auto':`${position.top}px`} style:bottom={position.above?`${position.bottom}px`:'auto'} style:width={`${position.width}px`} style:max-height={`${position.height}px`}>
@@ -64,16 +64,13 @@
 
 <style>
   .installation-select{flex:1;min-width:0}
-  .installation-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--soft);font:inherit;font-size:12px;line-height:1.6;text-align:left;cursor:pointer}
-  .installation-trigger:hover:enabled{border-color:var(--muted)}
-  .installation-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .installation-trigger:disabled{opacity:.5;cursor:default}
+  .installation-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}
   .selected-path,.option-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .placeholder{color:var(--muted)}
   .chevron{display:flex;flex-shrink:0;color:var(--muted);transform:rotate(90deg)}
   .chevron.open{transform:rotate(-90deg)}
   .installation-menu{position:fixed;box-sizing:border-box;margin:0;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);box-shadow:0 8px 24px #0005;overflow-y:auto;overscroll-behavior:contain}
-  .installation-option{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:7px 10px;border:0;border-radius:5px;background:transparent;color:var(--soft);font:inherit;font-size:12px;line-height:1.6;text-align:left;cursor:pointer}
+  .installation-option{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:7px 10px;border:0;border-radius:5px;background:transparent;color:var(--soft);font:inherit;font-size:var(--ui-text-size);line-height:var(--ui-line-height);text-align:left;cursor:pointer}
   .installation-option.active,.installation-option:hover{background:var(--surface-raised);color:var(--text)}
   .installation-option[aria-selected=true]{background:var(--accent-bg);color:var(--text)}
   .option-platform{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:24px;height:24px;color:var(--soft)}

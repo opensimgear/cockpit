@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {tick} from 'svelte';
   import Icon from './Icon.svelte';
   import type {GameTags} from './games';
@@ -37,7 +38,7 @@
   <label for={id}>{label}</label>
   <div class="tag-field" role="group" aria-label={label} class:multiline class:disabled={disabled||pending} onpointerdown={event=>{if(event.target===event.currentTarget){event.preventDefault();input?.focus();}}} onfocusout={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))open=false;}}>
     {#each values as key (key)}
-      <span class="tag-chip" class:editing={editing===key} data-tag-id={key}>{#if onrename}<button type="button" class="tag-name" aria-label={`Rename ${tags[key]??key}`} disabled={disabled||pending} onclick={()=>rename(key)}><span>{tags[key]??key}</span><Icon name="pencil" size={10}/></button>{:else}<span>{tags[key]??key}</span>{/if}<button type="button" aria-label={`${removeLabel} ${tags[key]??key}`} disabled={disabled||pending} onclick={()=>void change(values.filter(value=>value!==key))}><Icon name="close" size={11}/></button></span>
+      <span class="tag-chip" class:editing={editing===key} data-tag-id={key}>{#if onrename}<Button variant="icon" class="tag-name" aria-label={`Rename ${tags[key]??key}`} disabled={disabled||pending} onclick={()=>rename(key)}><span>{tags[key]??key}</span><Icon name="pencil" size={10}/></Button>{:else}<span>{tags[key]??key}</span>{/if}<Button variant="icon" icon="close" iconSize={11} aria-label={`${removeLabel} ${tags[key]??key}`} disabled={disabled||pending} onclick={()=>void change(values.filter(value=>value!==key))}/></span>
     {/each}
     {#if multiline}
       <textarea bind:this={input} {id} bind:value={query} {placeholder} rows="1" disabled={disabled||pending} aria-label={editing?`New name for ${tags[editing]}`:label} onkeydown={keydown}></textarea>
@@ -57,14 +58,13 @@
 
 <style>
   .tag-input{min-width:0}label{display:block;font-size:var(--ui-text-size);font-weight:570;color:var(--soft);margin-bottom:10px}
-  .tag-field{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:40px;padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--input-bg)}
+  .tag-field{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:var(--ui-control-height);padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--input-bg)}
   .tag-field.multiline{min-height:180px;max-height:340px;overflow-y:auto;align-content:flex-start;align-items:center}.tag-chip.editing{outline:1px solid var(--accent)}
   .disabled{opacity:.65}
   .tag-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 6px;border-radius:4px;background:var(--accent-bg);color:var(--text);font-size:var(--ui-text-size)}.tag-chip>span{overflow-wrap:anywhere}
-  button{display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--soft);cursor:pointer}button:hover{color:var(--text)}button:focus-visible{outline:2px solid var(--accent)}
-  button.tag-name{width:auto;height:auto;min-width:0;gap:5px;text-align:left;font:inherit;color:inherit}.tag-name span{overflow-wrap:anywhere}
+  .tag-chip :global(button){padding:0;color:inherit;width:20px;height:20px}.tag-chip :global(.tag-name){width:auto;height:auto;min-width:0;gap:5px;text-align:left;font:inherit}.tag-chip span{overflow-wrap:anywhere}
   input,textarea{flex:1;min-width:100px;width:100px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:var(--ui-text-size);padding:4px}
   textarea{resize:none;line-height:20px;min-width:160px;min-height:28px;box-sizing:border-box}input:focus-visible,textarea:focus-visible{outline:0}
   .suggestions{position:absolute;z-index:20;top:calc(100% + 5px);left:0;right:0;max-height:230px;overflow-y:auto;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:5px;box-shadow:0 8px 24px #0004}
-  [role=option]{display:block;width:100%;height:auto;text-align:left;padding:9px;border-radius:3px;font-size:var(--ui-text-size);cursor:pointer}[role=option]:hover,[role=option].active{background:var(--accent-bg);color:var(--text)}p{margin:7px;color:var(--muted);font-size:var(--ui-text-size)}.error{color:#e5b19b}
+  [role=option]{display:block;background:transparent;color:var(--soft);width:100%;height:auto;text-align:left;padding:9px;border-radius:3px;font-size:var(--ui-text-size);cursor:pointer}[role=option]:hover,[role=option].active{background:var(--accent-bg);color:var(--text)}p{margin:7px;color:var(--muted);font-size:var(--ui-text-size)}.error{color:var(--danger)}
 </style>

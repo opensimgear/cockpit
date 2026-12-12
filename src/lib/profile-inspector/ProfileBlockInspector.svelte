@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from '../Button.svelte';
   import type { Snippet } from 'svelte';
-  import Icon from '../Icon.svelte';
   import ProfileCompanionPorts from './ProfileCompanionPorts.svelte';
   import ControlConnectionBadge from './ControlConnectionBadge.svelte';
   import type { DeepReadonly, ProfileDocument, ProfilePortGroup } from '../profiles';
@@ -61,11 +61,11 @@
         {@const categoryPorts = category === 'outputs' ? outputs : inputs.filter(port => (port.contract.delivery === 'action') === (category === 'actions'))}
         {@const collapsed = canvasPortCollapsed(document, node.id, category)}
         <section class="port-category">
-          <button type="button" class="port-category-toggle" aria-expanded={!collapsed} disabled={readOnly} onclick={() => togglePorts?.(category)}>{collapsed ? '▸' : '▾'} {category === 'outputs' ? 'Outputs' : category === 'inputs' ? 'Inputs' : 'Actions'} ({categoryPorts.length})</button>
+          <Button variant="text" icon="chevron" class="port-category-toggle" aria-expanded={!collapsed} disabled={readOnly} onclick={() => togglePorts?.(category)}>{category === 'outputs' ? 'Outputs' : category === 'inputs' ? 'Inputs' : 'Actions'} ({categoryPorts.length})</Button>
           {#if !collapsed}
             {#each categoryPorts as port (port.id)}
               <div class="port-row"><span class="port-heading"><strong>{port.name}</strong><ControlConnectionBadge nodeId={node.id} controlId={port.id} inline/></span><code>{port.id}</code><p>{portContractLabel(port.contract)}</p>
-                {#if removeProviderPort}<button type="button" class="text-button" aria-label={`Remove ${port.name} port and routes`} disabled={readOnly} onclick={() => removeProviderPort?.(node.id, port.id)}><Icon name="trash" size={14}/>Remove</button>{/if}
+                {#if removeProviderPort}<Button icon="trash" variant="text" aria-label={`Remove ${port.name} port and routes`} disabled={readOnly} onclick={() => removeProviderPort?.(node.id, port.id)}>Remove</Button>{/if}
               </div>
             {:else}<p class="empty-note">No ports in this group.</p>{/each}
           {/if}
@@ -77,7 +77,7 @@
     {#if node.observation && node.assignment && (!companionAuthoring || node.resource?.kind !== 'companion')}
       <details class="catalogue-section">
         <summary>Available ports · {node.observation.portCount}</summary>
-        <button type="button" class="secondary-button" disabled={portsBusy} onclick={() => loadPorts?.('open')}><Icon name="refresh" size={14}/>Refresh</button>
+        <Button icon="refresh" disabled={portsBusy} onclick={() => loadPorts?.('open')}>Refresh</Button>
         {#if portsBusy}<p class="status-note" role="status">Loading ports…</p>{/if}
         {#if page}
           <p class="page-count">{page.total ? `${page.offset + 1}–${page.offset + page.ports.length}` : '0'} of {page.total}</p>
@@ -86,12 +86,12 @@
               {#each page.ports.filter(port => port.descriptor.direction === direction) as port (`${port.descriptor.id}/${port.contractHash}`)}
                 <div class="port-row"><span class="port-heading"><strong>{port.descriptor.name}</strong><ControlConnectionBadge nodeId={node.id} controlId={port.descriptor.id} inline/></span><code>{port.descriptor.id}</code><p>{portContractLabel(port.descriptor.contract)}</p>
                   <p class="status-note">{port.current ? 'Current capability' : 'Cached capability'}</p>
-                  {#if selectProviderPort}<button type="button" class="secondary-button" disabled={readOnly || portsBusy} onclick={() => selectProviderPort?.(node.id, port)}><Icon name="link" size={14}/>Connect</button>{/if}
+                  {#if selectProviderPort}<Button icon="link" disabled={readOnly || portsBusy} onclick={() => selectProviderPort?.(node.id, port)}>Connect</Button>{/if}
                 </div>
               {:else}<p class="empty-note">No ports on this page.</p>{/each}
             </details>
           {/each}
-          <div class="pagination"><button type="button" class="secondary-button" disabled={portsBusy || !hasPrevious} onclick={() => loadPorts?.('previous')}><Icon name="arrow" size={14}/>Previous</button><button type="button" class="secondary-button" disabled={portsBusy || !hasNext} onclick={() => loadPorts?.('next')}><Icon name="arrow" size={14}/>Next</button></div>
+          <div class="pagination"><Button icon="arrow" disabled={portsBusy || !hasPrevious} onclick={() => loadPorts?.('previous')}>Previous</Button><Button icon="arrow" disabled={portsBusy || !hasNext} onclick={() => loadPorts?.('next')}>Next</Button></div>
         {/if}
       </details>
     {/if}
@@ -110,32 +110,27 @@
     {/if}
   {/if}
 
-  {#if removeNode||gameId&&openGameSettings}<footer class="controller-actions">{#if gameId&&openGameSettings}<button type="button" class="secondary-button" onclick={()=>openGameSettings?.(gameId!,{profileId:document.id,resourceId:node.id})}><Icon name="arrow" size={14}/>Settings</button>{/if}{#if removeNode}<button type="button" class="secondary-button destructive-button" disabled={readOnly} onclick={() => removeNode?.(node.id)}><Icon name="trash" size={14}/>Remove</button>{/if}</footer>{/if}
+  {#if removeNode||gameId&&openGameSettings}<footer class="controller-actions">{#if gameId&&openGameSettings}<Button icon="arrow" onclick={()=>openGameSettings?.(gameId!,{profileId:document.id,resourceId:node.id})}>Settings</Button>{/if}{#if removeNode}<Button icon="trash" variant="danger" disabled={readOnly} onclick={() => removeNode?.(node.id)}>Remove</Button>{/if}</footer>{/if}
 </section>
 
 <style>
   .block-inspector{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:100%;box-sizing:border-box;color:var(--text);font-size:var(--ui-text-size)}
-  .block-inspector :global(button){font-size:var(--ui-action-size)}
   details{border-top:1px solid var(--line);padding-top:10px}
   summary{color:var(--soft);cursor:pointer;line-height:1.5}
   .port-category{margin-top:10px}
-  .port-category-toggle{width:100%;padding:7px 0;border:0;background:transparent;color:var(--soft);text-align:left;cursor:pointer}
-  .port-category-toggle:disabled{opacity:.65;cursor:default}
+  .port-category :global(.port-category-toggle){width:100%;color:var(--soft)}
+  .port-category :global(.port-category-toggle[aria-expanded=true] svg){transform:rotate(90deg)}
   .port-row{padding:10px 0;border-bottom:1px solid var(--faint-line);overflow-wrap:anywhere}
   .port-heading{display:flex;align-items:center;gap:4px}.port-row strong{display:block;color:var(--soft)}
   .port-row code{display:block;margin-top:4px;color:var(--muted);font-size:var(--ui-text-size)}
   .port-row p,.connection-row p,.empty-note,.status-note,.page-count{margin:6px 0;color:var(--muted);line-height:1.5}
-  .port-row .secondary-button,.port-row .text-button{margin-top:6px}
+  .port-row :global(button){margin-top:6px}
   .direction-section,.attributes{margin-top:10px}
-  .pagination button:first-child :global(svg){transform:rotate(180deg)}
+  .pagination :global(button:first-child svg){transform:rotate(180deg)}
   .pagination{display:flex;justify-content:space-between;gap:10px;margin-top:12px}
-  .pagination :global(.secondary-button),.catalogue-section>.secondary-button{display:inline-flex;align-items:center;gap:7px}
   .connection-row{padding:10px 0;border-bottom:1px solid var(--faint-line)}
   dl{margin:8px 0;overflow-wrap:anywhere}.attributes dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:10px;margin:6px 0}dt{color:var(--muted)}dd{margin:0;color:var(--soft)}
-  .diagnostics{margin:0;padding-left:20px;color:#c7ad80;line-height:1.55}.diagnostics .diagnostic-error{color:var(--danger,#e67979)}
+  .diagnostics{margin:0;padding-left:20px;color:var(--warning);line-height:1.55}.diagnostics .diagnostic-error{color:var(--danger,#e67979)}
   .port-error{margin:0;color:var(--danger,#e67979);line-height:1.5}
   .controller-actions{display:flex;justify-content:flex-end;gap:8px;flex-shrink:0;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
-  .controller-actions>.secondary-button{display:inline-flex;align-items:center;gap:8px}
-  .destructive-button{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--danger,#e67979);color:var(--danger,#e67979);background:transparent}
-  .destructive-button:hover:enabled{background:color-mix(in srgb,var(--danger,#e67979) 12%,transparent)}
 </style>

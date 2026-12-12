@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Switch from './Switch.svelte';
+  import Button from './Button.svelte';
   import { onMount } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import OptionalDependencies, { driverSetupActive } from './OptionalDependencies.svelte';
@@ -64,12 +66,6 @@
       desktop = null;
       if (!disposed) error = reason instanceof Error ? reason.message : String(reason);
     }
-  }
-
-  async function changeEnablement(event: Event, current: () => boolean, save: (enabled: boolean) => Promise<void>) {
-    const input = event.currentTarget as HTMLInputElement;
-    await save(input.checked);
-    input.checked = current();
   }
 
   async function loadInventory(inspect = false) {
@@ -179,7 +175,7 @@
 <section class="output-settings" aria-label="Controller and desktop output settings">
   <header class="output-header">
     <div><h2>Device management</h2><p>Set up this computer once. Choose mappings and device hiding in Profiles.</p></div>
-    <button class="secondary-button" disabled={!!busy} onclick={() => refresh(true)}><Icon name="refresh" size={14} />{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</button>
+    <Button icon="refresh" disabled={!!busy} onclick={() => refresh(true)}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>
   </header>
   {#if error}<p class="setup-error" role="alert"><Icon name="alert" size={16} /><span>{error}</span></p>{/if}
   {#if inventoryError}<p class="setup-error" role="alert"><Icon name="alert" size={16} /><span>{inventoryError}</span></p>{/if}
@@ -199,7 +195,7 @@
       {:else if inventory && drivers && vjoyDriver?.installed !== false}<p class="status-note">No configured vJoy controllers detected. Configure a controller layout in the vJoy app.</p>{/if}
     </div>
     {#if nativeApp && drivers?.supported && (vjoyDriver?.installed === false || driverSetupActive('vjoy'))}<div class="card-footer"><OptionalDependencies only="vjoy" disabled={!!busy} /></div>
-    {:else if nativeApp}<div class="card-footer"><span>Open the vJoy configuration app. Windows may ask for administrator approval.</span><button class="secondary-button" disabled={!!busy} onclick={() => manageDriver('open_vjoy')}><Icon name="settings" size={14} />Manage</button></div>{/if}
+    {:else if nativeApp}<div class="card-footer"><span>Open the vJoy configuration app. Windows may ask for administrator approval.</span><Button icon="settings" disabled={!!busy} onclick={() => manageDriver('open_vjoy')}>Manage</Button></div>{/if}
   </section>
   <section class="panel output-card" aria-label="Device hiding">
     <div class="card-heading">
@@ -215,13 +211,15 @@
       {#if hidingSetupIssue}<p class="status-note">{hidingSetupIssue}</p>{/if}
     </div>
     {#if nativeApp && drivers?.supported && (hidHideDriver?.installed === false || driverSetupActive('hidhide'))}<div class="card-footer"><OptionalDependencies only="hidhide" disabled={!!busy} /></div>
-    {:else if nativeApp}<div class="card-footer"><span>Inspect driver setup and existing device rules.</span><button class="secondary-button" disabled={!!busy} onclick={() => manageDriver('open_hidhide')}><Icon name="settings" size={14} />Manage</button></div>{/if}
+    {:else if nativeApp}<div class="card-footer"><span>Inspect driver setup and existing device rules.</span><Button icon="settings" disabled={!!busy} onclick={() => manageDriver('open_hidhide')}>Manage</Button></div>{/if}
   </section>
   <section class="panel output-card" aria-label="Keyboard and mouse">
     <div class="card-heading">
       <span class="output-icon"><Icon name="keyboard" size={21} /></span>
       <div class="card-title"><h3>Keyboard and mouse</h3><span>Desktop output</span></div>
-      <label class="output-toggle"><span class="visually-hidden">Enable desktop output on this computer</span><input type="checkbox" role="switch" aria-describedby="desktop-output-help" checked={desktop?.enabled ?? false} disabled={!!busy || !desktop || !desktop.qualified || !!desktop.error} onchange={event => changeEnablement(event, () => desktop?.enabled ?? false, enableDesktop)} /><span class="toggle" class:on={desktop?.enabled ?? false} aria-hidden="true"><span></span></span></label>
+      <Switch label="Enable desktop output on this computer" aria-describedby="desktop-output-help"
+        checked={desktop?.enabled ?? false} disabled={!!busy || !desktop || !desktop.qualified || !!desktop.error}
+        onclick={() => void enableDesktop(!desktop?.enabled)} />
     </div>
     <div class="card-body">
       <p id="desktop-output-help">Allow profiles to send keyboard shortcuts, mouse buttons and pointer movement. Choose the application scope in each profile’s keyboard and mouse block.</p>
@@ -237,16 +235,16 @@
   .output-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-section-gap); }
   h2 { font-size: var(--ui-heading-size); font-weight: 570; margin: 0 0 8px; }
   .output-header p, .card-body p { color: var(--muted); font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
-  .output-header button { flex-shrink: 0; }
+  .output-header :global(button) { flex-shrink: 0; }
   .card-heading { display: flex; align-items: center; gap: 12px; padding: var(--ui-panel-padding) var(--ui-panel-padding) 14px; }
   .output-icon { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); background: var(--input-bg); }
   .card-title { flex: 1; min-width: 0; }
   h3 { font-size: var(--ui-heading-size); font-weight: 550; margin: 0 0 5px; }
   .card-title > span { color: var(--muted); font-size: var(--ui-text-size); }
   .driver-version { color: var(--soft); }
-  .setup-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--input-bg); font-size: 9px; white-space: nowrap; }
+  .setup-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--input-bg); font-size: var(--ui-small-size); white-space: nowrap; }
   .setup-status.enabled { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
-  .setup-status.attention { color: #d3a078; }
+  .setup-status.attention { color: var(--warning); }
   .card-body { padding: 0 var(--ui-panel-padding) var(--ui-panel-padding); }
   .card-body .status-note { margin-top: 12px; color: var(--soft); }
   .virtual-slots { list-style: none; margin: 16px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--input-bg); }
@@ -256,18 +254,11 @@
   .virtual-slots li > span { color: var(--muted); text-align: right; }
   .card-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px var(--ui-panel-padding); border-top: 1px solid var(--line); }
   .card-footer > span { color: var(--muted); font-size: var(--ui-text-size); line-height: var(--ui-line-height); }
-  .card-footer button { flex-shrink: 0; }
-  .output-toggle { display: grid; position: relative; place-items: center; width: 32px; height: 32px; flex-shrink: 0; cursor: pointer; }
-  .output-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .output-toggle .toggle { pointer-events: none; }
-  .output-toggle input:focus-visible + .toggle { outline: 2px solid var(--accent); outline-offset: 4px; }
-  .output-toggle input:disabled { cursor: not-allowed; }
-  .output-toggle:has(input:disabled) .toggle { opacity: .45; }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .card-footer :global(button) { flex-shrink: 0; }
   .setup-error, .browser-note { display: flex; align-items: flex-start; gap: 9px; font-size: var(--ui-text-size); line-height: var(--ui-line-height); overflow-wrap: anywhere; }
-  .setup-error { color: #d3a078; }
+  .setup-error { color: var(--danger); }
   .card-body .setup-error { margin-top: 12px; }
   .setup-error :global(svg), .browser-note :global(svg) { margin-top: 2px; flex-shrink: 0; }
   .browser-note { color: var(--muted); }
-  @media(max-width:520px) { .output-header { flex-wrap: wrap; gap: 12px; } .card-heading { padding: 18px 16px 14px; gap: 9px; flex-wrap: wrap; } .output-icon { width: 30px; height: 30px; } .card-title { flex-basis: calc(100% - 48px); } .card-heading > .setup-status { margin-left: 39px; } .output-toggle { margin-left: auto; } .card-body { padding: 0 16px 18px; } .card-footer { flex-wrap: wrap; padding: 14px 16px; } .card-footer button { margin-left: auto; } .virtual-slots li { align-items: flex-start; flex-direction: column; gap: 4px; } .virtual-slots li > span { text-align: left; } }
+  @media(max-width:520px) { .output-header { flex-wrap: wrap; gap: 12px; } .card-heading { padding: 18px 16px 14px; gap: 9px; flex-wrap: wrap; } .output-icon { width: 30px; height: 30px; } .card-title { flex-basis: calc(100% - 48px); } .card-heading > .setup-status { margin-left: 39px; } .card-heading :global(.toggle) { margin-left: auto; } .card-body { padding: 0 16px 18px; } .card-footer { flex-wrap: wrap; padding: 14px 16px; } .card-footer :global(button) { margin-left: auto; } .virtual-slots li { align-items: flex-start; flex-direction: column; gap: 4px; } .virtual-slots li > span { text-align: left; } }
 </style>

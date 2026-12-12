@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import {gameImage,gameImageSource,resolveGameImage} from './game-read-models/image';
   import Icon from './Icon.svelte';
   import {gatewayRequest} from './gateway';
@@ -47,9 +48,9 @@
   </div>
   {#if loading}<p role="status">Loading library images…</p>{:else if !items.length&&!error}<p>No additional artwork is available in this library cache. You can also choose an image from disk or a URL.</p>{/if}
   {#if pending}<p role="status">Loading selected image…</p>{/if}
-  {#if error}<div class="artwork-error" role="alert">{error}<button class="secondary-button" disabled={loading||pending||disabled} onclick={()=>load(gameId)}><Icon name="refresh" size={14}/>Retry</button></div>{/if}
+  {#if error}<div class="artwork-error" role="alert">{error}<Button icon="refresh" disabled={loading||pending||disabled} onclick={()=>load(gameId)}>Retry</Button></div>{/if}
 </section>
 
 <style>
-  .artwork-picker{min-width:0}.artwork-picker p{font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height);margin:0 0 12px}.artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:260px;overflow:auto;padding:2px}.artwork-option{display:flex;flex-direction:column;gap:8px;min-width:0;text-align:left;padding:7px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:6px}.artwork-option:hover,.artwork-option:focus-visible,.artwork-option.selected{border-color:var(--accent);outline-color:var(--accent)}.artwork-option img{width:100%;height:88px;object-fit:contain;background:var(--bg);border-radius:3px}.artwork-option span{display:flex;align-items:center;gap:6px;font-size:var(--ui-text-size);line-height:1.4;overflow-wrap:anywhere}.artwork-option span :global(svg){flex-shrink:0}.artwork-error{display:flex;align-items:center;gap:12px;color:#e5b19b;font-size:var(--ui-text-size);margin-top:12px}
+  .artwork-picker{min-width:0}.artwork-picker p{font-size:var(--ui-text-size);color:var(--muted);line-height:var(--ui-line-height);margin:0 0 12px}.artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:260px;overflow:auto;padding:2px}.artwork-option{display:flex;flex-direction:column;gap:8px;min-width:0;text-align:left;padding:7px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:6px}.artwork-option:hover,.artwork-option:focus-visible,.artwork-option.selected{border-color:var(--accent);outline-color:var(--accent)}.artwork-option img{width:100%;height:88px;object-fit:contain;background:var(--bg);border-radius:3px}.artwork-option span{display:flex;align-items:center;gap:6px;font-size:var(--ui-text-size);line-height:1.4;overflow-wrap:anywhere}.artwork-option span :global(svg){flex-shrink:0}.artwork-error{display:flex;align-items:center;gap:12px;color:var(--danger);font-size:var(--ui-text-size);margin-top:12px}
 </style>

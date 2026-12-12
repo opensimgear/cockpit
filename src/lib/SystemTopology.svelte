@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import CanvasViewControls from './CanvasViewControls.svelte';
   import Icon from './Icon.svelte';
   import { canvasNavigation, canvasWheelNavigation } from './canvas-navigation';
   import { systemDeviceIcon } from './system-device-icons';
@@ -93,14 +94,8 @@
 <section class="system-topology" aria-label="System topology">
   <div class="topology-heading">
     <div><strong>Current system connections</strong><span>{components.length} components · {graph.connectionCount} current connections{graph.nodes.some(node => node.context) ? ' · upstream context included' : ''}</span></div>
-    <div class="topology-tools" aria-label="Topology view controls">
-      <button class="topology-fit" type="button" onclick={fit} aria-label="Fit all components" title="Fit all components"><Icon name="fit" size={16}/></button>
-      <div class="topology-zoom">
-        <button type="button" onclick={() => zoom(1 / 1.2)} aria-label="Zoom out" title="Zoom out">−</button>
-        <output aria-label="Topology zoom">{Math.round(view.zoom * 100)}%</output>
-        <button type="button" onclick={() => zoom(1.2)} aria-label="Zoom in" title="Zoom in">+</button>
-      </div>
-    </div>
+    <CanvasViewControls zoom={view.zoom} onfit={fit} onzoom={zoom}
+      fitLabel="Fit all components" zoomLabel="Topology zoom" />
   </div>
   <div class="topology-legend" aria-label="Connection legend">
     <span><i class="physical"></i>Current connection</span><span><i class="software"></i>Virtual connection</span><span>Hover a connector to see its protocol</span>
@@ -141,13 +136,6 @@
   .topology-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: var(--ui-panel-padding); border-bottom: 1px solid var(--line); }
   .topology-heading strong { display: block; font-size: var(--ui-heading-size); font-weight: 550; }
   .topology-heading div > span { display: block; font-size: var(--ui-text-size); color: var(--muted); margin-top: 6px; }
-  .topology-tools { display: flex; align-items: center; gap: 8px; }
-  .topology-fit { display:grid;place-items:center;flex-shrink:0;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--soft);cursor:pointer; }
-  .topology-fit:hover { background:var(--surface-raised);color:var(--text); }
-  .topology-tools button:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
-  .topology-zoom { display:flex;align-items:center;border:1px solid var(--line);border-radius:6px; }
-  .topology-zoom button { width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--soft);font-size:16px;cursor:pointer; }
-  .topology-zoom output { min-width:44px;text-align:center;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums; }
   .topology-legend { display: flex; flex-wrap: wrap; gap: 12px 18px; padding: 12px var(--ui-panel-padding); color: var(--muted); font-size: var(--ui-text-size); border-bottom: 1px solid var(--faint-line); }
   .topology-legend span { display: flex; align-items: center; gap: 6px; }
   .topology-legend i { display: inline-block; width: 20px; height: 0; border-top: 2px solid var(--accent); }
@@ -156,15 +144,15 @@
   .topology-viewport.dragging { cursor: grabbing; user-select: none; }
   .topology-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .topology-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
-  .bus-label {position:absolute;display:flex;align-items:center;gap:9px;height:24px;color:var(--soft);white-space:nowrap;overflow:hidden}.bus-label strong {font-size:12px;font-weight:550;overflow:hidden;text-overflow:ellipsis}.bus-label > span {font-size:10px;color:var(--muted);flex-shrink:0}
+  .bus-label {position:absolute;display:flex;align-items:center;gap:9px;height:24px;color:var(--soft);white-space:nowrap;overflow:hidden}.bus-label strong {font-size:var(--ui-text-size);font-weight:550;overflow:hidden;text-overflow:ellipsis}.bus-label > span {font-size:var(--ui-caption-size);color:var(--muted);flex-shrink:0}
   .topology-edges { position: absolute; overflow: visible; pointer-events: none; }
   .topology-edges path { stroke: var(--muted); stroke-opacity: .55; stroke-width: 1.25; fill: none; stroke-linejoin: round; }
   .topology-edges .software path { stroke-dasharray: 3 4; }
   .topology-edges .unknown path { stroke: #d7ae77; stroke-dasharray: 2 4; }
   .offline-zone {position:absolute;border:1px dashed var(--line);border-radius:12px;background:var(--subtle)}
-  .offline-zone > strong {display:flex;align-items:center;gap:8px;margin:16px;font-size:12px;font-weight:500;color:var(--soft)}.offline-zone > strong span {font-size:10px;color:var(--muted)}
+  .offline-zone > strong {display:flex;align-items:center;gap:8px;margin:16px;font-size:var(--ui-text-size);font-weight:500;color:var(--soft)}.offline-zone > strong span {font-size:var(--ui-caption-size);color:var(--muted)}
   .connection-port {position:absolute;z-index:3;display:grid;place-items:center;width:20px;height:20px;transform:translate(-50%,-50%);border:1px solid var(--line);border-radius:4px;background:var(--surface-raised);color:var(--soft);cursor:help}
-  .connection-port:hover {border-color:var(--accent);color:var(--accent);z-index:4}.port-tooltip {display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface-raised);color:var(--text);white-space:nowrap;font-size:11px;pointer-events:none}.connection-port:hover .port-tooltip {display:block}
+  .connection-port:hover {border-color:var(--accent);color:var(--accent);z-index:4}.port-tooltip {display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface-raised);color:var(--text);white-space:nowrap;font-size:var(--ui-action-size);pointer-events:none}.connection-port:hover .port-tooltip {display:block}
   .topology-node { position: absolute; display: flex; flex-wrap: wrap; align-content: center; align-items: start; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); text-align: left; box-shadow: 0 3px 12px var(--shadow); }
   .topology-node:hover { border-color: var(--muted); }
   .topology-node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -173,11 +161,11 @@
   .topology-node.offline .node-role {display:none}
   .node-icon { display: grid; place-items: center; width: 30px; height: 32px; background: var(--accent-bg); color: var(--accent); border-radius: 5px; flex-shrink: 0; }
   .node-copy { min-width: 0; flex: 1; }
-  .node-kind { display: block; font-size: 8px; color: var(--muted); margin-bottom: 5px; }
-  .node-copy strong { font-size: 12px; font-weight: 550; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .node-status { display: flex; align-items: start; gap: 5px; font-size: 9px; line-height: 1.25; color: var(--muted); margin-top: 7px; }
+  .node-kind { display: block; font-size: var(--ui-micro-size); color: var(--muted); margin-bottom: 5px; }
+  .node-copy strong { font-size: var(--ui-text-size); font-weight: 550; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node-status { display: flex; align-items: start; gap: 5px; font-size: var(--ui-small-size); line-height: 1.25; color: var(--muted); margin-top: 7px; }
   .node-status > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-  .node-role { flex-basis: 100%; font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--faint-line); padding-top: 9px; }
+  .node-role { flex-basis: 100%; font-size: var(--ui-small-size); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--faint-line); padding-top: 9px; }
   .topology-help { padding: 12px var(--ui-panel-padding); font-size: var(--ui-text-size); line-height: var(--ui-line-height); color: var(--muted); border-top: 1px solid var(--line); }
   .topology-empty { position: absolute; left: 20px; right: 20px; top: 35px; text-align: center; font-size: var(--ui-text-size); color: var(--muted); pointer-events: none; }
   @media (max-width: 680px) { .topology-heading { align-items: start; flex-direction: column; } .topology-viewport { min-height: 360px; height: 55vh; } }

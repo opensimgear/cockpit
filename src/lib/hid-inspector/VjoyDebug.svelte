@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '../Icon.svelte';
+  import Button from '../Button.svelte';
   import {closeVjoyCaptureOnExit,gatewayRequest,type GatewayRequest} from '../gateway';
   import {exact,object,rows} from './model';
   import type {VjoyDebugCommand,VjoyDebugResult} from './vjoy-debug';
@@ -80,10 +80,10 @@
   <h2>vJoy force feedback</h2>
   <p>Inspect the installed SDK and receive force feedback commands for an existing slot. Capture observes incoming commands; replay decodes a file offline.</p>
   <div class="controls">
-    <label>Slot<input aria-label="vJoy slot" type="number" min="1" max="16" bind:value={slot} disabled={busy||!!session}/></label>
-    <button class="secondary-button" disabled={busy||!validSlot} onclick={inspect}><Icon name="search" size={14}/>Inspect</button>
-    <button class="secondary-button" disabled={busy||!validSlot||!!session} onclick={open}><Icon name="activity" size={14}/>Open</button>
-    <button class="secondary-button" disabled={busy||!session} onclick={close}><Icon name="close" size={14}/>Close</button>
+    <label>Slot<input class="text-input" aria-label="vJoy slot" type="number" min="1" max="16" bind:value={slot} disabled={busy||!!session}/></label>
+    <Button icon="search" disabled={busy||!validSlot} onclick={inspect}>Inspect</Button>
+    <Button icon="activity" disabled={busy||!validSlot||!!session} onclick={open}>Open</Button>
+    <Button icon="close" disabled={busy||!session} onclick={close}>Close</Button>
   </div>
   {#if error}<p role="alert" aria-label="vJoy error">{error}</p>{/if}
   {#if busy}<p role="status">Reading native vJoy service…</p>{/if}
@@ -91,19 +91,19 @@
   {#if session}<p role="status">Slot {session.slot} · capture generation {session.generation} · {ownsSession?'owned capture':'shared capture; Close detaches this view'} · {monitoring?'monitoring':'display paused; native capture continues'}</p>{/if}
   {#if session||archive}
     <div class="controls">
-      <label>Source<select aria-label="vJoy source" bind:value={mode} disabled={busy} onchange={()=>{monitoring=false;page=null;after='';}}><option value="live" disabled={!session}>Live capture</option><option value="replay" disabled={!archive}>Offline replay</option></select></label>
-      <label>After sequence<input aria-label="vJoy cursor" inputmode="numeric" placeholder="Beginning" bind:value={after}/></label>
-      <label>Page size<input aria-label="vJoy page size" type="number" min="1" max="128" bind:value={limit}/></label>
+      <label>Source<select class="text-input" aria-label="vJoy source" bind:value={mode} disabled={busy} onchange={()=>{monitoring=false;page=null;after='';}}><option value="live" disabled={!session}>Live capture</option><option value="replay" disabled={!archive}>Offline replay</option></select></label>
+      <label>After sequence<input class="text-input" aria-label="vJoy cursor" inputmode="numeric" placeholder="Beginning" bind:value={after}/></label>
+      <label>Page size<input class="text-input" aria-label="vJoy page size" type="number" min="1" max="128" bind:value={limit}/></label>
     </div>
     <div class="actions">
-      <button class="secondary-button" aria-label="Read vJoy capture" disabled={busy||!validCursor||!Number.isInteger(limit)||limit<1||limit>128||(mode==='live'&&!session)} onclick={read}><Icon name="refresh" size={14}/>Read</button>
-      <button class="secondary-button" disabled={busy||!page?.hasMore} onclick={()=>{after=String(page?.next??'');void read();}}><Icon name="arrow" size={14}/>Next</button>
-      <button class="secondary-button" disabled={busy} onclick={()=>{after='';void read();}}><Icon name="undo" size={14}/>Rewind</button>
-      {#if mode==='live'}<button class="secondary-button" disabled={busy||!session} onclick={()=>monitoring=!monitoring}><Icon name="activity" size={14}/>{monitoring?'Pause monitoring':'Start monitoring'}</button>{/if}
+      <Button icon="refresh" aria-label="Read vJoy capture" disabled={busy||!validCursor||!Number.isInteger(limit)||limit<1||limit>128||(mode==='live'&&!session)} onclick={read}>Read</Button>
+      <Button icon="arrow" disabled={busy||!page?.hasMore} onclick={()=>{after=String(page?.next??'');void read();}}>Next</Button>
+      <Button icon="undo" disabled={busy} onclick={()=>{after='';void read();}}>Rewind</Button>
+      {#if mode==='live'}<Button icon="activity" disabled={busy||!session} onclick={()=>monitoring=!monitoring}>{monitoring?'Pause monitoring':'Start monitoring'}</Button>{/if}
     </div>
   {/if}
   {#if session}<section aria-label="vJoy recording"><h3>Recording</h3><p>Bounded to 512 commands and 180,000 raw row bytes. Stop and export before closing or leaving this view.</p>
-    <div class="actions"><button class="secondary-button" aria-label="Start vJoy recording" disabled={busy||!ownsSession||recording?.status==='recording'} onclick={()=>record('start')}><Icon name="activity" size={14}/>Start</button><button class="secondary-button" aria-label="Stop vJoy recording" disabled={busy||!ownsSession||recording?.status!=='recording'} onclick={()=>record('stop')}><Icon name="stop" size={14}/>Stop</button><button class="secondary-button" aria-label="Export vJoy recording" disabled={busy||!recording||recording.status!=='stopped'} onclick={exportFile}><Icon name="download" size={14}/>Export</button></div>
+    <div class="actions"><Button icon="activity" aria-label="Start vJoy recording" disabled={busy||!ownsSession||recording?.status==='recording'} onclick={()=>record('start')}>Start</Button><Button icon="stop" aria-label="Stop vJoy recording" disabled={busy||!ownsSession||recording?.status!=='recording'} onclick={()=>record('stop')}>Stop</Button><Button icon="download" aria-label="Export vJoy recording" disabled={busy||!recording||recording.status!=='stopped'} onclick={exportFile}>Export</Button></div>
     {#if recording}<pre aria-label="vJoy recording status">{text(recording)}</pre>{/if}
   </section>{/if}
   <label>Import recording · JSON, maximum 384,000 bytes<input aria-label="Import vJoy recording" type="file" accept="application/json,.json" disabled={busy} onchange={importFile}/></label>
@@ -121,5 +121,5 @@
 </section>
 
 <style>
-  .vjoy-debug{padding:var(--ui-panel-padding);margin-bottom:var(--ui-section-gap)}h2,h3{font-size:var(--ui-heading-size)}h2{margin-top:0}p,label,summary{color:var(--muted);font-size:var(--ui-text-size);line-height:var(--ui-line-height)}label{display:grid;gap:8px}input,select{width:100%;min-height:var(--ui-control-height);font-size:var(--ui-text-size)}.controls,.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.controls{align-items:end}.controls label{max-width:220px}button{display:inline-flex;align-items:center;gap:6px}details{margin:12px 0}summary{cursor:pointer}pre{max-height:320px;overflow:auto;font-size:var(--ui-text-size);white-space:pre-wrap;overflow-wrap:anywhere}[role=alert]{color:#d3a078}
+  .vjoy-debug{padding:var(--ui-panel-padding);margin-bottom:var(--ui-section-gap)}h2,h3{font-size:var(--ui-heading-size)}h2{margin-top:0}p,label,summary{color:var(--muted);font-size:var(--ui-text-size);line-height:var(--ui-line-height)}label{display:grid;gap:8px}.controls,.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.controls{align-items:end}.controls label{max-width:220px}details{margin:12px 0}summary{cursor:pointer}pre{max-height:320px;overflow:auto;font-size:var(--ui-text-size);white-space:pre-wrap;overflow-wrap:anywhere}[role=alert]{color:var(--warning)}
 </style>

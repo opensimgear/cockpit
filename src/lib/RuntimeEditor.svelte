@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
+  import Notice from './Notice.svelte';
+  import Button from './Button.svelte';
   import Notification from './Notification.svelte';
   import { mappingFields, mappingLimits, configurationError, configEqual, resizeMappings, type RuntimeConfig, type RuntimeSnapshot, type MappingKind } from './runtime-config';
   import type { GatewayCommand } from './gateway';
@@ -13,7 +14,7 @@
 </script>
 
 <section aria-label="Runtime module configuration">
-  <div class="notice"><p>Map your physical inputs, calibrate axes and save settings on the module. Apply updates the module. {#if automatic}{#if controllerEnabled}If control counts, axis usages or neutral values change, end this setup session and use <strong>Update profile</strong> to publish the changed USB controls.{:else}This disabled device stays remembered. Its saved controls will be used when you explicitly enable its controller.{/if}{:else}Changes to control counts, axis usages or neutral values also need an explicit gateway <strong>Apply layout</strong> after this setup session ends.{/if}</p></div>
+  <Notice>Map your physical inputs, calibrate axes and save settings on the module. Apply updates the module. {#if automatic}{#if controllerEnabled}If control counts, axis usages or neutral values change, end this setup session and use <strong>Update profile</strong> to publish the changed USB controls.{:else}This disabled device stays remembered. Its saved controls will be used when you explicitly enable its controller.{/if}{:else}Changes to control counts, axis usages or neutral values also need an explicit gateway <strong>Apply layout</strong> after this setup session ends.{/if}</Notice>
   <label class="field-label" for="runtime-name">Device name<span>Stored on module</span></label>
   <input id="runtime-name" class="text-input" bind:value={config.name} disabled={!editing||busy} maxlength="63" />
   <div class="module-counts">
@@ -43,11 +44,11 @@
   {#if error}<Notification message={String(error)} kind="error" />{/if}
   <div class="configuration-status"><span class="status-dot" class:draft-dot={dirty||unsaved}></span>{dirty?'Draft changes':unsaved?'Applied · not saved':'Saved on module'}<span>Generation {snapshot.generation}</span></div>
   <div class="save-actions">
-    <button class="text-button" disabled={!editing||busy} onclick={()=>request('config_discard')}><Icon name="close" size={14} />Discard</button>
-    <button class="secondary-button" disabled={!editing||busy||!!error||!dirty} onclick={()=>request('config_apply',config)}><Icon name="check" size={14} />Apply</button>
-    <button class="primary-button" disabled={!editing||busy||!!error||(!dirty&&!unsaved)} onclick={()=>dirty?request('config_apply_save',config):request('config_save')}><Icon name="save" size={14} />Apply &amp; save</button>
+    <Button variant="text" icon="close" disabled={!editing||busy} onclick={()=>request('config_discard')}>Discard</Button>
+    <Button icon="check" disabled={!editing||busy||!!error||!dirty} onclick={()=>request('config_apply',config)}>Apply</Button>
+    <Button variant="primary" icon="save" disabled={!editing||busy||!!error||(!dirty&&!unsaved)} onclick={()=>dirty?request('config_apply_save',config):request('config_save')}>Apply &amp; save</Button>
   </div>
-  <details><summary>Restore build defaults</summary><p class="field-help">Load the module's original mappings into a draft, then review and apply them.</p><button class="secondary-button" disabled={!editing||busy} onclick={()=>request('config_reset')}><Icon name="refresh" size={14} />Load defaults</button></details>
+  <details><summary>Restore build defaults</summary><p class="field-help">Load the module's original mappings into a draft, then review and apply them.</p><Button icon="refresh" disabled={!editing||busy} onclick={()=>request('config_reset')}>Load defaults</Button></details>
   <p class="field-help">{#if automatic}{#if controllerEnabled}The existing USB profile stays fixed until you explicitly update it. Changed counts, axis usages or neutral values keep its inputs neutral until then.{:else}Module settings remain editable while this device is online. Enable appends its controller to the current USB order.{/if}{:else}Gateway controller registrations keep their active profile until Apply layout reconnects USB. Changed counts, axis usages or neutral values stay neutral on the gateway until that layout is applied.{/if}</p>
   <details><summary>Generated HID descriptor</summary>{#if snapshot.layout}<p class="field-help">{snapshot.layout.buttons} buttons · {snapshot.layout.axes} axes · {snapshot.layout.hats} hats · {snapshot.layout.reportBytes} report bytes</p>{:else}<p class="field-help">Complete the input mappings before generating a valid descriptor.</p>{/if}<textarea class="text-input" aria-label="Generated HID descriptor" readonly rows="4" value={snapshot.descriptorHex}></textarea></details>
 </section>

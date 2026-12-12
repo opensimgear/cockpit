@@ -57,7 +57,7 @@
   .profile-mode-status:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;}
   .profile-mode-status:disabled{cursor:not-allowed;opacity:.6;}
   .badge-copy{display:flex;flex-direction:column;gap:2px;min-width:0;}
-  .badge-label{color:var(--muted);font-size:8px;white-space:nowrap;}
-  strong{color:var(--soft);font-size:10px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  @media(max-width:520px){.profile-mode-status{padding:5px 6px;gap:5px;max-width:100px;}.badge-label{font-size:7px;}strong{font-size:9px;}}
+  .badge-label{color:var(--muted);font-size:var(--ui-micro-size);white-space:nowrap;}
+  strong{color:var(--soft);font-size:var(--ui-caption-size);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  @media(max-width:520px){.profile-mode-status{padding:5px 6px;gap:5px;max-width:100px;}.badge-label{font-size:0.4375rem;}strong{font-size:var(--ui-small-size);}}
 </style>
