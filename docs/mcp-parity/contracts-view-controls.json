@@ -1,0 +1,104 @@
+[
+  {
+    "workflow": "Read game metadata and edit tags/taxonomy",
+    "tools": ["game_metadata_get"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/game_library_tests.rs","anchor":"cached_game_metadata_is_a_passive_mcp_tool_with_provenance"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/gateways/game_metadata.rs","kind":"dispatch","anchor":"game_metadata_get"}
+    ]
+  },
+  {
+    "workflow": "Choose/crop/reset game artwork",
+    "tools": ["game_artwork_list","game_artwork_preview"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/game_library_tests.rs","anchor":"artwork_tools_forward_exact_ids_and_save_bounded_replayable_receipts"},
+      {"path":"src-tauri/src/game_metadata_gateway_tests.rs","anchor":"artwork_gateway_rejects_invalid_envelopes_without_acquiring_control"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/gateways/game_metadata.rs","kind":"dispatch","anchor":"game_artwork_list"},
+      {"path":"src-tauri/src/gateways/game_metadata.rs","kind":"dispatch","anchor":"game_artwork_preview"}
+    ]
+  },
+  {
+    "workflow": "Choose/crop/reset game artwork",
+    "desktopOnly": "The desktop can preview a user-selected path or URL. MCP previews use a game identity and an issued artwork ID. External callers cannot ask the host to fetch arbitrary image paths.",
+    "tests": [
+      {"path":"src-tauri/src/game_metadata_gateway_tests.rs","anchor":"game_metadata_gateway_reads_and_saves_local_artwork_without_losing_an_accepted_crop"},
+      {"path":"src-tauri/src/mcp_tools/game_library_tests.rs","anchor":"artwork_tools_forward_exact_ids_and_save_bounded_replayable_receipts"}
+    ],
+    "actions": [
+      {"path":"src-tauri/src/gateways/game_metadata.rs","kind":"dispatch","anchor":"game_background_preview"}
+    ]
+  },
+  {
+    "workflow": "Discover installed games and review/apply scan",
+    "tools": ["game_discovery_status"],
+    "tests": [
+      {"path":"src/lib/game-discovery.test.mjs","anchor":"show all exposes local detections without repeating platform-owned installations or adding actions"},
+      {"path":"src-tauri/src/mcp_tools/game_library_tests.rs","anchor":"show_all_pages_raw_detections_per_library_without_selecting_them"}
+    ],
+    "actions": [
+      {"path":"src/lib/GameDiscoveryView.svelte","kind":"ui","anchor":"onclick={()=>showAllLibraries[library.id]=!showAllLibraries[library.id]}"}
+    ]
+  },
+  {
+    "workflow": "Create/manage simulated devices and drive raw simulated inputs",
+    "tools": ["debug_device_change"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/debug_device_tests.rs","anchor":"debug_device_tools_translate_typed_operations_and_replay_once"},
+      {"path":"src-tauri/src/mcp_tools/debug_device_tests.rs","anchor":"debug_device_rejects_unscoped_or_invalid_changes_before_dispatch"}
+    ],
+    "actions": [
+      {"path":"src/lib/DebugControls.svelte","kind":"ui","anchor":"onclick={() => run('direct', [device.directUsb ? 0 : 1])}"}
+    ]
+  },
+  {
+    "workflow": "Inspect shared receive-only HID contracts and selected captures",
+    "tools": ["controller_hid_monitor_query"],
+    "tests": [
+      {"path":"src/lib/hid-inspector/model.test.mjs","anchor":"filters are capability scoped; raw window remains bounded and preserves terminal/loss markers"},
+      {"path":"src-tauri/src/mcp_tools/hid_query_tests.rs","anchor":"monitor_matches_ui_filters_keeps_native_evidence_and_never_opens_capture"}
+    ],
+    "actions": [
+      {"path":"src/lib/hid-inspector/HidMonitor.svelte","kind":"ui","anchor":"onclear={() => filters = emptyFilters()}"}
+    ]
+  },
+  {
+    "workflow": "Change machine-local desktop output permission",
+    "tools": ["local_settings_get","local_settings_save"],
+    "tests": [
+      {"path":"src-tauri/src/mcp/server/desktop_settings_approval_tests.rs","anchor":"desktop_settings_approval_requires_native_cockpit"},
+      {"path":"tests/ui/mcp-desktop-settings-approval-native.mjs","anchor":"running Cockpit asks for desktop permission before saving output settings"}
+    ],
+    "actions": [
+      {"path":"src/lib/OutputSettings.svelte","kind":"ui","anchor":"onclick={() => void enableDesktop(!desktop?.enabled)}"}
+    ]
+  },
+  {
+    "workflow": "Theme, canvas navigation/styling, device layout and remembered metadata",
+    "tools": ["ui_preferences_get","ui_preferences_save"],
+    "tests": [
+      {"path":"src/lib/settings-panel-ui.test.mjs","anchor":"Styling offers five text sizes with 100% selected by default"},
+      {"path":"src/lib/persistence/ui-preferences.test.mjs","anchor":"text size defaults to 100 and only the five supported percentages survive restart"},
+      {"path":"src-tauri/src/mcp_tools/ui_preferences_tests.rs","anchor":"ui_settings_mcp_uses_the_same_native_rows_revisions_and_validation_as_the_portal"}
+    ],
+    "actions": [
+      {"path":"src/lib/SettingsPanel.svelte","kind":"ui","anchor":"onchange={event => setTextSize(event.currentTarget)}"},
+      {"path":"src/lib/SettingsPanel.svelte","kind":"ui","anchor":"onclick={() => void uiPreferences.hydrate(['text-size'])}"}
+    ]
+  },
+  {
+    "workflow": "Inspect system devices, USB details and host controller inputs",
+    "desktopOnly": "Fit and zoom change only the local viewport. The same device inventory stays available through system_inventory regardless of viewport position.",
+    "tests": [
+      {"path":"src/lib/system-topology.test.mjs","anchor":"cyclic sightings do not loop and fitting includes every node with finite anchored zoom"},
+      {"path":"src-tauri/src/system_inventory/read_model/tests.rs","anchor":"gateway_pages_are_local_ui_only_without_profile_admission_or_mcp_metadata_leaks"}
+    ],
+    "actions": [
+      {"path":"src/lib/SystemTopology.svelte","kind":"ui","anchor":"onfit={fit}"},
+      {"path":"src/lib/SystemTopology.svelte","kind":"ui","anchor":"onzoom={zoom}"}
+    ]
+  }
+]

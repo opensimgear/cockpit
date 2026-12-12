@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {altitudeTiming,traceAltitudeWorker} from './profile-companion-timing.mjs';
+import {altitudeTiming,traceAltitudeWorker,verifyStallReleases} from './profile-companion-timing.mjs';
 
 const canvas = (at, lit) => ({kind:'canvas', at, lit});
 const frame = (at, value, extra = {}) => ({
   kind:'feedback', generation:1, bindingGeneration:1, sequence:at, at, value,
   status:'fresh', sourceAgeMs:20, queueMs:1, ...extra,
+});
+
+test('the overload scenario requires a measured gap per neutral release and rejects replay', () => {
+  const sample = (value, gapMs) => ({
+    sent:[true,false,value].map(value=>({type:'input', changes:[{controlId:'preset_in_toggle',value}]})),
+    events:[0,0,gapMs].map(gapMs=>({kind:'input',gapMs})),
+  });
+  verifyStallReleases(sample(false, 1200), 2);
+  assert.throws(()=>verifyStallReleases(sample(true, 1200), 2), /replay/);
+  assert.throws(()=>verifyStallReleases(sample(false, 1000), 2), /measured/);
+  assert.throws(()=>verifyStallReleases(sample(false, null), 2), /measured/);
+  assert.throws(()=>verifyStallReleases(sample(false, 1200), 3), /after resume/);
 });
 
 test('worker queue and page-to-canvas include independent observations', () => {
@@ -62,6 +74,8 @@ test('passive probe forwards messages and canvas calls without changing them', t
   const message = {frame:{type:'input', changes:[true]}};
   assert.equal(worker.port.postMessage(message, []), true);
   assert.deepEqual(outgoing, [[message, []]]);
+  worker.port.postMessage({type:'page-activity'});
+  worker.port.postMessage(message);
   const emit = data => worker.port.dispatchEvent(new MessageEvent('message', {data}));
   emit({type:'connected'});
   const canvas = new CanvasRenderingContext2D();
@@ -77,7 +91,9 @@ test('passive probe forwards messages and canvas calls without changing them', t
   emit({reply:{feedback:{values:[]}}});
   draw([0,0,0,0]);
   const trace = window.__altitudeWire;
-  assert.deepEqual(trace.sent, [message.frame]);
+  assert.deepEqual(trace.sent, [message.frame,message.frame]);
+  assert.equal(trace.events[0].gapMs,null);
+  assert.ok(Number.isFinite(trace.events[1].gapMs));
   assert.equal(trace.received.length, 2);
   assert.equal(trace.received[0].feedback, feedback);
   const timing = altitudeTiming(trace.events);

@@ -229,11 +229,14 @@ fn arming_requires_exact_ready_snapshot_and_respects_every_native_operator_latch
             "variant {variant}"
         );
     }
-    let mut prepared = runtime.prepare_profile_launch("dcs", &candidate).unwrap();
-    prepared.prepared_at = Instant::now() - PREPARATION_TTL - Duration::from_secs(1);
-    assert!(runtime
-        .arm_profile_launch(prepared, &admission(&candidate))
-        .is_err());
+    let prepared = runtime.prepare_profile_launch("dcs", &candidate).unwrap();
+    let deadline = prepared.prepared_at + PREPARATION_TTL;
+    let state = admission(&candidate);
+    assert!(prepared.validate_at(&state, deadline).is_ok());
+    assert!(prepared
+        .validate_at(&state, deadline + Duration::from_millis(1))
+        .unwrap_err()
+        .contains("expired"));
     assert_eq!(platform.spawns.load(Ordering::Acquire), 0);
     runtime.shutdown();
 }

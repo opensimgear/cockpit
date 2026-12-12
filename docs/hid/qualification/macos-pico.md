@@ -64,6 +64,54 @@ For the optimized run, build with `--release`, use
 Both are development qualification tools. The receipt includes exact
 descriptor bytes and callback history. Keep it private.
 
+## Offline replay in Linux Cockpit and MCP
+
+On 12 December 2026 the Linux arm64 Colima VM ran the existing development
+`osg-cockpit` binary under Xvfb with WebKitGTK, Node 24, a fresh SQLite
+database, a private D-Bus keyring and two temporary HTTP MCP credentials.
+The [native replay test](../../../tests/ui/controller-hid-replay-native.mjs)
+passed all 16 cases in 138 seconds. Fourteen were authored cases covering
+unsigned and signed limits, hats, nulls, keyboard, mouse, consumer controls,
+sensor data, vendor layouts, padding, a 64-bit integer and an unknown report ID.
+Output and feature examples stayed offline.
+
+Two additional archives wrapped individual macOS observations from the
+development receipt. The Linux decoder reproduced each captured sample
+exactly before import. Debug and MCP then showed the same wire bytes,
+report kind, ID, usage and value.
+
+| Input | macOS sequence | Wire hex | Usage page / usage | Integer |
+| --- | ---: | --- | --- | ---: |
+| Shifter contact | 33 | `0101` | 9 / 1 | 1 |
+| Pedal axis | 146 | `02ffff00000000` | 1 / 48 | 65535 |
+
+The test imported each file through Debug, stepped replay and compared
+its decoded monitor with the original observation. Authenticated MCP
+clients checked chunked upload, exact export, query results, ownership,
+cursor validation and close. A separate 2.2 MB archive exercised large
+transfers. Neither path granted an imported interface a live generation.
+
+For Linux, the scratch copy of the test used the repository's
+[WebKit page adapter](../../../tests/ui/mcp-approval-page.mjs) in place
+of its WebView2 import. It used loopback MCP port 55338. To add the two
+Pico cases, select the nonzero checks in `generations[0].checks`, look up
+each `raw` sequence in `generations[0].app.reports`, and pass its input
+kind, report ID, wire bytes and the observed descriptor to the test's
+`archive` helper. The resulting single-report archives use synthetic
+timelines. With the isolated development app serving Vite on loopback
+1420 and its WebKit inspector on 9928, the test command was
+
+```sh
+OSG_HID_NATIVE=1 OSG_MCP_WEBKIT_URL=http://127.0.0.1:9928 \
+  node --test "$here/tests/ui/replay.mjs"
+```
+
+The VM exposed no hidraw, input, uinput or UHID nodes and had no running
+udev service. This run establishes offline replay parity. A separate
+[Linux guest](../../../tests/hid-device-captures/linux-uhid/README.md)
+later verified live receive, record and export with a virtual joystick
+using this descriptor. Real-device WebView and MCP parity on macOS remains open.
+
 ## Portable tests and boundaries
 
 In the Linux VM, the instrumented controller library passed 321 tests outside

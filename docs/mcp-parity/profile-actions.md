@@ -97,5 +97,10 @@ keyboard, and preserves both the source's vehicle membership and the other
 route. The session fixture restores both transforms, saves and reads back
 their settings, routes, and vehicle memberships through MCP.
 
-The test uses authored vehicle identifiers and unassigned input sources.
-Simulator detection, telemetry and physical output are outside this scenario.
+The fixture then assigns the first logical source to an offline controller.
+It rejects a missing port pin without changing the draft hash, then supplies
+the complete local assignment with the observed port and expected contract
+hash. The session test compares the draft and saved assignment and checks
+that a portable export preserves the graph without the local controller ID.
+The second input remains unassigned. Simulator detection, telemetry and
+physical output are outside this authoring scenario.

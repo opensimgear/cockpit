@@ -132,19 +132,19 @@
   {
     "workflow": "Immutable panel publication upload and direct selection",
     "ui": "src/lib/CompiledCompanionDesigner.svelte save; panel-actions.ts synchronizePanel",
-    "native": "src-tauri/src/companion/host/commands.rs companion_publish_*; crates/companion-service/src/publication.rs",
+    "native": "src-tauri/src/companion/host/commands.rs companion_publish_*; crates/companion-service/src/publication.rs and host_content/selection_approval.rs",
     "mcp": "companion_publish_begin, companion_publish_chunk, companion_publish_commit, companion_publish_abort",
     "status": "supported",
     "input": "JSON canonicalDocument/publicationHash/assets; total size, uploadId, offset/base64; saveAsLatest and optional selection",
-    "output": "Verified immutable publication and new native host selection state",
-    "effect": "Commit archive/head/direct selections together; archive-only mode preserves selection",
-    "guard": "Max 13 MiB, 1–8192 decoded chunk bytes; exact host token; saveAsLatest:false forbids selections; profile-owned activation remains journaled",
-    "lifecycle": "Client-owned upload expires after 60 seconds; nothing persists until commit; abort drops incomplete upload",
-    "scenario": "Upload valid compiled archive, compare UI panel assignment; stale token or bad hash leaves prior state intact. Behavioral source: tests/ui/mcp-companion-scenarios.mjs (not executed by this audit)."
+    "output": "Verified immutable publication and new native host selection state, or an approval proposal for changed direct access",
+    "effect": "Commit archive, head and direct selections together. Archive-only mode preserves selection.",
+    "guard": "Max 13 MiB, 1–8192 decoded chunk bytes. Exact host token and desktop approval for grants, replacements and removals, including Yolo. saveAsLatest:false forbids selections. Profile-owned activation remains journaled.",
+    "lifecycle": "Client-owned upload and proposal expire 60 seconds after upload starts. Abort invalidates a pending decision. Unchanged membership and omitted companionIds preserve direct access without approval.",
+    "scenario": "Compare the SDK receipt to native inventory, decline and approve adding a paired installation, preserve unchanged access, then approve removal. Native tests reject stale host, session, upload and authority changes."
   },
   {
     "workflow": "Prune unreferenced immutable panel revisions",
-    "ui": "Native companion archive maintenance; panel designer removes drafts and assignments separately.",
+    "ui": "src/lib/profiles/client.ts reads saved companion references before archive maintenance. The native prune operation rechecks protected references during approval.",
     "native": "src-tauri/src/profile_companion_retention.rs; src-tauri/src/companion/host/prune.rs; crates/companion-service/src/host_content/prune.rs",
     "mcp": "companion_prune",
     "status": "supported",
@@ -183,7 +183,7 @@
   },
   {
     "workflow": "Theme, canvas navigation/styling, device layout and remembered metadata",
-    "ui": "src/lib/SettingsPanel.svelte; canvas-navigation.ts; canvas-styling.ts; persistence/ui-preferences",
+    "ui": "src/lib/SettingsPanel.svelte changes and reloads text size. Other settings include canvas-navigation.ts; canvas-styling.ts; persistence/ui-preferences",
     "native": "src-tauri/src/persistence/ui/mod.rs request; gateways.rs ui_preferences dispatch",
     "mcp": "ui_preferences_get, ui_preferences_save for UI settings; device_history_preview and device_history_remove for local history rows",
     "status": "supported",

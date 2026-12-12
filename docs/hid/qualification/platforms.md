@@ -12,6 +12,13 @@ controller evidence and Linux VM load results. The native receiver handled
 five USB report IDs, four element transitions and two explicit input GETs.
 The packaged WebView and physical unplug, sleep and access changes remain open.
 
+The [Linux UHID guest run](../../../tests/hid-device-captures/linux-uhid/README.md)
+exercised the native Linux receiver through a kernel-created joystick.
+Three development runs compared live WebKit and authenticated MCP packets,
+recorded and replayed the same data, and sealed an active recording on
+virtual disconnect. These results cover the Linux application and kernel
+path. Physical USB transport and package qualification remain separate.
+
 | Platform | Native software and development runtime | Package | Physical hardware |
 | --- | --- | --- | --- |
 | Windows x64 | The [Windows procedure](../windows-receiver.md) compares selected native collection capabilities and input bytes with independent Raw Input evidence. H9 Windows controller coverage passed all 80 modules at the 71% floor. Running development UI/MCP results are recorded separately from this ledger. | At committed `acd82162`, NSIS and portable ZIP builds passed. The extracted portable app's `tauri.localhost` page served real gateway requests across two launches using isolated SQLite/config: 24 interfaces each time; selected T-Rudder received 64-byte report sequence 1; termination with its generation open; restart rejected that prior generation; fresh open received 64 bytes at sequence 1 and acknowledged close. NSIS was built, not installed. | The H9 portable run establishes selected T-Rudder idle reception and restart fencing. [Archived Windows corpus](../../../tests/hid-device-captures/README.md) additionally covers Gladiator EVO R idle reports. Physical transitions, hardware feature GET, sleep/resume and other hardware classes remain unqualified. |
@@ -125,12 +132,12 @@ still need separate evidence.
 
 | Behavior | Evidence required for acceptance | Current boundary |
 | --- | --- | --- |
-| Start/stop and reopen | Same selected native target; acknowledged close; fresh generation; no report after retirement | Deterministic receiver/service tests and running H9 acceptance can establish software behavior. A metadata-only package launch does not. |
+| Start/stop and reopen | Acknowledged close and fresh generation on the same target, with no report after retirement | [Linux UHID](../../../tests/hid-device-captures/linux-uhid/README.md) verified native UI and MCP close, reopen and stale generation refusal. |
 | App restart | Record exact artifact, closed sessions, retained last-observed metadata, no revived live sample or activation | Windows portable proved old-generation rejection then fresh reception. Linux extracted package proved relaunch and truthful inventory only; it had no device/sample to retire. |
-| Unplug/reconnect and descriptor replacement | Retired generation and descriptor retained as history; replacement receives fresh authority; late callbacks fenced | Fixture tests do not establish a physical unplug. Physical acceptance remains incomplete. |
-| Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Windows dev and portable tests covered MCP credential revocation on a physical receiver. Sleep/resume and OS-level access revocation remain open. |
+| Unplug/reconnect and descriptor replacement | Retired generation and descriptor retained as history, replacement with fresh authority and late callbacks fenced | Linux UHID removal sealed an active recording and retired its generation. Physical unplug, reconnect and hardware descriptor replacement remain open. |
+| Sleep/resume and access revocation | Native host/device observations, exact terminal/access state and generation after resume | Windows dev and portable tests covered MCP credential revocation on a physical receiver. Linux dev covered a virtual joystick. Sleep/resume and OS-level access revocation remain open. |
 | Background capture | Continued callback sequence or explicit gap/terminal result while unfocused/minimized | The Windows dev and portable apps received both attached VKB streams while minimized. Other platform background checks remain open. |
-| Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Windows dev inspected and verified capture refusal for attached keyboard, mouse and system-control collections. Consumer and vendor results are metadata only. Broader input coverage remains open. |
+| Keyboard/mouse, consumer, sensor, vendor, composite and multi-report hardware | Exact selected collection, truthful access state, descriptor/capability provenance, original input evidence where available | Windows dev verified refusal for keyboard, mouse and system-control collections. The [macOS Pico run](macos-pico.md) received five joystick report IDs. Consumer and vendor results are metadata only. Sensor input and broader physical coverage remain open. |
 | Sustained capture | Sequence/order, upstream-loss limitations, bounded queue/recording growth and responsive UI under other services | Native synthetic load and unit tests must retain their fixture provenance. Neither establishes unobservable upstream loss or a physical device's full report rate. |
 
 Physical Windows/Linux device acceptance also has an existing tracker,

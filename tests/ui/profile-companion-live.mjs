@@ -71,6 +71,7 @@ test('actual browser WSS runs authored altitude presets through native profile a
            if(typeof event.data!=='string')return;let value;try{value=JSON.parse(event.data);}catch{return;}
            if(value.type.startsWith('transfer-'))return;
            if(proof.hold&&value.type==='feedback-event'){event.stopImmediatePropagation();return;}
+           if(proof.hold==='until-resync'&&value.type==='feedback-resync'&&value.ok)proof.hold=false;
            proof.replies.push({type:value.type,ok:value.ok,ackStage:value.ackStage,sessionId:value.sessionId,generation:value.generation,feedback:value.feedback});
          });
        }
@@ -106,11 +107,21 @@ test('actual browser WSS runs authored altitude presets through native profile a
    await high();
    const inputCount=()=>page.evaluate(()=>window.__osgProof.sent.filter(frame=>frame.type==='input').length);
    const beforeReset=await inputCount();
+   // Keep unsolicited events from racing the pixel read after Clear. Resume
+   // the live stream as soon as the real resync response reaches the page.
+   const beforeReplies=await page.evaluate(()=>{
+     window.__osgProof.hold='until-resync';
+     return window.__osgProof.replies.length;
+   });
    await page.getByRole('button',{name:/Clear visual state/}).click();await safe();
    assert.equal(await inputCount(),beforeReset,'Visual reset must not replay input');
    await page.getByRole('button',{name:/Resync visuals/}).click();await lit('ALT 3657.6 m');
+   const resynced=await page.evaluate(start=>window.__osgProof.replies.slice(start)
+     .find(reply=>reply.type==='feedback-resync'&&reply.ok),beforeReplies);
+   assert.equal(resynced?.feedback?.mode,'snapshot');
+   assert.ok(resynced.feedback.values.some(value=>value.value==='ALT 3657.6 m'&&value.status==='fresh'));
    assert.equal(await inputCount(),beforeReset,'Visual resync must not replay input');await snapshot('visual-resync');
-   // A withheld real WSS feedback event lets the renderer age its authentic last sample.
+   // Hold new updates again until the last real sample ages out.
    await page.evaluate(()=>{window.__osgProof.hold=true;});
    await expect(row('warning')).toContainText('Freshness: Stale',{timeout:2500});
    await safe();await snapshot('stale-feedback',true);

@@ -177,16 +177,20 @@
         assert_eq!(game["installations"].as_array().unwrap().len(), 2);
         assert_eq!(launch_request(&game).unwrap().executable, copy);
     }
-    struct Scratch(tempfile::TempDir);
+    struct Scratch {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+    }
     impl Scratch {
         fn new() -> Self {
-            let parent = std::env::temp_dir();
-            #[cfg(unix)]
-            let parent = parent.canonicalize().unwrap();
-            Self(tempfile::tempdir_in(parent).unwrap())
+            let dir = tempfile::tempdir().unwrap();
+            // Discovery returns canonical paths, including the verbatim
+            // Windows prefix. Use the same root for the fixture's paths.
+            let root = dir.path().canonicalize().unwrap();
+            Self { _dir: dir, root }
         }
         fn path(&self) -> &std::path::Path {
-            self.0.path()
+            &self.root
         }
         fn write(&self, path: &str, text: &str) -> PathBuf {
             let path = self.path().join(path);

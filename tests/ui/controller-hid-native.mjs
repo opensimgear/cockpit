@@ -1,11 +1,15 @@
-// Opt-in running Windows Cockpit acceptance. Default: metadata only; capture requires an exact interface ID.
+// Opt-in native Cockpit acceptance. Physical capture requires an exact interface ID.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {verifyRecordingTransfer,verifyInspectionTransfer,verifyReportTransfer,rejected} from './hid-recording-mcp.mjs';
 
+const joystick=process.env.OSG_HID_PRIVATE_UHID==='1'
+  ?await import('../hid-device-captures/linux-uhid/acceptance.mjs'):null;
+
 async function nativePage(){
+  if(joystick)return joystick.nativePage();
   const targets=await(await fetch(`${process.env.OSG_NATIVE_CDP_URL??'http://127.0.0.1:9227'}/json/list`,{signal:AbortSignal.timeout(5000)})).json();
   const origin=process.env.OSG_NATIVE_DEV_ORIGIN??'http://127.0.0.1:1420';
   const target=targets.find(row=>row.type==='page'&&!row.url.includes('profile-activation-window')&&(row.url.startsWith(origin)||row.url.startsWith('http://tauri.localhost/')));
@@ -80,7 +84,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     const catalog=await ok(reader,'controller_hid_catalog');assert.ok(Array.isArray(catalog.snapshots));
     await until(()=>click('Debug'),'Debug navigation is unavailable');await until(()=>click('HID interfaces'),'HID Debug tab is unavailable');
     await until(()=>click('Refresh'),'HID inventory refresh is unavailable');
-    const explicit=process.env.OSG_HID_INTERFACE_ID;
+    const explicit=joystick?joystick.selectJoystick(inventory):process.env.OSG_HID_INTERFACE_ID;
     const selected=explicit?inventory.interfaces.find(row=>row.interfaceId===explicit):inventory.interfaces.find(row=>typeof row.interfaceId==='string'&&row.access==='metadata-only')??inventory.interfaces.find(row=>typeof row.interfaceId==='string');
     if(explicit)assert.ok(selected,'OSG_HID_INTERFACE_ID must exactly match current inventory.');
     if(!selected){assert.equal(inventory.interfaces.filter(row=>row.interfaceId).length,0);return;}
@@ -165,12 +169,17 @@ test('running Debug and credentialed MCP share selected HID contract and capture
       assert.ok(typeof row.wireHex==='string'&&row.wireHex.length>0,'Observed raw packets must retain their bytes, including all-zero packets');
     }
     await verifyReportTransfer(reader,identity,uiRows[0]);
+    if(joystick){
+      joystick.verifyJoystickRows(uiRows,'Same-sequence UI and MCP capture',false);
+      await joystick.waitForCycle(reader,identity,until);
+    }
     await ok(writer,'controller_hid_record_stop',{...identity,operationId:crypto.randomUUID()});
     await until(async()=>(await ok(reader,'controller_hid_record_status',identity)).result.status==='stopped','UI did not seal the recording');
     const archive=await verifyRecordingTransfer(writer,reader,identity);
     assert.equal(archive.format,'osg-hid-recording');assert.equal(archive.generation,identity.generation);
     assert.ok(archive.records.some(row=>typeof row.wireHex==='string'),'Archive must contain actual observed bytes');
     assert.ok(archive.records.some(row=>row.kind==='terminal'),'Stopped archive must retain its terminal boundary');
+    if(joystick)await joystick.verifyUiExport(page,click,until,archive);
     // An explicit read-only GET displays the actual support/outcome, including native rejection.
     const inputLayout=detail.capabilities?.reports?.find(row=>row.kind==='input'&&row.reportIds?.length);
     if(inputLayout) {
@@ -189,6 +198,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
         assert.equal(JSON.parse(Buffer.concat(bytes)).wireHex,response.result.wireHex);
       }
     }
+    if(joystick)await joystick.requestInput(page,writer,identity);
     await until(()=>click('Request'),'Read-only GET is unavailable');
     const getOutcome=await until(()=>page.evaluate(()=>{
       const section=document.querySelector('[aria-label="Read-only HID requests"]');
@@ -197,6 +207,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
       return output?.textContent?{reply:JSON.parse(output.textContent)}:error?.textContent?{error:error.textContent}:null;
     }),'GET support outcome was not displayed');
     assert.ok(getOutcome.reply||getOutcome.error);
+    if(joystick)assert.match(getOutcome.reply.result.wireHex,/^010[01]$/);
     await until(()=>click('Incoming telemetry'),'Could not leave the borrowed HID view');
     assert.equal((await ok(reader,'controller_hid_state',identity)).generation,identity.generation,'Disposing a borrowed UI view retired the MCP-owned receiver');
     await until(()=>click('HID interfaces'),'Could not return to the HID view');
@@ -251,6 +262,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     await until(()=>click('Open'),'Could not open UI receiver for borrowed recording');
     const borrowedGeneration=await until(async()=>(await ok(reader,'controller_hid_list')).interfaces.find(row=>row.interfaceId===explicit)?.captureGeneration,'Missing UI-owned receiver');
     const borrowedIdentity={interfaceId:explicit,generation:borrowedGeneration};
+    if(joystick)await joystick.recordFromUi({page,click,until,reader,writer,identity:borrowedIdentity});
     const borrowerSecret=await admin('mcp_credential_create',{name:'Temporary borrowed HID recorder',scope:'write'});credentials.push(borrowerSecret.credential.id);
     const borrower=await connect(settings.endpoint,borrowerSecret.token);clients.push(borrower);
     await ok(borrower,'controller_hid_record_start',{...borrowedIdentity,maxBytes:4*1024*1024,maxRecords:10000,operationId:crypto.randomUUID()});
@@ -270,6 +282,7 @@ test('running Debug and credentialed MCP share selected HID contract and capture
     await until(async()=>(await call(reader,'controller_hid_state',{interfaceId:explicit,generation:revoked.generation})).ok===false,'Credential revocation did not retire its owned native receiver');
     const afterRevocation=await ok(reader,'controller_hid_list');
     assert.ok(!afterRevocation.interfaces.find(row=>row.interfaceId===explicit)?.captureGeneration,'Revoked credential left a receiver in inventory');
+    if(joystick)await joystick.unplugDuringRecording({click,select,until,reader,interfaceId:explicit});
   }finally{
     if(ownedIdentity&&clients[1])await ok(clients[1],'controller_hid_close',{...ownedIdentity,operationId:crypto.randomUUID()}).catch(()=>{});
     // Leaving the tab retires only generations opened by this view.

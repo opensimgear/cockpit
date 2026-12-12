@@ -64,35 +64,32 @@ impl Server {
             Ok(prepared) => prepared,
             Err(error) => return error,
         };
-        if let Some(prompt) = &prompt {
-            if !self.caller_authorized(&caller, true)
-                || (!self.manager.mcp_runtime_open() && !matches!(action, ApprovalAction::StorageRestart))
-            {
-                return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
-            }
+        // A replay has no fresh proposal or authority to consume.
+        let Some(prompt) = prompt else { return reply };
+        if !self.caller_authorized(&caller, true)
+            || (!self.manager.mcp_runtime_open() && !matches!(action, ApprovalAction::StorageRestart))
+        {
+            return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
         }
-        if approval == ApprovalPolicy::Automatic && action.permits_automatic_approval(&args) {
-            if let Some(prompt) = prompt {
-                drop(active);
-                self.resolve_approval_with_password(
-                    caller.clone(), authorization, &prompt.operation, &prompt.proposal, true, None,
-                );
-                if !self.caller_authorized(&caller, false) {
-                    return mcp_tools::failure("access_denied", "The Assistant turn was retired.", false);
-                }
-                let status = self.tools.call("operation_status", json!({"operationId":prompt.operation}), &client);
-                return status["data"]["result"].as_object()
-                    .map(|_| status["data"]["result"].clone())
-                    .unwrap_or(status);
+        if approval == ApprovalPolicy::Automatic && prompt.permits_automatic_approval(&args) {
+            drop(active);
+            self.resolve_approval_with_password(
+                caller.clone(), authorization, &prompt.operation, &prompt.proposal, true, None,
+            );
+            if !self.caller_authorized(&caller, false) {
+                return mcp_tools::failure("access_denied", "The Assistant turn was retired.", false);
             }
-            return reply;
+            let status = self.tools.call("operation_status", json!({"operationId":prompt.operation}), &client);
+            return status["data"]["result"].as_object()
+                .map(|_| status["data"]["result"].clone())
+                .unwrap_or(status);
         }
         let window_bound = self
             .approval_window
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .is_some();
-        if let (true, Some(prompt)) = (window_bound, prompt) {
+        if window_bound {
             drop(active);
             let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
                 && args["mode"] == "wifi" && args["keepWifiPassword"] != true;

@@ -1,5 +1,8 @@
 //! One guarded authoring commit for a saved head and all direct selections.
 use super::*;
+#[path = "selection_approval.rs"]
+mod approval;
+pub use approval::CompanionSelectionApproval;
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Selection {expected_host_token:String,companion_ids:Option<Vec<String>>}
@@ -7,7 +10,8 @@ impl Hub {
     pub(in crate::hub) fn snapshot_token(&self)->String {
         format!("{}:{}",self.runtime_identity,self.record_revision.load(std::sync::atomic::Ordering::Acquire))
     }
-    pub(in crate::hub) fn publish_selection(&self,inner:&mut Inner,publication:Publication,value:&Value)->Result<Value,String>{
+    fn selection_targets(&self, inner:&Inner, publication:&Publication, value:&Value)
+        ->Result<(Vec<Assignment>,BTreeSet<String>,BTreeSet<String>),String>{
         let selection:Selection=serde_json::from_value(value.clone()).map_err(|_|"Invalid saved panel selection.")?;
         ensure(selection.expected_host_token==self.snapshot_token(),"Companion assignments changed. Refresh before saving.")?;
         let owned=|assignment:&&Assignment|inner.publications.get(&assignment.publication_hash).is_some_and(|p|p.ui_id==publication.ui_id);
@@ -18,9 +22,16 @@ impl Hub {
         };
         for companion in &desired {
             ensure(id(companion)&&inner.record.credentials.iter().any(|c|c.companion_id==*companion),"The selected companion is no longer paired.")?;
-            Self::validate_assignment_target(inner,companion,&publication)?;
+            Self::validate_assignment_target(inner,companion,publication)?;
         }
         let profile_owned=inner.record.instances.iter().filter(|a|a.ownership.is_some()).map(|a|a.companion_id.clone()).collect::<BTreeSet<_>>();
+        Ok((current,desired,profile_owned))
+    }
+    pub(in crate::hub) fn publish_selection(&self,inner:&mut Inner,publication:Publication,value:&Value)->Result<Value,String>{
+        self.publish_selection_admitted(inner,publication,value,&mut || Ok(()))
+    }
+    fn publish_selection_admitted(&self,inner:&mut Inner,publication:Publication,value:&Value,admit:&mut dyn FnMut()->Result<(),String>)->Result<Value,String>{
+        let (current,desired,profile_owned)=self.selection_targets(inner,&publication,value)?;
         let mut record=inner.record.clone();
         record.instances.retain(|a|!current.iter().any(|old|old.instance_id==a.instance_id)
             ||profile_owned.contains(&a.companion_id)||desired.contains(&a.companion_id));
@@ -56,7 +67,7 @@ impl Hub {
                     Some(a)=>self.sink.register(a.definition.clone())?,None=>self.sink.unregister(instance)?,
                 }
             }
-            self.persist_content(&record,inner)
+            self.persist_content_admitted(&record,inner,admit)
         })();
         if let Err(error)=commit {
             match old_publication{Some(old)=>{inner.publications.insert(hash,old);},None=>{inner.publications.remove(&hash);}}

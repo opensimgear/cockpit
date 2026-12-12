@@ -162,8 +162,13 @@ Native text failures are mapped to these stable categories in
 `mcp_tools::native_result`; detailed native validation messages remain available.
 No error grants permission to bypass a profile/output/hardware qualification
 gate. Drafts expire after 30 minutes; 16 retained drafts share an 8 MiB budget.
-The operation ledger admits 16 mutation clients and 128 operations per client
-without deduplication eviction. Request payloads are bounded to 2 MiB; inspection
+The ordinary operation ledger admits 16 external clients and keeps 128
+operations per requester without deduplication eviction. The active Assistant
+run has its own quota. Each requester can retain 1,664 successful publication
+chunk acknowledgements separately, enough for a 13 MiB publication at 8,192
+decoded bytes per chunk. Admission requires ordinary capacity. Pending calls,
+failed calls and additional chunk receipts count against the ordinary quota.
+Request payloads are bounded to 2 MiB. Inspection
 and tool replies have separate bounded envelopes. See the runtime workflow
 resource for the current constants.
 

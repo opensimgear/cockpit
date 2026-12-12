@@ -44,7 +44,7 @@ mod retirement;
 #[cfg(all(debug_assertions, feature = "reactive-qualification"))]
 #[path = "hub_lease_qualification.rs"]
 pub mod lease_qualification;
-pub use content::{SavedPanel,CompanionPrune};
+pub use content::{SavedPanel,CompanionPrune,CompanionSelectionApproval};
 
 pub const LEASE_MS: u64 = 1500;
 pub const PANEL_PREPARATION_LEASE_MS: u64 = 30_000;
@@ -543,12 +543,15 @@ impl Hub {
         }else{admit()}
     }
     fn persist_content(&self,record:&Record,inner:&Inner)->Result<(),String>{
+        self.persist_content_admitted(record,inner,&mut || Ok(()))
+    }
+    fn persist_content_admitted(&self,record:&Record,inner:&Inner,admit:&mut dyn FnMut()->Result<(),String>)->Result<(),String>{
         self.record_revision.fetch_add(1,std::sync::atomic::Ordering::AcqRel);
         self.record_changes.notify();
         if let Some(storage)=&self.storage {
             let bytes=Zeroizing::new(serde_json::to_vec(record).map_err(|_|"Cannot encode host state.")?);
-            if let Some(store)=storage.host_snapshot_store(){store.write_host_snapshot(&bytes,&Self::content_bytes(inner)?)}else{storage.write(&bytes)}
-        }else{Ok(())}
+            if let Some(store)=storage.host_snapshot_store(){store.write_host_snapshot_admitted(&bytes,&Self::content_bytes(inner)?,admit)}else{storage.write_admitted(&bytes,admit)}
+        }else{admit()}
     }
     fn disarm(&self, inner: &mut Inner, session_id: &str, reason: &str, remove: bool) {
         let _ = self.disarm_cleanup(inner, session_id, reason, remove);

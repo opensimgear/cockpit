@@ -34,6 +34,28 @@ fn compiled_public_ingress_rejects_legacy_even_when_the_fixture_feature_is_enabl
 }
 
 #[test]
+fn publication_approval_cannot_stop_a_session_opened_after_review() {
+    let hub = Hub::new("host".into(), Arc::new(Sink::default()));
+    let token = paired(&hub, "browser");
+    let publication = publish(&hub, compiled_fixture());
+    assign(&hub, "browser", "toggle-panel", &publication.publication_hash);
+    let status = || operator(&hub, json!({"command":"companion_status"}));
+    let before = status();
+    let remove = json!({"expectedHostToken":before["snapshotToken"],"companionIds":[]});
+    let preview = || hub.publication_selection_preview(compiled_fixture(), &remove).unwrap().unwrap();
+    let reviewed = preview();
+    assert_eq!(wire(&hub, "browser", json!({"type":"auth","token":token}))["ok"], true);
+    let open = json!({"type":"open","instanceId":"toggle-panel","widgetCapabilities":capabilities()});
+    assert_eq!(wire(&hub, "browser", open)["ok"], true);
+    assert_eq!(status()["snapshotToken"], before["snapshotToken"]);
+    assert!(hub.publish_external_selection(compiled_fixture(), &remove, Some(&reviewed), || Ok(()))
+        .unwrap_err().contains("changed"));
+    assert_eq!(status()["instances"][0]["connected"], true);
+    hub.publish_external_selection(compiled_fixture(), &remove, Some(&preview()), || Ok(())).unwrap();
+    assert_eq!(status()["instances"], json!([]));
+}
+
+#[test]
 fn compiled_open_negotiates_real_capabilities_and_cache_without_arming_or_bypassing_assignment() {
     let sink = Arc::new(Sink::default());
     let hub = Hub::new("host".into(), sink.clone());

@@ -179,6 +179,7 @@ impl Tools {
             | ApprovalAction::CompanionRevocation | ApprovalAction::CompanionListener
             | ApprovalAction::CompanionAssign | ApprovalAction::CompanionUnassign | ApprovalAction::CompanionTakeover
             | ApprovalAction::StorageRestart | ApprovalAction::HidRecordingDiscard | ApprovalAction::DesignerDiscard | ApprovalAction::ProfileEditorDiscard | ApprovalAction::ControllerIdentity(_) | ApprovalAction::DeviceHistoryRemove | ApprovalAction::GatewayHistoryRemove | ApprovalAction::DeviceCleanup | ApprovalAction::GatewayModuleForget | ApprovalAction::GatewayControllerLifecycle { .. } | ApprovalAction::StandaloneDeviceAction | ApprovalAction::CompanionPrune
+            | ApprovalAction::CompanionPublishSelection
             | ApprovalAction::CompanionFirmwareFlash | ApprovalAction::CompanionUsbForget | ApprovalAction::CompanionUsbProvision
             | ApprovalAction::UsbConfiguration { .. } | ApprovalAction::CanConfiguration { .. } =>
                 return Err(failure("policy_unavailable", "This approval requires the native plan preview.", false)),
@@ -211,6 +212,18 @@ impl Tools {
         let signature = digest(&json!([tool, args]));
         if let Some(reply) = self.with_ledger(|ledger| ledger.replay(client, operation, &signature))? {
             return Ok(Some((reply, None)));
+        }
+        if matches!(action, ApprovalAction::CompanionPublishSelection) {
+            let request = Arc::new(json!({"command":tool,"clientId":native_client(client),
+                "companion":select(args,&["uploadId","saveAsLatest","selection"])}));
+            let Some((plan, expires)) = manager.mcp_publication_selection_review(&request, authorization)
+                .map_err(|error| super::native_error(&error))? else { return Ok(None); };
+            let summary = plan.summary.clone();
+            let proposal = Proposal {
+                id: uuid::Uuid::new_v4().to_string(), target: plan.panel_id.clone(), revision: plan.revision,
+                evidence: TargetEvidence::CompanionPublishSelection { plan: Arc::new(plan), request }, expires,
+            };
+            return self.submit_approval(client, operation, signature, action, summary, proposal).map(Some);
         }
         if matches!(action, ApprovalAction::DesignerDiscard) {
             let session = text(args, "sessionId")?;
@@ -300,6 +313,8 @@ impl Tools {
     pub(super) fn submit_approval(&self, client: &str, operation: &str, signature: String, action: ApprovalAction, name: String, proposal: Proposal) -> Result<(Value, Option<ApprovalPrompt>), Value> {
         let prompt = ApprovalPrompt {
             action, operation: operation.into(), proposal: proposal.id.clone(), target: proposal.target.clone(), name, revision: proposal.revision, expires: proposal.expires,
+            selection_requires_review: matches!(&proposal.evidence,
+                TargetEvidence::DeviceCleanup(batch) if !batch.permits_automatic_approval()),
         };
         self.with_approval_journal(|journal| {
             let Some(journal) = journal else {

@@ -4,7 +4,7 @@ import {createServer} from 'node:net';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 import {compileWidget, createToggleSource} from '../../packages/widget-compiler/src/index.ts';
 import {compilePanelDraft, newCompiledDraft} from '../../src/lib/compiled-companion-library.ts';
 import {panelControlValue} from '../../packages/widget-runtime/src/panel.ts';
@@ -23,9 +23,23 @@ test('native MCP compiles browser widgets and panels into private immutable arti
   skip: process.env.OSG_MCP_DESIGNER_COMPILER_NATIVE !== '1', timeout: 180_000,
 }, async () => {
   const page = await nativePage();
-  const invoke = (name,args = {}) => page.evaluate(
-    `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(name)},${JSON.stringify(args)})`,
-  );
+  const invoke = async (name,args = {}) => {
+    const data = JSON.stringify(args);
+    const command = JSON.stringify(name);
+    // Keep multi-megabyte fixture drafts out of a single inspector frame.
+    // The WebView still submits one complete native command and revision.
+    if (!process.env.OSG_MCP_WEBKIT_URL || data.length < 16_384)
+      return page.evaluate(`window.__TAURI_INTERNALS__.invoke(${command},${data})`);
+    const chunks = `window[${JSON.stringify(randomUUID())}]`;
+    try {
+      await page.evaluate(`(${chunks} = [], true)`);
+      for (let offset = 0; offset < data.length; offset += 16_384)
+        await page.evaluate(`${chunks}.push(${JSON.stringify(data.slice(offset,offset+16_384))})`);
+      return await page.evaluate(`window.__TAURI_INTERNALS__.invoke(${command},JSON.parse(${chunks}.join('')))`);
+    } finally {
+      await page.evaluate(`delete ${chunks}`);
+    }
+  };
   const settings = () => invoke('mcp_settings_get');
   const configure = async (enabled,port) => invoke('mcp_settings_update', {settings:{
     enabled,port,expectedSettingsRevision:(await settings()).settingsRevision,
@@ -207,7 +221,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const editedWidget = await readEditor(writer,widgetEditor.sessionId);
     assert.equal(draftOf(editedWidget).title,'Unsaved MCP inspection fixture');
     assert.equal(editedWidget.data.canUndo,true);
-    await page.evaluate(`window.designerOpenPrompts=0; window.confirm=()=>{window.designerOpenPrompts++;return false;}`);
+    await page.evaluate(`(() => {window.designerOpenPrompts=0; window.confirm=()=>{window.designerOpenPrompts++;return false;}})()`);
     await rejectOpen(writer,openArgs('panel',{kind:'blank'},editedWidget.data),/unsaved changes/i);
     assert.equal(await page.evaluate('window.designerOpenPrompts'),0);
     assert.equal(await editorValue('Widget name'),'Unsaved MCP inspection fixture');
@@ -285,7 +299,7 @@ test('native MCP compiles browser widgets and panels into private immutable arti
     const undonePanel = await editDraft(writer,editArgs(changedPanel.data,{kind:'undo'}));
     assert.equal(undonePanel.ok,true,JSON.stringify(undonePanel));
     assert.equal(await editorValue('Panel name'),'Unsaved panel inspection fixture');
-    await page.evaluate(`window.designerDiscardPrompts=0; window.confirm=()=>{window.designerDiscardPrompts++;return false;}`);
+    await page.evaluate(`(() => {window.designerDiscardPrompts=0; window.confirm=()=>{window.designerDiscardPrompts++;return false;}})()`);
     const rejectedDiscard = discardArgs(undonePanel.data);
     await assert.rejects(() => discard(reader,rejectedDiscard),/does not permit changes/i);
     assert.equal((await discard(outsider,rejectedDiscard)).ok,false);

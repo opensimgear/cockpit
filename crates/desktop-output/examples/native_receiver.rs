@@ -186,6 +186,8 @@ mod experiment {
             return super::worker_probe::parent(&args);
         }
         let focus_target = args.first().map(String::as_str) == Some("--osg-desktop-focus-target");
+        let packaged = args.first().map(String::as_str) == Some("--accept-sandbox-layouts");
+        if packaged { super::worker_probe::sandbox_layouts::verify_guest()?; }
         let keyboard_receiver_only =
             args.first().map(String::as_str) == Some("--keyboard-receiver-only");
         let pointer_receiver_only = args.first().map(String::as_str) == Some("--pointer-receiver-only");
@@ -195,6 +197,7 @@ mod experiment {
                 args[0].as_str(),
                 "--accept-native-input"
                     | "--accept-worker-input"
+                    | "--accept-sandbox-layouts"
                     | "--receiver-only"
                     | "--pointer-receiver-only"
                     | "--keyboard-receiver-only"
@@ -236,7 +239,7 @@ mod experiment {
             if window.is_null() {
                 return Err(std::io::Error::last_os_error().to_string());
             }
-            if keyboard_receiver_only {
+            if keyboard_receiver_only || packaged {
                 // This mode isolates keyboard reception: use ordinary Windows
                 // activation only, with no input-queue attachment or pointer move.
                 SetForegroundWindow(window);
@@ -339,11 +342,12 @@ mod experiment {
             }
             return Ok(());
         }
-        if args[0] == "--accept-worker-input" {
+        if args[0] == "--accept-worker-input" || packaged {
             let scope = Scope::Application {
                 identity: process_identity(unsafe { GetCurrentProcessId() })?,
             };
-            let result = super::worker_probe::run(window, scope, &args[1]);
+            let result = if packaged { super::worker_probe::sandbox_layouts::run(window, scope, &args[1]) }
+                else { super::worker_probe::run(window, scope, &args[1]) };
             unsafe {
                 DestroyWindow(window);
             }

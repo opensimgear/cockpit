@@ -14,6 +14,21 @@ pub(super) struct Batch {
 
 #[cfg(test)]
 #[test]
+fn cleanup_delegation_requires_known_non_access_targets() {
+    let delegates = |entries| Batch::new(entries, Value::Null).permits_automatic_approval();
+    let target = |kind: &str| json!({"target":{"kind":kind}});
+    let ordinary = vec![target("controller"), target("gateway-module"), target("remembered")];
+    assert!(delegates(ordinary.clone()));
+    assert!(!delegates(vec![]));
+    for protected in [target("companion"), target("unknown"), json!({})] {
+        let mut mixed = ordinary.clone();
+        mixed.push(protected);
+        assert!(!delegates(mixed));
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn checkpoint_storage_failure_stops_native_dispatch_at_the_exact_boundary() {
     for lost_before in [true, false] {
         let batch = Batch::new(
@@ -58,6 +73,17 @@ impl Batch {
             cancel_requested: AtomicBool::new(false),
             receipts: Mutex::default(),
         }
+    }
+
+    /// Only delegate known non-access removals. A companion removal revokes
+    /// trust, even if the same batch also removes ordinary history.
+    pub(super) fn permits_automatic_approval(&self) -> bool {
+        !self.entries.is_empty() && self.entries.iter().all(|entry| {
+            matches!(
+                entry["target"]["kind"].as_str(),
+                Some("controller" | "remembered" | "gateway-module")
+            )
+        })
     }
 
     pub(super) fn checkpoint(&self) -> Checkpoint {

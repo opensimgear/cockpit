@@ -139,7 +139,13 @@ fn profile_editor_lease_expires_and_reload_replacement_and_revocation_fence_read
             |_, _| Ok((0, snapshot(Uuid::new_v4(), 1, true)))
         )
         .is_err());
-    bridge.lock().lease.as_mut().unwrap().touched -= LEASE_IDLE;
+    {
+        let mut state = bridge.lock();
+        let expiry = state.lease.as_ref().unwrap().touched + LEASE_IDLE;
+        let before = expiry - std::time::Duration::from_millis(1);
+        assert!(Lease::current(&mut state.lease, before).is_some());
+        assert!(Lease::current(&mut state.lease, expiry).is_none());
+    }
     assert!(request(&bridge, "profile_editor_read", OWNER, &read, editor, 1).is_err());
     let second = attached();
     assert_ne!(second["sessionId"], first["sessionId"]);

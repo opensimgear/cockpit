@@ -16,12 +16,17 @@ ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = {
     "stop-approval": "OSG_MCP_STOP_APPROVAL_NATIVE",
     "desktop-settings-approval": "OSG_MCP_DESKTOP_SETTINGS_APPROVAL",
+    "assistant-lifecycle": "OSG_MCP_ASSISTANT_LIFECYCLE",
+    "approval-restart": "OSG_MCP_APPROVAL_RESTART_NATIVE",
+    "cancel-under-load": "OSG_MCP_APPROVAL_RESTART_NATIVE",
     "urgent-ledger": "OSG_MCP_URGENT_LEDGER",
     "adapter-decisions": "OSG_MCP_ADAPTER_DECISIONS",
     "yolo-external-approval": "OSG_MCP_YOLO_EXTERNAL_APPROVAL_NATIVE",
     "restore-fence": "OSG_MCP_RESTORE_FENCE",
     "prepared-profile-discard": "OSG_MCP_MOUNTED_PROFILE_NATIVE",
     "controller-reassign": "OSG_MCP_CONTROLLER_REASSIGN_NATIVE",
+    "settings-observation": "OSG_MCP_SETTINGS_OBSERVATION_NATIVE",
+    "designer-compiler": "OSG_MCP_DESIGNER_COMPILER_NATIVE",
     "expiry-approval": "OSG_MCP_EXPIRY_APPROVAL_NATIVE",
 }
 
@@ -83,6 +88,11 @@ def run_scenario(name, root, binaries):
         "WEBKIT_INSPECTOR_HTTP_SERVER": inspector, "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
         "OSG_MCP_WEBKIT_URL": f"http://{inspector}", SCENARIOS[name]: "1",
     }
+    scenario = "approval-restart" if name == "cancel-under-load" else name
+    if scenario in {"assistant-lifecycle", "approval-restart"}:
+        env["OSG_MCP_RESTART_EXECUTABLE"] = str(binaries / "osg-cockpit")
+    if name == "cancel-under-load":
+        env["OSG_MCP_CANCEL_UNDER_LOAD"] = "1"
     if name == "controller-reassign":
         build_cleanup_probe(root, binaries)
         env["OSG_MCP_CLEANUP_RESTART_EXECUTABLE"] = str(binaries / "osg-cockpit")
@@ -91,13 +101,13 @@ def run_scenario(name, root, binaries):
     subprocess.run([
         "xvfb-run", "-a", "dbus-run-session", "--", "bash", "-euc", """
             printf %s ephemeral-ci-keyring | gnome-keyring-daemon --unlock --components=secrets
-            if [[ ! -v OSG_MCP_CLEANUP_RESTART_EXECUTABLE ]]; then
+            if [[ ! -v OSG_MCP_CLEANUP_RESTART_EXECUTABLE && ! -v OSG_MCP_RESTART_EXECUTABLE ]]; then
                 "$1" &
                 app=$!
                 trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
             fi
             node --test "$2"
-        """, "launch", binaries / "osg-cockpit", f"tests/ui/mcp-{name}-native.mjs",
+        """, "launch", binaries / "osg-cockpit", f"tests/ui/mcp-{scenario}-native.mjs",
     ], env=env, check=True, timeout=220)
 
 

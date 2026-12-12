@@ -1,8 +1,8 @@
 [
   {
     "workflow": "List and open saved profiles", "status": "supported",
-    "ui": "src/lib/ProfilesPanel.svelte; src/lib/profiles.ts ProfilesClient.list/getAssignments",
-    "native": "profile_list; profile_assignments_get",
+    "ui": "src/lib/ProfilesPanel.svelte; src/lib/profiles/client.ts ProfilesClient.list/getAssignments",
+    "native": "src/lib/profiles/domain/model.ts defines profile_list, profile_get and profile_assignments_get",
     "mcp": "profiles_list; profile_get; cockpit://observations/profiles.library",
     "input": "offset/limit; exact profile id", "output": "Saved summaries/revisions and portable document with machine-local assignments",
     "effect": "Read only; no activation", "guard": "Authenticated read scope; bounded pages",
@@ -11,7 +11,7 @@
   },
   {
     "workflow": "Create, rename and duplicate profile", "status": "supported",
-    "ui": "src/lib/ProfilesPanel.svelte; ProfilesClient.create/rename/duplicate in src/lib/profiles.ts",
+    "ui": "src/lib/ProfilesPanel.svelte; ProfilesClient.create/rename/duplicate in src/lib/profiles/client.ts",
     "native": "profile_create; profile_rename; profile_duplicate",
     "mcp": "profile_create; profile_rename; profile_duplicate; profile_editor_begin opens blank, copied and saved drafts in the mounted editor",
     "input": "name; existing id and expectedRevision for MCP rename/duplicate; operationId", "output": "Saved profile identity and revision",
@@ -42,7 +42,7 @@
   {
     "workflow": "Author profile resources, routes, processing and vehicle tabs", "status": "partial",
     "ui": "src/lib/ProfileCanvas.svelte; src/lib/ProfileRoutingEditor.svelte; src/lib/ProfileProcessingEditor.svelte; src/lib/ProfileDesktopEditor.svelte; src/lib/ProfileVirtualEditor.svelte; src/lib/ProfileSignalLanes.svelte; src/lib/profile-inspector/ControlConnectionBadge.svelte; src/lib/ProfileVehicleConflicts.svelte",
-    "native": "profile_compile; profile_editor_save/profile_draft_save",
+    "native": "src/lib/profiles/client.ts and src/lib/profiles/domain/model.ts expose profile_save, profile_assignments_save and profile_editor_save. Native compilation validates the draft.",
     "mcp": "profile_prepare_changes; compilation_inspect; profile_save_prepared. The mounted editor supports profile_editor_status/attach/read/release for inspection, profile_editor_change for typed edits, profile_editor_history for undo and redo, profile_editor_save for durable Save, and profile_editor_discard to close the exact working copy.",
     "input": "Full typed ProfileDocument or bounded typed edits; expectedRevision; separate local assignments. replace_desktop_outputs configures repeat delay/interval; upsert_processing_node configures tap edge/repeat frequency; replace_virtual_outputs configures label/required/counts/axis range/fallback/removal. remove_processing_node plus replacement bindings represents transform deletion. profile_get reads saved route endpoints for inspection.", "output": "draftId, deterministic diff, validation, compiler report; saved revision after commit",
     "effect": "MCP preparation is ephemeral and prepared save persists only. Mounted Save offers persistence alone or the UI's replacement of its own active run after committing. It reports persistence and application independently.", "guard": "Prepared save uses strict types, native compiler, client-owned draft and optimistic revision. Mounted Save pins the editor, saved base, and native active owner.",
@@ -61,7 +61,7 @@
   },
   {
     "workflow": "Select a saved profile without applying it", "status": "supported",
-    "ui": "src/lib/profiles.ts ProfilesClient.select exposes the native operation to desktop callers",
+    "ui": "src/lib/profiles/client.ts ProfilesClient.select exposes the native operation to desktop callers",
     "native": "profile_select with id and selectionSource",
     "mcp": "profile_select performs manual selection through native profile admission",
     "input": "Saved profile ID, expected revision, exact active owner or null, and operation ID", "output": "Selected revision and current profile session",
@@ -177,7 +177,7 @@
     "input": "Optional existing local root folders; scanId; paged filters; selected actions and optional executable/replacement", "output": "Immediate scan identity, progress, Add/Update/Remove review, atomic apply receipt",
     "effect": "Scan changes no catalogue until Apply", "guard": "Immediate child folders only; platform tree exclusion; selected installation evidence revalidated; stale scan fails atomically",
     "lifecycle": "Subscribe jobs before start; ready then applied are distinct states",
-    "scenario": "Scan fixture folder, review selected Add/unselected Remove, apply exact scan and verify catalogue."
+    "scenario": "Expand one library to inspect raw detections without changing selection. Review selected Add and unselected Remove, apply the exact scan and verify the catalogue."
   },
   {
     "workflow": "Add, rename, remove, rescan and choose game installation/executable", "status": "supported",
@@ -192,7 +192,7 @@
   {
     "workflow": "Read game metadata and edit tags/taxonomy", "status": "supported",
     "ui": "src/lib/GameTagInput.svelte; GameTagsDialog.svelte; GamesPanel.svelte",
-    "native": "game_metadata_get; game_tags_list; game_tags_save; game_tag_definitions_save",
+    "native": "src-tauri/src/gateways/game_metadata.rs routes game_metadata_get. Tag actions use game_tags_list, game_tags_save and game_tag_definitions_save.",
     "mcp": "game_metadata_get; game_tags_list; game_tags_save; game_tag_definitions_save",
     "input": "gameId; tagIds with exact expectedTagIds; complete taxonomy with expectedTags", "output": "Cached Wikidata provenance/metadata or normal unmatched state; saved taxonomy/tags",
     "effect": "Metadata read performs no network; tag operations persist lists", "guard": "Optimistic equality; 32 unique tags/game; 128 taxonomy entries; bounded validated ids/names",
@@ -202,10 +202,10 @@
   {
     "workflow": "Choose/crop/reset game artwork", "status": "supported",
     "ui": "src/lib/GameArtworkPicker.svelte; GameBackgroundCropDialog.svelte; GameBackgroundSettings.svelte",
-    "native": "game_artwork_list/preview; game_background_save",
+    "native": "src-tauri/src/gateways/game_metadata.rs routes game_artwork_list, game_artwork_preview and local game_background_preview. game_background_save persists the selected image.",
     "mcp": "game_artwork_list; game_artwork_preview; game_background_save; operation_status; operation_cancel",
     "input": "gameId and issued artworkId; bounded imageData/normalized crop or reset path:null", "output": "Cached thumbnail/full preview and saved background receipt",
-    "effect": "Preview is read only; explicit save persists image/crop; reset removes the saved override", "guard": "Exact game artwork identity; bounded image and normalized 16:9 crop; desktop approval tied to the saved library revision for path:null",
+    "effect": "Preview is read only; explicit save persists image/crop; reset removes the saved override", "guard": "Desktop path and URL previews stay local. MCP requires an issued artwork identity, a bounded image and normalized 16:9 crop; desktop approval tied to the saved library revision for path:null",
     "lifecycle": "Full preview precedes alignment/save; cancellation leaves saved image",
     "scenario": "Save a crop while an older reset is pending and verify the stale approval cannot remove the new crop. Verify cancellation preserves the saved override and an approved reset replays its receipt."
   },
@@ -273,7 +273,7 @@
   },
   {
     "workflow": "Inspect system devices, USB details and host controller inputs", "status": "supported",
-    "ui": "src/lib/SystemDevices.svelte; SystemTopology.svelte; SystemUsbDetails.svelte; HostControllers.svelte; SystemControllerInputs.svelte",
+    "ui": "src/lib/SystemDevices.svelte and src/lib/SystemTopology.svelte with local viewport fit and zoom; SystemUsbDetails.svelte; HostControllers.svelte; SystemControllerInputs.svelte",
     "native": "system_inventory; system_inventory_read_model_page for local UI; controller_list/inspect and exact observation topics",
     "mcp": "system_inventory; resources_list/resource_inspect; system.inventory and controllers.inventory plus exact controller/USB observation topics",
     "input": "First page refresh:true, captured observedAt for MCP inspection, opaque page identity and offset for the local UI, or an exact detail topic", "output": "Committed inventory, identity/online evidence and passive input/details frames",
@@ -393,7 +393,7 @@
   },
   {
     "workflow": "Create/manage simulated devices and drive raw simulated inputs", "status": "partial",
-    "ui": "src/lib/DebugDevices.svelte; DebugControls.svelte",
+    "ui": "src/lib/DebugDevices.svelte and src/lib/DebugControls.svelte including the direct USB host simulation switch",
     "native": "debug_describe; debug_invoke add/online/reboot/direct/neutral and raw input operations",
     "mcp": "debug_devices_get; debug_device_change",
     "input": "Exact Pico gateway and active profile owner, advertised preset or boot-pinned module, typed operation, and operation identity",
@@ -405,7 +405,7 @@
   },
   {
     "workflow": "Reset entire profile library to defaults", "status": "supported",
-    "ui": "src/lib/profiles.ts ProfilesClient.reset exists; no visible reset control confirmed in inspected ProfilesPanel/ProfileLibraryTools",
+    "ui": "src/lib/profiles/client.ts ProfilesClient.reset exists; no visible reset control confirmed in inspected ProfilesPanel/ProfileLibraryTools",
     "native": "profile_reset with confirm:true",
     "mcp": "profile_reset_preview; profile_reset",
     "input": "Exact saved library fingerprint, observed owner, operation ID and trusted desktop approval", "output": "Native reset receipt with Default",

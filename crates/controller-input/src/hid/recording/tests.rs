@@ -1,5 +1,17 @@
 use super::*;
 
+impl Store {
+    pub(in crate::hid) fn start(
+        &mut self,
+        req: &Value,
+        detail: Value,
+        sequence: u64,
+        micros: u128,
+    ) -> Result<Handle, String> {
+        self.start_at(req, detail, sequence, Instant::now(), micros)
+    }
+}
+
 fn request(id: &str) -> Value {
     json!({"interfaceId":id,"generation":"generation"})
 }
@@ -12,6 +24,51 @@ fn begin(store: &mut Store, req: &Value) -> Handle {
             17,
         )
         .unwrap()
+}
+
+fn check_replay(recording: &mut Recording, received: &str) {
+    let export = recording.export(&json!({})).unwrap();
+    assert_eq!(export["recording"]["records"][0]["receivedUs"], received);
+    crate::hid::replay::Store::default()
+        .request("controller_hid_replay_import", &json!({"recording":export}))
+        .expect("A sealed native recording must be replayable");
+}
+
+#[test]
+fn recording_clock_preserves_a_packet_in_decode_at_start() {
+    let mut store = Store::default();
+    let req = request("in-flight");
+    // The receive worker stamps the packet before decoding. Recording starts
+    // at 17 us while the worker is preparing to commit a packet from 9 us.
+    let handle = begin(&mut store, &req);
+    let mut recording = handle.lock().unwrap();
+    recording.observe(1, 9, r#"{"sequence":"1","receivedUs":"9","wireHex":"0001","samples":{}}"#);
+    let live_bytes = recording.encoded_size();
+    let (head, tail) = recording.make_parts();
+    assert_eq!(live_bytes + bounds::WRAPPER_BYTES, head.len() + tail.len() + recording.row_bytes);
+    recording.end(json!({"kind":"stopped"}), 1, 20, false);
+    check_replay(&mut recording, "9");
+}
+
+#[test]
+fn recording_clock_never_seals_before_the_last_input() {
+    for revoke in [false, true] {
+        let mut store = Store::default();
+        let mut req = request("delayed");
+        req["clientId"] = json!("operator");
+        let handle = begin(&mut store, &req);
+        // Model a delay between observing the session time and starting the
+        // archive clock. Do not rely on thread scheduling to race Stop.
+        let at = 60_000_017;
+        handle.observe(1, at, &json!({"sequence":"1","receivedUs":at.to_string(),
+            "wireHex":"0001","samples":{}}).to_string());
+        if revoke {
+            store.release_client("operator");
+        } else {
+            store.request("controller_hid_record_stop", &req).unwrap();
+        }
+        check_replay(&mut handle.lock().unwrap(), &at.to_string());
+    }
 }
 
 #[test]

@@ -113,11 +113,22 @@ export async function verifyReplayTransfer(writer,reader,archive,chunkBytes=2457
     });
     assert.deepEqual(exactRecords,archive.records);
     return exactRecords;
+  }catch(error){
+    if(!replayId){
+      // A complete upload is consumed before native archive validation.
+      // Preserve the import failure if the server has already removed it.
+      try{
+        await call(writer,'controller_hid_replay_upload_cancel',{uploadId:upload.uploadId,operationId:randomUUID()});
+      }catch(cleanup){
+        throw new AggregateError([error,cleanup],error.message);
+      }
+    }
+    throw error;
   }finally {
     if(replayId) {
       await call(writer,'controller_hid_replay_close',{replayId,operationId:randomUUID()});
       await rejected(writer,'controller_hid_replay_read',{replayId});
-    }else await call(writer,'controller_hid_replay_upload_cancel',{uploadId:upload.uploadId,operationId:randomUUID()});
+    }
   }
 }
 

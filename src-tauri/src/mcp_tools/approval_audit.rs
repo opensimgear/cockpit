@@ -42,6 +42,8 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         "companion-assignment".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionPrune { .. }) {
         "companion-publications".into()
+    } else if matches!(proposal.evidence, TargetEvidence::CompanionPublishSelection { .. }) {
+        "companion-panel-selection".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionFirmwareFlash(_)) {
         "companion-usb-firmware".into()
     } else if matches!(proposal.evidence, TargetEvidence::CompanionUsbForget(_)) {
@@ -96,6 +98,9 @@ pub(super) fn event(operation: &str, proposal: &Proposal, stage: Stage) -> Optio
         ),
         TargetEvidence::CompanionPrune { .. } => (
             ApprovalAction::CompanionPrune, "companions", "Companion publication pruning",
+        ),
+        TargetEvidence::CompanionPublishSelection { .. } => (
+            ApprovalAction::CompanionPublishSelection, "companions", "Companion panel selection",
         ),
         TargetEvidence::CompanionFirmwareFlash(_) => (
             ApprovalAction::CompanionFirmwareFlash, "companions", "Companion firmware installation",

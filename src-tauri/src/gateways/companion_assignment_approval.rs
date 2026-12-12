@@ -2,6 +2,32 @@ use super::*;
 use osg_companion_service::CompanionAssignmentChange;
 
 impl GatewayManager {
+    pub(crate) fn mcp_publication_selection_review(
+        &self,
+        request: &Value,
+        authorization: &McpAuthorization,
+    ) -> Result<Option<(osg_companion_service::CompanionSelectionApproval, std::time::Instant)>, String> {
+        if request["clientId"].as_str() != Some(authorization.client.as_str()) {
+            return Err("MCP approval does not authorize this panel publisher.".into());
+        }
+        self.check_companion_control_authority(authorization, "companion_publish_commit")?;
+        self.companion_host.external_selection_preview(request)
+    }
+
+    pub(crate) fn mcp_approved_companion_selection(
+        &self,
+        request: Value,
+        plan: Arc<osg_companion_service::CompanionSelectionApproval>,
+        mut authorization: McpAuthorization,
+    ) -> Value {
+        if request["clientId"].as_str() != Some(authorization.client.as_str())
+            || request["command"] != "companion_publish_commit" || request["companion"]["selection"].get("companionIds").is_none() {
+            return json!({"ok":false,"error":"MCP approval does not authorize this panel publisher."});
+        }
+        authorization.approved_companion_selection = Some(plan);
+        self.request_checked(request, None, true, Some(authorization))
+    }
+
     pub(crate) fn mcp_companion_assignment_preview(
         &self,
         request: &Value,

@@ -62,6 +62,20 @@ test('native commands, gateway variants and exported TS async wrappers are disco
   const errors = run(files).join('\n');
   for (const name of ['factory_reset','reset','clear','rename','destroy']) assert.ok(errors.includes(name));
 });
+test('standalone style guide demos stay local while native calls and shared controls require review', () => {
+  const demo = 'src/style-guide/Examples.svelte';
+  const button = '<button onclick={toggle}>Toggle</button>';
+  const files = new Map(initial).set(demo, button);
+  assert.deepEqual(run(files), []);
+  files.set(demo, button + '<script>function toggle() { invoke("native_change"); }</script>');
+  files.set('src/style-guide/fixture.ts', 'request({command:"record_change"});');
+  files.set('src/lib/filters/FilterPanel.svelte', button);
+  files.set('apps/companion/src/style-guide/Panel.svelte', '<Panel onchange={select} />');
+  const errors = run(files).join('\n');
+  for (const anchor of ['native_change', 'record_change', 'onclick={toggle}', 'onchange={select}']) {
+    assert.ok(errors.includes(anchor), errors);
+  }
+});
 test('literal gateway command properties expose new behavior inside an existing handler body', () => {
   const files = new Map(initial).set(ui, initial.get(ui)+'<script>function save() { gatewayRequest({ command: "new_task" }); }</script>');
   assert.match(run(files).join('\n'), /new_task/);
@@ -135,4 +149,29 @@ test('CLI reads bounded source roots, inventories and contract shards; fails on 
     console.error = error;
     rmSync(root, {recursive:true,force:true});
   }
+});
+
+test('moving a profile client and its tests still requires distinct typed command anchors and fresh evidence', () => {
+  const client = 'src/lib/profiles/client.ts';
+  const model = 'src/lib/profiles/domain/model.ts';
+  const replacement = 'src/lib/profiles/save.test.mjs';
+  const files = new Map(initial);
+  files.set(client, "const request = { command: 'profile_save' };");
+  files.set(model, "type Request = { command: 'profile_save' };");
+  files.set(replacement, files.get('tests/ui/save.mjs'));
+  files.delete('tests/ui/save.mjs');
+  const clientAction = { path: client, kind: 'transport', anchor: 'profile_save' };
+  const modelAction = { ...clientAction, path: model };
+  const mapped = {
+    workflow: 'save',
+    tools: ['save'],
+    tests: [{ path: replacement, anchor: 'save persists' }],
+    actions: [clientAction, modelAction],
+  };
+  assert.deepEqual(run(files, [mapped]), []);
+  const omitted = run(files, [{ ...mapped, actions: [clientAction] }]);
+  assert.match(omitted.join('\n'), /Unmapped UI\/native action: .*model\.ts/);
+  const stale = run(files, [{ ...mapped, tests: [{ path: 'tests/ui/save.mjs', anchor: 'save persists' }] }]);
+  assert.match(stale.join('\n'), /stale behavioral test/);
+  assert.equal(stale.filter(message => message.startsWith('Unmapped UI/native action')).length, 2);
 });

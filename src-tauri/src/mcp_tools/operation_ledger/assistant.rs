@@ -1,7 +1,7 @@
 use super::{Operation, State};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uuid::Uuid;
 
 const RETIRED_RUNS: usize = 32;
@@ -51,6 +51,7 @@ pub(super) struct Runs {
 pub(super) struct Run {
     pub(super) key: String,
     pub(super) operations: BTreeMap<String, Operation>,
+    pub(super) completed_chunks: BTreeSet<Uuid>,
     pub(super) cancelled: bool,
 }
 
@@ -60,6 +61,7 @@ impl Runs {
         self.active = Some(Run {
             key: client.into(),
             operations: BTreeMap::new(),
+            completed_chunks: BTreeSet::new(),
             cancelled: false,
         });
     }
@@ -87,7 +89,7 @@ impl Runs {
     }
 
     pub(super) fn remember(&mut self, mut run: Run) {
-        if run.operations.is_empty() {
+        if run.operations.is_empty() && run.completed_chunks.is_empty() {
             return;
         }
         for operation in run.operations.values_mut() {
@@ -103,5 +105,27 @@ impl Runs {
 
     pub(super) fn retired(&mut self, client: &str) -> Option<&mut Run> {
         self.retired.iter_mut().find(|run| run.key == client)
+    }
+}
+
+impl super::Ledger {
+    pub(in crate::mcp_tools) fn assistant_receipt(&mut self, client: &str, operation: Uuid) -> Option<OperationReceipt> {
+        if !super::assistant_client(client) {
+            return None;
+        }
+        if self.publication_chunks.get(client).is_some_and(|chunks| chunks.contains_key(&operation))
+            || self.assistant.retired(client).is_some_and(|run| run.completed_chunks.contains(&operation))
+        {
+            return Some(OperationReceipt {
+                operation_id: operation, proposal_id: None, phase: OperationPhase::Completed, profile_id: None,
+            });
+        }
+        let (entry, _) = self.completion_entry(client, &operation.to_string())?;
+        Some(OperationReceipt {
+            operation_id: operation,
+            proposal_id: entry.proposal_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
+            phase: entry.phase(),
+            profile_id: entry.profile_id,
+        })
     }
 }

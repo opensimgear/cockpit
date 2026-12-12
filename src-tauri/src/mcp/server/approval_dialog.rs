@@ -56,6 +56,10 @@ pub(super) fn details(
             "Approve removing companion publications?", "Remove publications", "Keep publications", "Companion publications", "Companion host revision",
             "Cockpit will delete all unreferenced publications in this batch and the saved panel heads they represent.",
         ),
+        ApprovalAction::CompanionPublishSelection => (
+            "Approve panel access changes?", "Save and change access", "Keep current access", "Panel selection", "Companion host revision",
+            "Cockpit will save this panel and update its direct assignments. Affected input sessions will stop.",
+        ),
         ApprovalAction::GameRemove => (
             "Approve game removal?", "Remove game", "Keep game", "Game", "Library revision",
             "Cockpit will remove this game registration and its saved installations from the library. The installed game files stay on disk.",
@@ -201,7 +205,7 @@ pub(super) fn details(
             "Cockpit will save the connection settings on this USB device.",
         ),
     };
-    let summary = if matches!(action, ApprovalAction::DeviceCleanup | ApprovalAction::ProfileReset) {
+    let summary = if matches!(action, ApprovalAction::DeviceCleanup | ApprovalAction::ProfileReset | ApprovalAction::CompanionPublishSelection) {
         name.lines().map(|line| bounded_display(line, 1_000)).collect::<Vec<_>>().join("\n")
     } else if matches!(action, ApprovalAction::GameIntegrationRemove | ApprovalAction::GameLaunch) {
         let line_count = if matches!(action, ApprovalAction::GameLaunch) { 5 } else { 2 };

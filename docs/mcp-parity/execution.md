@@ -54,7 +54,11 @@ within the running Cockpit process.
 
 The ledger reserves 16 urgent operation receipts per requester for up to 64
 external clients and the active assistant run. Ordinary operations use their
-own 128 receipts per requester and 16 external client slots. Both quotas use
+own 128 receipts per requester and 16 external client slots. The ledger also
+retains up to 1,664 compact successful `companion_publish_chunk`
+acknowledgements per ordinary client or Assistant run. New chunks need a free
+ordinary slot. Pending calls, failed calls and receipts beyond the compact
+limit use ordinary slots. All quotas use
 the same operation identity for replay and `operation_status`. Stop and cancellation
 can reserve their receipts even when the ordinary ledger is full. This includes
 aborting incomplete uploads, cancelling backup creation and interrupting learning,
@@ -238,6 +242,13 @@ authority at credential commit, then disarms and disconnects the affected
 sessions. Denial or staleness causes no disarm or disconnect. A committed
 revocation can report a cleanup diagnostic in its receipt.
 
+The same desktop review applies when `devices_cleanup_apply` selects a
+companion. Cockpit uses the selected records from its native preview.
+Even in Yolo mode, the entire batch waits for review before the first
+removal. Selecting only ordinary history from a preview that also lists a
+companion leaves the companion untouched and keeps normal history approval
+rules.
+
 ### External companion listener changes
 
 Use the exact `settingsRevision` from `companion_listener_get` as
@@ -259,6 +270,26 @@ original operation ID.
 The approved change commits before Cockpit retires the affected sessions.
 The receipt includes any cleanup diagnostic after a successful commit.
 `companion_disconnect` remains available for stopping sessions.
+
+### External publication and panel access
+
+`companion_publish_commit` with `saveAsLatest: true` and an explicit
+`selection.companionIds` needs desktop approval when a direct assignment
+would be added, replaced or removed. This includes an empty list that
+would remove current assignments. Keeping the same members, omitting the
+list or archiving a publication does not request an access decision.
+Profile-owned assignments follow the profile activation workflow.
+
+Upload the publication using the same client that will request Save. Use
+`selection.expectedHostToken` from `companion_inventory`. A decision must
+arrive before the 60-second upload expires. Replaying a pending operation
+returns the same proposal. Poll or cancel with its original operation ID.
+Declining the decision leaves the upload available for a new request or
+`companion_publish_abort`. Aborting an upload, changing the host or
+replacing a reviewed session invalidates the pending decision. Saving
+rechecks the requester before changing sources and inside the database
+writer. If persistence fails, the prior assignments remain authoritative
+and affected inputs stay disarmed.
 
 ### External companion publication pruning
 
@@ -315,8 +346,9 @@ another installation.
 
 ### External companion USB settings removal
 
-`companion_usb_forget` requires desktop approval tied to the exact paired
-installation and active USB link. The serial worker verifies the same
+`companion_usb_forget` erases saved setup credentials, so it requires desktop
+approval even in Yolo mode. The proposal identifies the paired installation
+and active USB link. The serial worker verifies the same
 connection evidence before sending the command once. Cockpit confirms removal
 from a correlated device response. A lost or ambiguous response yields an
 uncertain outcome. Stop or recover any active profile that owns runtime state

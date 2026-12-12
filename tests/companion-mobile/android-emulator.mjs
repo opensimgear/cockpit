@@ -1,29 +1,37 @@
 // Drive the debug WebView of a private Android emulator against a Linux VM host.
 // The VM owns the isolated database and WSS listener. No developer profile is used.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {readFileSync, realpathSync} from 'node:fs';
 import {basename, sep} from 'node:path';
 import {withHost} from './with-host.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
-import {parseArgs} from 'node:util';
+import {parseArgs,promisify} from 'node:util';
 
 const options=['serial','adb-port','apk','container','vm-source','vm-scratch','service'];
-const {values:args}=parseArgs({options:Object.fromEntries(options.map(name=>[name,{type:'string'}]))});
+const {values:args}=parseArgs({options:Object.fromEntries([...options,'peer'].map(name=>[name,{type:'string'}]))});
 for(const name of options)assert.ok(args[name], 'Missing --'+name);
-assert.match(args.serial,/^emulator-[0-9]+$/);
 assert.match(args['adb-port'],/^\d+$/);
 const adbPort=Number(args['adb-port']);
 assert.ok(adbPort>1023&&adbPort<=65535&&adbPort!==5037,'A dedicated ADB server is required');
 const app='org.opensimgear.companion';
 const apk=realpathSync(args.apk);
 assert.ok(apk.split(sep).includes('.research')&&basename(apk)==='app-universal-debug.apk');
-const adb=(...command)=>execFileSync('adb',['-P',String(adbPort),'-s',args.serial,...command],
-  {encoding:'utf8',timeout:45000}).trim();
-const shell=(...command)=>adb('shell',...command);
-function verifyEmulator(){
+function target(serial){
+  assert.match(serial,/^emulator-[0-9]+$/);
+  const adb=(...command)=>execFileSync('adb',['-P',String(adbPort),'-s',serial,...command],
+    {encoding:'utf8',timeout:45000}).trim();
+  // Cold launches can exceed the host lease. Leave the loopback transport
+  // free to service the other AVD while Android starts this process.
+  const background=async (...command)=>(await promisify(execFile)('adb',
+    ['-P',String(adbPort),'-s',serial,...command],{encoding:'utf8',timeout:45000})).stdout.trim();
+  return {adb,background,shell:(...command)=>adb('shell',...command)};
+}
+const primary=target(args.serial);
+const {adb,shell}=primary;
+function verifyEmulator({adb,shell}){
   assert.equal(shell('getprop','ro.boot.qemu'),'1');
   const avd=adb('emu','avd','name').split(/\s/)[0];
   assert.match(avd,/^osg-[a-zA-Z0-9_.-]+$/);
@@ -32,6 +40,7 @@ function verifyEmulator(){
     'Only dedicated test AVDs in .research are supported');
   assert.equal(shell('getprop','sys.boot_completed'),'1');
   assert.equal(shell('pm','list','packages','--user','0',app),'','Use a fresh emulator without this app');
+  return path;
 }
 
 async function until(read,label,timeout=15000){
@@ -44,11 +53,11 @@ async function until(read,label,timeout=15000){
   throw Error('Timed out waiting for '+label);
 }
 
-async function webview(run){
-  shell('am','start','-W','-n',app+'/.MainActivity');
-  const pid=shell('pidof',app);
+async function webview(run,{background}=primary){
+  await background('shell','am','start','-W','-n',app+'/.MainActivity');
+  const pid=await background('shell','pidof',app);
   assert.match(pid,/^\d+$/);
-  const port=adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
+  const port=await background('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
   let ws;
   try{
     const tab=await until(async()=>{
@@ -130,7 +139,7 @@ async function webview(run){
     }
   }finally{
     ws?.close();
-    adb('forward','--remove','tcp:'+port);
+    await background('forward','--remove','tcp:'+port);
   }
 }
 
@@ -139,7 +148,7 @@ function passed(name){
   checks.push(name);
   console.error('PASS',name);
 }
-async function connect(ui,send,profile=true){
+async function arm(ui){
   if(!await ui.evaluate("!!document.querySelector('.connection-actions select')?.value")){
     await ui.click('Refresh assignments');
     await ui.waitPhase('PAIRED');
@@ -159,33 +168,41 @@ async function connect(ui,send,profile=true){
   await until(async()=>await ui.session()==='Remote panel active','active panel');
   await delay(800);
   assert.equal((await ui.status()).phase,'armed');
+  return ready.epoch;
+}
+async function connect(ui,send,profile=true){
+  const epoch=await arm(ui);
   assert.ok((await send('status')).instances[0].armed);
   if(profile)await until(async()=>(await send('baseline')).neutral,'neutral profile baseline');
-  return ready.epoch;
+  return epoch;
 }
 async function inactive(send){
   await until(async()=>!(await send('status')).instances.some(instance=>instance.armed),'host disarm');
   await until(async()=>(await send('detached')).detached,'profile neutralization');
 }
 
+async function pair(ui,send,name){
+  const initial=await ui.status();
+  assert.ok(initial.protected&&initial.authenticated&&!initial.paired&&!initial.storageError);
+  assert.equal(await ui.session(),'Disarmed');
+  passed(name+' fresh installation with protected storage and disabled inputs');
+  const offer=await send('offer');
+  assert.equal(offer.code.length,8);
+  await ui.evaluate(`(()=>{
+    const fields=document.querySelectorAll('.pairing-form input');
+    const values=${JSON.stringify([name,offer.endpoint,offer.code])};
+    fields.forEach((field,index)=>{
+      field.value=values[index];
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  })()`);
+  await ui.click('Pair with Cockpit');
+  await ui.waitPhase('PAIRED');
+}
+
 async function qualify(send,interruptTransport){
   await webview(async ui=>{
-    const initial=await ui.status();
-    assert.ok(initial.protected&&initial.authenticated&&!initial.paired&&!initial.storageError);
-    assert.equal(await ui.session(),'Disarmed');
-    passed('Fresh installation with protected storage and disabled inputs');
-    const offer=await send('offer');
-    assert.equal(offer.code.length,8);
-    await ui.evaluate(`(()=>{
-      const fields=document.querySelectorAll('.pairing-form input');
-      const values=${JSON.stringify(['OSG Android VM',offer.endpoint,offer.code])};
-      fields.forEach((field,index)=>{
-        field.value=values[index];
-        field.dispatchEvent(new Event('input',{bubbles:true}));
-      });
-    })()`);
-    await ui.click('Pair with Cockpit');
-    await ui.waitPhase('PAIRED');
+    await pair(ui,send,'OSG Android VM');
     assert.equal((await send('status')).clients[0].kind,'mobile');
     await send('assign');
     passed('Native short-code WSS pairing and assignment');
@@ -271,14 +288,28 @@ async function qualify(send,interruptTransport){
   });
 }
 
-verifyEmulator();
-assert.match(adb('install',apk),/Success/);
+const secondary=args.peer?target(args.peer):null;
+const devices=secondary?[primary,secondary]:[primary];
+assert.equal(new Set(devices.map(verifyEmulator)).size,devices.length,'Each peer requires a distinct private AVD');
+const installed=[];
 try{
-  await withHost(args,qualify,adb);
+  for(const device of devices){
+    assert.match(device.adb('install',apk),/Success/);
+    installed.push(device);
+  }
+  if(secondary){
+    const {qualifyPeers}=await import('./android-peer-isolation.mjs');
+    await qualifyPeers({args,primary,secondary,app,webview,arm,pair,until,passed});
+  }else await withHost(args,qualify,adb);
   console.log(JSON.stringify({androidApi:shell('getprop','ro.build.version.sdk'),
     abi:shell('getprop','ro.product.cpu.abi'),apkSha256:createHash('sha256').update(readFileSync(apk)).digest('hex'),
-    checks,releaseQualified:false}));
+    installations:devices.length,checks,releaseQualified:false}));
 }finally{
-  // Only this fixture's fresh install is removed.
-  assert.match(adb('uninstall',app),/Success/);
+  // Only this fixture's fresh installs are removed.
+  const failures=[];
+  for(const device of installed){
+    try{assert.match(device.adb('uninstall',app),/Success/);}
+    catch(error){failures.push(error);}
+  }
+  if(failures.length)throw new AggregateError(failures,'Removing temporary installations failed');
 }

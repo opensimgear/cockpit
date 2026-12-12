@@ -16,6 +16,14 @@ impl GatewayManager {
         (manager, companion)
     }
 
+    #[cfg(test)]
+    pub(crate) fn mcp_test_manager_with_offline_companion() -> (Self, String) {
+        let (manager, companion) = Self::mcp_test_manager_with_paired_companion();
+        let hub = manager.companion_host.hub().unwrap();
+        hub.disconnect_connection("pairing-approval-connection", hub.now_ms());
+        (manager, companion)
+    }
+
     pub(crate) fn mcp_companion_revocation_preview(
         &self,
         companion_id: &str,

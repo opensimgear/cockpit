@@ -103,13 +103,19 @@ impl Manifest {
             if let Some(run) = &pending.incoming {
                 run.validate()?;
             }
-            if let Some(run) = &pending.outgoing {
-                run.validate()?;
-            }
-            if pending.outgoing.as_ref().map(|run| &run.owner)
-                != self.active.as_ref().map(|run| &run.owner)
-            {
+            // The outgoing copy is captured directly from the active run.
+            // Matching owner tokens alone cannot authorize different receipts.
+            if pending.outgoing != self.active {
                 return Err("Profile transition does not match its previous owner.".into());
+            }
+            if let (Some(incoming), Some(outgoing)) = (&pending.incoming, &pending.outgoing) {
+                // Failed preparations can skip generations. No coordinator can
+                // replace a live run from another session after a restart.
+                if incoming.owner.session != outgoing.owner.session
+                    || incoming.owner.generation <= outgoing.owner.generation
+                {
+                    return Err("Profile transition requires a newer owner in the same session.".into());
+                }
             }
         }
         Ok(())

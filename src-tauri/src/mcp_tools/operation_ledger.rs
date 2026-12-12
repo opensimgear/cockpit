@@ -10,6 +10,9 @@ use std::{collections::BTreeMap, time::Instant};
 mod admission;
 use admission::Lane;
 
+#[path = "operation_ledger/publication.rs"]
+mod publication;
+
 #[path = "operation_ledger/assistant.rs"]
 mod assistant;
 pub(crate) use assistant::{OperationPhase, OperationReceipt};
@@ -120,6 +123,7 @@ impl Operation {
 #[derive(Default)]
 pub(super) struct Ledger {
     clients: BTreeMap<String, BTreeMap<String, Operation>>,
+    publication_chunks: BTreeMap<String, publication::Receipts>,
     assistant: assistant::Runs,
     recovered: BTreeMap<String, BTreeMap<String, Operation>>,
     audit: Vec<NewActivityEvent>,
@@ -187,6 +191,9 @@ impl Ledger {
     pub(super) fn retire_assistant_run(&mut self, client: &str, cancelled: bool) {
         let Some(mut run) = self.assistant.take_active(client) else { return; };
         run.cancelled = cancelled;
+        if let Some(chunks) = self.publication_chunks.remove(client) {
+            run.completed_chunks = chunks.into_keys().collect();
+        }
         for (id, entry) in &mut run.operations {
             self.audit.extend(entry.expire(id, Instant::now()));
             if matches!(entry.state, State::Approval(_)) {
@@ -200,19 +207,6 @@ impl Ledger {
             }
         }
         self.assistant.remember(run);
-    }
-
-    pub(super) fn assistant_receipt(&mut self, client: &str, operation: uuid::Uuid) -> Option<OperationReceipt> {
-        if !assistant_client(client) {
-            return None;
-        }
-        let (entry, _) = self.completion_entry(client, &operation.to_string())?;
-        Some(OperationReceipt {
-            operation_id: operation,
-            proposal_id: entry.proposal_id.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok()),
-            phase: entry.phase(),
-            profile_id: entry.profile_id,
-        })
     }
 
     pub(super) fn take_audit(&mut self) -> Vec<NewActivityEvent> {
@@ -236,6 +230,9 @@ impl Ledger {
     ) -> Result<Option<Value>, Value> {
         if let Some(entry) = self.recovered(client, id) {
             return replay_operation(entry, id, signature).map(Some);
+        }
+        if let Some(entry) = self.completed_chunk(client, id) {
+            return replay_operation(&entry, id, signature).map(Some);
         }
         let Some(entry) = self.entry(client, id) else {
             return Ok(None);
@@ -305,7 +302,7 @@ impl Ledger {
 
     pub(super) fn cancel(&mut self, client: &str, id: &str) -> Value {
         let Some(entry) = self.entry(client, id) else {
-            return self.recovered(client, id).map_or_else(unknown, |entry| entry.snapshot(id));
+            return self.retained_snapshot(client, id);
         };
         let audit = if matches!(entry.state, State::Approval(_)) {
             let audit = entry.audit(id, Stage::Cancelled);
@@ -389,6 +386,9 @@ impl Ledger {
     }
 
     pub(super) fn finish(&mut self, client: &str, id: &str, tool: &str, result: &Value) {
+        if tool == "companion_publish_chunk" && self.retain_completed_chunk(client, id, result) {
+            return;
+        }
         if let Some((entry, retain_result)) = self.completion_entry(client, id) {
             if !matches!(entry.state, State::Pending) {
                 return;
@@ -446,7 +446,13 @@ impl Ledger {
         if let Some(entry) = self.entry(client, id) {
             return entry.snapshot(id);
         }
-        self.recovered(client, id).map_or_else(unknown, |entry| entry.snapshot(id))
+        self.retained_snapshot(client, id)
+    }
+
+    fn retained_snapshot(&self, client: &str, id: &str) -> Value {
+        self.recovered(client, id).map(|entry| entry.snapshot(id))
+            .or_else(|| self.completed_chunk(client, id).map(|entry| entry.snapshot(id)))
+            .unwrap_or_else(unknown)
     }
 }
 

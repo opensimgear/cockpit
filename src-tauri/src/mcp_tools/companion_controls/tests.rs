@@ -150,3 +150,46 @@ fn real_native_uploads_are_client_bound_and_validation_uses_the_portal_boundary(
     let pruned=mutate("companion_prune",json!({"expectedHostToken":token,"hashes":[],"panelIds":[]}),"one");
     assert_eq!(pruned["error"]["code"],"approval_required","{pruned}");
 }
+
+#[test]
+fn publication_exceeding_the_regular_operation_limit_commits_once() {
+    let tools = Tools::new(Arc::new(GatewayManager::mcp_test_manager()));
+    let call = |name, args| tools.call(name, args, "large-publication");
+    let publication = include_bytes!("../../../../crates/companion-service/tests/fixtures/compiled-toggle-publication.json");
+    let expected: Value = serde_json::from_slice(publication).unwrap();
+    // Whitespace enlarges the transport envelope without changing the compiled document.
+    let mut bytes = publication.to_vec();
+    let full = std::env::var("OSG_MCP_FULL_PUBLICATION").as_deref() == Ok("1");
+    bytes.resize(if full { 13 * 1024 * 1024 } else { 129 * 8192 + 17 }, b' ');
+    let started = std::time::Instant::now();
+    let begun = call("companion_publish_begin", json!({"operationId":uuid::Uuid::new_v4(),"size":bytes.len()}));
+    assert_eq!(begun["ok"], true, "{begun}");
+    let upload = &begun["data"]["uploadId"];
+    let mut last = None;
+    for (index, chunk) in bytes.chunks(8192).enumerate() {
+        let args = json!({"operationId":uuid::Uuid::new_v4(),"uploadId":upload,
+            "offset":index*8192,"base64":STANDARD.encode(chunk)});
+        let reply = call("companion_publish_chunk", args.clone());
+        assert_eq!(reply["data"]["received"], index * 8192 + chunk.len(),
+            "chunk {index} after {:?}: {reply}", started.elapsed());
+        last = Some((args, reply));
+    }
+    let commit = json!({"operationId":uuid::Uuid::new_v4(),"uploadId":upload,"saveAsLatest":true});
+    let saved = call("companion_publish_commit", commit.clone());
+    assert_eq!(saved["data"]["panelSaved"]["publicationHash"], expected["publicationHash"], "{saved}");
+    eprintln!("{} publication bytes committed in {:?}", bytes.len(), started.elapsed());
+    assert_eq!(call("companion_publish_commit", commit), saved);
+
+    let (mut args, ack) = last.unwrap();
+    assert_eq!(call("companion_publish_chunk", args.clone()), ack);
+    let query = json!({"operationId":args["operationId"]});
+    let status = call("operation_status", query.clone());
+    assert_eq!(status["data"]["result"], ack);
+    assert_eq!(call("operation_cancel", query), status);
+    args["offset"] = json!(0);
+    assert_eq!(call("companion_publish_chunk", args.clone())["error"]["code"], "operation_conflict");
+    args["operationId"] = json!(uuid::Uuid::new_v4());
+    let stale = call("companion_publish_chunk", args.clone());
+    assert_eq!(stale["ok"], false, "{stale}");
+    assert_eq!(call("companion_publish_chunk", args), stale);
+}

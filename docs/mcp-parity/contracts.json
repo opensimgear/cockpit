@@ -10,10 +10,45 @@
       {
         "path": "src-tauri/src/system_inventory/read_model/tests.rs",
         "anchor": "immutable_cache_bounds_pin_current_roots_and_expire_only_old_unpinned_pages"
+      },
+      {
+        "path": "src/lib/filters/filter-panel.test.mjs",
+        "anchor": "filters expose a named region and enable Clear only with a selection"
+      },
+      {
+        "path": "tests/ui/device-filters.mjs",
+        "anchor": "Devices combines multi-select groups, search and presentation"
       }
     ],
     "actions": [
+      {"path":"src/lib/SystemDeviceFilters.svelte","kind":"ui","anchor":"onclear={() => filters = emptySystemFilters()}"},
+      {"path":"src/lib/filters/FilterPanel.svelte","kind":"ui","anchor":"onclick={onclear}"},
+      {"path":"src/lib/SearchField.svelte","kind":"ui","anchor":"onclick={clear}"},
       {"path":"src/lib/system-inventory-providers.ts","kind":"transport","anchor":"system_inventory_read_model_page"}
+    ]
+  },
+  {
+    "workflow": "List registered games and read details/vehicle catalogue",
+    "tools": ["games_list"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/game_library_tests.rs","anchor":"games_list_keeps_multiple_and_empty_tag_ids"},
+      {"path":"src/lib/games/filters.test.mjs","anchor":"empty game filters include all games and selections combine within and across groups"},
+      {"path":"src/lib/filters/filter-panel.test.mjs","anchor":"filters expose a named region and enable Clear only with a selection"}
+    ],
+    "actions": [
+      {"path":"src/lib/GameListFilters.svelte","kind":"ui","anchor":"onclear={() => { filters = emptyGameListFilters(); onclear(); }}"}
+    ]
+  },
+  {
+    "workflow": "Activity search/filter/pagination and clear",
+    "tools": ["activity_list"],
+    "tests": [
+      {"path":"src-tauri/src/mcp/server/activity_approval_tests.rs","anchor":"activity_clear_requires_approval_and_preserves_later_events"},
+      {"path":"src/lib/activity/model.test.mjs","anchor":"queries combine full text, multi-select facets, entity and local date ranges without mutating filters"},
+      {"path":"src/lib/filters/filter-panel.test.mjs","anchor":"filters expose a named region and enable Clear only with a selection"}
+    ],
+    "actions": [
+      {"path":"src/lib/activity/ActivityFilters.svelte","kind":"ui","anchor":"onclear={() => filters = emptyActivityFilters()}"}
     ]
   },
   {
@@ -282,6 +317,14 @@
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
         "anchor": "Completed cleanup receipts must survive restarting Cockpit"
+      },
+      {
+        "path": "tests/ui/native/cleanup-cancellation.mjs",
+        "anchor": "export async function verifyCancelledCleanup"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/device_history_tests.rs",
+        "anchor": "yolo_cleanup_cannot_revoke_companion_trust_without_desktop_review"
       }
     ]
   },
@@ -296,7 +339,7 @@
       },
       {
         "path": "tests/ui/mcp-controller-reassign-native.mjs",
-        "anchor": "running Cockpit scopes reassignment and rejects missing controller evidence"
+        "anchor": "running Cockpit scopes reassignment and checks approved offline inventory cleanup"
       }
     ]
   },
@@ -446,6 +489,22 @@
       {
         "path": "tests/ui/mcp-companion-scenarios.mjs",
         "anchor": "cancellationPreservedAssignment"
+      },
+      {
+        "path": "tests/ui/mobile-compiled-panel.mjs",
+        "anchor": "mobile v4 rendering, explicit Start, ordered widget input, lifecycle stop and cold offline reopen"
+      }
+    ],
+    "actions": [
+      {
+        "path": "apps/companion/src/App.svelte",
+        "kind": "ui",
+        "anchor": "onoutput={compiledOutput}"
+      },
+      {
+        "path": "apps/companion/src/App.svelte",
+        "kind": "ui",
+        "anchor": "onerror={fail}"
       }
     ]
   },
@@ -481,6 +540,18 @@
       {
         "path": "tests/ui/mcp-companion-scenarios.mjs",
         "anchor": "export async function companionScenarios"
+      },
+      {
+        "path": "tests/ui/native/publication-access.mjs",
+        "anchor": "export async function verifyPublicationAccess"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/companion_assignment_approval_tests.rs",
+        "anchor": "yolo_publication_changes_require_exact_current_desktop_approval"
+      },
+      {
+        "path": "crates/companion-service/src/host_content/tests.rs",
+        "anchor": "publication_replacement_rechecks_authorization_in_the_writer_and_rolls_back"
       }
     ],
     "actions": [
@@ -517,6 +588,10 @@
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can observe the open Profiles editor"},
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can edit the open Profiles draft"},
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"const savedDraft = await call(writer, 'profile_editor_save'"},
+      {"path":"tests/ui/mcp-mounted-active-save.mjs","anchor":"export async function verifyMountedActiveSave"},
+      {"path":"tests/ui/mcp-mounted-profile-vehicle-routes.mjs","anchor":"export async function verifyMountedVehicleRoutes"},
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"A portable export must not include local assignments"},
+      {"path":"src-tauri/src/profile_editor/tests.rs","anchor":"profile_editor_lease_expires_and_reload_replacement_and_revocation_fence_reads"},
       {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"MCP can discard the exact mounted Profiles draft"},
       {"path":"src-tauri/src/profile_editor/discard.rs","anchor":"profile_editor_discard_preview_pins_the_visible_owned_idle_revision"},
       {"path":"src-tauri/src/profile_editor/mutation/tests.rs","anchor":"profile_editor_discard_claims_the_exact_draft_and_retires_its_session"},
@@ -969,6 +1044,10 @@
       {
         "path": "src-tauri/src/mcp/server/companion_usb_forget_approval_tests.rs",
         "anchor": "companion_usb_forget_approval_requires_live_paired_evidence"
+      },
+      {
+        "path": "src-tauri/src/mcp_tools/effect_tests.rs",
+        "anchor": "protected_access_decisions_always_keep_desktop_review"
       },
       {
         "path": "src-tauri/src/mcp_tools/companion_controls/tests.rs",

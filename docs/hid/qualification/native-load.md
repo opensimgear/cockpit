@@ -108,3 +108,42 @@ passed on `8aa0734f`. Its fast-reader latency met the 10 ms target. Arrival
 jitter reached 7,388 µs p99 on the hosted runner. The software source maintained
 its average rate and caught up after late wakes. It did not reproduce a uniformly
 spaced hardware interrupt stream.
+
+## Linux arm64 VM after the recording clock change
+
+On 12 December 2026 the optimized command above passed in the Linux arm64
+build VM. Each reader verified all 60,000 packets in the fast run. Each
+stalled reader received 60,000 packets, observed an explicit gap and verified
+the 4,096-packet tail. Each retained history used 876,544 serialized bytes.
+All four recording stores reached their expected capacity boundary.
+
+| Interface | Fast latency p99 (µs) | Fast jitter p99 (µs) | Stalled Stop (µs) |
+| --- | ---: | ---: | ---: |
+| 0 | 2,027 | 2,376 | 19,505 |
+| 1 | 2,161 | 2,381 | 946 |
+| 2 | 2,312 | 2,494 | 10,605 |
+| 3 | 1,911 | 2,459 | 12,607 |
+
+Two additional unoptimized diagnostic runs exceeded the same 10 ms p99
+threshold. The slowest reader measured 21.320 ms on the shared build VM
+and 10.643 ms in a dedicated guest. Both completed the packet, retention,
+gap and shutdown checks. The latency pass applies to the optimized build.
+
+## Windows Sandbox, 12 December 2026
+
+The x64 MSVC release-mode library test ran separately inside a fresh
+disconnected Windows 11 guest. The standard controller suite passed
+369 tests before the explicit two-minute workload. All four fast readers
+received and read 60,000 packets apiece. All four stalled readers received
+60,000 and read 4,096 per interface after the bounded gap. Retention was
+892,928 bytes per interface in both phases. Elapsed time was 121.06 s.
+
+| Fast reader | p99 latency (µs) | p99 arrival jitter (µs) | Stop (µs) |
+| --- | ---: | ---: | ---: |
+| 0 | 71 | 431 | 23,883 |
+| 1 | 72 | 432 | 23,800 |
+| 2 | 72 | 432 | 23,533 |
+| 3 | 72 | 432 | 23,431 |
+
+This measurement covers synthetic packets through the native history reader.
+It excludes physical USB polling, game input, rendering and desktop output.

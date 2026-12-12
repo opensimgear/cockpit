@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "profile_session_companion_compensation_tests.rs"]
 mod compensation_tests;
+#[path = "profile_session_companion_process_tests.rs"]
+mod process_tests;
 use serde_json::Value;
 use osg_companion_service::{NullSourceSink, Publication, PublicationUpload};
 use osg_mapping::signal::ScalarSchema;
@@ -44,7 +46,10 @@ fn fixture() -> (Hub, Publication) {
 fn paired_with_sink(
     sink: Arc<dyn osg_companion_service::SourceSink>,
 ) -> (Hub, String) {
-    let hub = Hub::new("profile-session-companion".into(), sink);
+    pair_hub(Hub::new("profile-session-companion".into(), sink))
+}
+
+fn pair_hub(hub: Hub) -> (Hub, String) {
     let offer = hub
         .command(&json!({"command":"companion_pair_offer"}))
         .unwrap();
@@ -347,6 +352,9 @@ impl NativeFixture {
         Self::with_inventory_interval(std::time::Duration::ZERO)
     }
     fn with_inventory_interval(inventory_interval: std::time::Duration) -> Self {
+        Self::start(inventory_interval, None)
+    }
+    fn start(inventory_interval: std::time::Duration, persistent: Option<&std::path::Path>) -> Self {
         use osg_profiles::resources::{EvidenceKind, IdentityEvidence, Observation, ProviderBatch};
         use osg_profiles::resources_ports::PortUpdate;
         let directory = crate::test_directory();
@@ -355,24 +363,31 @@ impl NativeFixture {
         let provider = Arc::new(osg_mapping_host::companions::CompanionProvider::new(
             Arc::new(move || clock.stream_page("", 0).captured_us),
         ));
-        let (hub, original, secret) = fixture_with_sink(provider.clone());
-        let mut upload: PublicationUpload = serde_json::from_str(include_str!(
-            "../../crates/companion-service/tests/fixtures/c1-flight-publication.json"
-        ))
-        .unwrap();
-        upload.canonical_document = upload
-            .canonical_document
-            .replace("Flight instruments", "Applied profile panel");
-        use sha2::{Digest, Sha256};
-        upload.publication_hash = format!(
-            "sha256:{:x}",
-            Sha256::digest(upload.canonical_document.as_bytes())
-        );
-        upload.capability_fingerprint = None;
-        let desired = Publication::validate_legacy_test_fixture(upload.clone()).unwrap();
-        let mut command = serde_json::to_value(upload).unwrap();
-        command["command"] = json!("companion_publish");
-        crate::retain_companion_test_fixture(&hub,&command).unwrap();
+        let mut open = json!({"type":"open","instanceId":"instance"});
+        let (hub, original, desired, secret) = if let Some(directory) = persistent {
+            open["widgetCapabilities"] = process_tests::capabilities();
+            process_tests::provision(directory, provider.clone())
+        } else {
+            let (hub, original, secret) = fixture_with_sink(provider.clone());
+            let mut upload: PublicationUpload = serde_json::from_str(include_str!(
+                "../../crates/companion-service/tests/fixtures/c1-flight-publication.json"
+            ))
+            .unwrap();
+            upload.canonical_document = upload
+                .canonical_document
+                .replace("Flight instruments", "Applied profile panel");
+            use sha2::{Digest, Sha256};
+            upload.publication_hash = format!(
+                "sha256:{:x}",
+                Sha256::digest(upload.canonical_document.as_bytes())
+            );
+            upload.capability_fingerprint = None;
+            let desired = Publication::validate_legacy_test_fixture(upload.clone()).unwrap();
+            let mut command = serde_json::to_value(upload).unwrap();
+            command["command"] = json!("companion_publish");
+            crate::retain_companion_test_fixture(&hub,&command).unwrap();
+            (hub, original, desired, secret)
+        };
         let companions = Arc::new(crate::companion_host::Runtime::with_profile_metadata(
             hub.clone(),
             provider.clone(),
@@ -465,6 +480,7 @@ impl NativeFixture {
         });
         let resources = Arc::new(crate::profile_resources::Runtime::new(None, collect, false));
         let peer_hub = hub.clone();
+        let checkpoint = persistent.map(|path| (path.to_owned(), desired.publication_hash.clone()));
         let controls = original.controls.clone();
         let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = quit.clone();
@@ -488,12 +504,17 @@ impl NativeFixture {
                         peer_hub.now_ms(),
                     );
                     let current = peer_hub.handle_wire(
-                        json!({"type":"open","instanceId":"instance"}),
+                        open.clone(),
                         "peer",
                         peer_hub.now_ms(),
                     );
                     if current["ok"] == true {
                         *session_capture.lock().unwrap() = current.clone();
+                        if let Some((path, hash)) = &checkpoint {
+                            if current["publicationHash"] == *hash {
+                                process_tests::before_baseline(path, &current);
+                            }
+                        }
                         let delay = peer_delay.swap(0, Ordering::AcqRel);
                         if delay > 0 {
                             // A genuine peer remains connected while loading its

@@ -1,4 +1,71 @@
 use super::*;
+
+#[test]
+fn publication_approval_binds_access_to_the_host_panel_content_and_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = open(dir.path()).unwrap();
+    pair(&hub);
+    let original = upload();
+    let publication = || serde_json::from_value(original.clone()).unwrap();
+    let select = |ids: Value| json!({"expectedHostToken":hub.snapshot_token(),"companionIds":ids});
+    let add = select(json!(["screen"]));
+    let review = hub.publication_selection_preview(publication(), &add).unwrap().unwrap();
+    assert!(review.summary.contains("Grant access to screen"));
+    let commit = |selection: &Value, plan| hub.publish_external_selection(publication(), selection, plan, || Ok(()));
+    assert!(commit(&add, None).unwrap_err().contains("desktop approval"));
+    assert!(commit(&select(json!([])), Some(&review)).unwrap_err().contains("changed"));
+    let edited = serde_json::from_value(other(original.clone())).unwrap();
+    assert!(hub.publish_external_selection(edited, &add, Some(&review), || Ok(())).unwrap_err().contains("changed"));
+    assert!(hub.saved_heads().is_empty());
+    assert_eq!(commit(&add, Some(&review)).unwrap()["selectionCommitted"], true);
+    assert!(commit(&add, Some(&review)).unwrap_err().contains("changed"));
+
+    // Saving a new version while retaining exactly this panel's direct members
+    // updates all of their content without granting access to another device.
+    let unchanged = select(json!(["screen"]));
+    let edited = || serde_json::from_value(other(original.clone())).unwrap();
+    assert!(hub.publication_selection_preview(edited(), &unchanged).unwrap().is_none());
+    let saved = hub.publish_external_selection(edited(), &unchanged, None, || Ok(())).unwrap();
+    assert_eq!(saved["panelSaved"]["publicationHash"], other(original.clone())["publicationHash"]);
+    let remove = select(json!([]));
+    let review = hub.publication_selection_preview(publication(), &remove).unwrap().unwrap();
+    assert!(review.summary.contains("Remove access for screen"));
+    assert!(commit(&remove, None).is_err());
+    assert_eq!(commit(&remove, Some(&review)).unwrap()["selectionCommitted"], true);
+    let reopened = open(dir.path()).unwrap();
+    assert_eq!(reopened.command(&json!({"command":"companion_status"})).unwrap()["instances"], json!([]));
+}
+
+#[test]
+fn publication_replacement_rechecks_authorization_in_the_writer_and_rolls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = open(dir.path()).unwrap();
+    pair(&hub);
+    let old = upload();
+    publish(&hub, old.clone(), true);
+    hub.command(&json!({"command":"companion_assign","instanceId":"existing",
+        "companionId":"screen","publicationHash":old["publicationHash"]})).unwrap();
+    let next = || serde_json::from_str(include_str!("../../../../scripts/fixtures/compiled-flight-publication.json")).unwrap();
+    let selection = || json!({"expectedHostToken":hub.snapshot_token(),"companionIds":["screen"]});
+    let review = hub.publication_selection_preview(next(), &selection()).unwrap().unwrap();
+    assert!(review.summary.contains("Replace"));
+    assert!(review.summary.contains("existing"));
+    let before = hub.saved_heads();
+    let checks = std::cell::Cell::new(0);
+    let error = hub.publish_external_selection(next(), &selection(), Some(&review), || {
+        checks.set(checks.get() + 1);
+        if checks.get() == 1 { Ok(()) } else { Err("requester retired".into()) }
+    }).unwrap_err();
+    assert_eq!(checks.get(), 2);
+    assert!(error.contains("requester retired"));
+    for current in [&hub, &open(dir.path()).unwrap()] {
+        assert_eq!(current.saved_heads(), before);
+        assert_eq!(current.assigned_publication("existing").unwrap().publication_hash, old["publicationHash"]);
+    }
+    let fresh = hub.publication_selection_preview(next(), &selection()).unwrap().unwrap();
+    hub.publish_external_selection(next(), &selection(), Some(&fresh), || Ok(())).unwrap();
+    assert_ne!(open(dir.path()).unwrap().assigned_publication("existing").unwrap().publication_hash, old["publicationHash"]);
+}
 pub(super) fn open(path:&Path)->Result<Hub,String>{Hub::with_storage(Arc::new(crate::persistence::test_support::store(path.join("companion-host-state.dpapi"))),Arc::new(NullSourceSink))}
 pub(super) fn database(path:&Path)->osg_persistence::Database{osg_persistence::Database::for_namespace(&path.join("companion-host-state.dpapi")).unwrap()}
 pub(super) fn upload()->Value{serde_json::from_str(include_str!("../../tests/fixtures/compiled-toggle-publication.json")).unwrap()}

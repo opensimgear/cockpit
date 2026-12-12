@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 mod prepared_drafts;
 #[path = "tests/provider_catalogue.rs"]
 mod provider_catalogue;
+#[path = "tests/approval_execution.rs"]
+mod approval_execution;
 
 const CLIENT: &str = "authenticated-test-client";
 #[test]

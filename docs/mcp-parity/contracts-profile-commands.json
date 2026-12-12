@@ -1,0 +1,169 @@
+[
+  {
+    "workflow": "List and open saved profiles",
+    "tools": ["profiles_list","profile_get"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"client storage CRUD and editor opening never select or apply a runtime"},
+      {"path":"src/lib/profiles.test.mjs","anchor":"local assignment CRUD captures exact native IDs without exporting or activating"},
+      {"path":"tests/ui/mcp-mounted-profile-open.mjs","anchor":"export async function verifyMountedProfileOpen"},
+      {"path":"tests/ui/mcp-software-scenarios.mjs","anchor":"export async function softwareScenarios"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_list"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_get"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_list"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_get"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_assignments_get"}
+    ]
+  },
+  {
+    "workflow": "Create, rename and duplicate profile",
+    "tools": ["profile_create","profile_rename","profile_duplicate"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"client storage CRUD and editor opening never select or apply a runtime"},
+      {"path":"tests/ui/mcp-native.mjs","anchor":"real MCP client configures the same running dev Cockpit as its UI"},
+      {"path":"tests/ui/mcp-profile-select-native.mjs","anchor":"running Cockpit selects an exact saved profile without changing the applied owner"},
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"export async function verifyMountedProfileSession"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_create"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_rename"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_duplicate"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_create"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_rename"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_duplicate"}
+    ]
+  },
+  {
+    "workflow": "Delete saved profile",
+    "tools": ["profile_delete","operation_status","operation_cancel"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"client storage CRUD and editor opening never select or apply a runtime"},
+      {"path":"tests/ui/mcp-native.mjs","anchor":"real MCP client configures the same running dev Cockpit as its UI"},
+      {"path":"tests/ui/mcp-yolo-external-approval-native.mjs","anchor":"external MCP retains human approval while the controlled Assistant uses Yolo"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_delete"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_delete"}
+    ]
+  },
+  {
+    "workflow": "Import and export portable profile",
+    "tools": ["profile_import","profile_export"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"client storage CRUD and editor opening never select or apply a runtime"},
+      {"path":"src/lib/profiles.test.mjs","anchor":"local assignment CRUD captures exact native IDs without exporting or activating"},
+      {"path":"src/lib/profiles.test.mjs","anchor":"imports are bounded UTF-8 JSON and reject legacy/local assignments at every level"},
+      {"path":"tests/ui/mcp-mounted-profile-session.mjs","anchor":"export async function verifyMountedProfileSession"},
+      {"path":"src-tauri/src/mcp_tools/operation_ledger/tests.rs","anchor":"retired_profile_receipts_retain_only_the_verified_destination"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_import"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_import"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_export"}
+    ]
+  },
+  {
+    "workflow": "Author profile resources, routes, processing and vehicle tabs",
+    "tools": ["profile_prepare_changes","profile_save_prepared","profile_editor_save"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"local assignment CRUD captures exact native IDs without exporting or activating"},
+      {"path":"src/lib/profiles.test.mjs","anchor":"editor save commits graph and local pins in one typed request without selecting or changing drafts"},
+      {"path":"src-tauri/src/mcp_tools/tests.rs","anchor":"prepared_new_graph_compiles_without_writes_and_saves_one_atomic_transaction"},
+      {"path":"src-tauri/src/mcp_tools/tests.rs","anchor":"concurrent_ui_save_invalidates_prepared_revision_without_partial_persistence"},
+      {"path":"tests/ui/mcp-mounted-active-save.mjs","anchor":"export async function verifyMountedActiveSave"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_save"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_assignments_save"},
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_editor_save"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_save"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_assignments_save"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_editor_save"}
+    ]
+  },
+  {
+    "workflow": "Select a saved profile without applying it",
+    "tools": ["profile_select"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"selection, mode and explicit recovery consume native state without activating"},
+      {"path":"tests/ui/mcp-profile-select-native.mjs","anchor":"running Cockpit selects an exact saved profile without changing the applied owner"},
+      {"path":"src-tauri/src/gateways/profile_selection.rs","anchor":"mcp_profile_selection_fences_revision_and_owner_without_changing_the_applied_run"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_select"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_select"}
+    ]
+  },
+  {
+    "workflow": "Activate saved profile and inspect/cancel activation",
+    "tools": ["profile_apply","activation_status","activation_cancel"],
+    "tests": [
+      {"path":"src/lib/profile-runtime-controller.test.mjs","anchor":"dedicated cancellation preserves the previous active profile and waits for the original activation to settle"},
+      {"path":"tests/ui/mcp-mounted-active-save.mjs","anchor":"export async function verifyMountedActiveSave"},
+      {"path":"tests/ui/mcp-control-parity.mjs","anchor":"async function runControlParity"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_apply"}
+    ]
+  },
+  {
+    "workflow": "Stop active profile and retry cleanup",
+    "tools": ["profile_status","profile_stop","profile_recover"],
+    "tests": [
+      {"path":"src/lib/profile-runtime-controller.test.mjs","anchor":"Stop and recovery interrupt in-flight Apply and late acknowledgements cannot resurrect the displayed run"},
+      {"path":"tests/ui/mcp-mounted-active-save.mjs","anchor":"export async function verifyMountedActiveSave"},
+      {"path":"tests/ui/mcp-control-parity.mjs","anchor":"async function runControlParity"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_status"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_stop"}
+    ]
+  },
+  {
+    "workflow": "Set automatic selection and per-game rule/preference",
+    "tools": ["local_settings_get","local_settings_save"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"selection, mode and explicit recovery consume native state without activating"},
+      {"path":"src-tauri/src/mcp_tools/game_rule_tests.rs","anchor":"game_rule_mcp_preserves_priority_revision_replay_and_removal"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_selection_mode"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_selection_mode"}
+    ]
+  },
+  {
+    "workflow": "Pin profile virtual controller to local vJoy slot",
+    "tools": ["profile_virtual_slots_get","profile_virtual_slot_set"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/tests.rs","anchor":"virtual_slot_tools_forward_local_profile_requests_with_strict_arguments"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_virtual_slots_get"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_virtual_slot_set"}
+    ]
+  },
+  {
+    "workflow": "Reset entire profile library to defaults",
+    "tools": ["profile_reset_preview","profile_reset"],
+    "tests": [
+      {"path":"src-tauri/src/mcp_tools/profile_reset.rs","anchor":"profile_reset_binds_desktop_approval_to_saved_library_and_replays"},
+      {"path":"tests/ui/mcp-profile-select-native.mjs","anchor":"OSG_MCP_PROFILE_RESET_NATIVE"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_reset"},
+      {"path":"src/lib/profiles/domain/model.ts","kind":"transport","anchor":"profile_reset"}
+    ]
+  },
+  {
+    "workflow": "Prune unreferenced immutable panel revisions",
+    "tools": ["companion_prune"],
+    "tests": [
+      {"path":"src/lib/profiles.test.mjs","anchor":"saved publication references require a bounded sorted native library capture and never start or prune anything"},
+      {"path":"src-tauri/src/mcp/server/companion_prune_approval_tests.rs","anchor":"companion_prune_waits_for_exact_desktop_approval_and_replays_its_receipt"}
+    ],
+    "actions": [
+      {"path":"src/lib/profiles/client.ts","kind":"transport","anchor":"profile_companion_references"}
+    ]
+  }
+]

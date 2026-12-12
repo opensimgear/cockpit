@@ -66,14 +66,15 @@ impl Ledger {
                 .expect("checked assistant run")
                 .operations
         } else {
-            let has_lane = |entries: &std::collections::BTreeMap<String, Operation>| {
-                entries.values().any(|entry| entry.lane == lane)
+            let has_lane = |client: &str, entries: &std::collections::BTreeMap<String, Operation>| {
+                (lane == Lane::Regular && self.publication_chunks.contains_key(client))
+                    || entries.values().any(|entry| entry.lane == lane)
             };
-            if !self.clients.get(client).is_some_and(has_lane)
+            if !self.clients.get(client).is_some_and(|entries| has_lane(client, entries))
                 && self
                     .clients
-                    .values()
-                    .filter(|entries| has_lane(entries))
+                    .iter()
+                    .filter(|(client, entries)| has_lane(client, entries))
                     .count()
                     >= client_limit
             {

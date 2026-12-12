@@ -3,7 +3,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {until} from '../../scripts/reactive/cdp.mjs';
 import {verifyMountedProfileOpen} from './mcp-mounted-profile-open.mjs';
 import {verifyMountedProfileOutputs} from './mcp-mounted-profile-outputs.mjs';
-import {verifyMountedVehicleRoutes} from './mcp-mounted-profile-vehicle-routes.mjs';
+import {observedButton, verifyMountedVehicleRoutes} from './mcp-mounted-profile-vehicle-routes.mjs';
 
 export async function verifyMountedProfileSession({page, writer, reader, outsider, call, title}) {
   const tool = 'profile_editor_status';
@@ -106,12 +106,23 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(same.ok, true, JSON.stringify(same));
   assert.equal(same.data.changed, false);
   await verifyMountedProfileOutputs({page, writer, read, change, history});
-  await verifyMountedVehicleRoutes({page, writer, call, sessionId, read, change, history});
+  const missing = await verifyMountedVehicleRoutes({page, writer, call, sessionId, read, change, history});
+  const broken = await read({});
+  assert.equal(broken.ok, true, JSON.stringify(broken));
+  const rejected = await call(writer, 'profile_editor_save', mutation({sessionId, editorId:metadata.editorId,
+    expectedEditorRevision:broken.data.editorRevision, expectedSavedRevision:null, expectedActiveOwner:null, apply:'save-only'}));
+  assert.equal(rejected.ok, false, JSON.stringify(rejected));
+  assert.match(rejected.error.message, /Remove broken component before saving: Hornet button source/);
+  assert.deepEqual((await read({})).data.draftHash, broken.data.draftHash);
+  const assignments = process.env.OSG_MCP_TEST_PROFILE_CONTROLLER === '1'
+    ? [await observedButton(reader, call, missing.resourceId)] : [];
+  const repaired = await change(writer, {assignments}, broken.data.editorRevision);
+  assert.equal(repaired.ok, true, JSON.stringify(repaired));
   assert.deepEqual(await call(writer, 'profiles_list', {}), savedBeforeEdits);
   const saveDraft = await read({});
   assert.equal(saveDraft.ok, true, JSON.stringify(saveDraft));
   const exactDraft = JSON.parse(Buffer.from(saveDraft.data.base64, 'base64').toString('utf8'));
-  assert.deepEqual(exactDraft.assignments, []);
+  assert.deepEqual(exactDraft.assignments, assignments);
   const runtime = async () => {
     const result = await call(writer, 'profile_status', {});
     assert.equal(result.ok, true, JSON.stringify(result));
@@ -128,6 +139,14 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.equal(savedDraft.ok, true, JSON.stringify(savedDraft));
   const storedOutputs = await call(reader, 'profile_get', { id:metadata.profileId });
   assert.equal(storedOutputs.ok, true, JSON.stringify(storedOutputs));
+  assert.deepEqual(storedOutputs.data.assignments, assignments);
+  const portable = await call(reader, 'profile_export', { id:metadata.profileId });
+  assert.equal(portable.ok, true, JSON.stringify(portable));
+  assert.deepEqual(portable.data.document, storedOutputs.data.document);
+  assert.equal(portable.data.assignments, undefined);
+  for (const local of [missing, ...assignments]) {
+    assert.ok(!JSON.stringify(portable.data).includes(local.sourceId), 'A portable export must not include local assignments');
+  }
   assert.deepEqual(storedOutputs.data.document.desktopOutputs, exactDraft.document.desktopOutputs);
   assert.deepEqual(storedOutputs.data.document.virtualOutputs, exactDraft.document.virtualOutputs);
   assert.deepEqual(storedOutputs.data.document.processingNodes, exactDraft.document.processingNodes);
@@ -152,7 +171,7 @@ export async function verifyMountedProfileSession({page, writer, reader, outside
   assert.ok(savedList.data.profiles.some(row => row.name === 'Replaced mounted fixture'));
   // The following activation scenario uses no workstation-specific output slots.
   const changedAfterSave = await change(writer, {
-    document:{...currentDraft.document, revision:postSave.data.baseRevision, name:'Replaced mounted fixture update'},
+    document:{...currentDraft.document, revision:postSave.data.baseRevision, name:'Replaced mounted fixture update'}, assignments:[],
   }, postSave.data.editorRevision);
   assert.equal(changedAfterSave.ok, true, JSON.stringify(changedAfterSave));
   const updateArgs = mutation({sessionId, editorId:metadata.editorId,

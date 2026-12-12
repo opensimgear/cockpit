@@ -361,6 +361,7 @@ pub(crate) struct McpAuthorization {
     approved_discovery_apply: bool,
     approved_tag_removal: bool,
     approved_game_artwork_reset: bool,
+    approved_companion_selection: Option<Arc<osg_companion_service::CompanionSelectionApproval>>,
 }
 pub(crate) fn valid_game_launch_hash(hash: &str) -> bool {
     hash.strip_prefix("sha256:").is_some_and(|digest| {
@@ -1230,7 +1231,7 @@ impl GatewayManager {
         {
             return Err("MCP authorization was revoked or disabled before native activation admission.".into());
         }
-        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_game_launch: false, approved_discovery_apply: false, approved_tag_removal: false, approved_game_artwork_reset: false }))
+        Ok(current.map(|current|McpAuthorization { client: client.into(), epoch: Some(current.epoch), deadline: None, storage_epoch: None, approved_game_remove: false, approved_game_launch: false, approved_discovery_apply: false, approved_tag_removal: false, approved_game_artwork_reset: false, approved_companion_selection: None }))
     }
     fn check_mcp_authorization(&self, captured: Option<&McpAuthorization>) -> Result<(), String> {
         Self::check_mcp_registry(&self.mcp_clients, captured)
@@ -2391,7 +2392,12 @@ impl GatewayManager {
             if let Err(error) = self.games.guard_request(&request) {
                 return json!({"ok":false,"error":error});
             }
-            let result = if matches!(command.as_str(), "companion_pair_offer" | "companion_pair_cancel" | "companion_inventory" | "companion_status" | "companion_pairing_intent")
+            let result = if command == "companion_publish_commit" && (passive_profile_reads || native_authorization.is_some())
+                && request["companion"]["selection"].get("companionIds").is_some() {
+                self.companion_host.commit_external_selection(&request,
+                    native_authorization.and_then(|auth| auth.approved_companion_selection.as_deref()),
+                    || self.mcp_authorization_guard(native_authorization).map(drop))
+            } else if matches!(command.as_str(), "companion_pair_offer" | "companion_pair_cancel" | "companion_inventory" | "companion_status" | "companion_pairing_intent")
                 && (passive_profile_reads || native_authorization.is_some()) {
                 self.companion_host.request_external(&request)
             } else {

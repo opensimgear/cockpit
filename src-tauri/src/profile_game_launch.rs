@@ -96,8 +96,8 @@ pub(crate) struct StartedGame {
     pub process: ProcessIdentity,
 }
 impl PreparedLaunch {
-    fn validate(&self, admission: &LaunchAdmission) -> Result<RunOwner, String> {
-        if self.prepared_at.elapsed() > PREPARATION_TTL {
+    fn validate_at(&self, admission: &LaunchAdmission, now: Instant) -> Result<RunOwner, String> {
+        if now.duration_since(self.prepared_at) > PREPARATION_TTL {
             return Err("The hardware-first launch preparation expired; prepare it again.".into());
         }
         if !admission.candidate.launch_preparation || admission.candidate.game_id.is_some()
@@ -235,7 +235,7 @@ impl GamesRuntime {
         prepared: PreparedLaunch,
         admission: &LaunchAdmission,
     ) -> Result<ArmedLaunch, String> {
-        let owner = prepared.validate(admission)?;
+        let owner = prepared.validate_at(admission, Instant::now())?;
         Ok(ArmedLaunch {
             prepared,
             owner,
@@ -265,7 +265,7 @@ impl GamesRuntime {
                 return Err("A launch attempt cannot spawn twice.".into());
             }
             called = true;
-            let captured = prepared.validate(&admission)?;
+            let captured = prepared.validate_at(&admission, Instant::now())?;
             if captured != armed.owner || admission.admission_epoch != armed.admission_epoch {
                 return Err(
                     "The committed hardware owner or launch admission epoch changed.".into(),

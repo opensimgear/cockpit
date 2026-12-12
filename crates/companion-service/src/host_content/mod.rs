@@ -1,6 +1,7 @@
 //! Public archives and explicit saved heads share the protected host commit.
 use super::*;
 mod selection;
+pub use selection::CompanionSelectionApproval;
 mod prune;
 pub use prune::CompanionPrune;
 #[cfg(test)]

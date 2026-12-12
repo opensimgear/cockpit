@@ -108,7 +108,7 @@ pub(crate) struct Recording {
     max_records: usize,
     budget: Arc<Mutex<usize>>,
     clock: Instant,
-    started_micros: u128,
+    last_micros: u128,
     live: Arc<AtomicBool>,
 }
 
@@ -162,11 +162,12 @@ impl Store {
             "contractFingerprint":fingerprint,"result":{"discarded":true}}))
     }
 
-    pub fn start(
+    pub fn start_at(
         &mut self,
         req: &Value,
         detail: Value,
         sequence: u64,
+        clock: Instant,
         micros: u128,
     ) -> Result<Handle, String> {
         let id = super::required(req, "interfaceId")?.to_owned();
@@ -209,8 +210,8 @@ impl Store {
             max_bytes: limit("maxBytes", RESERVE * 2, MAX_BYTES)?,
             max_records: limit("maxRecords", 3, MAX_RECORDS)?,
             budget: self.budget.clone(),
-            clock: Instant::now(),
-            started_micros: micros,
+            clock,
+            last_micros: micros,
             live: Arc::new(AtomicBool::new(true)),
         };
         recording.initial_metadata_bytes = recording.metadata.to_string().len();
@@ -234,7 +235,7 @@ impl Store {
         for archive in self.recordings.values().filter(|a| a.owner.as_deref()==Some(client)) {
             if let Some(mut recording) = archive.active_lock() {
                 let seq = recording.last_sequence();
-                let at = recording.started_micros + recording.clock.elapsed().as_micros();
+                let at = recording.clock.elapsed().as_micros();
                 recording.end(json!({"kind":"authorization-revoked"}), seq, at, false);
             }
         }
@@ -276,7 +277,7 @@ impl Store {
             "controller_hid_record_status" => recording.status(),
             "controller_hid_record_stop" => {
                 let seq = recording.last_sequence();
-                let at = recording.started_micros + recording.clock.elapsed().as_micros();
+                let at = recording.clock.elapsed().as_micros();
                 recording.end(json!({"kind":"stopped"}), seq, at, false);
                 recording.status()
             }
@@ -329,6 +330,15 @@ impl Recording {
         if !self.active() {
             return;
         }
+        // A packet stamped before Start can still be decoding when the archive
+        // is attached. Keep its original timestamp and extend the archive back
+        // to that first packet, including the live encoded-size calculation.
+        if self.records.is_empty() && micros < self.last_micros {
+            let origin = micros.to_string();
+            self.initial_metadata_bytes -= self.last_micros.to_string().len() - origin.len();
+            self.metadata["startedReceivedUs"] = json!(origin);
+        }
+        self.last_micros = micros;
         if encoded.len() > bounds::VALUE_BYTES {
             self.end(json!({"kind":"oversized-row","message":"Report exceeds the 2 MiB replay decode limit; recording stopped before this report; raw capture remains available"}), sequence, micros, true);
             return;
@@ -352,6 +362,7 @@ impl Recording {
         if !self.active() {
             return;
         }
+        let micros = micros.max(self.last_micros);
         let reason = if bounds::reason(&reason) {
             reason
         } else {

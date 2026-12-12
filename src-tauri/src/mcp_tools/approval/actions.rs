@@ -21,6 +21,7 @@ pub(crate) enum ApprovalAction {
     CompanionUnassign,
     CompanionTakeover,
     CompanionPrune,
+    CompanionPublishSelection,
     CompanionFirmwareFlash,
     CompanionUsbForget,
     CompanionUsbProvision,
@@ -60,6 +61,7 @@ impl ApprovalAction {
             ("gateway_config_change", Some("discard")) => Some(Self::CanConfiguration { reset: false }),
             ("game_background_save", _) if args.get("path") == Some(&Value::Null) => Some(Self::GameArtworkReset),
             ("local_settings_save", _) if args["scope"] == "desktop" => Some(Self::DesktopOutputSettings),
+            ("companion_publish_commit", _) if args["selection"].get("companionIds").is_some() => Some(Self::CompanionPublishSelection),
             _ => Self::from_tool(name),
         }
     }
@@ -113,14 +115,21 @@ impl ApprovalAction {
     }
 
     pub(crate) fn is_conditional(self) -> bool {
-        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention | Self::DesignerDiscard | Self::ProfileEditorDiscard)
+        matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention | Self::DesignerDiscard | Self::ProfileEditorDiscard | Self::CompanionPublishSelection)
     }
 
-    /// Yolo delegates individual changes, never the authority to grant access.
+    /// Yolo delegates individual changes, never the authority to change access.
     /// Use the resolved native policy because the same tool can change either
     /// ordinary settings or access (for example desktop output authority).
-    pub(crate) fn permits_automatic_approval(self, args: &Value) -> bool {
+    pub(in crate::mcp_tools) fn permits_automatic_approval(self, args: &Value) -> bool {
         use crate::mcp_tools::effects::{policy, Effect};
+        // Unassigning a panel and erasing setup credentials are destructive
+        // for Auto and also change access, just like publishing a new selection.
+        if self.is_companion_assignment()
+            || matches!(self, Self::CompanionUsbForget | Self::CompanionPublishSelection)
+        {
+            return false;
+        }
         policy(self.tool()).is_some_and(|policy| policy.resolve(args) != Effect::Access)
     }
 
@@ -138,6 +147,7 @@ impl ApprovalAction {
             Self::CompanionUnassign => "companion_unassign",
             Self::CompanionTakeover => "companion_takeover",
             Self::CompanionPrune => "companion_prune",
+            Self::CompanionPublishSelection => "companion_publish_commit",
             Self::CompanionFirmwareFlash => "companion_usb_flash",
             Self::CompanionUsbForget => "companion_usb_forget",
             Self::CompanionUsbProvision => "companion_usb_provision",

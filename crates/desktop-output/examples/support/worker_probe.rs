@@ -1,4 +1,6 @@
 //! Explicit real-worker acceptance. Never invoked by `cargo test` or startup.
+#[path = "sandbox_layouts.rs"]
+pub(crate) mod sandbox_layouts;
 use super::experiment::{foreground, wait, OBSERVATIONS};
 use osg_desktop_output::{protocol::Scope, windows::now_us, Coordinator};
 use osg_mapping::{
@@ -6,10 +8,9 @@ use osg_mapping::{
     engine::{typed::Token, Counter, RunToken},
 };
 use std::{
-    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::Foundation::HWND;
 fn run_token(n: u64) -> RunToken {
@@ -95,13 +96,8 @@ fn redacted(value: impl serde::Serialize) -> serde_json::Value {
     v
 }
 fn spawn(path: &Path, scope: &Scope, n: u64) -> Result<Coordinator, String> {
-    if path.exists() {
-        let old = Coordinator::inspect_journal(path)?;
-        if old.uncertain || !old.held.is_empty() || old.in_flight.is_some() || !old.cleanup_complete
-        {
-            Coordinator::recover_journal(true, true, path.to_owned())?;
-        }
-    }
+    // The path names a SQLite record. Only the explicit recovery cases
+    // below may clear interrupted evidence.
     let mut c = Coordinator::spawn_with_journal(true, true, path.to_owned())?;
     c.activate(run_token(n), scope.clone())?;
     Ok(c)
@@ -111,60 +107,16 @@ fn child(args: &[String]) -> Result<std::process::Child, String> {
     Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
         .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(0x08000000)
         .spawn()
         .map_err(|e| e.to_string())
 }
-pub fn lifecycle(evidence: &str) -> Result<(), String> {
-    if !osg_desktop_output::qualification_gate() {
-        return Err(
-            "Use an explicit Windows debug acceptance build for worker lifecycle acceptance."
-                .into(),
-        );
-    }
-    let directory = std::env::current_dir()
-        .map_err(|e| e.to_string())?
-        .join("crates/desktop-output/target/receiver-acceptance");
-    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-    let mut checks = Vec::new();
-    for cycle in 0..3 {
-        let path=directory.join(format!("lifecycle-owned-{cycle}.json"));let owner=run_token(90+cycle);
-        let mut coordinator = Coordinator::spawn_with_owned_journal(true, true, path.clone(),owner.clone(),Some(Scope::DesktopWide))?;
-        let exclusive = Coordinator::spawn(true, true).is_err();
-        if !exclusive {
-            return Err("A concurrent same-session native worker was not excluded.".into());
-        }
-        coordinator.stop_all()?;
-        let before = std::fs::read(&path).map_err(|e| e.to_string())?;
-        coordinator.stop_all()?;
-        if before != std::fs::read(&path).map_err(|e| e.to_string())? {
-            return Err("Repeated Stop mutated a clean native journal.".into());
-        }
-        drop(coordinator);
-        let record = Coordinator::inspect_owned_journal(&path,&owner,Some(&Scope::DesktopWide))?;
-        if record.uncertain
-            || !record.cleanup_complete
-            || !record.held.is_empty()
-            || record.in_flight.is_some()
-        {
-            return Err("Stop/drop left a spurious interrupted native journal.".into());
-        }
-        let lock = osg_desktop_output::windows::SessionLock::acquire()?;
-        drop(lock);
-        let wrong_owner_rejected=Coordinator::inspect_owned_journal(&path,&run_token(100),Some(&Scope::DesktopWide)).is_err();if !wrong_owner_rejected{return Err("A clean journal lost its immutable native session owner.".into())}
-        checks.push(serde_json::json!({"cycle":cycle,"secondWorkerExcluded":exclusive,"repeatedStopInert":true,"cleanJournal":redacted(record),"sessionLockReacquiredAfterDrop":true,"wrongOwnerRejectedAfterCleanStop":wrong_owner_rejected}));
-    }
-    let value = serde_json::json!({"experiment":"same-executable native worker stop/drop/reacquire regression","nativeInputSubmitted":false,"productionQualified":osg_desktop_output::QUALIFIED,"checks":checks});
-    std::fs::write(
-        evidence,
-        serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    println!("Verified three native worker Stop/drop/reacquire cycles without submitting input: {evidence}");
-    Ok(())
-}
+#[path = "worker_lifecycle.rs"]
+mod worker_lifecycle;
+pub use self::worker_lifecycle::lifecycle;
+
 pub fn parent(args: &[String]) -> Result<(), String> {
     if !cfg!(debug_assertions) || !osg_desktop_output::qualification_gate() || args.len() != 3 {
         return Err(
@@ -293,6 +245,8 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
         checks.push(serde_json::json!({"case":"pointer","tick":tick,"ack":ack}));
         c.renew(run_token(1))?;
     }
+    let prior_key_ups = count(257, Some(0x1e));
+    let prior_mouse_ups = count(514, None);
     let hold = submit(
         &mut c,
         1,
@@ -312,15 +266,21 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
         "--osg-desktop-focus-target".into(),
         focus_observations.to_string_lossy().into_owned(),
     ])?;
-    let mut line = String::new();
-    BufReader::new(
-        focus
-            .stdout
-            .take()
-            .ok_or("Missing focus target readiness pipe.")?,
-    )
-    .read_line(&mut line)
-    .map_err(|e| e.to_string())?;
+    // Check the actual foreground identity, not just child startup. Pump the
+    // receiver and maintain the lease while the other GUI thread initializes.
+    let target = osg_desktop_output::windows::process_identity(focus.id())?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        wait(Duration::from_millis(20));
+        c.renew(run_token(1))
+            .map_err(|e| format!("Renewing during focus transfer: {e}"))?;
+        if osg_desktop_output::windows::foreground_identity().as_ref() == Ok(&target) {
+            break;
+        }
+        if Instant::now() >= deadline || focus.try_wait().map_err(|e| e.to_string())?.is_some() {
+            return Err("The second receiver did not take the foreground.".into());
+        }
+    }
     wait(Duration::from_millis(25));
     c.renew(run_token(1))?;
     let paused = c.snapshot();
@@ -331,6 +291,7 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
         foreground(window);
     }
     wait(Duration::from_millis(20));
+    sandbox_layouts::check_target(window, &scope)?;
     let before = count(256, Some(0x1e));
     let rejected = c
         .submit(
@@ -344,11 +305,18 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
             ),
             now_us(),
         )
-        .is_err();
+        .err();
     wait(Duration::from_millis(20));
-    if !rejected || before != count(256, Some(0x1e)) {
-        return Err("Focus return resumed without neutral rearming.".into());
+    if rejected.as_deref() != Some("Desktop producer requires a fresh neutral baseline.")
+        || before != count(256, Some(0x1e))
+    {
+        return Err(format!(
+            "Expected neutral baseline rejection after focus return, got {rejected:?}."
+        ));
     }
+    let before_up = count(257, Some(0x1e));
+    let old_key_ups = before_up - prior_key_ups;
+    let old_mouse_ups = count(514, None) - prior_mouse_ups;
     c.arm(token(1, "first"), "action".into())?;
     let rearmed = submit(
         &mut c,
@@ -360,7 +328,20 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
         },
     )?;
     let released = submit(&mut c, 1, "first", 33, Intent::Held { controls: vec![] })?;
-    checks.push(serde_json::json!({"case":"real-focus-loss-and-neutral-rearm","hold":hold,"paused":redacted(paused),"resumedWithoutArm":!rejected,"rearmed":rearmed,"released":released}));
+    sandbox_layouts::check_target(window, &scope)?;
+    if [&rearmed, &released].iter().any(|a| {
+        a["ok"] != true
+            || a["confirmed"] != 1
+            || a["attempted"] != 1
+            || a["uncertain"] != false
+            || a["skipped"] != false
+            || a["scopeRejected"] != false
+    }) || count(256, Some(0x1e)) != before + 1
+        || count(257, Some(0x1e)) != before_up + 1
+    {
+        return Err("Rearmed A did not deliver exactly one marked press and release.".into());
+    }
+    checks.push(serde_json::json!({"case":"real-focus-loss-and-neutral-rearm","hold":hold,"paused":redacted(paused),"resumedWithoutArm":false,"rejection":rejected,"receiverPairObserved":true,"rearmed":rearmed,"released":released}));
     c.renew(run_token(1))?;
     let before_up = count(257, Some(0x30));
     let lease_hold = submit(
@@ -375,19 +356,34 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
     wait(Duration::from_millis(300));
     let lease_expired = c.renew(run_token(1)).is_err();
     let lease_snapshot = c.snapshot();
-    if !lease_expired || !lease_snapshot.held.is_empty() || count(257, Some(0x30)) <= before_up {
+    if !lease_expired || !lease_snapshot.held.is_empty() || count(257, Some(0x30)) != before_up + 1
+    {
         return Err("Autonomous worker lease cleanup failed.".into());
     }
     checks.push(serde_json::json!({"case":"no-input-no-ui-renewal-lease-expiry","hold":lease_hold,"expired":lease_expired,"snapshot":redacted(lease_snapshot),"receiverReleaseObserved":true}));
     c.stop_all()?;
     drop(c);
     let status = focus.wait().map_err(|e| e.to_string())?;
-    let focus_events: serde_json::Value =
+    let focus_events: Vec<serde_json::Value> =
         serde_json::from_slice(&std::fs::read(&focus_observations).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
+    // Windows can route the pointer release to the window with mouse
+    // capture while the key release goes to the new foreground process.
+    let new_key_ups = focus_events
+        .iter()
+        .filter(|o| o["injectedMarker"] == true && o["message"] == 257 && o["scanCode"] == 0x1e)
+        .count();
+    let new_mouse_ups = focus_events
+        .iter()
+        .filter(|o| o["injectedMarker"] == true && o["message"] == 514)
+        .count();
+    if !status.success() || old_key_ups + new_key_ups != 1 || old_mouse_ups + new_mouse_ups != 1 {
+        return Err("Expected one marked key and pointer release across the focus change.".into());
+    }
     checks.push(serde_json::json!({"case":"focus-target-received-owned-releases","targetExited":status.success(),"observations":focus_events}));
     // Terminate a distinct parent after its acknowledged hold. The receiving
     // worker remains responsible for parent EOF and independent lease cleanup.
+    let before_down = count(256, Some(0x2e));
     let before_up = count(257, Some(0x2e));
     let mut parent = child(&[
         "--osg-desktop-test-parent".into(),
@@ -397,15 +393,21 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
     let parent_status = parent.wait().map_err(|e| e.to_string())?;
     wait(Duration::from_millis(300));
     let interrupted = Coordinator::inspect_journal(&parent_path)?;
-    let blocked = Coordinator::spawn_with_journal(true, true, parent_path.clone()).is_err();
-    if parent_status.code() != Some(87) || count(257, Some(0x2e)) <= before_up || !blocked {
+    let rejection = Coordinator::spawn_with_journal(true, true, parent_path.clone()).err();
+    let blocked = rejection.as_deref()
+        == Some("Interrupted desktop output requires explicit recovery before activation.");
+    if parent_status.code() != Some(87)
+        || count(256, Some(0x2e)) != before_down + 1
+        || count(257, Some(0x2e)) != before_up + 1
+        || !blocked
+    {
         return Err(
             "Actual parent termination cleanup/interrupted activation guard failed.".into(),
         );
     }
     Coordinator::recover_journal(true, true, parent_path.clone())?;
     wait(Duration::from_millis(30));
-    checks.push(serde_json::json!({"case":"actual-parent-exit-worker-cleanup","parentExitCode":87,"receiverReleaseObserved":true,"restartBlocked":blocked,"interrupted":redacted(interrupted),"explicitRecovery":redacted(Coordinator::inspect_journal(&parent_path)?)}));
+    checks.push(serde_json::json!({"case":"actual-parent-exit-worker-cleanup","parentExitCode":87,"receiverDownCount":1,"receiverReleaseObserved":true,"restartBlocked":blocked,"rejection":rejection,"interrupted":redacted(interrupted),"explicitRecovery":redacted(Coordinator::inspect_journal(&parent_path)?)}));
     // The debug-only worker hook exits immediately after real SendInput and
     // before writing its ACK. The coordinator must preserve the possible hold.
     std::env::set_var("OSG_DESKTOP_TEST_EXIT_AFTER_SEND", "1");
@@ -460,13 +462,13 @@ pub fn run(window: HWND, scope: Scope, evidence: &str) -> Result<(), String> {
     if recovered.uncertain
         || !recovered.held.is_empty()
         || !recovered.possible_held.is_empty()
-        || count(257, Some(0x20)) <= before_up
+        || count(257, Some(0x20)) != before_up + 1
     {
         return Err("Explicit possible-hold recovery failed.".into());
     }
     checks.push(serde_json::json!({"case":"actual-worker-death-after-sendinput-before-ack","error":error,"possibleHeldPreserved":true,"uncertain":redacted(uncertain),"replayBlocked":replay_blocked,"receiverDownCount":1,"receiverReleaseBeforeRecovery":0,"recovered":redacted(recovered),"receiverReleaseAfterRecovery":true}));
     let observations = OBSERVATIONS.lock().unwrap().clone();
-    let report = serde_json::json!({"experiment":"J2 same-executable native coordinator/worker receiver","productionQualified":osg_desktop_output::QUALIFIED,"debugAcceptanceGate":true,"gameQualified":false,"checks":checks,"receiverObservations":observations});
+    let report = serde_json::json!({"experiment":"J2 same-executable native coordinator/worker receiver","productionQualified":false,"platformGateOpen":osg_desktop_output::qualification_gate(),"debugAcceptanceGate":true,"gameQualified":false,"checks":checks,"receiverObservations":observations});
     std::fs::write(
         evidence,
         serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,

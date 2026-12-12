@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { until } from '../../scripts/reactive/cdp.mjs';
 import { loadModules } from '../../src/lib/test-module-loader.mjs';
 
@@ -96,4 +96,41 @@ export async function verifyMountedVehicleRoutes({page, writer, call, sessionId,
   const restored = await history('undo', bypassed.data.editorRevision);
   assert.equal(restored.ok, true, JSON.stringify(restored));
   assert.equal((await read({})).data.draftHash, valid.data.draftHash);
+
+  // An incomplete pin cannot even enter the draft. A structurally valid
+  // pin to a removed source can be edited, but cannot be saved.
+  const assignment = {resourceId:hornet.id, sourceId:'offline-' + randomUUID(), ports:[]};
+  const incomplete = await change(writer, {assignments:[assignment]}, restored.data.editorRevision);
+  assert.equal(incomplete.ok, false, JSON.stringify(incomplete));
+  assert.equal((await read({})).data.draftHash, valid.data.draftHash);
+  assignment.ports.push({
+    profilePortId:hornet.ports[0].id, observedPortId:'button-1',
+    expectedContractHash:'sha256:' + createHash('sha256').update(JSON.stringify(hornet.ports[0].contract)).digest('hex'),
+  });
+  const pinned = await change(writer, {assignments:[assignment]}, restored.data.editorRevision);
+  assert.equal(pinned.ok, true, JSON.stringify(pinned));
+  assert.deepEqual(pinned.data.effects, {saved:false, applied:false});
+  return assignment;
+}
+
+export async function observedButton(reader, call, resourceId) {
+  const observed = await reader.readResource({uri:'cockpit://observations/controllers.inventory'});
+  const controller = JSON.parse(observed.contents[0].text).frame.payload;
+  assert.equal(controller.backendStatus, 'qualification-probe');
+  const inventory = await call(reader, 'resources_list', {limit:32});
+  assert.equal(inventory.ok, true, JSON.stringify(inventory));
+  const sources = inventory.data.resources.filter(entry =>
+    entry.resourceType === 'host-controller' && entry.availability === 'online');
+  assert.equal(sources.length, 1, 'Expected exactly the isolated USB joystick');
+  assert.equal(sources[0].attributes.backend, 'linux-evdev');
+  assert.equal(sources[0].cachedPortCount, 19);
+  const sourceId = sources[0].id;
+  const details = await call(reader, 'resource_inspect', {resourceId:sourceId, limit:32});
+  assert.equal(details.ok, true, JSON.stringify(details));
+  const button = details.data.ports.find(({descriptor, current}) =>
+    current && descriptor.direction === 'output' && descriptor.contract.schema?.type === 'boolean');
+  assert.ok(button, 'Expected a current button from the observed controller');
+  return {resourceId, sourceId, ports:[{
+    profilePortId:'button', observedPortId:button.descriptor.id, expectedContractHash:button.contractHash,
+  }]};
 }

@@ -263,10 +263,16 @@ same ID and exact arguments when reconciling a request whose outcome is unknown.
 authenticated client. Reusing the ID with different arguments is an
 `operation_conflict`; a changed, reviewed action needs a fresh ID.
 
-The in-memory ledger retains up to 128 operations per client and 16 clients,
-without evicting earlier identities to admit a new mutation. Capacity errors
-fail closed. The ledger lasts for the running server object's lifetime; a
-desktop restart loses it. After restart or an `operation_unknown` result, inspect
+The in-memory ledger retains 128 ordinary operations per client for up to
+16 external clients. The active Assistant run has its own quota. Each requester
+can also retain 1,664 successful `companion_publish_chunk` acknowledgements.
+Use 8,192 decoded bytes per chunk for a 13 MiB upload. Each new chunk needs
+an available ordinary slot until Cockpit acknowledges it. Further successes
+and failed calls use the ordinary quota. Existing identities are never
+evicted to make room. Capacity errors fail closed.
+
+A desktop restart loses ordinary receipts. Protected operation summaries
+survive restart. After restart or an `operation_unknown` result, inspect
 the actual profile/device/settings state before deciding whether new work is
 needed. Never treat a timeout, credential revocation, disconnect, or cancellation
 as proof that an already committed write was rolled back.

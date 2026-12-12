@@ -7,6 +7,7 @@ import {dirname, join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {until} from '../../../scripts/reactive/cdp.mjs';
+import {verifyPublicationAccess} from './publication-access.mjs';
 
 async function pairProbe(executable, payload, name) {
   const directory = await mkdtemp(join(dirname(process.env.OSG_DCS_BIOS_CONFIG), 'cleanup-peer-'));
@@ -63,6 +64,7 @@ export async function verifySameHostCleanup({invoke, call, freePort, executable}
         row => row?.connected === false);
       targets.push({kind:'companion',companionId:paired.companionId});
     }
+    await verifyPublicationAccess({invoke,call,inventory,companionId:targets[0].companionId});
     const preview = await call('devices_cleanup_preview', {targets});
     assert.equal(preview.ok, true, JSON.stringify(preview.error));
     assert.deepEqual(preview.data.targets.map(item => item.eligible), [true,true]);

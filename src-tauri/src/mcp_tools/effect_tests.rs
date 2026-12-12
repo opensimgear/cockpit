@@ -7,12 +7,16 @@ fn protected_access_decisions_always_keep_desktop_review() {
     for name in [
         "mcp_settings_update", "mcp_credential_create", "mcp_credential_rotate",
         "mcp_credential_revoke", "companion_listener_save", "companion_approve",
-        "companion_revoke", "companion_assign", "companion_takeover",
-        "companion_usb_provision", "game_process_monitor_enable", "local_settings_save",
+        "companion_revoke", "companion_assign", "companion_unassign", "companion_takeover",
+        "companion_usb_provision", "companion_usb_forget", "game_process_monitor_enable",
+        "local_settings_save",
     ] {
         let args = json!({"scope":"desktop"});
         let action = ApprovalAction::for_call(name, &args).unwrap();
         assert!(!action.permits_automatic_approval(&args), "{name}");
+    }
+    for tool in ["companion_unassign", "companion_usb_forget", "devices_cleanup_apply"] {
+        assert!(crate::mcp_tools::assistant_destructive_action(tool, &json!({})), "{tool}");
     }
     let reset = json!({"action":"reset"});
     let action = ApprovalAction::for_call("usb_module_config_change", &reset).unwrap();

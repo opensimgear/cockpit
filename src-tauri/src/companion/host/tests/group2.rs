@@ -68,15 +68,20 @@ use super::*;
         call(&runtime, "companion_publish_abort", json!({"uploadId":id})).unwrap();
         let id = call(&runtime, "companion_publish_begin", json!({"size":1})).unwrap()["uploadId"]
             .clone();
-        runtime.upload.lock().unwrap().as_mut().unwrap().started =
-            Instant::now() - Duration::from_secs(61);
+        {
+            let mut slot = runtime.upload.lock().unwrap();
+            let expiry = slot.as_ref().unwrap().started + Duration::from_secs(60);
+            Upload::check_expiry(&mut slot, expiry - Duration::from_millis(1)).unwrap();
+            assert!(slot.is_some());
+            assert!(Upload::check_expiry(&mut slot, expiry).unwrap_err().contains("expired"));
+        }
         assert!(call(
             &runtime,
             "companion_publish_chunk",
             json!({"uploadId":id,"offset":0,"bytes":[1]})
         )
         .unwrap_err()
-        .contains("expired"));
+        .contains("does not belong"));
         assert!(runtime.upload.lock().unwrap().is_none());
         assert!(runtime.request(&json!({})).is_err());
         assert!(runtime

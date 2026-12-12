@@ -1,4 +1,18 @@
 use super::*;
+#[path = "publication_selection.rs"]
+mod publication_selection;
+
+const UPLOAD_TTL: Duration = Duration::from_secs(60);
+
+impl Upload {
+    pub(super) fn check_expiry(slot: &mut Option<Self>, now: Instant) -> Result<(), String> {
+        if slot.as_ref().is_some_and(|u| now.duration_since(u.started) >= UPLOAD_TTL) {
+            *slot = None;
+            return Err("Panel upload expired; start a fresh upload.".into());
+        }
+        Ok(())
+    }
+}
 
 impl Runtime {
     pub fn request(&self, request: &Value) -> Result<Value, String> {
@@ -25,6 +39,9 @@ impl Runtime {
         }
         if external && matches!(command, "companion_assign" | "companion_unassign" | "companion_takeover") {
             return Err("MCP companion assignment changes require desktop approval.".into());
+        }
+        if external && command == "companion_publish_commit" && request["companion"]["selection"].get("companionIds").is_some() {
+            return self.commit_external_selection(request, None, || Ok(()));
         }
         if external && command == "companion_prune" {
             return Err("MCP companion pruning requires desktop approval.".into());
@@ -96,7 +113,7 @@ impl Runtime {
                 let mut slot = self.upload.lock().unwrap_or_else(|p| p.into_inner());
                 if slot
                     .as_ref()
-                    .is_some_and(|u| u.started.elapsed() < Duration::from_secs(60))
+                    .is_some_and(|u| u.started.elapsed() < UPLOAD_TTL)
                 {
                     return Err("Another panel upload is active; finish or abort it first.".into());
                 }
@@ -121,13 +138,7 @@ impl Runtime {
             }
             "companion_publish_chunk" | "companion_publish_commit" => {
                 let mut slot = self.upload.lock().unwrap_or_else(|p| p.into_inner());
-                if slot
-                    .as_ref()
-                    .is_some_and(|u| u.started.elapsed() >= Duration::from_secs(60))
-                {
-                    *slot = None;
-                    return Err("Panel upload expired; start a fresh upload.".into());
-                }
+                Upload::check_expiry(&mut slot, Instant::now())?;
                 let upload = slot
                     .as_mut()
                     .filter(|u| u.owner == owner && payload["uploadId"].as_str() == Some(&u.id))

@@ -116,8 +116,16 @@ fn reconnect_wakes_after_catalogue_commit_releases_the_registry() {
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     let mut observed = before;
     loop {
-        assert!(wake.wait(observed, deadline.saturating_duration_since(std::time::Instant::now())));
-        observed = wake.observed();
+        // wait() reports whether the thread parked. An early notification
+        // skips parking, and a timeout can return without a notification.
+        let current = wake.observed();
+        if current == observed {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!remaining.is_zero(), "missing reconnect notification after unlock");
+            wake.wait(observed, remaining);
+            continue;
+        }
+        observed = current;
         if runtime.try_snapshot_for_preparation(vec![assignment.clone()]).unwrap().is_some() {
             break;
         }

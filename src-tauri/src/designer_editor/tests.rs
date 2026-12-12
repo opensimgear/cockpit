@@ -149,7 +149,12 @@ fn page_change_revocation_and_idle_expiry_fence_prior_attachments() {
     bridge.retire_owner("owner");
     assert!(inspect(&session, editor).is_err());
     let session = attach(editor)["sessionId"].clone();
-    bridge.lock().lease.as_mut().unwrap().touched -= LEASE_IDLE;
+    {
+        let mut state = bridge.lock();
+        let expiry = state.lease.as_ref().unwrap().touched + LEASE_IDLE;
+        assert!(state.lease(expiry - Duration::from_millis(1)).is_some());
+        assert!(state.lease(expiry).is_none());
+    }
     assert!(inspect(&session, editor).is_err());
     let session = attach(editor)["sessionId"].clone();
     bridge.shutdown();

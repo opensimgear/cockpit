@@ -3,7 +3,8 @@
 // Playwright clicks the real browser toggle for the independent panel input.
 // No real game/device, IPC mock, replacement WebSocket or supplied signal value.
 import test from 'node:test';
-import {altitudeTiming,traceAltitudeWorker} from './profile-companion-timing.mjs';
+import {altitudeTiming,traceAltitudeWorker,verifyStallReleases} from './profile-companion-timing.mjs';
+import {once} from 'node:events';
 import {compileAltitudeProof,launchAltitudeBrowser,observeAltitude} from './profile-companion-altitude.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -107,17 +108,28 @@ test('actual DCS-BIOS CommonData protocol fixtures reach the real companion thro
     const activate=async()=>{
       const {profileSession:session}=await action('apply');
       assert.equal(session.owner.gameId,'dcs');assert.equal(session.fault,null);
-      // The deliberately uninitialized BIOS field can degrade the profile
-      // until the first baseline. Never admit a different degradation reason.
-      if(session.state==='degraded')assert.deepEqual(session.degradation,['dcs has unavailable input samples; dependent work was revoked.']);
-      else assert.equal(session.state,'running');
+      if(session.state==='degraded'){
+        // Apply can acknowledge while the new reader is checking process
+        // identity or waiting for the first pair of advancing export frames.
+        const pending=[
+          'Game identity validation is pending; its branches await fresh evidence.',
+          'Game telemetry is stale; its branches await a fresh native baseline.',
+        ];
+        assert.deepEqual(session.degradation,[
+          ...pending.filter(reason=>session.degradation.includes(reason)),
+          'dcs has unavailable input samples; dependent work was revoked.',
+        ]);
+      }else assert.equal(session.state,'running');
       return session.owner;
     };
     const running=owner=>until(async()=>{
-      const {profileSession:session}=await handoff();
-      assert.deepEqual(session.owner,owner);
-      return session.state==='running'&&!session.fault;
-    },'A fresh baseline must restore the same healthy DCS profile');
+      const {profileSession:session,inspection}=await handoff();
+      const sample=inspection?.ports?.find(port=>port.endpoint.nodeId==='dcs'&&port.endpoint.portId==='altitude')?.sample;
+      try{assert.deepEqual(session.owner,owner);assert.equal(session.fault,null);}
+      catch(error){throw Object.assign(error,{fatal:true});}
+      return session.state==='running'&&session.degradation.length===0
+        &&sample?.status==='known'&&sample.value?.kind==='scalar'&&sample.value.value===9000;
+    },'The same healthy DCS profile must report a fresh 9000 ft baseline');
     const applied=await activate();
     const unknown=await observed('dcs','altitude','unknown');await observed('altitude-quantity','feet','unknown');
     const captured=(nodeId,portId)=>unknown.inspection.ports.find(port=>port.endpoint.nodeId===nodeId&&port.endpoint.portId===portId);
@@ -136,6 +148,26 @@ test('actual DCS-BIOS CommonData protocol fixtures reach the real companion thro
     await observed('dcs','altitude','known',10000);await high();await snapshot('control-off-during-high');
     await action('fixture-hysteresis');await observed('dcs','altitude','known',9700);await observed('altitude-threshold','warning','known',true);await high('ALT 2956.6 m');await snapshot('hysteresis-retains-warning');
     await action('fixture-below-release');await observed('dcs','altitude','known',9500);await observed('altitude-threshold','warning','known',false);await low();await snapshot('below-release');
+    // Measure both directions during stable telemetry too. Later withdrawals
+    // can legitimately switch off the indicator before the next low sample.
+    for(let cycle=0;cycle<3;cycle++){
+      await action('fixture-high');await observed('dcs','altitude','known',10000);await high();
+      await action('fixture-low');await running(applied);await low();
+    }
+    const overload=process.env.OSG_COMPANION_DCS_OVERLOAD==='1';
+    let beforePause;
+    if(overload){
+      const cdp=await context.newCDPSession(page);
+      await cdp.send('Debugger.enable');
+      beforePause=await page.evaluate(()=>window.__altitudeWire.sent.length);
+      const paused=once(cdp,'Debugger.paused');
+      const resumed=page.evaluate(()=>{debugger;});
+      await paused;
+      try{await sleep(1500);}
+      finally{await cdp.send('Debugger.resume');await resumed;await cdp.detach();}
+      await until(()=>page.evaluate(n=>window.__altitudeWire.sent.length>n,beforePause),'Post-stall release');
+      await verifyToggle(false);await low();await snapshot('overload-neutral-release');
+    }
     await action('fixture-high');await high();await action('fixture-stale');await observed('dcs','altitude','stale');await observed('altitude-quantity','feet','stale');await expect(row('warning')).toContainText('Freshness: Stale',{timeout:5000});await safe();await snapshot('telemetry-stale');
     await action('fixture-low');await low();await snapshot('fresh-low-baseline');
     await action('fixture-high');await high();const frozenStart=await action('fixture-frozen');assert.ok(Number.isInteger(frozenStart.fixture.completedExportCounter)&&frozenStart.fixture.completedExportCounter>=0&&frozenStart.fixture.completedExportCounter<=255);await observed('dcs','altitude','stale');await observed('altitude-quantity','feet','stale');await expect(row('warning')).toContainText('Freshness: Stale',{timeout:5000});await safe();const frozenEnd=await snapshot('frozen-export-counter');assert.equal(frozenEnd.fixture.completedExportCounter,frozenStart.fixture.completedExportCounter);assert.ok(frozenEnd.fixture.packetsSent>frozenStart.fixture.packetsSent,'Real UDP packets continue while the completed export counter is frozen');
@@ -163,7 +195,10 @@ test('actual DCS-BIOS CommonData protocol fixtures reach the real companion thro
     },'Losing the game must withdraw the raw sample and require a new verified context');
     await safe();await snapshot('process-context-lost');
     await action('stop');await action('fixture-context-restore');await action('fixture-low');
-    const reapplied=await activate();assert.notDeepEqual(reapplied,applied);await running(reapplied);await low();await snapshot('explicit-new-context-baseline');
+    const reapplied=await activate();
+    assert.notDeepEqual(reapplied,applied);
+    await running(reapplied);
+    await low();await snapshot('explicit-new-context-baseline');
     await action('fixture-high');await high();const stoppedBeforeRestart=await action('stop');assert.equal(stoppedBeforeRestart.profileSession.state,'stopped');assert.equal(stoppedBeforeRestart.profileSession.owner,null);await safe();await snapshot('native-stop');
     await sleep(400);await safe();await snapshot('stop-requires-apply');
     await action('fixture-low');await running(await activate());await low();await action('fixture-high');await high();
@@ -183,14 +218,15 @@ test('actual DCS-BIOS CommonData protocol fixtures reach the real companion thro
     assert.ok(wire.received.some(frame=>frame.feedback?.values?.some(value=>value.value==='ALT 3048.0 m'&&value.provenance==='local'&&value.sourceKind==='host')));
     assert.ok(wire.received.some(frame=>frame.feedback?.values?.some(value=>value.status==='stale')));
     assert.ok(!wire.received.some(frame=>frame.feedback?.values?.some(value=>value.provenance==='game-confirmed')));
-    assert.deepEqual(worker.sent.flatMap(frame=>frame.changes),[
+    if(overload)verifyStallReleases(worker,beforePause);
+    else assert.deepEqual(worker.sent.flatMap(frame=>frame.changes),[
       {controlId:'preset_in_toggle',value:true},{controlId:'preset_in_toggle',value:false},
     ],'Only the two independent panel clicks may emit input, with no telemetry or replay');
     for(const address of wire.urls){const socket=new URL(address);assert.equal(socket.protocol,'wss:');assert.equal(socket.host,url.host);}
     assert.deepEqual(pageErrors,[]);
     await action('finish');finished=true;assert.deepEqual(await ended,{code:0,signal:null});
     assert.equal(sha256(await readFile(new URL(import.meta.url))),sha256(driverBytes),'Driver source stayed unchanged during the proof');
-    await atomicJson(join(directory,'evidence.json'),{schemaVersion:1,result:'passed',recordedAt:new Date().toISOString(),nativeTest,nativeExecutableSha256:sha256(nativeBytes),driverSha256:sha256(driverBytes),dcsArchiveSha256:archiveHash,browserVersion:browser.version(),browserChannel:process.env.OSG_BROWSER_CHANNEL??'chromium',userAgent:await page.evaluate(()=>navigator.userAgent),nodeVersion:process.version,protocolFixture:true,actualGame:false,scope:'Actual loopback DCS-BIOS UDP reader, native compiler/reducer/Host/Coordinator, real HTTPS/WSS and compiled browser canvases. Native process Platform is injected; no running DCS, physical device or game-confirmed result.',control:'The driver selects named native actions with an acknowledgement sequence. Two browser clicks feed an independent profile inverter. No numeric telemetry payload, IPC interception or frame injection.',stages,wire,timing,pageErrors});
+    await atomicJson(join(directory,'evidence.json'),{schemaVersion:1,result:'passed',recordedAt:new Date().toISOString(),nativeTest,nativeExecutableSha256:sha256(nativeBytes),driverSha256:sha256(driverBytes),dcsArchiveSha256:archiveHash,browserVersion:browser.version(),browserChannel:process.env.OSG_BROWSER_CHANNEL??'chromium',userAgent:await page.evaluate(()=>navigator.userAgent),nodeVersion:process.version,protocolFixture:true,actualGame:false,overload,scope:'Actual loopback DCS-BIOS UDP reader, native compiler/reducer/Host/Coordinator, real HTTPS/WSS and compiled browser canvases. Native process Platform is injected; no running DCS, physical device or game-confirmed result.',control:'The driver selects named native actions with an acknowledgement sequence. Two browser clicks feed an independent profile inverter. No numeric telemetry payload, IPC interception or frame injection.',stages,wire,timing,pageErrors});
     console.log('Native DCS protocol/browser proof evidence: '+directory);
   }catch(error){
     if(page){await page.screenshot({path:join(directory,'failure.png'),fullPage:true}).catch(()=>{});await atomicJson(join(directory,'failure.json'),{error:error.stack,pageErrors,stages,body:await page.locator('body').innerText().catch(()=>''),native:await handoff().then(({token,...safe})=>safe).catch(()=>null),wire});}

@@ -1,4 +1,5 @@
 import {summarize} from './dcs-panel-presentation-timing.mjs';
+import assert from 'node:assert/strict';
 
 // Runs as a Playwright init script. Timestamp receipt before the application
 // listener, then inspect the pixels handed to the real canvas implementation.
@@ -22,8 +23,15 @@ export function traceAltitudeWorker(channelId) {
         trace.received.push({type:data.reply.type, feedback});
       });
       const post = this.port.postMessage.bind(this.port);
+      let lastActivity;
       this.port.postMessage = (data, ...rest) => {
-        if (data.frame?.type === 'input') trace.sent.push({type:'input', changes:data.frame.changes});
+        if (data.type === 'page-activity') lastActivity = performance.now();
+        if (data.frame?.type === 'input') {
+          const at = performance.now();
+          trace.events.push({kind:'input', at, gapMs:lastActivity === undefined ? null : at - lastActivity});
+          lastActivity = at;
+          trace.sent.push({type:'input', changes:data.frame.changes});
+        }
         return post(data, ...rest);
       };
     }
@@ -43,6 +51,22 @@ export function traceAltitudeWorker(channelId) {
     }
     return result;
   };
+}
+
+// Only the explicit overload scenario can accept an additional input frame.
+// Each release needs its own observed gap since the last activity or input.
+export function verifyStallReleases(worker, beforePause) {
+  const inputs = worker.events.filter(event => event.kind === 'input');
+  assert.equal(inputs.length, worker.sent.length);
+  assert.ok(beforePause >= 2 && inputs.length > beforePause, 'The paused page must release controls after resume');
+  const neutral = {type:'input', changes:[{controlId:'preset_in_toggle', value:false}]};
+  assert.deepEqual(worker.sent.slice(0,2), [
+    {type:'input', changes:[{controlId:'preset_in_toggle', value:true}]}, neutral,
+  ]);
+  for (let index = 2; index < inputs.length; index++) {
+    assert.deepEqual(worker.sent[index], neutral, 'Overload must never replay a press or another control');
+    assert.ok(inputs[index].gapMs > 1000, 'Extra release requires a measured page activity gap over one second');
+  }
 }
 
 // Match the first delivery for a changed value to the next visible transition.

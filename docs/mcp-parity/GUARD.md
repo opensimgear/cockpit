@@ -58,6 +58,10 @@ exported asynchronous TS action wrappers and literal invoke/request/command/
 mutate calls in src/lib, native Tauri command functions, and named gateway
 dispatch match arms. Literal `command: 'name'` properties in TS/Svelte are
 independently discovered, including new calls inside an existing handler body.
+The standalone development page `style-guide.html` uses local examples under
+`src/style-guide/`. Its example controls have no Cockpit session to operate.
+The guard still detects literal transport calls in those examples and checks
+the production components they demonstrate under `src/lib/`.
 A modified action expression becomes a new anchor, while
 presentation changes do not. Existing named handler bodies can change without
 changing their anchor: reviewers must consider behavior changes as well as new

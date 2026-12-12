@@ -1,6 +1,121 @@
 use super::*;
 use crate::mcp_tools::ApprovalAction;
 
+#[tokio::test]
+async fn reviewed_dirty_drafts_cannot_be_discarded_after_their_window_closes() {
+    let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
+    let run = server.start_assistant_run(RunProvider::Embedded, 1).unwrap();
+    let caller: Caller = run.into();
+    let client = caller.client_key();
+    let authority = server.manager.mcp_approval_authorization(&mcp_tools::native_client(&client)).unwrap();
+    for (window, action) in [
+        ("designer", ApprovalAction::DesignerDiscard),
+        ("Profiles", ApprovalAction::ProfileEditorDiscard),
+    ] {
+        let (prompt, args) = server.tools.missing_editor_review(&client, action);
+        let proposal = prompt.proposal.clone();
+        server.show_approval_review(caller.clone(), authority.clone(), prompt, false, false).unwrap();
+        assert_eq!(server.pending_approval_review().unwrap()["proposalId"], proposal);
+        server.decide_approval_review(&proposal, true, None).unwrap();
+        assert!(server.pending_approval_review().is_none());
+        let outcome = server.tools.call(action.tool(), args.clone(), &client);
+        assert_eq!(outcome["error"]["code"], "native_rejected", "{window}: {outcome}");
+        assert_eq!(outcome["error"]["message"], format!("The local {window} window is unavailable."));
+        assert!(outcome.get("data").is_none());
+        assert_eq!(server.tools.call(action.tool(), args, &client), outcome);
+    }
+    server.shutdown();
+}
+
+#[test]
+fn publication_review_displays_every_access_change_and_the_observed_host_revision() {
+    let unchanged = json!({"saveAsLatest":true,"selection":{"expectedHostToken":"host:87"}});
+    assert!(ApprovalAction::for_call("companion_publish_commit", &unchanged).is_none());
+    let mut args = unchanged;
+    args["selection"]["companionIds"] = json!([]);
+    let action = ApprovalAction::for_call("companion_publish_commit", &args).unwrap();
+    assert!(matches!(action, ApprovalAction::CompanionPublishSelection));
+    assert!(action.is_conditional());
+    let mut changes = vec!["Publication sha256:abcd".to_string(), "Replace sha256:previous on screen-a".to_string()];
+    changes.extend((0..32).map(|id| format!("Remove access for installation-{id:02}")));
+    changes.push("Grant access to screen-b".to_string());
+    let (title, approve, deny, text) = approval_dialog::details(action, &changes.join("\n"), "flight\r\n\tpanel", 87);
+    assert_eq!(title, "Approve panel access changes?");
+    assert_eq!(approve, "Save and change access");
+    assert_eq!(deny, "Keep current access");
+    assert!(text.contains("Panel selection ID: flight panel"));
+    assert!(text.contains("Companion host revision: 87"));
+    assert!(text.contains("Affected input sessions will stop"));
+    for line in changes {
+        assert!(text.contains(&line), "Missing {line}");
+    }
+}
+
+#[test]
+fn desktop_review_distinguishes_the_authority_and_consequences_of_protected_operations() {
+    use crate::gateways::ControllerIdentityEdit;
+    use crate::mcp_tools::{ApprovalAction::*, BackupAction, IntegrationAction};
+    // The operator must be able to tell similar changes apart and decline each.
+    for (action, label, consequence) in [
+        (ProfileDelete, "Delete profile", "cannot be undone"),
+        (ProfileReset, "Reset library", "virtual slot pins"),
+        (DriverUtility, "Open utility", "affect device configuration"),
+        (DriverInstall, "Continue to Windows", "administrator consent"),
+        (RetiredOutputAcknowledge, "Dismiss recovery record", "sends no output"),
+        (CompanionPairing, "Pair companion", "companion credential"),
+        (CompanionRevocation, "Revoke access", "remove its saved assignments"),
+        (CompanionListener, "Apply change", "disconnects active companions"),
+        (CompanionAssign, "Assign panel", "access to the panel"),
+        (CompanionUnassign, "Remove assignment", "release its active session"),
+        (CompanionTakeover, "Transfer assignment", "release the current session"),
+        (CompanionPrune, "Remove publications", "unreferenced publications"),
+        (CompanionFirmwareFlash, "Install firmware", "Keep the device connected"),
+        (CompanionUsbForget, "Clear settings", "Set up its connection again"),
+        (CompanionUsbProvision, "Apply settings", "save the connection settings"),
+        (GameRemove, "Remove game", "game files stay on disk"),
+        (GameLaunch, "Launch game", "replace the current active profile"),
+        (GameArtworkReset, "Reset artwork", "default background"),
+        (DesktopOutputSettings, "Save settings", "stops an applied profile"),
+        (ProcessMonitorEnable, "Allow monitoring", "Windows permission"),
+        (GameIntegrationRemove, "Remove integration", "Cockpit-managed integration files"),
+        (DiscoveryApply, "Apply changes", "complete MCP discovery batch"),
+        (TagDefinitions, "Apply tag changes", "assignments from games"),
+        (ActivityClear, "Clear activity", "Newer events stay"),
+        (ActivityRetention, "Apply change", "delete events older"),
+        (Integration(IntegrationAction::Listener), "Apply change", "disconnects existing MCP clients"),
+        (Integration(IntegrationAction::Create), "Create credential", "grants the named client"),
+        (Integration(IntegrationAction::Rotate), "Replace token", "ends access for the current token"),
+        (Integration(IntegrationAction::Revoke), "Revoke credential", "retires work waiting"),
+        (Backup(BackupAction::Remove), "Remove backup", "no longer be available"),
+        (Backup(BackupAction::Restore), "Queue restore", "invalidate previous credentials"),
+        (StorageRestart, "Restart Cockpit", "apply the queued backup"),
+        (HidRecordingDiscard, "Discard recording", "no longer be available to export"),
+        (ControllerIdentity(ControllerIdentityEdit::Reassign), "Reassign connection", "retired identity"),
+        (ControllerIdentity(ControllerIdentityEdit::Forget), "Forget controller", "Saved profiles"),
+        (StandaloneDeviceAction, "Run action", "reviewed command once"),
+        (GatewayControllerLifecycle {layout:false}, "Change controller", "game bindings"),
+        (GatewayControllerLifecycle {layout:true}, "Apply layout", "reconnect the gateway"),
+        (GatewayModuleForget, "Forget module", "connected gateway roster"),
+        (GatewayHistoryRemove, "Clean up history", "Independent routes"),
+        (DeviceCleanup, "Clean up", "changes already committed"),
+        (DeviceHistoryRemove, "Remove history", "live sighting"),
+        (UsbConfiguration {reset:true}, "Load defaults", "Apply and save are separate"),
+        (UsbConfiguration {reset:false}, "Discard draft", "restore the applied settings"),
+        (CanConfiguration {reset:true}, "Load defaults", "Apply and save are separate"),
+        (CanConfiguration {reset:false}, "Discard draft", "restore the applied settings"),
+    ] {
+        let (title, approve, deny, details) = approval_dialog::details(action, "Selected target", "identity", 52);
+        assert!(title.ends_with('?'), "{title}");
+        assert_eq!(approve, label, "{title}");
+        assert!(!deny.is_empty() && deny != approve, "{title}");
+        assert!(details.contains("Selected target"), "{title}");
+        assert!(details.contains(consequence), "{title}: {details}");
+        if details.contains(" ID: identity") {
+            assert!(details.contains(": 52\n"), "{title}");
+        }
+    }
+}
+
 #[test]
 fn designer_discard_routes_through_conditional_review_with_exact_editor_identity() {
     let action = ApprovalAction::for_call("designer_editor_discard", &json!({})).unwrap();

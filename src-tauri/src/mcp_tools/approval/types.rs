@@ -28,6 +28,10 @@ pub(in crate::mcp_tools) enum TargetEvidence {
         plan: osg_companion_service::CompanionPrune,
         request: Arc<Value>,
     },
+    CompanionPublishSelection {
+        plan: Arc<osg_companion_service::CompanionSelectionApproval>,
+        request: Arc<Value>,
+    },
     CompanionFirmwareFlash(Arc<crate::companion_host::FlashApproval>),
     CompanionUsbForget(Arc<crate::companion_host::UsbForgetApproval>),
     CompanionUsbProvision(Arc<crate::companion_host::UsbProvisionApproval>),
@@ -98,4 +102,11 @@ pub(crate) struct ApprovalPrompt {
     pub(crate) name: String,
     pub(crate) revision: u64,
     pub(crate) expires: Instant,
+    pub(super) selection_requires_review: bool,
+}
+
+impl ApprovalPrompt {
+    pub(crate) fn permits_automatic_approval(&self, args: &Value) -> bool {
+        !self.selection_requires_review && self.action.permits_automatic_approval(args)
+    }
 }

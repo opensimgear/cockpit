@@ -117,7 +117,7 @@ pub(crate) const APPLY_PHASES: [ApplyPhase; 5] = [
 /// A bounded native capture or reference to an existing subsystem journal. Each
 /// adapter validates its exact receipt schema and compares current ownership
 /// before restore. Unknown/ambiguous state is preserved and reported.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Receipt {
     pub kind: String,
@@ -134,7 +134,7 @@ pub(crate) mod receipt_store {
     pub(crate) use osg_companion_service::persistence::{seal, unseal};
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct OwnedRun {
     pub owner: RunOwner,
@@ -709,8 +709,19 @@ impl<H: Host> Coordinator<H> {
         self.store.verify()?;
         // Only an explicit Recover can authorize uncertain output cleanup,
         // including for the previous owner of a pending replacement.
-        for run in runs {
-            self.host.restore(run, recovery)?;
+        if let Some(incoming) = self.manifest.pending.as_ref().and_then(|pending| pending.incoming.as_ref()) {
+            self.host.restore(incoming, recovery)?;
+            // A replacement may touch the same targets as the previous owner.
+            // Retire its receipts durably before restoring the previous owner.
+            // A restart during that second restore must not recover both again.
+            if self.manifest.active.is_some() {
+                let mut next = self.manifest.clone();
+                next.pending.as_mut().unwrap().incoming = None;
+                self.persist(next)?;
+            }
+        }
+        if let Some(previous) = &self.manifest.active {
+            self.host.restore(previous, recovery)?;
         }
         let mut next = self.manifest.clone();
         next.active = None;

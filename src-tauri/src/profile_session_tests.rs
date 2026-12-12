@@ -3,6 +3,8 @@ use super::*;
 mod restart_qualification_tests;
 #[path = "profile_session_handoff_failure_tests.rs"]
 mod handoff_failure_tests;
+#[path = "profile_session_recovery_handoff_tests.rs"]
+mod recovery_handoff_tests;
 use osg_profiles::compiler_models::{BackendCapabilities, CompileSnapshot};
 use serde_json::json;
 use std::sync::{Arc, Mutex};

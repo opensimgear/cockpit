@@ -420,11 +420,15 @@ impl Session {
         if history.terminal.is_some() || self.stop.load(Ordering::Acquire) {
             return Err("Offline: HID generation has ended".into());
         }
-        let recording = store.start(
+        // Acquisition, archive start and administrative Stop must share one
+        // time origin, including time spent validating the descriptor.
+        let clock = history.clock.unwrap_or_else(Instant::now);
+        let recording = store.start_at(
             request,
             history.detail.clone(),
             history.sequence,
-            history.clock.map_or(0, |c| c.elapsed().as_micros()),
+            clock,
+            clock.elapsed().as_micros(),
         )?;
         history.recording = Some(Arc::downgrade(&recording));
         store.request("controller_hid_record_status", request)

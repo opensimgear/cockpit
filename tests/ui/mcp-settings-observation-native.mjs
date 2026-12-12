@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { browserPage, nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { browserPage, until } from '../../scripts/reactive/cdp.mjs';
+import { nativePage } from './mcp-approval-page.mjs';
 
 const browserUrl = process.env.OSG_MCP_SETTINGS_OBSERVATION_BROWSER_URL;
+const webKit = Boolean(process.env.OSG_MCP_WEBKIT_URL);
 const section = 'document.querySelector(\'[aria-label="AI integration settings"]\')';
 const selectTab = (page, label) => page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]'))
   .find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
@@ -38,14 +40,33 @@ test('AI settings observes committed edits without idle status polling', {
     await until(() => page.evaluate(`!!document.querySelector('[aria-label="Settings sections"]')`));
     const initial = await status();
     await page.evaluate('window.__mcpObservationTrace={events:[],closed:[]}');
-    await page.call('Debugger.enable');
-    const target = await page.call('Runtime.evaluate', { expression: 'window.__TAURI_INTERNALS__.invoke' });
-    ({ breakpointId: breakpoint } = await page.call('Debugger.setBreakpointOnFunctionCall', {
-      objectId: target.result.objectId,
-      condition: `(cmd==='observation_subscribe' && payload?.topic==='settings.mcp' && window.__mcpObservationTrace.events.push('open'),
-        cmd==='observation_unsubscribe' && window.__mcpObservationTrace.closed.push(payload.subscriptionId),
-        cmd==='mcp_settings_get' && window.__mcpObservationTrace.events.push('read'), false)`,
-    }));
+    if (webKit) {
+      // WebKitGTK lacks Chromium's function-call breakpoints. Observe the
+      // actual Tauri IPC requests without retaining any credential payload.
+      await page.evaluate(`(() => {
+        const trace = window.__mcpObservationTrace;
+        const ipc = name => window.__TAURI_INTERNALS__.convertFileSrc(name, 'ipc');
+        const original = window.fetch;
+        window.__restoreObservationFetch = () => { window.fetch = original; };
+        window.fetch = function(url, options) {
+          if (url === ipc('mcp_settings_get')) trace.events.push('read');
+          if (url === ipc('observation_subscribe') && JSON.parse(options.body).topic === 'settings.mcp')
+            trace.events.push('open');
+          if (url === ipc('observation_unsubscribe'))
+            trace.closed.push(JSON.parse(options.body).subscriptionId);
+          return original.apply(this, arguments);
+        };
+      })()`);
+    } else {
+      await page.call('Debugger.enable');
+      const target = await page.call('Runtime.evaluate', { expression: 'window.__TAURI_INTERNALS__.invoke' });
+      ({ breakpointId: breakpoint } = await page.call('Debugger.setBreakpointOnFunctionCall', {
+        objectId: target.result.objectId,
+        condition: `(cmd==='observation_subscribe' && payload?.topic==='settings.mcp' && window.__mcpObservationTrace.events.push('open'),
+          cmd==='observation_unsubscribe' && window.__mcpObservationTrace.closed.push(payload.subscriptionId),
+          cmd==='mcp_settings_get' && window.__mcpObservationTrace.events.push('read'), false)`,
+      }));
+    }
     await selectTab(page, 'AI integration');
     const ready = () => until(() => page.evaluate(`!!${section}?.querySelector('[role="switch"]:not(:disabled)')`));
     await ready();
@@ -83,7 +104,11 @@ test('AI settings observes committed edits without idle status polling', {
   } finally {
     try {
       if (breakpoint) await page.call('Debugger.removeBreakpoint', { breakpointId: breakpoint });
-      await page.call('Debugger.disable');
+      if (webKit) {
+        await page.evaluate('(() => { window.__restoreObservationFetch?.(); delete window.__restoreObservationFetch; })()');
+      } else {
+        await page.call('Debugger.disable');
+      }
       await setHidden(false);
       await page.evaluate('delete window.__mcpObservationTrace');
       if (credentialId) await revoke(credentialId);

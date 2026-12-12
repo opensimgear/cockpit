@@ -7,18 +7,70 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
+
+// Make a real approval occupy one regular slot. Failed mutations against an
+// absent profile fill the other 127 without changing the saved library.
+async function cancelUnderLoad({call, ok, invoke, page, settings, before, mutation, pending, context}) {
+  const operation = {operationId:mutation.operationId};
+  const absent = randomUUID();
+  const rename = () => call('profile_rename',{
+    id:absent,name:'Unwritten approval fixture',expectedRevision:1,operationId:randomUUID(),
+  });
+  for (let index=0; index<127; index++) {
+    const failed = await rename();
+    assert.equal(failed.ok,false);
+    assert.ok(failed.operationId);
+    assert.notEqual(failed.error.code,'capacity');
+  }
+  assert.equal((await rename()).error.code,'capacity');
+  assert.equal((await ok('operation_status',operation)).state,'awaiting-approval');
+  assert.equal((await ok('local_settings_save',mutation)).proposalId,pending.proposalId);
+  assert.equal((await invoke('mcp_approval_review')).proposalId,pending.proposalId);
+
+  const started = performance.now();
+  const cancelled = await ok('operation_cancel',operation);
+  assert.equal(cancelled.state,'cancelled');
+  assert.equal(cancelled.proposalId,pending.proposalId);
+  const stop = {operationId:randomUUID()};
+  const receipt = await ok('profile_stop',stop);
+  const elapsedMs = Math.round(performance.now()-started);
+  assert.deepEqual(await ok('profile_stop',stop),receipt);
+  assert.equal((await ok('operation_status',stop)).state,'completed');
+  assert.equal((await rename()).error.code,'capacity','Urgent admission cannot evict ordinary receipts.');
+
+  await until(()=>page.evaluate("!document.querySelector('.approval-review[open]')"));
+  await assert.rejects(()=>invoke('mcp_approval_respond',{
+    proposalId:pending.proposalId,approved:true,password:null,
+  }),/no longer pending/);
+  const status = await ok('operation_status',operation);
+  assert.equal(status.operationId,operation.operationId);
+  assert.equal(status.state,'cancelled');
+  assert.equal(status.proposalId,pending.proposalId);
+  assert.equal(status.result.error.code,'approval_cancelled');
+  assert.deepEqual(await call('local_settings_save',mutation),{...status.result,operationId:mutation.operationId});
+  const after = await settings();
+  assert.equal(after.revision,before.revision);
+  assert.deepEqual(after.settings,before.settings);
+  context.diagnostic(JSON.stringify({ordinarySlots:128,elapsedMs,state:status.state,lateApprovalRejected:true}));
+}
 
 const expiredMode = process.env.OSG_MCP_APPROVAL_RESTART_EXPIRED === '1';
-test(`a ${expiredMode?'terminal expired':'pending'} native MCP approval ${expiredMode?'survives':'becomes stale after'} an interrupted Cockpit relaunch`, {
-  skip: process.platform!=='win32' || process.env.OSG_MCP_APPROVAL_RESTART_NATIVE!=='1',
-  timeout:expiredMode?210000:60000,
+const cancelMode = process.env.OSG_MCP_CANCEL_UNDER_LOAD === '1';
+const linux = process.platform==='linux' && !!process.env.OSG_MCP_RESTART_EXECUTABLE;
+const terminal = expiredMode || cancelMode;
+const condition = cancelMode ? 'cancelled under load' : expiredMode ? 'expired' : 'pending';
+test(`native MCP approval ${condition} ${terminal?'survives':'becomes stale after'} an interrupted Cockpit relaunch`, {
+  skip: (!linux && process.platform!=='win32') || process.env.OSG_MCP_APPROVAL_RESTART_NATIVE!=='1',
+  timeout:expiredMode?210000:cancelMode?120000:60000,
 }, async context => {
-  assert.ok(process.env.OSG_SQLITE_DATABASE && process.env.OSG_NATIVE_CDP_URL,'Use an isolated database and debug endpoint.');
-  await assert.rejects(()=>fetch(new URL('/json/version',process.env.OSG_NATIVE_CDP_URL),{
+  assert.ok(!(cancelMode && expiredMode),'Choose one terminal state for this run.');
+  const debug = linux ? process.env.OSG_MCP_WEBKIT_URL : process.env.OSG_NATIVE_CDP_URL;
+  assert.ok(process.env.OSG_SQLITE_DATABASE && debug,'Use an isolated database and debug endpoint.');
+  await assert.rejects(()=>fetch(new URL('/json/version',debug),{
     signal:AbortSignal.timeout(2000),
   }),'Use a free native debug port.');
-  const executable = resolve('src-tauri/target/debug/osg-cockpit.exe');
+  const executable = linux ? process.env.OSG_MCP_RESTART_EXECUTABLE : resolve('src-tauri/target/debug/osg-cockpit.exe');
   let app, page, client;
   const invoke = (command,args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
@@ -65,8 +117,13 @@ test(`a ${expiredMode?'terminal expired':'pending'} native MCP approval ${expire
     await connect(config.endpoint,credential.token);
     const before = await settings();
     assert.equal(before.settings.enabled,false);
+    // Linux rejects enabling desktop output before the approval stage.
+    // Review a real scope change there while keeping output disabled.
+    const scopeOnly = linux || cancelMode;
     const mutation = {scope:'desktop',operationId:randomUUID(),expectedSettingsRevision:before.revision,
-      expectedActiveOwner:null,settings:{enabled:true,scope:{kind:'desktop-wide'}}};
+      expectedActiveOwner:null,settings:{enabled:!scopeOnly,scope:{
+        kind:scopeOnly && before.settings.scope.kind==='desktop-wide'?'application':'desktop-wide',
+      }}};
     const pending = await ok('local_settings_save',mutation);
     assert.equal(pending.state,'awaiting-approval');
     const review = await invoke('mcp_approval_review');
@@ -74,6 +131,9 @@ test(`a ${expiredMode?'terminal expired':'pending'} native MCP approval ${expire
     await until(()=>page.evaluate("document.querySelector('.approval-review[open]') !== null"));
     assert.equal((await ok('operation_status',{operationId:mutation.operationId})).state,'awaiting-approval');
 
+    if (cancelMode) {
+      await cancelUnderLoad({call,ok,invoke,page,settings,before,mutation,pending,context});
+    }
     if (expiredMode) {
       const key = `restart-expiry-${randomUUID()}`;
       await page.evaluate(`(async()=>{
@@ -127,10 +187,13 @@ test(`a ${expiredMode?'terminal expired':'pending'} native MCP approval ${expire
     await connect(config.endpoint,credential.token);
     assert.equal(await invoke('mcp_approval_review'),null);
     const retired = await ok('operation_status',{operationId:mutation.operationId});
-    assert.equal(retired.state,expiredMode?'expired':'stale');
+    const recoveredState = cancelMode ? 'cancelled' : expiredMode ? 'expired' : 'stale';
+    const errorCode = 'approval_' + recoveredState;
+    assert.equal(retired.operationId,mutation.operationId);
+    assert.equal(retired.state,recoveredState);
     assert.equal(retired.proposalId,pending.proposalId);
-    assert.equal(retired.result.error.code,expiredMode?'approval_expired':'approval_stale');
-    assert.equal((await call('local_settings_save',mutation)).error.code,expiredMode?'approval_expired':'approval_stale');
+    assert.equal(retired.result.error.code,errorCode);
+    assert.equal((await call('local_settings_save',mutation)).error.code,errorCode);
     await assert.rejects(async()=>invoke('mcp_approval_respond',{
       proposalId:pending.proposalId,approved:true,password:null,
     }),/no longer pending/);

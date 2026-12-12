@@ -64,6 +64,10 @@ def run(args, home):
             command = line.strip()
             if command == 'exit':
                 break
+            if command == 'peers':
+                from mobile_peers import qualify
+                qualify(server, companion, publication, call, reply)
+                return
             if command == 'offer':
                 offer = call('pair_offer', kind='mobile')['pairing']
                 reply(code=offer['code'], endpoint=json.loads(offer['manualPayload'])['endpoint'])

@@ -110,6 +110,10 @@ impl Tools {
                 manager.mcp_approved_companion_prune(plan, &request, authorization),
                 "companions",
             ),
+            TargetEvidence::CompanionPublishSelection { plan, request } => (
+                manager.mcp_approved_companion_selection((*request).clone(), plan, authorization),
+                "companions",
+            ),
             TargetEvidence::CompanionFirmwareFlash(plan) => (
                 manager.mcp_approved_companion_firmware_flash(&plan, authorization),
                 "companions",

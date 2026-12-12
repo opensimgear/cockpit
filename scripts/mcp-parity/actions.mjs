@@ -8,10 +8,15 @@ export function discover(files) {
     actions.set(JSON.stringify(action), action);
   };
   for (const [path, source] of files) {
-    if (/^src\/lib\/.*\.ts$/.test(path) || /^(?:src|apps\/[^/]+\/src|packages\/[^/]+\/src)\/.*\.svelte$/.test(path)) {
+    const component = /^(?:src|apps\/[^/]+\/src|packages\/[^/]+\/src)\/.*\.svelte$/.test(path);
+    // style-guide.html is a separate development entry point. Its demo
+    // controls use local data. Still flag any native calls in those examples.
+    const demo = /^src\/style-guide\/.*\.(?:ts|svelte)$/.test(path);
+    const wrappers = /^src\/lib\/.*\.ts$/.test(path) || demo;
+    if (wrappers || component) {
       for (const match of source.matchAll(/\bcommand\s*:\s*(['"])([a-z][a-z0-9_-]*)\1/g)) add(path, 'transport', match[2]);
     }
-    if (/^(?:src|apps\/[^/]+\/src|packages\/[^/]+\/src)\/.*\.svelte$/.test(path)) {
+    if (component && !demo) {
       for (const match of source.matchAll(/\b(on:[a-z]+(?:\|[a-zA-Z]+)*|on[a-z][a-z0-9]*)\s*=\s*\{/g)) {
         let depth = 1, quote = '', escape = false, end = match.index + match[0].length;
         const start = end;
@@ -27,7 +32,7 @@ export function discover(files) {
         add(path, 'ui', match[1] + '={' + source.slice(start, end));
       }
     }
-    if (/^src\/lib\/.*\.ts$/.test(path)) {
+    if (wrappers) {
       for (const match of source.matchAll(/export\s+(?:async\s+function\s+(\w+)|(?:const|let)\s+(\w+)\s*=\s*async\b)/g)) add(path, 'action', match[1] || match[2]);
       for (const match of source.matchAll(/\b(?:invoke|request|command|mutate)(?:<[^>]+>)?\s*\(\s*(['"])([a-z][a-z0-9_-]*)\1/g)) add(path, 'transport', match[2]);
     }
