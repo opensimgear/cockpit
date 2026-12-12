@@ -10,7 +10,10 @@ import {until} from '../../../scripts/reactive/cdp.mjs';
 
 async function pairProbe(executable, payload, name) {
   const directory = await mkdtemp(join(dirname(process.env.OSG_DCS_BIOS_CONFIG), 'cleanup-peer-'));
-  const client = spawn(executable, [directory], {windowsHide:true,stdio:['pipe','pipe','ignore']});
+  const client = spawn(executable, [directory], {
+    windowsHide:true, stdio:['pipe','pipe','ignore'],
+    env:{...process.env, OSG_SQLITE_DATABASE:join(directory, 'cockpit.sqlite3')},
+  });
   const lines = createInterface({input:client.stdout});
   const replies = lines[Symbol.asyncIterator]();
   const exited = once(client, 'exit').catch(() => []);

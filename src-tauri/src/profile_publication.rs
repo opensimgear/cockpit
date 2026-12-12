@@ -2,7 +2,7 @@
 //! a physical target, lease, owner or recovery command across IPC.
 use crate::{
     gateways::ProfilePanelIo,
-    profile_session::{OwnedRun, Receipt, RunOwner},
+    profile_session::{receipt_store, OwnedRun, Receipt, RunOwner},
     stm32::PublicationFence,
 };
 use osg_profiles::{
@@ -322,7 +322,7 @@ fn unhex(text: &str) -> Result<Vec<u8>, String> {
 }
 fn sealed(value: &Cleanup) -> Result<Receipt, String> {
     let mut plain = serde_json::to_vec(value).map_err(|_| INVALID)?;
-    let result = osg_companion_service::persistence::seal(&plain);
+    let result = receipt_store::seal(&plain);
     plain.fill(0);
     Ok(Receipt {
         kind: KIND.into(),
@@ -339,7 +339,7 @@ fn open_receipt(receipt: &Receipt, owner: &RunOwner) -> Result<Cleanup, String> 
     if receipt.kind != KIND || envelope.schema != 1 {
         return Err(INVALID.into());
     }
-    let mut plain = osg_companion_service::persistence::unseal(&unhex(&envelope.sealed_hex)?)?;
+    let mut plain = receipt_store::unseal(&unhex(&envelope.sealed_hex)?)?;
     let decoded = serde_json::from_slice::<Cleanup>(&plain).map_err(|_| INVALID);
     plain.fill(0);
     let value = decoded?;

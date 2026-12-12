@@ -22,7 +22,8 @@
     "@tauri-apps/api": "^2.12.3",
     "svelte": "^5.55.4",
     "@opensimgear/companion-ui": "workspace:*",
-    "@opensimgear/companion-designer": "workspace:*"
+    "@opensimgear/companion-designer": "workspace:*",
+    "@opensimgear/widget-runtime": "workspace:*"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.1",

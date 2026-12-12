@@ -12,24 +12,57 @@ test('changed workflow files parse as YAML', () => {
   }
 });
 
-test('fast CI runs affected Nx check, test and build targets', () => {
-  const ci = workflow('ci.yml');
-  assert.match(ci, /nx affected --target=check,test,build/);
-  assert.match(ci, /actions: read/);
-  assert.match(ci, /baseline\.mjs/);
+// Check executable steps in the intended job. Job labels, YAML comments and
+// the order of targets in a set do not determine what CI runs.
+function frontendSteps() {
+  const { permissions, jobs: { frontend } } = workflowData('ci.yml');
+  assert.equal((frontend.permissions ?? permissions).actions, 'read');
+  return frontend.steps.map(step => ({
+    ...step,
+    commands: (step.run ?? '').split('\n').map(line => line.trim())
+      .filter(line => line && !line.startsWith('#')).map(line => line.split(/\s+/)),
+  }));
+}
+
+test('frontend CI sends the selected revisions and all three targets to Nx', () => {
+  const steps = frontendSteps();
+  const baseline = steps.find(step => step.id === 'baseline');
+  assert.ok(baseline.commands.some(args => args.includes('tools/ci/baseline.mjs')));
+  for (const mode of ['affected', 'run-many']) {
+    const matches = steps.flatMap(step => step.commands
+      .filter(args => args.includes('nx') && args[args.indexOf('nx') + 1] === mode)
+      .map(args => ({ args, condition: step.if })));
+    assert.equal(matches.length, 1, mode);
+    const [{ args, condition }] = matches;
+    const target = args.find(arg => arg.startsWith('--target=') || arg.startsWith('--targets='));
+    const targets = target?.split('=')[1] ?? args[args.indexOf('-t') + 1];
+    assert.deepEqual(targets.split(',').sort(), ['build', 'check', 'test']);
+    assert.match(condition, /steps\.baseline\.outputs\.has_changes\s*==\s*'true'/);
+    if (mode === 'affected') {
+      assert.match(condition, /steps\.baseline\.outputs\.full\s*!=\s*'true'/);
+      assert.ok(args.includes('--base="$NX_BASE"') && args.includes('--head="$NX_HEAD"'));
+    } else {
+      assert.match(condition, /steps\.baseline\.outputs\.full\s*==\s*'true'/);
+      assert.ok(args.includes('--all'));
+    }
+  }
 });
 
-test('fast CI checks frontend timer ownership before affected selection', () => {
-  const { steps } = workflowData('ci.yml').jobs.frontend;
-  const install = steps.findIndex(({ run }) => run === 'pnpm install --frozen-lockfile');
-  const index = steps.findIndex(({ name }) => name === 'Guard reactive frontend timer ownership');
-  assert.ok(install >= 0 && index > install);
-  assert.ok(index < steps.findIndex(({ id }) => id === 'baseline'));
-  assert.equal(steps[index].if, undefined);
-  assert.deepEqual(steps[index].run.trim().split('\n'), [
-    'node --test scripts/reactive/ui-timers.test.mjs',
-    'node scripts/reactive/audit.mjs --committed --check-ui-timers',
-  ]);
+test('frontend checks timer ownership after installing dependencies and before selecting affected tasks', () => {
+  const steps = frontendSteps();
+  const position = (...required) => steps.findIndex(step =>
+    step.commands.some(args => required.every(arg => args.includes(arg))));
+  const install = position('pnpm', 'install', '--frozen-lockfile');
+  const baseline = steps.findIndex(step => step.id === 'baseline');
+  assert.ok(install >= 0 && baseline > install);
+  for (const index of [
+    position('node', '--test', 'scripts/reactive/ui-timers.test.mjs'),
+    position('node', 'scripts/reactive/audit.mjs', '--committed', '--check-ui-timers'),
+  ]) {
+    assert.ok(install < index && index < baseline);
+    assert.equal(steps[index].if, undefined);
+    assert.notEqual(steps[index]['continue-on-error'], true);
+  }
 });
 
 test('native workflows run the complete desktop suite containing the acquisition guards', () => {
@@ -64,7 +97,6 @@ test('daily workflow selects changed native projects and gates every selected wo
     assert.ok(daily.includes(marker) || daily.includes(`native_${marker.replace('native-', '').replaceAll('-', '_')}`), `missing daily selector for ${marker}`);
   }
   assert.match(daily, /daily-gate\.mjs/);
-  assert.match(daily, /needs: \[baseline, select-native, native-tests, mobile, esp32, windows-package\]/);
   assert.deepEqual(parsed.jobs['daily-gate'].needs, ['baseline', 'select-native', 'native-tests', 'mobile', 'esp32', 'windows-package']);
   assert.equal(parsed.jobs['daily-gate'].if, 'always()');
 });

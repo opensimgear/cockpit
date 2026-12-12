@@ -11,6 +11,7 @@
   import { onMount, tick } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import { approveHistoryVisit, canonicalView, type View } from './lib/shell/navigation';
   import { createCockpitHistory, type CockpitRoute, type CompanionPage } from './lib/cockpit-history';
   import SystemDevices from './lib/SystemDevices.svelte';
   import { isVisibleSystemComponent, type SystemSnapshot } from './lib/system-inventory';
@@ -52,7 +53,6 @@
   import { GatewayWorkspace, type GatewayEntry } from './lib/gateway-workspace';
   import { automaticControllers, orderedModules, canChangeController, controllerStatus, controllerWarning, type ControllerAction } from './lib/controller-lifecycle';
 
-  type View = 'overview' | 'profiles' | 'companions' | 'games' | 'gateways' | 'devices' | 'device' | 'topology' | 'activity' | 'debug' | 'preferences';
   type SettingsOrigin = { view: View; selectedGameId: GameId | ''; hash: string; returnState?: unknown };
   type WorkspaceDevice = Device & { key: string; gatewayId: string; ghost: boolean; disabled: boolean; disablePending: boolean };
   const navigation: { id: View; label: string; icon: string }[] = [
@@ -89,7 +89,7 @@
   const section = $derived(view === 'device' ? 'devices' : view);
   const sectionLabel = $derived(navigation.find(item => item.id === section)?.label ?? 'Settings');
   function navigate(section: View) {
-    if (section === 'topology' || section === 'gateways') section = 'devices';
+    section = canonicalView(section);
     if (settingsVisit?.origin.view === 'profiles') {
       returnToSettingsOrigin(true,false);
       if (section === 'profiles') { recordRoute(); return; }
@@ -157,7 +157,7 @@
     if(event)navigationHistory?.adopt(captureRoute());else recordRoute(true);
   }
   function captureRoute(): CockpitRoute {
-    const route:CockpitRoute={view:view==='gateways'||view==='topology'?'devices':view};
+    const route: CockpitRoute = { view: canonicalView(view) };
     if(view==='devices'){const id=devicesPanel?.getNavigation();if(id)route.componentId=id;}
     if(view==='device'&&selectedId)route.deviceId=selectedId;
     if(view==='profiles'){const id=profilesPanel?.getNavigation();if(id)route.profileId=id;}
@@ -183,12 +183,7 @@
   }
   async function restoreRoute(route:CockpitRoute):Promise<CockpitRoute|false> {
     const settingsOrigin=route.settingsKey?settingsOrigins.get(route.settingsKey):undefined;
-    const keepingProfile=view==='profiles'&&settingsOrigin?.route.view==='profiles'&&settingsOrigin.route.profileId===profilesPanel?.getNavigation();
-    const approved=await new Promise<boolean>(resolve=>{
-      if(view==='profiles'&&profilesPanel&&!keepingProfile&&(route.view!=='profiles'||route.profileId!==profilesPanel.getNavigation()))profilesPanel.requestNavigation(()=>resolve(true),()=>resolve(false),route.view==='preferences');
-      else if(view==='companions'&&companionsPanel)companionsPanel.requestNavigation(()=>resolve(true),()=>resolve(false));
-      else resolve(true);
-    });
+    const approved = await approveHistoryVisit(view, route, settingsOrigin?.route, profilesPanel, companionsPanel);
     if(!approved)return false;
     applyingHistory=true;
     try {
@@ -448,7 +443,22 @@
     window.addEventListener('hashchange', readSettingsHash);
     window.addEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent);
     window.addEventListener('pagehide', release);
-    return () => { void profileOpens.then(stop=>stop()).catch(()=>{});stopDesignerOpen();navigationHistory?.dispose();release(); disposed = true; stopRuntimeModel(); stopLibraryModel(); unsubscribeProfile(); profileRuntime.dispose(); stopGamesModel(); window.removeEventListener('pagehide', release); window.removeEventListener('hashchange', readSettingsHash); window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent); workspace?.dispose(); };
+    return () => {
+      void profileOpens.then(stop => stop()).catch(() => {});
+      stopDesignerOpen();
+      navigationHistory?.dispose();
+      release();
+      disposed = true;
+      stopRuntimeModel();
+      stopLibraryModel();
+      unsubscribeProfile();
+      profileRuntime.dispose();
+      stopGamesModel();
+      window.removeEventListener('pagehide', release);
+      window.removeEventListener('hashchange', readSettingsHash);
+      window.removeEventListener(OPEN_GAME_SETTINGS_EVENT, openSettingsEvent);
+      workspace?.dispose();
+    };
   });
   function openLink(event: MouseEvent) {
     const opening = openCockpitLink(event);

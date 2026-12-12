@@ -6,7 +6,7 @@ use crate::{
     module_usb::{ActionRequest, UsbRequest, UsbRouteToken, UsbSnapshot},
     module_usb_fleet::SlotSnapshot,
     profile_resources::Runtime,
-    profile_session::{Receipt, RunOwner},
+    profile_session::{receipt_store, Receipt, RunOwner},
 };
 use osg_mapping::program::NamedArgument;
 use osg_profiles::{
@@ -65,10 +65,10 @@ trait Protector: Send + Sync {
 struct NativeProtector;
 impl Protector for NativeProtector {
     fn seal(&self, b: &[u8]) -> Result<Vec<u8>, String> {
-        osg_companion_service::persistence::seal(b)
+        receipt_store::seal(b)
     }
     fn unseal(&self, b: &[u8]) -> Result<Vec<u8>, String> {
-        osg_companion_service::persistence::unseal(b)
+        receipt_store::unseal(b)
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

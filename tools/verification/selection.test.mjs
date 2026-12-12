@@ -18,9 +18,32 @@ test('Profiles UI selects its tests without running browser or package suites',(
   assert.ok(selected.includes('profiles-fe'));
   for(const unrelated of ['browser-companion','mobile-companion','widget-runtime','widget-compiler','companion-contracts','companion-designer','companion-ui'])assert.ok(!selected.includes(unrelated),unrelated);
 });
-test('browser feedback selects only its frontend tests',()=>{
-  assert.deepEqual(affected('apps/browser-companion/src/feedback.ts'),['browser-companion']);
+test('browser feedback selects its own tests and the mounted panel that renders it', () => {
+  const selected = affected('apps/browser-companion/src/feedback.ts');
+  assert.deepEqual(selected.sort(), ['browser-companion', 'cockpit-ui']);
 });
+
+test('the shared input queue selects both consumers and the tests beside it', () => {
+  const selected = affected('packages/companion-ui/src/input-queue.ts');
+  for (const project of ['companion-ui', 'mobile-companion', 'browser-companion']) {
+    assert.ok(selected.includes(project), project);
+  }
+});
+
+test('font metadata changes reach the authoring, compiler and renderer packages', () => {
+  const selected = affected('packages/companion-ui/assets/fonts/metrics.json');
+  for (const project of ['companion-designer', 'widget-compiler', 'companion-ui']) {
+    assert.ok(selected.includes(project), project);
+  }
+});
+
+test('native HID parser changes reach the shared controller and mapping hosts', () => {
+  const selected = affected('crates/hid-report/src/lib.rs', 'native');
+  for (const project of ['native-hid-report', 'native-controller-input', 'native-mapping-host', 'native-host']) {
+    assert.ok(selected.includes(project), project);
+  }
+});
+
 test('a new or deleted profile test is selected by its ownership pattern',()=>{
   assert.ok(affected('src/lib/profile-nx-selection-new.test.mjs').includes('profiles-fe'));
 });

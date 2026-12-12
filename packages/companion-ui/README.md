@@ -1,5 +1,10 @@
 # Shared companion panel UI
 
+The browser and mobile apps import `@opensimgear/companion-ui/input-queue` for
+ordered delivery of control changes. The independent `/compiled-panel`,
+`/compiled-surface` and `/presentation` entry points let the browser render
+published panels without loading the authoring editor or widget compiler.
+
 The C1 renderer consumes a validated `DesignerDocument` from `@opensimgear/companion-designer`. Cockpit's designer and the standalone Companion use the same Svelte canvas and recording-only input controller. No renderer callback talks to a game, native driver, file system or network.
 
 ```svelte

@@ -36,6 +36,7 @@ mod debug_device_tests;
 mod definitions;
 #[path = "mcp_tools/effects.rs"]
 mod effects;
+pub(crate) use effects::is_urgent;
 #[path = "mcp_tools/hid_read.rs"]
 mod hid_read;
 #[path = "mcp_tools/hid_query.rs"]
@@ -1121,20 +1122,6 @@ pub(crate) fn assistant_destructive_action(name: &str, arguments: &Value) -> boo
     })
 }
 
-pub(crate) fn is_urgent(name: &str) -> bool {
-    matches!(
-        name,
-        "profile_stop"
-            | "activation_cancel"
-            | "profile_recover"
-            | "operation_cancel"
-            | "companion_usb_flash_cancel"
-            | "companion_pair_cancel"
-            | "game_process_monitor_cancel"
-            | "designer_compile_cancel"
-            | "designer_try_end"
-    )
-}
 fn native_error(message: &str) -> Value {
     let lower = message.to_lowercase();
     let code = if message.starts_with(crate::module_usb::USB_CONFIGURATION_OUTCOME_UNCERTAIN)

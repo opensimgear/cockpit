@@ -124,6 +124,16 @@ pub(crate) struct Receipt {
     pub resource_id: String,
     pub state: Value,
 }
+
+// Keep native DPAPI coverage on Windows. Other unit-test hosts use the
+// authenticated fixture envelope without reading or creating user credentials.
+pub(crate) mod receipt_store {
+    #[cfg(all(test, not(windows)))]
+    pub(crate) use osg_companion_service::persistence::test_support::{seal, unseal};
+    #[cfg(any(not(test), windows))]
+    pub(crate) use osg_companion_service::persistence::{seal, unseal};
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct OwnedRun {
@@ -520,12 +530,8 @@ impl<H: Host> Coordinator<H> {
         self.status.state = State::Transitioning;
         self.status.owner = None;
         self.notify_status();
+        self.retire_outgoing(candidate.admission_epoch)?;
         let effects = (|| {
-            self.host.set_authority(None)?;
-            if let Some(previous) = self.manifest.pending.as_ref().unwrap().outgoing.as_ref() {
-                self.host.activation_progress(candidate.admission_epoch,"releasing-previous-profile","Releasing previous profile bindings and outputs");
-                self.host.neutralize(previous)?;
-            }
             for phase in APPLY_PHASES {
                 if hold && phase == ApplyPhase::Start { break; }
                 let incoming=self.manifest.pending.as_ref().unwrap().incoming.as_ref().unwrap().clone();
@@ -586,6 +592,32 @@ impl<H: Host> Coordinator<H> {
         }
         self.complete_transition(candidate, owner, prepared)
     }
+    fn retire_outgoing(&mut self, epoch: Option<u64>) -> Result<(), String> {
+        let pending = self.manifest.pending.as_ref().unwrap();
+        let mut errors = Vec::new();
+        errors.extend(self.host.set_authority(None).err());
+        if let Some(previous) = &pending.outgoing {
+            self.host.activation_progress(epoch, "releasing-previous-profile", "Releasing previous profile bindings and outputs");
+            errors.extend(self.host.neutralize(previous).err());
+        }
+        if errors.is_empty() {
+            return Ok(());
+        }
+        // A failed Stop can consume a worker handle. Retrying it through
+        // fail_transition could report success and erase both owners' receipts.
+        // Stop the untouched preparation too, then wait for explicit recovery.
+        if let Some(incoming) = &pending.incoming {
+            errors.extend(self.host.neutralize(incoming).err());
+        }
+        let fault = format!(
+            "Profile takeover failed: {}. Recover the interrupted profile session before activating another profile.",
+            errors.join("; ")
+        );
+        self.status.state = State::RecoveryNeeded;
+        self.status.fault = Some(fault.clone());
+        self.notify_status();
+        Err(fault)
+    }
     fn complete_transition(&mut self, candidate: Candidate, owner: RunOwner, prepared: Prepared) -> Result<(), String> {
         let run = self
             .manifest
@@ -630,31 +662,55 @@ impl<H: Host> Coordinator<H> {
         Ok(())
     }
     fn fail_transition(&mut self, error: String) -> Result<(), String> {
-        self.launch = None;
-        let _ = self.host.set_authority(None);
-        self.status.owner = None;
-        let neutralize = self.neutralize_owned();
-        let result = self.compensate(false);
+        let result = self.cleanup_owned(false);
         self.status.state = State::RecoveryNeeded;
-        self.status.fault = Some(match neutralize.and(result) { Ok(()) => format!("Profile takeover failed: {error}. Owned effects were compensated; explicitly recover before activating with fresh baselines."), Err(restore) => format!("Profile takeover failed: {error}. Recovery remains necessary: {restore}") });
+        self.status.fault = Some(match result {
+            Ok(()) => format!("Profile takeover failed: {error}. Owned effects were compensated; explicitly recover before activating with fresh baselines."),
+            Err(restore) => format!("Profile takeover failed: {error}. Recovery remains necessary: {restore}"),
+        });
         self.notify_status();
         Err(self.status.fault.clone().unwrap())
     }
-    fn compensate(&mut self, recovery: bool) -> Result<(), String> {
-        self.store.verify()?;
-        let transition = self.manifest.pending.clone();
-        if let Some(transition) = transition {
-            if let Some(incoming) = &transition.incoming {
-                self.host.neutralize(incoming)?;
-                self.host.restore(incoming, recovery)?;
-            }
-            if let Some(outgoing) = &transition.outgoing {
-                self.host.neutralize(outgoing)?;
-                self.host.restore(outgoing, true)?;
-            }
+
+    fn cleanup_owned(&mut self, recovery: bool) -> Result<(), String> {
+        self.launch = None;
+        self.status.owner = None;
+        let revoke = self.host.set_authority(None);
+        let mut runs = Vec::new();
+        if let Some(pending) = &self.manifest.pending {
+            runs.extend(pending.incoming.iter());
+            runs.extend(pending.outgoing.iter());
         } else if let Some(active) = &self.manifest.active {
-            self.host.neutralize(active)?;
-            self.host.restore(active, recovery)?;
+            runs.push(active);
+        }
+
+        let ready = revoke.and_then(|_| {
+            if recovery {
+                self.store.verify()?;
+                for run in &runs {
+                    self.host.prepare_recovery(run)?;
+                }
+            } else if self.status.state == State::RecoveryNeeded {
+                return Err("Explicit recovery is required for the interrupted profile session.".into());
+            }
+            Ok(())
+        });
+
+        // Always stop every owned output, even with corrupt storage or a failed
+        // revoke. Never retry a failed neutralization as part of restoration:
+        // clearing the journal would lose the evidence needed by Recover.
+        let mut errors: Vec<_> = ready.err().into_iter().collect();
+        for run in &runs {
+            errors.extend(self.host.neutralize(run).err());
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
+        }
+        self.store.verify()?;
+        // Only an explicit Recover can authorize uncertain output cleanup,
+        // including for the previous owner of a pending replacement.
+        for run in runs {
+            self.host.restore(run, recovery)?;
         }
         let mut next = self.manifest.clone();
         next.active = None;
@@ -683,81 +739,26 @@ impl<H: Host> Coordinator<H> {
         result
     }
     pub(crate) fn stop(&mut self) -> Result<(), String> {
-        let result = self.stop_observed();
-        self.notify_status();
-        result
+        self.finish_cleanup(false)
     }
-    fn stop_observed(&mut self) -> Result<(), String> {
-        self.launch = None;
-        self.status.owner = None;
-        let revoke = self.host.set_authority(None);
-        // Emergency neutralization uses trusted in-memory owner fences even if
-        // storage broke. Restoration still requires an intact owned journal.
-        let neutralize = self.neutralize_owned();
-        let restore = self.compensate(false);
-        match revoke.and(neutralize).and(restore) {
+    pub(crate) fn recover(&mut self) -> Result<(), String> {
+        self.finish_cleanup(true)
+    }
+    fn finish_cleanup(&mut self, recovery: bool) -> Result<(), String> {
+        let result = self.cleanup_owned(recovery);
+        match &result {
             Ok(()) => {
                 self.status.state = State::Stopped;
                 self.status.fault = None;
                 self.status.degradation.clear();
-                Ok(())
             }
             Err(error) => {
                 self.status.state = State::RecoveryNeeded;
                 self.status.fault = Some(error.clone());
-                Err(error)
             }
         }
-    }
-    fn neutralize_owned(&mut self) -> Result<(), String> {
-        let mut runs = Vec::new();
-        if let Some(pending) = &self.manifest.pending {
-            runs.extend(pending.incoming.iter().cloned());
-            runs.extend(pending.outgoing.iter().cloned());
-        } else {
-            runs.extend(self.manifest.active.iter().cloned());
-        }
-        let mut errors = Vec::new();
-        for run in runs {
-            if let Err(error) = self.host.neutralize(&run) {
-                errors.push(error);
-            }
-        }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors.join("; "))
-        }
-    }
-    pub(crate) fn recover(&mut self) -> Result<(), String> {
-        let result = self.recover_observed();
         self.notify_status();
         result
-    }
-    fn recover_observed(&mut self) -> Result<(), String> {
-        self.launch = None;
-        self.status.owner = None;
-        let revoke = self.host.set_authority(None);
-        let retry = self.store.verify().and_then(|_| {
-            let mut runs = Vec::new();
-            if let Some(pending) = &self.manifest.pending {
-                runs.extend(pending.incoming.iter().cloned());
-                runs.extend(pending.outgoing.iter().cloned());
-            } else {
-                runs.extend(self.manifest.active.iter().cloned());
-            }
-            for run in runs {
-                self.host.prepare_recovery(&run)?;
-            }
-            Ok(())
-        });
-        let neutralize = self.neutralize_owned();
-        let restore = self.compensate(true);
-        revoke.and(retry).and(neutralize).and(restore)?;
-        self.status.state = State::Stopped;
-        self.status.fault = None;
-        self.status.degradation.clear();
-        Ok(())
     }
     pub(crate) fn poll(&mut self) -> Result<(), String> {
         let result = self.poll_observed();

@@ -1,5 +1,5 @@
-import { validatePortableUi } from "../../companion-contracts/src/index.ts";
-import type { Control, FeedbackWidget, Validation } from "../../companion-contracts/src/index.ts";
+import { validatePortableUi } from "@opensimgear/companion-contracts";
+import type { Control, FeedbackWidget, Validation } from "@opensimgear/companion-contracts";
 import { DESIGNER_LIMITS } from "./types.ts";
 import type { Bounds, DesignerDocument, DesignerWidget, LogicalTarget, ViewportRegion } from "./types.ts";
 import { WIDGET_LIMITS, validateWidgetDefinition, resolveWidgetProperties, resolveWidgetLayers } from "./widget-model.ts";

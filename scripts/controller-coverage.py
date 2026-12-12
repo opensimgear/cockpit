@@ -87,7 +87,7 @@ def main():
         sources.extend([mac / 'receiver.rs', mac / 'receiver/get_worker.rs', mac / 'inventory/policy.rs'])
     if sys.platform == 'darwin':
         sources.append(root / 'crates/controller-input/src/macos.rs')
-    sources.extend(root / f'crates/controller-input/src/visibility/{name}.rs' for name in ['capabilities', 'suppression', 'policy', 'journal', 'wire', 'settings', 'self_access', 'session', 'runtime', 'service', 'game', 'handoff'])
+    sources.extend(root / f'crates/controller-input/src/visibility/{name}.rs' for name in ['capabilities', 'suppression', 'policy', 'journal', 'wire', 'settings', 'self_access', 'session', 'runtime', 'service', 'routing', 'game', 'handoff'])
     sources.extend(root / f'crates/controller-input/src/visibility/{name}.rs' for name in ['launch', 'launch_plan'])
     sources.extend(root / f'crates/controller-input/src/visibility/runtime/{name}.rs' for name in ['capture', 'handoff'])
     if sys.platform.startswith('linux'):

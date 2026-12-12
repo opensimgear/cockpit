@@ -111,8 +111,7 @@ fn fixture(fault: Fault) -> Coordinator {
 }
 #[test]
 fn journal_is_durable_before_dispatch_and_retains_scope_and_owners() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut c = Coordinator::with_channel(
@@ -167,8 +166,7 @@ impl ErrorString for Result<Coordinator, String> {
 }
 #[test]
 fn invalid_and_overlarge_journals_fail_closed() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     assert!(Coordinator::inspect_journal(&path).is_err());
     sql_write(&path, b"{}").unwrap();
@@ -251,8 +249,7 @@ fn journal_write_failure_never_dispatches() {
             panic!("journal failure must prevent dispatch")
         }
     }
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let mut c = Coordinator::with_channel(Box::new(Never), clock);
     let file = dir.path().join("file");
     std::fs::write(&file, b"x").unwrap();
@@ -263,7 +260,7 @@ fn journal_write_failure_never_dispatches() {
 
 #[test]
 fn delivery_commits_owner_projection_with_validated_ack_in_two_writes() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut c = Coordinator::with_channel(Box::new(Fixture {
@@ -338,7 +335,7 @@ fn delivery_commits_owner_projection_with_validated_ack_in_two_writes() {
 
 #[test]
 fn shared_native_hold_changes_still_persist_each_full_owner_and_collision_count() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let mut c = fixture(Fault::None);
     c.journal = Some(path.clone());
@@ -392,7 +389,7 @@ fn stale_evidence_and_exclusive_lifetime_owner_prevent_helper_dispatch(){
             self.inner.request(request)
         }
     }
-    let directory=tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();let path=directory.path().join("journal.json");
+    let directory=crate::coordinator::test_journal_dir();let path=directory.path().join("journal.json");
     let requests=Arc::new(Mutex::new(0));
     let mut c=Coordinator::with_channel(Box::new(CountRequests {
         inner: Fixture { worker: crate::worker::Worker::new(Recording), fault: Fault::None, inspect: None, seen: Arc::default() },

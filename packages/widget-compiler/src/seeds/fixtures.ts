@@ -1,6 +1,6 @@
-import type { Expression } from '../../../widget-runtime/src/behavior.ts';
-import type { BehaviorDefinition } from '../../../widget-runtime/src/behavior.ts';
-import { encodeWidgetBase64 } from '../../../widget-runtime/src/artifact.ts';
+import type { Expression } from '@opensimgear/widget-runtime/behavior';
+import type { BehaviorDefinition } from '@opensimgear/widget-runtime/behavior';
+import { encodeWidgetBase64 } from '@opensimgear/widget-runtime/artifact';
 import type { WidgetSource } from '../types.ts';
 const ref=(name:string):Expression=>({ref:name}),literal=(value:string|number|boolean):Expression=>({literal:value});
 const choose=(condition:Expression,yes:string|number|boolean,no:string|number|boolean):Expression=>({op:'if',condition,then:literal(yes),else:literal(no)});

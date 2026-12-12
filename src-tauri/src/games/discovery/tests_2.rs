@@ -48,7 +48,7 @@ fn persisted_discovery_is_the_only_title_universe_and_binding_is_optional() {
     use crate::game_installations::{Settings,GameRecord,Installation};
     let scratch = Scratch::new();
     let runtime = scratch.write("DCS/bin/DCS.exe", "");
-    let root = scratch.0.join("DCS").display().to_string();
+    let root = scratch.path().join("DCS").display().to_string();
     let mut settings = Settings::default();
     assert!(merged_catalogue(&NativePlatform,&settings).is_empty());
     settings.games.insert("discovered-title".into(),GameRecord {
@@ -66,7 +66,7 @@ fn persisted_discovery_is_the_only_title_universe_and_binding_is_optional() {
     let bound = merged_catalogue(&NativePlatform,&settings);
     assert_eq!(bound[0]["integrationKey"],"dcs");
     assert_eq!(bound[0]["provider"],"dcs-bios");
-    assert_eq!(recognize_installation(&scratch.0.join("DCS"),&[]),Some(("dcs".into(),"DCS World".into(),"dcs".into())));
+    assert_eq!(recognize_installation(&scratch.path().join("DCS"),&[]),Some(("dcs".into(),"DCS World".into(),"dcs".into())));
     settings.games.get_mut("discovered-title").unwrap().installations.get_mut("copy-a").unwrap().executable=None;
     let unresolved = merged_catalogue(&NativePlatform,&settings);
     assert_eq!(unresolved[0]["provider"],"dcs-bios");
@@ -86,12 +86,12 @@ fn removed_and_unavailable_selected_installations_never_change_the_launch_target
     use crate::game_installations::{Settings,GameRecord,Installation};
     let scratch = Scratch::new();
     let available = scratch.write("Available/Game.exe", "").display().to_string();
-    let missing = scratch.0.join("Missing/Game.exe").display().to_string();
+    let missing = scratch.path().join("Missing/Game.exe").display().to_string();
     let mut settings = Settings::default();
     settings.games.insert("title".into(),GameRecord {
         name:"Title".into(),installations:BTreeMap::from([
-            ("available".into(),Installation {root:scratch.0.display().to_string(),executable:Some(available.clone()),executables:vec![available],sources:vec![]}),
-            ("missing".into(),Installation {root:scratch.0.display().to_string(),executable:Some(missing.clone()),executables:vec![missing],sources:vec![]})]),
+            ("available".into(),Installation {root:scratch.path().display().to_string(),executable:Some(available.clone()),executables:vec![available],sources:vec![]}),
+            ("missing".into(),Installation {root:scratch.path().display().to_string(),executable:Some(missing.clone()),executables:vec![missing],sources:vec![]})]),
         selected_installation:Some("missing".into()),integration:None,default_background:None,
     });
     let games = merged_catalogue(&NativePlatform,&settings);

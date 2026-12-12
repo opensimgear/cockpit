@@ -5,6 +5,7 @@ import { PROFILE_BLOCK_HEIGHT, PROFILE_BLOCK_WIDTH, profileAutoLayout, profileCa
 import {desktopBlockLabel,desktopDisplayPorts} from './profile-desktop-blocks';
 import type { ProfileDesktopOutput } from './profile-desktop';
 import {profileResourceState} from './profile-resource-state';
+export { arrowDelta, canvasPoint, centeredDrop, clientPoint, draggedPosition, stagePoint } from './profile-canvas/coordinates';
 export {canvasBlockStatus} from './profile-block-status';
 export type CanvasPoint = {x:number;y:number};
 export type CanvasViewport = CanvasPoint & {zoom:number};

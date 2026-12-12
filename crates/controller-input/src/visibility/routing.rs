@@ -31,14 +31,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn controller_registers_the_exact_profile_wake() {
+    fn suppression_updates_wake_only_the_current_activation_listener() {
         let controller = crate::ControllerService::new(None, false);
-        let wake = Arc::new(NativeWake::default());
-        controller.watch_visibility_routing(&wake);
+        let routing = Arc::new(NativeWake::default());
+        controller.watch_visibility_routing(&routing);
+        let previous = Arc::new(NativeWake::default());
+        controller.watch_visibility_activation(&previous);
         let activation = Arc::new(NativeWake::default());
         controller.watch_visibility_activation(&activation);
-        let worker = controller.visibility.worker.lock().unwrap();
-        assert!(Arc::ptr_eq(&worker.routing.upgrade().unwrap(), &wake));
-        assert!(Arc::ptr_eq(&worker.activation.upgrade().unwrap(), &activation));
+        let before = (activation.observed(), previous.observed(), routing.observed());
+
+        controller.visibility.suppression.update("active", "");
+
+        assert!(activation.observed() > before.0);
+        assert_eq!(previous.observed(), before.1);
+        assert_eq!(routing.observed(), before.2);
     }
 }

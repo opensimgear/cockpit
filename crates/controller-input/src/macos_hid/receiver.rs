@@ -19,6 +19,37 @@ fn hex(raw: &[u8]) -> String {
     super::super::session::hex(raw)
 }
 
+// IOHIDCheckAccess is synchronous IPC. One result covers only callbacks already
+// queued before the check began. Never authorize a future callback with it.
+struct ListenAccess {
+    granted: bool,
+    checked: Instant,
+}
+
+impl ListenAccess {
+    fn verify(
+        &mut self,
+        queued: Option<Instant>,
+        now: Instant,
+        check: impl FnOnce() -> bool,
+    ) -> Result<(), Value> {
+        if queued.is_some_and(|arrival| arrival >= self.checked)
+            || now.duration_since(self.checked) >= Duration::from_millis(100)
+        {
+            let granted = check();
+            if self.granted && !granted {
+                return Err(failure(
+                    "permission-denied",
+                    "Input Monitoring access was revoked",
+                ));
+            }
+            self.granted = granted;
+            self.checked = now;
+        }
+        Ok(())
+    }
+}
+
 enum Event {
     Report {
         bytes: Vec<u8>,

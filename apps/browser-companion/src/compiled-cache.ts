@@ -1,5 +1,5 @@
-import { canonicalWidget, decodeWidgetBase64, widgetDigest, ARTIFACT_LIMITS, type CompiledAssetDescriptor, type CompiledAssetPayload } from '../../../packages/widget-runtime/src/artifact.ts';
-import { compiledPanelCapabilityProjection, validateCompiledPanelDocument, verifyCompiledPanelPublication, type CompiledPanelPublication } from '../../../packages/widget-runtime/src/panel.ts';
+import { canonicalWidget, decodeWidgetBase64, widgetDigest, ARTIFACT_LIMITS, type CompiledAssetDescriptor, type CompiledAssetPayload } from '@opensimgear/widget-runtime/artifact';
+import { compiledPanelCapabilityProjection, validateCompiledPanelDocument, verifyCompiledPanelPublication, type CompiledPanelPublication } from '@opensimgear/widget-runtime/panel';
 
 export const COMPILED_CACHE_LIMITS = Object.freeze({ assets: 128, bytes: 24 * 1024 * 1024, pending: 16 });
 export interface CompiledCacheStore { read(): Promise<unknown>; write(value: string): Promise<void> }

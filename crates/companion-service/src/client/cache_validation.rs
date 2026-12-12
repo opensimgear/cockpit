@@ -1,5 +1,5 @@
 //! Public offline content uses the existing native client's transport checks.
-//! It never enters the host's authoring/publication admission path.
+//! Compiled panels revalidate their capability fingerprint on every read.
 use serde_json::{json,Value};
 pub(crate) fn validate(publication:&Value)->Result<(),String>{
     let object=publication.as_object().ok_or("Invalid cached publication.")?;
@@ -9,6 +9,7 @@ pub(crate) fn validate(publication:&Value)->Result<(),String>{
     let fingerprint=publication["capabilityFingerprint"].as_str().ok_or("Missing cache capability identity.")?;
     if !crate::publication::digest_id(fingerprint){return Err("Invalid cache capability identity.".into());}
     let canonical=serde_json_canonicalizer::to_string(&publication["document"]).map_err(|_|"Invalid cached document.")?;
-    super::verify_publication(&json!({"canonicalDocument":canonical,"publicationHash":publication["publicationHash"],"assets":publication["assets"]}))?;
+    super::verify_publication(&json!({"canonicalDocument":canonical,"publicationHash":publication["publicationHash"],
+        "capabilityFingerprint":fingerprint,"assets":publication["assets"]}))?;
     Ok(())
 }

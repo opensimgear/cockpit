@@ -52,6 +52,8 @@ enum FixtureMode {
     Stale,
     Frozen,
     WrongAircraft,
+    SwitchingAircraft,
+    NewBaseline,
     None,
 }
 struct FixtureWire {
@@ -103,7 +105,11 @@ impl FixtureWire {
                         FixtureMode::High | FixtureMode::Frozen => ("A-10C", Some(10000)),
                         FixtureMode::Hysteresis => ("A-10C", Some(9700)),
                         FixtureMode::BelowRelease => ("A-10C", Some(9500)),
-                        FixtureMode::WrongAircraft => ("F-16C_50", Some(10000)),
+                        // Base accepts every alias advertising CommonData.
+                        // An unknown alias must never confirm a numeric sample.
+                        FixtureMode::WrongAircraft => ("UNKNOWN_TEST", Some(10000)),
+                        FixtureMode::SwitchingAircraft => ("F-16C_50", None),
+                        FixtureMode::NewBaseline => ("F-16C_50", Some(9000)),
                         FixtureMode::None => ("NONE", Some(10000)),
                         FixtureMode::Stale => unreachable!(),
                     };
@@ -139,30 +145,6 @@ impl Drop for FixtureWire {
             worker.join().unwrap();
         }
     }
-}
-
-fn fixture_publication(hub: &Hub) -> Publication {
-    use sha2::{Digest, Sha256};
-    let mut upload: PublicationUpload = serde_json::from_str(include_str!(
-        "../../crates/companion-service/tests/fixtures/c1-flight-publication.json"
-    ))
-    .unwrap();
-    upload.canonical_document = upload.canonical_document
-        .replace("Flight instruments", "Reported DCS-BIOS MSL altitude — protocol fixture")
-        .replace("\"id\":\"flight-widget-1\",\"kind\":\"button\",\"label\":\"Button\"", "\"id\":\"flight-widget-1\",\"kind\":\"button\",\"label\":\"Unconnected browser control (not altitude)\"")
-        .replace("\"id\":\"flight-widget-7\",\"kind\":\"indicator\",\"label\":\"Indicator\"", "\"id\":\"flight-widget-7\",\"kind\":\"indicator\",\"label\":\"Above 3000 m / release below 2900 m\"")
-        .replace("\"id\":\"flight-widget-8\",\"kind\":\"text\",\"label\":\"Text\"", "\"id\":\"flight-widget-8\",\"kind\":\"text\",\"label\":\"Reported MSL altitude in metres\"");
-    upload.publication_hash = format!(
-        "sha256:{:x}",
-        Sha256::digest(upload.canonical_document.as_bytes())
-    );
-    upload.capability_fingerprint = None;
-    let publication = Publication::validate_legacy_test_fixture(upload.clone()).unwrap();
-    let mut command = serde_json::to_value(upload).unwrap();
-    command["command"] = json!("companion_publish");
-    crate::retain_companion_test_fixture(&hub,&command).unwrap();
-    hub.command(&json!({"command":"companion_assign","instanceId":"instance","companionId":"screen","publicationHash":publication.publication_hash})).unwrap();
-    publication
 }
 
 struct DcsLive {
@@ -203,8 +185,8 @@ impl DcsLive {
         let provider = Arc::new(osg_mapping_host::companions::CompanionProvider::new(
             Arc::new(move || clock.stream_page("", 0).captured_us),
         ));
-        let (hub, _, token) = fixture_with_sink(provider.clone());
-        let publication = fixture_publication(&hub);
+        let (hub, token) = paired_with_sink(provider.clone());
+        let publication = compiled_publication(&hub, &directory);
         let companions = Arc::new(crate::companion_host::Runtime::with_profile_metadata(
             hub.clone(),
             provider.clone(),
@@ -287,7 +269,7 @@ impl DcsLive {
             Arc::new(|| panic!("No physical serial enumeration")),
             false,
         ));
-        let (collect, _, _, _) = crate::profile_resource_sources::collector(
+        let (collect, project, _, schedule) = crate::profile_resource_sources::collector(
             controllers.clone(),
             provider,
             companions.clone(),
@@ -297,7 +279,11 @@ impl DcsLive {
             usb.clone(),
             false,
         );
-        let resources = Arc::new(crate::profile_resources::Runtime::new(None, collect, true));
+        let resources = Arc::new(crate::profile_resources::Runtime::new_with_projection(
+            None, collect, project, schedule, true,
+        ));
+        companions.watch_resource_inventory(resources.projection_wake());
+        games.read_model_signal().watch_resources(resources.projection_wake());
         let epoch = Arc::new(AtomicU64::new(1));
         let host = NativeProfileHost::new(
             resources.clone(),
@@ -313,7 +299,7 @@ impl DcsLive {
             Some(directory.join("profile-session.json")),
         );
         let wire = FixtureWire::new();
-        let handoff = json!({"phase":"waiting-browser","browserUrl":status["browserUrl"],"endpoint":status["listener"]["endpoint"],"hostId":hub.host_id(),"companionId":"screen","token":token,"instanceId":"instance","publicationHash":publication.publication_hash,"sourceWidgetId":"flight-widget-1","indicatorWidgetId":"flight-widget-7","textWidgetId":"flight-widget-8","protocolFixture":true,"actualGame":false,"simulatorTelemetry":false,"rawPort":RAW_ALTITUDE,"quantity":"Reported MSL altitude","rawUnit":null,"declaredUnit":"ft","destinationUnit":"m","measurementValidityAdvertised":false,"upstreamFeetDivisor":0.304});
+        let handoff = json!({"phase":"waiting-browser","browserUrl":status["browserUrl"],"endpoint":status["listener"]["endpoint"],"hostId":hub.host_id(),"companionId":"screen","token":token,"instanceId":"instance","publicationHash":publication.publication_hash,"indicatorWidgetId":"warning","textWidgetId":"altitude","protocolFixture":true,"actualGame":false,"simulatorTelemetry":false,"rawPort":RAW_ALTITUDE,"quantity":"Reported MSL altitude","rawUnit":null,"declaredUnit":"ft","destinationUnit":"m","measurementValidityAdvertised":false,"upstreamFeetDivisor":0.304});
         (
             Self {
                 coordinator,
@@ -389,28 +375,13 @@ impl DcsLive {
                 &self.publication.feedback,
             )
             .unwrap();
-            let feedback = |kind| {
-                self.publication
-                    .feedback
-                    .iter()
-                    .find(|feedback| feedback.kind == kind)
-                    .unwrap()
-            };
-            let boolean = feedback(osg_companion_service::FeedbackKind::Boolean);
-            let text = feedback(osg_companion_service::FeedbackKind::Text);
-            let indicator = ports
-                .iter()
-                .find(|port| {
-                    port.id == format!("feedback:{}:{}", boolean.channel_id, boolean.output_ids[0])
-                })
-                .unwrap();
-            let label = ports
-                .iter()
-                .find(|port| {
-                    port.id == format!("feedback:{}:{}", text.channel_id, text.output_ids[0])
-                })
-                .unwrap();
-            let declarations = [("warning", indicator), ("altitude-label", label)];
+            let (indicator, label) = altitude_ports(&ports, &mut document);
+            let toggle = ports.iter().find(|port| port.id == "preset_in_toggle").unwrap();
+            let declarations = [
+                ("warning", indicator),
+                ("altitude-label", label),
+                ("control", toggle),
+            ];
             document.resources.push(osg_profiles::Resource {
                 id: "companion-panel".into(),
                 name: "Actual browser companion".into(),
@@ -432,6 +403,33 @@ impl DcsLive {
                 .into_iter()
                 .filter(|binding| included(&binding.from.node_id) && included(&binding.to.node_id))
                 .collect();
+            // Exercise the same panel in both directions. The inspected NOT
+            // branch has no path to altitude, the warning or any game output.
+            let control = |id: &str, direction| osg_profiles::Port {
+                id: id.into(),
+                name: toggle.name.clone(),
+                direction,
+                contract: toggle.contract.clone(),
+            };
+            document.processing_nodes.push(osg_profiles::ProcessingNode {
+                draft: None,
+                id: "panel-invert".into(),
+                name: "Independent panel input inspection".into(),
+                inputs: vec![control("input", osg_profiles::Direction::Input)],
+                outputs: vec![control("output", osg_profiles::Direction::Output)],
+                operation: osg_mapping::program::Operation::Not {},
+            });
+            document.bindings.push(osg_profiles::Binding {
+                id: "panel-control".into(),
+                from: osg_profiles::Endpoint {
+                    node_id: "companion-panel".into(),
+                    port_id: "control".into(),
+                },
+                to: osg_profiles::Endpoint {
+                    node_id: "panel-invert".into(),
+                    port_id: "input".into(),
+                },
+            });
             document
                 .companion_assignments
                 .push(osg_profiles::CompanionAssignment { panel_id: None,
@@ -520,13 +518,13 @@ fn actual_browser_wss_dcs_commondata_feedback_proof() {
     assert!(directory.is_absolute());
     std::fs::create_dir_all(&directory).unwrap();
     let (mut live, mut handoff) = DcsLive::new(directory.clone());
+    handoff["certificatePem"] = browser_certificate(&live.companions);
     let path = directory.join("handoff.json");
     let actions = directory.join("actions.json");
     let deadline = Instant::now() + Duration::from_secs(240);
     let mut sequence = 0u64;
     let mut finished = false;
     while Instant::now() < deadline {
-        live.resources.refresh_native().unwrap();
         live.coordinator.poll().unwrap();
         if let Ok(bytes) = std::fs::read(&actions) {
             if bytes.len() <= 4096 {
@@ -549,6 +547,8 @@ fn actual_browser_wss_dcs_commondata_feedback_proof() {
                             "fixture-stale" => { live.wire.set(FixtureMode::Stale); Ok(()) },
                             "fixture-frozen" => { live.wire.set(FixtureMode::Frozen); Ok(()) },
                             "fixture-wrong-aircraft" => { live.wire.set(FixtureMode::WrongAircraft); Ok(()) },
+                            "fixture-switch-aircraft" => { live.wire.set(FixtureMode::SwitchingAircraft); Ok(()) },
+                            "fixture-new-baseline" => { live.wire.set(FixtureMode::NewBaseline); Ok(()) },
                             "fixture-none" => { live.wire.set(FixtureMode::None); Ok(()) },
                             "fixture-context-loss" => { live.process.present.store(false, Ordering::Release); Ok(()) },
                             "fixture-context-restore" => { live.process.present.store(true, Ordering::Release); live.wire.set(FixtureMode::Low); Ok(()) },
@@ -606,6 +606,6 @@ fn actual_browser_wss_dcs_commondata_feedback_proof() {
     write_json(&path, &handoff);
     assert!(
         finished,
-        "DCS/browser proof exceeded its bounded240-second window"
+        "DCS/browser proof exceeded its bounded 240-second window"
     );
 }

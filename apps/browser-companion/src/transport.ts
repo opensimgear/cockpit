@@ -34,7 +34,11 @@ export class BrowserTransport {
   private pageActivityPending=false;
   onclose:()=>void=()=>{};
   onfeedbackclose:()=>void=()=>{};
-  onreply:(reply:Record<string,any>)=>void=()=>{};
+  onreply:(reply:Record<string,any>,queueMs?:number)=>void=()=>{};
+  private workerReply({reply,sentAt}:{reply:Record<string,any>;sentAt?:number}){
+    const queueMs=sentAt===undefined?0:Math.max(0,Math.floor(performance.timeOrigin+performance.now()-sentAt));
+    this.onreply(reply,queueMs);
+  }
   private connectDirect(){const direct=this.direct=new SocketTransport();direct.onreply=reply=>this.onreply(reply);direct.onclose=()=>{if(!this.closed)this.onclose();};return direct.connect();}
   async connect(){
     if(typeof SharedWorker==='undefined')return this.connectDirect();
@@ -48,11 +52,11 @@ export class BrowserTransport {
       else if(data.type==='page-activity-ack'){this.pageActivityPending=false;}
       else if(data.type==='assignments'){this.onreply(data.reply);}
       else if(data.type==='feedback-closed'){this.onfeedbackclose();}
-      else if(data.type==='feedback'){try{this.onreply(data.reply);worker.port.postMessage({type:'feedback-ack',id:data.id});}catch(error){this.fail(error instanceof Error?error:Error(String(error)));this.onclose();}}
+      else if(data.type==='feedback'){try{this.workerReply(data);worker.port.postMessage({type:'feedback-ack',id:data.id});}catch(error){this.fail(error instanceof Error?error:Error(String(error)));this.onclose();}}
       else if(data.type==='result'){
         const pending=this.pending.get(data.id);if(!pending)return;this.pending.delete(data.id);
         if(data.error)pending.reject(Error(data.error));
-        else{try{this.onreply(data.reply);pending.resolve(data.reply);}catch(error){pending.reject(error instanceof Error?error:Error(String(error)));this.fail(Error('Invalid Cockpit reply'));this.onclose();}}
+        else{try{this.workerReply(data);pending.resolve(data.reply);}catch(error){pending.reject(error instanceof Error?error:Error(String(error)));this.fail(Error('Invalid Cockpit reply'));this.onclose();}}
       }
     };
     worker.onerror=()=>{if(this.closed||this.worker!==worker)return;if(!this.workerConnected)this.fallbackDirect(worker);else{this.fail(Error('Background Cockpit connection failed'));this.onclose();}};

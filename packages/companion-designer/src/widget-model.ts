@@ -1,4 +1,4 @@
-import type { Bounds, FeedbackValue, Validation } from "../../companion-contracts/src/index.ts";
+import type { Bounds, FeedbackValue, Validation } from "@opensimgear/companion-contracts";
 
 /** Portable source data. Neither LVGL objects nor browser markup belong in a definition. */
 export const WIDGET_LIMITS = Object.freeze({ definitions: 64, layers: 32, properties: 24, ports: 8, bytes: 65536, libraryBytes: 1048576 });

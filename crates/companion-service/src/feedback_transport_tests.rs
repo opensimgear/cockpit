@@ -4,13 +4,13 @@ use crate::{
     FeedbackBinding, FeedbackMode, FeedbackProvenance, FeedbackSample, FeedbackSource,
     FeedbackStatus, FeedbackValue, Publication, PublicationUpload,
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn large_feedback_only_snapshots_native_resync_freshness_and_disconnected_peers_are_isolated() {
     let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let sink = Arc::new(Recorder::default());
     let hub = Hub::new("feedback-host".into(), sink.clone());
-    let server = ServerRuntime::new(hub.clone(), directory.path().join("host")).unwrap();
+    let server = fixture_listener(hub.clone(), directory.path().join("host"), &[]).unwrap();
     server
         .start(ServerConfig {
             bind: "127.0.0.1:0".parse().unwrap(),
@@ -63,7 +63,7 @@ fn large_feedback_only_snapshots_native_resync_freshness_and_disconnected_peers_
                 offer["expiresAtMs"].as_u64().unwrap(),
             )
             .unwrap();
-        let client = ClientRuntime::open(directory.path().join(format!("client-{i}"))).unwrap();
+        let client = ClientRuntime::open_fixture(directory.path().join(format!("client-{i}"))).unwrap();
         client
             .command(json!({"type":"pair-start","payload":payload,"name":format!("Client {i}")}))
             .unwrap();

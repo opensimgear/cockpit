@@ -14,8 +14,16 @@ export type GatewayEntry = {
   autoConnectPaused?: boolean;
 };
 type Observation = Parameters<Parameters<typeof observeWorkspaceState>[0]>[0];
-type Entry = GatewayEntry & { session: string; token: object; actions: number; nativeBusy: boolean;
-  claimOwners: Record<string, string>; withdrawn: Set<string>; privateClaims: Set<string>; ownershipEpoch: number };
+type Entry = GatewayEntry & {
+  session: string;
+  token: object;
+  actions: number;
+  nativeBusy: boolean;
+  claimOwners: Record<string, string>;
+  withdrawn: Set<string>;
+  privateClaims: Set<string>;
+  ownershipEpoch: number;
+};
 export type WorkspaceOptions = {
   request?: (request: GatewayRequest) => Promise<GatewayState>;
   observe?: typeof observeWorkspaceState;
@@ -95,9 +103,48 @@ export class GatewayWorkspace {
   }
 
   private mapClaims(entry: Entry): void {
-    if (entry.state) entry.state.claimedModules = this.clientTag ? [...new Set([
-      ...Object.keys(entry.claimOwners).filter(id => entry.claimOwners[id] === this.clientTag), ...entry.privateClaims,
-    ])].filter(id => !entry.withdrawn.has(id)) : [];
+    if (!entry.state) return;
+    if (!this.clientTag) {
+      entry.state.claimedModules = [];
+      return;
+    }
+    const observed = Object.keys(entry.claimOwners).filter(id => entry.claimOwners[id] === this.clientTag);
+    const owned = new Set([...observed, ...entry.privateClaims]);
+    entry.state.claimedModules = [...owned].filter(id => !entry.withdrawn.has(id));
+  }
+
+  private observeOwners(entry: Entry, owners: Readonly<Record<string, string>>): void {
+    const next = { ...owners };
+    if (JSON.stringify(Object.entries(entry.claimOwners).sort()) !== JSON.stringify(Object.entries(next).sort())) {
+      entry.ownershipEpoch++;
+    }
+    entry.claimOwners = next;
+    // Revision churn can repeat an expired owner hash. Only an observed absence
+    // followed by a new claim, or a private acknowledgement, can restore it.
+    for (const id of entry.withdrawn) {
+      if (next[id] !== this.clientTag) entry.withdrawn.delete(id);
+    }
+    for (const id of entry.privateClaims) {
+      if (next[id]) entry.privateClaims.delete(id);
+    }
+    this.mapClaims(entry);
+  }
+
+  private acceptClaimReceipt(entry: Entry, request: GatewayRequest, receipt: GatewayState): void {
+    const moduleId = request.moduleId;
+    if (receipt.gatewayId !== entry.id || !moduleId || !Array.isArray(receipt.claimedModules)) return;
+    if (request.command === 'claim' && receipt.claimedModules.includes(moduleId) && this.clientTag) {
+      entry.withdrawn.delete(moduleId);
+      entry.privateClaims.add(moduleId);
+      entry.ownershipEpoch++;
+    } else if (request.command === 'release' && !receipt.claimedModules.includes(moduleId)) {
+      entry.privateClaims.delete(moduleId);
+      entry.withdrawn.add(moduleId);
+      entry.ownershipEpoch++;
+    }
+    this.mapClaims(entry);
+    this.manageLease();
+    this.changed();
   }
 
   private lost(error: string, loading = false): void {
@@ -128,30 +175,17 @@ export class GatewayWorkspace {
     for (const row of source.value.entries) {
       retained.add(row.id);
       let entry = this.gateways.get(row.id);
-      const same = entry && !replaced && entry.session === row.session;
-      if (!same) {
+      if (!entry || replaced || entry.session !== row.session) {
         entry = { ...copy(row), state: null, stale: false, busy: false, nativeBusy: false, actions: 0,
           token: {}, claimOwners: {}, withdrawn: new Set(), privateClaims: new Set(), ownershipEpoch: 0, session: row.session } as Entry;
         this.gateways.set(row.id, entry);
       }
-      entry = entry!;
       entry.port = copy(row.port) as GatewayPort;
       entry.state = row.state ? copy(row.state) as GatewayState : null;
       entry.present = row.present; entry.error = row.error; entry.stale = false; entry.loading = false;
       entry.nativeBusy = row.busy; entry.busy = entry.nativeBusy || entry.actions > 0;
       entry.autoConnectPaused = row.autoConnectPaused;
-      const owners = { ...row.claimOwners };
-      if (JSON.stringify(Object.entries(entry.claimOwners).sort()) !== JSON.stringify(Object.entries(owners).sort())) entry.ownershipEpoch++;
-      entry.claimOwners = owners;
-      // A new public revision can carry the same expired owner hash. Only an
-      // observed owner absence (then presence) or private claim acknowledgment
-      // establishes another claim epoch; revision churn cannot restore a lease.
-      for (const id of entry.withdrawn) if (entry.claimOwners[id] !== this.clientTag) entry.withdrawn.delete(id);
-      for (const id of entry.privateClaims) {
-        const owner = entry.claimOwners[id];
-        if (owner) entry.privateClaims.delete(id); // Confirmed locally, or superseded by another owner.
-      }
-      this.mapClaims(entry);
+      this.observeOwners(entry, row.claimOwners);
     }
     for (const id of this.gateways.keys()) if (!retained.has(id)) this.gateways.delete(id);
     this.manageLease(); this.changed();
@@ -173,15 +207,7 @@ export class GatewayWorkspace {
       try {
         const receipt = await this.transport({ ...request, gatewayId });
         if (!this.current(entry, token)) throw new GatewayError('The gateway workspace session changed during the request.');
-        if (receipt.gatewayId === entry.id && request.moduleId && Array.isArray(receipt.claimedModules)) {
-          const moduleId = request.moduleId;
-          if (request.command === 'claim' && receipt.claimedModules.includes(moduleId) && this.clientTag) {
-            entry.withdrawn.delete(moduleId); entry.privateClaims.add(moduleId); entry.ownershipEpoch++;
-          } else if (request.command === 'release' && !receipt.claimedModules.includes(moduleId)) {
-            entry.privateClaims.delete(moduleId); entry.withdrawn.add(moduleId); entry.ownershipEpoch++;
-          }
-          this.mapClaims(entry); this.manageLease(); this.changed();
-        }
+        this.acceptClaimReceipt(entry, request, receipt);
         // Receipts belong only to their caller (for example a configuration dialog).
         // Native observations are the sole source of catalogue and pause state.
         return receipt;

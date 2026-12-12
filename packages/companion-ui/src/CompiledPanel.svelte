@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import CompiledWidget from './CompiledWidget.svelte';
-  import { bundleForWidget, panelControlValue, panelFeedbackEvents, type CompiledPanelPublication } from '../../widget-runtime/src/panel.ts';
-  import type { BehaviorFeedback, Scalar } from '../../widget-runtime/src/behavior.ts';
-  import type { AudioAvailability } from '../../widget-runtime/src/player.ts';
+  import { bundleForWidget, panelControlValue, panelFeedbackEvents, type CompiledPanelPublication } from '@opensimgear/widget-runtime/panel';
+  import type { BehaviorFeedback, Scalar } from '@opensimgear/widget-runtime/behavior';
+  import type { AudioAvailability } from '@opensimgear/widget-runtime/player';
   import type {PreparedCompiledSurfaces} from './compiled-surface.ts';
   let { publication, prepared, pageId, interactive = true, feedback = {}, suppressFeedbackCues = true, motion = true, muted = false, onoutput, onerror, onaudio }: {
     publication: CompiledPanelPublication; pageId?: string; interactive?: boolean;

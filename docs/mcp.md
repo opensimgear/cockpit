@@ -432,7 +432,7 @@ connection evidence.
 Frontend contract and component checks can be run with:
 
 ```sh
-node --test src/lib/mcp.test.mjs src/lib/mcp-ui.test.mjs
+node --test src/lib/mcp.test.mjs tests/ui/mounted/mcp.mjs
 pnpm exec svelte-check --tsconfig ./tsconfig.json
 ```
 

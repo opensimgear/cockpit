@@ -591,3 +591,15 @@ footer {
 
 .offline-banner{padding:12px 16px;border:1px solid #6e5c37;background:#211e16;color:#d3bd8d;font-size:11px;border-radius:7px}.offline-banner button,.offline-library button,.offline-library select{font:inherit;border:1px solid #3c5566;border-radius:5px;background:#142633;color:#dce8ee;padding:8px;max-width:100%}.offline-banner button{margin-left:8px}.offline-library{display:flex;gap:12px;align-items:end;flex-wrap:wrap;padding:18px 0;border-bottom:1px solid var(--line);font-size:10px}.offline-library>div{flex:1 1 240px;display:flex;flex-direction:column;gap:6px}.offline-library>div span{color:var(--muted);line-height:1.6}.offline-library label{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}.offline-library select{max-width:350px}.offline-library button:disabled{opacity:.45}.app-shell{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right));padding-top:env(safe-area-inset-top)}
 @media(max-width:500px){.offline-library label,.offline-library select{width:100%;max-width:100%}.target-badges{flex-wrap:wrap}.intro{align-items:start}.target-badges span{font-size:8px}.offline-banner button{margin:8px 0 0}}
+
+/* Keep focus on the pairing form from zooming the WebView and moving the
+   left edge of an assigned panel off screen after the keyboard closes. */
+@media (pointer: coarse) {
+  .connection-card .pairing-form input,
+  .connection-card .pairing-form select,
+  .connection-card .connection-actions select,
+  .offline-library select {
+    min-width: 0;
+    font-size: 16px;
+  }
+}

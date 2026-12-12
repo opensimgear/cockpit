@@ -1,8 +1,8 @@
 import type { DeepReadonly, ProfileBinding, ProfileWireRoute, ProfileWireStyle } from './profiles';
-import { profileAnchorWireRoute, profileWireCorners } from './profile-wire-layout';
-import { diagramAutomaticCorners, diagramSimpleRoute, refineDiagramLanes, separateDiagramParallels, spaceDiagramTracks } from './profile-diagram-lanes';
-import { simplifyDiagramRoute } from './profile-diagram-simplify';
-export { diagramRouteQuality } from './profile-diagram-lanes';
+import { profileAnchorWireRoute, profileWireCorners } from './profile-canvas/wire-geometry.ts';
+import { diagramAutomaticCorners, diagramSimpleRoute, refineDiagramLanes, separateDiagramParallels, spaceDiagramTracks } from './profile-diagram-lanes.ts';
+import { simplifyDiagramRoute } from './profile-diagram-simplify.ts';
+export { diagramRouteQuality } from './profile-diagram-lanes.ts';
 
 type Edge = DeepReadonly<Pick<ProfileBinding, 'from' | 'to'>>;
 export type DiagramPoint = { x:number; y:number };

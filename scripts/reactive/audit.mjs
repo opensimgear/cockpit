@@ -11,10 +11,15 @@ const revisionAt = cwd => committed
   ? execFileSync('git', ['rev-parse', 'HEAD'], {cwd, encoding:'utf8'}).trim()
   : undefined;
 const cockpitRevision = revisionAt(root);
-const filesFromGit = (cwd, revision) => execFileSync('git', revision
-  ? ['ls-tree', '-r', '--name-only', '-z', revision]
-  : ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-{cwd, encoding:'utf8'}).split('\0');
+function filesFromGit(cwd, revision) {
+  const paths = args => execFileSync('git', args, {cwd, encoding:'utf8'}).split('\0').filter(Boolean);
+  if (revision) return paths(['ls-tree', '-r', '--name-only', '-z', revision]);
+  // The index still lists the old name after an unstaged move. Check the
+  // replacement as an untracked source, without hiding other read errors.
+  const deleted = new Set(paths(['ls-files', '--deleted', '-z']));
+  return paths(['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
+    .filter(file => !deleted.has(file));
+}
 function* sourcesAt(cwd, files, revision) {
   if (!revision) {
     for (const file of files) yield [file, readFileSync(resolve(cwd, file), 'utf8')];

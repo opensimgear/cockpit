@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
+import {once} from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import {resolve} from 'node:path';
@@ -7,8 +8,9 @@ import test from 'node:test';
 import {promisify} from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { nativePage, until } from '../../scripts/reactive/cdp.mjs';
+import { nativePage, until } from './mcp-approval-page.mjs';
 import {verifySameHostCleanup} from './native/cleanup-companion-fixture.mjs';
+import {verifyCancelledCleanup} from './native/cleanup-cancellation.mjs';
 
 async function freePort() {
   const server = createServer();
@@ -18,15 +20,39 @@ async function freePort() {
   return port;
 }
 
-test('running Cockpit scopes reassignment and rejects missing controller evidence', {
+test('running Cockpit scopes reassignment and checks approved offline inventory cleanup', {
   skip: process.env.OSG_MCP_CONTROLLER_REASSIGN_NATIVE !== '1',
   timeout: process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE || process.env.OSG_MCP_CLEANUP_COMPANION_PROBE ? 150000 : 60000,
-}, async () => {
+}, async context => {
+  const restartExecutable = process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE;
+  const ownProcess = process.platform === 'linux' && !!restartExecutable;
+  let app;
+  async function stopFixture() {
+    if (!app || app.exitCode !== null || app.signalCode !== null) return;
+    const exited = once(app, 'exit');
+    assert.ok(app.kill(), 'Only stop the child created by this fixture');
+    await exited;
+  }
+  async function startFixture() {
+    assert.ok(process.env.OSG_MCP_WEBKIT_URL && process.env.OSG_SQLITE_DATABASE);
+    app = spawn(restartExecutable, [], {stdio:'ignore'});
+    await once(app, 'spawn');
+  }
+  if (ownProcess) {
+    context.after(stopFixture);
+    await startFixture();
+  }
   let page = await nativePage();
   const invoke = (command, args = {}) => page.evaluate(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
   );
   const settings = () => invoke('mcp_settings_get');
+  async function assertIsolated() {
+    if (!ownProcess) return;
+    const db = await invoke('persistence_status');
+    assert.equal(db.processId, app.pid);
+    assert.equal(resolve(db.path), resolve(process.env.OSG_SQLITE_DATABASE));
+  }
   const configure = async (enabled, port) => invoke('mcp_settings_update', {settings:{
     enabled,port,expectedSettingsRevision:(await settings()).settingsRevision,
   }});
@@ -51,6 +77,7 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
   const call = async (client, name, args) => (await client.callTool({name,arguments:args})).structuredContent;
   try {
     await until(() => page.evaluate('typeof window.__TAURI_INTERNALS__?.invoke === "function"'));
+    await assertIsolated();
     initial = await settings();
     assert.equal(initial.enabled, false, 'Use an isolated dev Cockpit instance');
     const {endpoint} = await configure(true, await freePort());
@@ -239,17 +266,35 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
     assert.equal((await call(reader, 'device_history_preview', {id:removeHistory.id})).ok, false);
     assert.equal((await call(reader, 'gateway_history_preview', gatewayHistory)).ok, false);
     assert.equal((await call(reader, 'device_history_preview', {id:retainedId})).ok, true);
+    const verifyIndependentRoute = async () => {
+      const read = await invoke('gateway_request', {
+        request:{command:'ui_preferences_get',key:'remembered',clientId:historyClient},
+      });
+      assert.equal(read.ok, true, read.error);
+      const rows = read.state.uiPreferences.value.components;
+      assert.ok(!rows.some(row => [gatewayHistory.id, orphanId, removeHistory.id].includes(row.id)));
+      const independent = rows.find(row => row.id === retainedId);
+      assert.equal(independent.provider, 'usb');
+      assert.deepEqual(independent.targets, [{kind:'usb',id:'independent-usb'}]);
+      assert.deepEqual(independent.connections.map(route => route.id), ['independent-usb']);
+    };
+    await verifyIndependentRoute();
     assert.equal((await call(writer, 'ui_preferences_save', {key:'remembered',expectedRevision:0,value:null,
       operationId:randomUUID()})).error.code, 'invalid_arguments');
+    const checkCancelled = ownProcess && await verifyCancelledCleanup({
+      invoke, call:(name, args) => call(writer, name, args), seed:historyFixture,
+    });
     const companionProbe = process.env.OSG_MCP_CLEANUP_COMPANION_PROBE;
     if (companionProbe) {
       await verifySameHostCleanup({invoke,call:(name,args) => call(writer,name,args),freePort,executable:companionProbe});
     }
-    const restartExecutable = process.env.OSG_MCP_CLEANUP_RESTART_EXECUTABLE;
     if (restartExecutable) {
       await Promise.allSettled(clients.map(client => client.close()));
       page.close();
-      await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      if (ownProcess) {
+        await stopFixture();
+        await startFixture();
+      } else await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', resolve('tests/ui/restart-mcp-cockpit.ps1'), '-Executable', restartExecutable,
         '-Workspace', process.cwd(), '-ConfigPath', process.env.OSG_DCS_BIOS_CONFIG,
         '-UiPort', String(new URL(process.env.OSG_NATIVE_DEV_ORIGIN).port),
@@ -264,11 +309,14 @@ test('running Cockpit scopes reassignment and rejects missing controller evidenc
         candidate?.close();
         return null;
       }, Boolean, 45000);
+      await assertIsolated();
       const restarted = await connectToken(endpoint, writerToken, 'write');
       const recovered = await call(restarted, 'operation_status', {operationId:approvedBatch.operationId});
       assert.deepEqual(recovered, finished, 'Completed cleanup receipts must survive restarting Cockpit');
       assert.deepEqual(await call(restarted, 'devices_cleanup_apply', approvedBatch), finished.data.result);
       assert.equal((await call(restarted, 'device_history_preview', {id:removeHistory.id})).ok, false);
+      await verifyIndependentRoute();
+      if (checkCancelled) await checkCancelled((name, args) => call(restarted, name, args));
     }
     console.log(JSON.stringify({readPreview:true,writeScoped:true,absentEvidenceRejected:true,offlineCleanupScoped:true,
       gatewayCleanupScoped:true,gatewayLifecycleScoped:true,standaloneActionReadsScoped:true,standaloneActionInvokeScoped:true,

@@ -57,6 +57,34 @@ fn wait(
     }
 }
 #[test]
+fn profile_listeners_observe_activation_and_restore_with_the_fake_driver() {
+    let (service, _temp, _driver, registry, id) = setup();
+    let mut controller = crate::ControllerService::new(None, false);
+    controller.visibility = service;
+    let intent = captured(&controller.visibility, &id);
+    let prepared = controller.game_visibility("preflight", &intent).unwrap();
+    let request = json!({"owner":uuid::Uuid::new_v4().to_string(),"prepared":prepared});
+    let routing = Arc::new(osg_streams::NativeWake::default());
+    let activation = Arc::new(osg_streams::NativeWake::default());
+    controller.watch_visibility_routing(&routing);
+    controller.watch_visibility_activation(&activation);
+    let (changed, notifications) = std::sync::mpsc::channel();
+    controller.watch_visibility_changes(Arc::new(move || {
+        let _ = changed.send(());
+    }));
+
+    for (operation, active) in [("start", true), ("stop", false)] {
+        let previous_routing = routing.observed();
+        let previous_activation = activation.observed();
+        controller.game_visibility(operation, &request).unwrap();
+        wait(&controller.visibility, &request, &registry, &id, active);
+        notifications.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(routing.observed() > previous_routing, "{operation}");
+        assert!(activation.observed() > previous_activation, "{operation}");
+    }
+}
+
+#[test]
 fn captured_policies_are_immutable_and_owned_stop_preserves_saved_settings() {
     let (s, _temp, driver, registry, id) = setup();
     let intent = captured(&s, &id);

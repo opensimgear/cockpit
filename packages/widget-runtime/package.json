@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./artifact": "./src/artifact.ts",
+    "./behavior": "./src/behavior.ts",
+    "./panel": "./src/panel.ts",
+    "./panel-resolution": "./src/panel-resolution.ts",
+    "./player": "./src/player.ts",
+    "./text-runs": "./src/text-runs.ts"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs src/*.test.mjs ../widget-compiler/test/artifact.test.mjs",
     "coverage": "node --experimental-test-coverage --test-coverage-include=src/*.ts --test-coverage-lines=71 --test-coverage-branches=71 --test-coverage-functions=71 --test test/*.test.mjs src/*.test.mjs ../widget-compiler/test/artifact.test.mjs",

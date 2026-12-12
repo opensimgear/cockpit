@@ -46,7 +46,7 @@ impl Channel for ArmChannel {
     }
 }
 fn harness(held: bool) -> (tempfile::TempDir, Coordinator, Arc<Mutex<State>>) {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let state = Arc::new(Mutex::new(State::default()));
     let mut c = Coordinator::with_channel(Box::new(ArmChannel {

@@ -12,6 +12,56 @@ fn call(id: &str, name: &str, arguments: Value) -> ProviderToolCall {
 }
 
 #[tokio::test]
+async fn desktop_yolo_cannot_grant_pairing_or_credentials_even_on_replay() {
+    let (manager, request_id, companion_id) =
+        GatewayManager::mcp_test_manager_with_pending_companion();
+    let server = Server::open(Arc::new(manager), None);
+    let run = server.start_assistant_run(RunProvider::ManagedAcp, 1).unwrap();
+    let caller = Caller::Assistant(run.clone());
+    let native = mcp_tools::native_client(&caller.client_key());
+    let args = [
+        ("companion_approve", json!({
+            "operationId":Uuid::new_v4(), "requestId":request_id, "companionId":companion_id
+        })),
+        ("mcp_credential_create", json!({
+            "operationId":Uuid::new_v4(), "name":"New writer", "scope":"write",
+            "expectedSettingsRevision":0
+        })),
+    ];
+    for (name, args) in args {
+        let invoke = |id: &str| server.call_assistant_provider_with_approval(
+            &run,
+            call(&format!("{id}-{name}"), name, args.clone()),
+            ApprovalPolicy::Automatic,
+        );
+        let proposal = invoke("propose").await.unwrap().result;
+        assert_eq!(proposal["data"]["state"], "awaiting-approval", "{proposal}");
+        assert_eq!(invoke("replay").await.unwrap().result, proposal);
+        let authority = server.manager.mcp_approval_authorization(&native).unwrap();
+        let operation = args["operationId"].as_str().unwrap();
+        let cancelled = server.call_assistant_provider(
+            &run,
+            call(&format!("cancel-{name}"), "operation_cancel", json!({"operationId":operation})),
+        ).await.unwrap().result;
+        assert_eq!(cancelled["data"]["state"], "cancelled", "{cancelled}");
+        server.resolve_approval(
+            caller.clone(), authority, operation, proposal["data"]["proposalId"].as_str().unwrap(), true,
+        );
+        let late = invoke("late").await.unwrap().result;
+        assert_eq!(late["error"]["code"], "approval_cancelled", "{late}");
+    }
+
+    let inventory = server.call_assistant_provider(
+        &run, call("readback", "companion_inventory", json!({})),
+    ).await.unwrap().result;
+    assert_eq!(inventory["data"]["host"]["clients"], json!([]), "{inventory}");
+    assert_eq!(inventory["data"]["host"]["pending"][0]["requestId"], request_id);
+    assert_eq!(server.status()["credentials"], json!([]));
+    assert_eq!(server.status()["settingsRevision"], 0);
+    server.shutdown();
+}
+
+#[tokio::test]
 async fn desktop_yolo_resolves_protected_calls_and_preserves_receipts_and_revisions() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
     let run = server

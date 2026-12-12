@@ -1,5 +1,5 @@
-import type { BehaviorDefinition, Expression, Scalar } from '../../widget-runtime/src/behavior.ts';
-import type { CompiledWidgetBundle, WidgetCapabilities } from '../../widget-runtime/src/artifact.ts';
+import type { BehaviorDefinition, Expression, Scalar } from '@opensimgear/widget-runtime/behavior';
+import type { CompiledWidgetBundle, WidgetCapabilities } from '@opensimgear/widget-runtime/artifact';
 
 export type VisualValue<T extends Scalar = Scalar> = T | Expression;
 export interface VisualTransform {

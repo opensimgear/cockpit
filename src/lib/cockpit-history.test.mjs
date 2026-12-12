@@ -110,6 +110,76 @@ test('Keep editing after a delayed profile guard repairs the browser index and a
   assert.equal(ui.calls.filter(call=>call[0]==='push').length,2);
 });
 
+test('cancelling a multi-entry jump preserves settings and permits the same jump on retry', async () => {
+  const decision = Promise.withResolvers();
+  const ui = fixture(route => ui.restored.length === 1 ? decision.promise : route);
+  const list = { view: 'profiles' };
+  const settings = { view: 'games', gameId: 'dcs', settingsKey: 'visit' };
+  ui.navigation.record(list);
+  ui.navigation.record({ view: 'profiles', profileId: 'dirty' });
+  ui.navigation.record(settings);
+
+  ui.host.history.go(-2);
+  await settle();
+  assert.deepEqual(ui.restored, [list]);
+  assert.equal(ui.navigation.navigating, true);
+  assert.equal(ui.navigation.ownsLocation(), false);
+  ui.navigation.adopt({ view: 'debug' });
+  decision.resolve(false);
+  await settle();
+  assert.equal(ui.position, 3);
+  assert.equal(ui.navigation.ownsLocation(), true);
+  assert.deepEqual(plain(ui.navigation.route), settings);
+  assert.deepEqual(ui.restored, [list]);
+
+  ui.host.history.go(-2);
+  await settle();
+  assert.deepEqual(ui.restored, [list, list]);
+  assert.deepEqual(plain(ui.navigation.route), list);
+  assert.equal(ui.position, 1);
+  assert.equal(ui.entries.length, 4);
+});
+
+test('a second browser Back during restoration leaves the first accepted destination active', async () => {
+  const decision = Promise.withResolvers();
+  const ui = fixture(() => decision.promise);
+  const target = { view: 'companions', companion: { kind: 'panel', id: 'rpm' } };
+  ui.navigation.record(target);
+  ui.navigation.record({ view: 'preferences' });
+  ui.host.history.back();
+  await settle();
+  ui.host.history.back();
+  await settle();
+  assert.equal(ui.position, 0);
+  assert.deepEqual(ui.restored, [target]);
+
+  decision.resolve(target);
+  await settle();
+  assert.equal(ui.position, 1);
+  assert.deepEqual(ui.host.history.state.osgCockpit.route, target);
+  assert.equal(ui.navigation.navigating, false);
+  assert.equal(ui.navigation.ownsLocation(), true);
+  assert.deepEqual(ui.restored, [target]);
+});
+
+test('a delayed decision cannot change the URL or move browser history after disposal', async () => {
+  for (const result of [false, { view: 'devices' }]) {
+    const decision = Promise.withResolvers();
+    const ui = fixture(() => decision.promise);
+    ui.navigation.record({ view: 'profiles' });
+    ui.navigation.back();
+    await settle();
+    ui.navigation.dispose();
+    const calls = ui.calls.slice();
+    decision.resolve(result);
+    await settle();
+    assert.deepEqual(ui.calls, calls);
+    assert.equal(ui.position, 0);
+    assert.equal(ui.host.location.search, '?view=overview');
+    assert.deepEqual(plain(ui.navigation.route), { view: 'profiles' });
+  }
+});
+
 test('missing detail restoration can fall back to its main page in the same entry',async()=>{
   const ui=fixture(route=>route.profileId?{view:'profiles'}:route);
   ui.navigation.record({view:'profiles',profileId:'discarded-draft'});ui.navigation.record({view:'overview'});

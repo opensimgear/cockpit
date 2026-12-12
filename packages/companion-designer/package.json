@@ -10,7 +10,8 @@
     "check": "tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions src/index.ts"
   },
   "dependencies": {
-    "@opensimgear/companion-contracts": "workspace:*"
+    "@opensimgear/companion-contracts": "workspace:*",
+    "@opensimgear/widget-fonts": "workspace:*"
   },
   "nx": {
     "includedScripts": []

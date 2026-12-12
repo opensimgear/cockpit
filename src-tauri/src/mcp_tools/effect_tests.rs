@@ -2,6 +2,24 @@ use super::{policy, Effect};
 use serde_json::json;
 
 #[test]
+fn protected_access_decisions_always_keep_desktop_review() {
+    use crate::mcp_tools::ApprovalAction;
+    for name in [
+        "mcp_settings_update", "mcp_credential_create", "mcp_credential_rotate",
+        "mcp_credential_revoke", "companion_listener_save", "companion_approve",
+        "companion_revoke", "companion_assign", "companion_takeover",
+        "companion_usb_provision", "game_process_monitor_enable", "local_settings_save",
+    ] {
+        let args = json!({"scope":"desktop"});
+        let action = ApprovalAction::for_call(name, &args).unwrap();
+        assert!(!action.permits_automatic_approval(&args), "{name}");
+    }
+    let reset = json!({"action":"reset"});
+    let action = ApprovalAction::for_call("usb_module_config_change", &reset).unwrap();
+    assert!(action.permits_automatic_approval(&reset));
+}
+
+#[test]
 fn native_policy_resolves_arguments_for_shared_tools() {
     use Effect::*;
 

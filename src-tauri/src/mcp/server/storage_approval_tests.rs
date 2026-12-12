@@ -76,6 +76,55 @@ async fn desktop_restore_retires_assistant_and_external_admin_approval_but_prese
 }
 
 #[test]
+fn backup_removal_cancellation_and_approval_preserve_exact_inventory_and_receipts() {
+    let root = crate::test_directory();
+    let database = osg_persistence::Database::open(root.path().join("cockpit.sqlite3")).unwrap();
+    let manager = GatewayManager::mcp_test_manager_with_backup(database, root.path().to_owned());
+    let server = Server::open(Arc::new(manager), None);
+    let writer = server.create_credential("Disposable backup test".into(), "write".into(), 0).unwrap();
+    let token = writer["token"].as_str().unwrap();
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    drop(socket);
+    server.configure(SettingsUpdate { enabled: true, port, expected_settings_revision: 1 }).unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let call = |name, arguments| rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":arguments}))["result"]["structuredContent"].clone();
+    let make_id = || uuid::Uuid::new_v4().to_string();
+    let created = call("storage_create", json!({"expectedRevision":0,"operationId":make_id()}));
+    assert_eq!(created["ok"], true, "{created}");
+    let backup = created["data"]["backup"]["id"].clone();
+    let revision = created["data"]["status"]["revision"].clone();
+    let before = call("storage_status", json!({}));
+    let request = || json!({"id":backup,"expectedRevision":revision,"operationId":make_id()});
+    let cancelled = request();
+    let pending = call("storage_remove", cancelled.clone());
+    assert_eq!(pending["data"]["state"], "awaiting-approval", "{pending}");
+    assert_eq!(call("storage_status", json!({})), before);
+    let receipt = call("operation_cancel", json!({"operationId":cancelled["operationId"]}));
+    assert_eq!(receipt["data"]["state"], "cancelled", "{receipt}");
+    let generation = server.state.lock().unwrap().generation;
+    let principal = server.authenticate(token, generation).unwrap();
+    let native = mcp_tools::native_client(&format!("mcp-{}", principal.id));
+    let authority = server.manager.mcp_approval_authorization(&native).unwrap();
+    server.resolve_approval(principal.clone(), authority.clone(), cancelled["operationId"].as_str().unwrap(), pending["data"]["proposalId"].as_str().unwrap(), true);
+    assert_eq!(call("operation_status", json!({"operationId":cancelled["operationId"]}))["data"]["state"], "cancelled");
+    assert_eq!(call("storage_status", json!({})), before);
+    let approved = request();
+    let pending = call("storage_remove", approved.clone());
+    assert_eq!(pending["data"]["state"], "awaiting-approval", "{pending}");
+    server.resolve_approval(principal, authority, approved["operationId"].as_str().unwrap(), pending["data"]["proposalId"].as_str().unwrap(), true);
+    let removed = call("storage_remove", approved.clone());
+    assert_eq!(removed["ok"], true, "{removed}");
+    assert_eq!(call("storage_remove", approved.clone()), removed);
+    let status = call("storage_status", json!({}));
+    assert_eq!(status["data"]["backups"], json!([]));
+    assert_eq!(status["data"]["revision"].as_u64().unwrap(), revision.as_u64().unwrap() + 1);
+    assert_eq!(call("operation_status", json!({"operationId":approved["operationId"]}))["data"]["result"], removed);
+    assert_eq!(call("storage_status", json!({})), status);
+    server.shutdown();
+}
+
+#[test]
 fn backup_restore_cannot_be_authorized_by_mcp_arguments_and_queues_only_after_desktop_decision() {
     let root = crate::test_directory();
     let database = osg_persistence::Database::open(root.path().join("cockpit.sqlite3")).unwrap();

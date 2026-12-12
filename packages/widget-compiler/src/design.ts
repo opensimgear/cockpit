@@ -1,5 +1,5 @@
-import { evaluateExpression, validateBehaviorDefinition, type Expression, type Scalar } from '../../widget-runtime/src/behavior.ts';
-import { canonicalWidget } from '../../widget-runtime/src/artifact.ts';
+import { evaluateExpression, validateBehaviorDefinition, type Expression, type Scalar } from '@opensimgear/widget-runtime/behavior';
+import { canonicalWidget } from '@opensimgear/widget-runtime/artifact';
 import { assertSource, exactSource, sourceId, sourceNumber } from './source.ts';
 import type { WidgetSource, VisualNode, VisualValue, SignalNode, StateAppearance, WidgetDesign } from './types.ts';
 

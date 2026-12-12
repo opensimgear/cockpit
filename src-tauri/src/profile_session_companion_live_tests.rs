@@ -65,28 +65,48 @@ fn write_json(path: &Path, value: &Value) {
         }
     }
 }
-fn authored_publication(hub: &Hub) -> Publication {
-    use sha2::{Digest, Sha256};
-    let mut upload: PublicationUpload = serde_json::from_str(include_str!(
-        "../../crates/companion-service/tests/fixtures/c1-flight-publication.json"
-    ))
-    .unwrap();
-    upload.canonical_document=upload.canonical_document.replace("Flight instruments","Authored altitude presets — native profile proof")
-        .replace("\"id\":\"flight-widget-1\",\"kind\":\"button\",\"label\":\"Button\"","\"id\":\"flight-widget-1\",\"kind\":\"button\",\"label\":\"Authored altitude: 9000 / 12000 ft\"")
-        .replace("\"id\":\"flight-widget-7\",\"kind\":\"indicator\",\"label\":\"Indicator\"","\"id\":\"flight-widget-7\",\"kind\":\"indicator\",\"label\":\"Above 3000 m / release below 2900 m\"")
-        .replace("\"id\":\"flight-widget-8\",\"kind\":\"text\",\"label\":\"Text\"","\"id\":\"flight-widget-8\",\"kind\":\"text\",\"label\":\"Authored altitude in metres\"");
-    upload.publication_hash = format!(
-        "sha256:{:x}",
-        Sha256::digest(upload.canonical_document.as_bytes())
-    );
-    upload.capability_fingerprint = None;
-    let publication = Publication::validate_legacy_test_fixture(upload.clone()).unwrap();
+// The browser driver compiles the panel before starting this isolated proof.
+// Use the public validator and the same cache negotiation as production.
+fn compiled_publication(hub: &Hub, directory: &Path) -> Publication {
+    let path = directory.join("altitude-publication.json");
+    let upload: PublicationUpload = serde_json::from_slice(
+        &std::fs::read(path).expect("Compile the altitude panel with the browser driver first"),
+    ).unwrap();
+    let publication = Publication::validate(upload.clone()).unwrap();
     let mut command = serde_json::to_value(upload).unwrap();
     command["command"] = json!("companion_publish");
-    crate::retain_companion_test_fixture(&hub,&command).unwrap();
+    hub.command(&command).unwrap();
     hub.command(&json!({"command":"companion_assign","instanceId":"instance","companionId":"screen","publicationHash":publication.publication_hash})).unwrap();
     publication
 }
+
+fn browser_certificate(runtime: &crate::companion_host::Runtime) -> Value {
+    runtime.request(&json!({
+        "command": "companion_browser_certificate",
+        "clientId": "native-browser-proof",
+        "companion": {},
+    })).unwrap()["certificatePem"].clone()
+}
+
+fn altitude_ports<'a>(
+    ports: &'a [osg_mapping::signal::PortDescriptor],
+    graph: &mut osg_profiles::ProfileDocument,
+) -> (&'a osg_mapping::signal::PortDescriptor, &'a osg_mapping::signal::PortDescriptor) {
+    let output = |channel: &str| {
+        let id = format!("feedback:{channel}:{channel}");
+        ports.iter().find(|port| port.id == id).unwrap()
+    };
+    let label = output("altitude_out_altitude");
+    // Match the compiled glyph set and byte limit instead of the legacy
+    // unrestricted text destination. The compiler checks the formatter domain.
+    let formatter = graph.processing_nodes.iter_mut().find(|node| node.id == "altitude-format").unwrap();
+    let osg_mapping::signal::PortContract::State { schema, .. } = &mut formatter.outputs[0].contract else {
+        panic!("Expected a state formatter");
+    };
+    *schema = label.contract.scalar_schema().unwrap().clone();
+    (output("warning_out_warning"), label)
+}
+
 impl Live {
     fn new(directory: PathBuf) -> (Self, Value) {
         let controllers = Arc::new(osg_controller_input::ControllerService::new(None, false));
@@ -96,8 +116,8 @@ impl Live {
         ));
         // Pairing uses the real Hub protocol and an isolated ephemeral identity.
         // These setup messages contain no input samples or delivery capabilities.
-        let (hub, _, token) = fixture_with_sink(provider.clone());
-        let publication = authored_publication(&hub);
+        let (hub, token) = paired_with_sink(provider.clone());
+        let publication = compiled_publication(&hub, &directory);
         let companions = Arc::new(crate::companion_host::Runtime::with_profile_metadata(
             hub.clone(),
             provider.clone(),
@@ -130,6 +150,9 @@ impl Live {
             vec![("companions".into(), result)]
         });
         let resources = Arc::new(crate::profile_resources::Runtime::new(None, collect, true));
+        // Activation waits for the replacement session on the inventory
+        // worker. The action loop cannot refresh it while Apply is running.
+        companions.watch_resource_inventory(resources.projection_wake());
         let games = Arc::new(crate::games::GamesRuntime::test_runtime(
             Arc::new(|_| panic!("No hardware/provider IO")),
             crate::games::Paths::in_directory(&directory),
@@ -149,7 +172,7 @@ impl Live {
             host,
             Some(directory.join("profile-session.json")),
         );
-        let handoff = json!({"phase":"waiting-browser","browserUrl":status["browserUrl"],"endpoint":status["listener"]["endpoint"],"hostId":hub.host_id(),"companionId":"screen","token":token,"instanceId":"instance","publicationHash":publication.publication_hash,"sourceWidgetId":"flight-widget-1","indicatorWidgetId":"flight-widget-7","textWidgetId":"flight-widget-8","authoredPresetFeet":{"false":9000,"true":12000},"simulatorTelemetry":false});
+        let handoff = json!({"phase":"waiting-browser","browserUrl":status["browserUrl"],"endpoint":status["listener"]["endpoint"],"hostId":hub.host_id(),"companionId":"screen","token":token,"instanceId":"instance","publicationHash":publication.publication_hash,"sourceWidgetId":"preset","indicatorWidgetId":"warning","textWidgetId":"altitude","authoredPresetFeet":{"false":9000,"true":12000},"simulatorTelemetry":false});
         (
             Self {
                 coordinator,
@@ -202,32 +225,9 @@ impl Live {
             .unwrap();
             let input = ports
                 .iter()
-                .find(|port| port.id == "flight-input-1")
+                .find(|port| port.id == "preset_in_toggle")
                 .unwrap();
-            let boolean = self
-                .publication
-                .feedback
-                .iter()
-                .find(|feedback| feedback.kind == osg_companion_service::FeedbackKind::Boolean)
-                .unwrap();
-            let text = self
-                .publication
-                .feedback
-                .iter()
-                .find(|feedback| feedback.kind == osg_companion_service::FeedbackKind::Text)
-                .unwrap();
-            let indicator = ports
-                .iter()
-                .find(|port| {
-                    port.id == format!("feedback:{}:{}", boolean.channel_id, boolean.output_ids[0])
-                })
-                .unwrap();
-            let label = ports
-                .iter()
-                .find(|port| {
-                    port.id == format!("feedback:{}:{}", text.channel_id, text.output_ids[0])
-                })
-                .unwrap();
+            let (indicator, label) = altitude_ports(&ports, &mut authored);
             let declarations = [
                 ("altitude-toggle", input),
                 ("warning", indicator),
@@ -369,13 +369,13 @@ fn actual_browser_wss_profile_altitude_feedback_proof() {
     assert!(directory.is_absolute());
     std::fs::create_dir_all(&directory).unwrap();
     let (mut live, mut handoff) = Live::new(directory.clone());
+    handoff["certificatePem"] = browser_certificate(&live.companions);
     let path = directory.join("handoff.json");
     let actions = directory.join("actions.json");
     let deadline = Instant::now() + Duration::from_secs(180);
     let mut sequence = 0u64;
     let mut finished = false;
     while Instant::now() < deadline {
-        live.resources.refresh_native().unwrap();
         live.coordinator.poll().unwrap();
         if let Ok(bytes) = std::fs::read(&actions) {
             if bytes.len() <= 4096 {

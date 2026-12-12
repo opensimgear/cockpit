@@ -41,9 +41,9 @@ fn fixture() -> (Hub, Publication) {
     let (hub, publication, _) = fixture_with_sink(Arc::new(NullSourceSink));
     (hub, publication)
 }
-fn fixture_with_sink(
+fn paired_with_sink(
     sink: Arc<dyn osg_companion_service::SourceSink>,
-) -> (Hub, Publication, String) {
+) -> (Hub, String) {
     let hub = Hub::new("profile-session-companion".into(), sink);
     let offer = hub
         .command(&json!({"command":"companion_pair_offer"}))
@@ -62,6 +62,13 @@ fn fixture_with_sink(
         .as_str()
         .unwrap()
         .to_owned();
+    (hub, secret)
+}
+
+fn fixture_with_sink(
+    sink: Arc<dyn osg_companion_service::SourceSink>,
+) -> (Hub, Publication, String) {
+    let (hub, secret) = paired_with_sink(sink);
     let upload: PublicationUpload = serde_json::from_str(include_str!(
         "../../crates/companion-service/tests/fixtures/c1-flight-publication.json"
     ))

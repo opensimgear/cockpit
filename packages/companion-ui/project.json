@@ -9,7 +9,8 @@
   "implicitDependencies": [
     "companion-contracts",
     "companion-designer",
-    "widget-runtime"
+    "widget-runtime",
+    "widget-fonts"
   ],
   "targets": {
     "check": {

@@ -4,7 +4,9 @@
       "name": "profiles-fe",
       "testPatterns": [
         "src/lib/profile-*.test.mjs",
+        "src/lib/profiles/**/*.test.mjs",
         "src/lib/profile-samples/*.test.mjs",
+        "src/lib/profile-canvas/*.test.mjs",
         "src/lib/profiles.test.mjs",
         "src/lib/game-profile-*.test.mjs"
       ],
@@ -12,10 +14,12 @@
         "src/lib/profile-*.ts",
         "src/lib/profile-read-models/**",
         "src/lib/profile-samples/**",
+        "src/lib/profile-canvas/**",
         "src/lib/profile-*.mjs",
         "src/lib/profile-*.svelte",
         "src/lib/Profile*.svelte",
         "src/lib/profiles.*",
+        "src/lib/profiles/**",
         "src/lib/game-profile-*.ts",
         "src/lib/game-profile-*.mjs",
         "src/lib/game-profile-*.svelte",
@@ -49,7 +53,10 @@
       "coverageTasks": [
         {
           "name": "profile-samples-coverage",
-          "tests": ["src/lib/profile-samples/shared.test.mjs", "src/lib/profile-samples-ui.test.mjs"],
+          "tests": [
+            "src/lib/profile-samples/shared.test.mjs",
+            "src/lib/profile-samples-ui.test.mjs"
+          ],
           "arguments": [
             "--experimental-test-coverage",
             "--test-coverage-include=src/lib/profile-samples/*.ts",
@@ -63,7 +70,10 @@
         },
         {
           "name": "profile-read-models-coverage",
-          "tests": ["src/lib/profile-read-models.test.mjs", "src/lib/profile-rule-pages.test.mjs"],
+          "tests": [
+            "src/lib/profile-read-models.test.mjs",
+            "src/lib/profile-rule-pages.test.mjs"
+          ],
           "arguments": [
             "--experimental-test-coverage",
             "--test-coverage-include=src/lib/profile-read-models/*.ts",
@@ -78,16 +88,19 @@
         {
           "name": "profile-connection-draft-coverage",
           "tests": [
-            "src/lib/profile-connection-draft.test.mjs"
+            "src/lib/profile-connection-draft.test.mjs",
+            "src/lib/profiles/routing/transform-inputs.test.mjs"
           ],
           "arguments": [
             "--experimental-test-coverage",
             "--test-coverage-include=src/lib/profile-connection-draft.ts",
+            "--test-coverage-include=src/lib/profiles/routing/transform-inputs.ts",
             "--test-coverage-lines=71",
             "--test-coverage-branches=71",
             "--test-coverage-functions=71",
             "--test",
-            "src/lib/profile-connection-draft.test.mjs"
+            "src/lib/profile-connection-draft.test.mjs",
+            "src/lib/profiles/routing/transform-inputs.test.mjs"
           ]
         },
         {
@@ -118,6 +131,26 @@
             "--test-coverage-functions=71",
             "--test",
             "src/lib/profile-overview-routing.test.mjs"
+          ]
+        },
+        {
+          "name": "profile-wire-geometry-coverage",
+          "tests": [
+            "src/lib/profile-diagram.test.mjs",
+            "src/lib/profile-wire-layout.test.mjs"
+          ],
+          "arguments": [
+            "--experimental-test-coverage",
+            "--test-coverage-include=src/lib/profile-canvas/wire-geometry.ts",
+            "--test-coverage-include=src/lib/profile-diagram.ts",
+            "--test-coverage-include=src/lib/profile-wire-layout.ts",
+            "--test-coverage-lines=71",
+            "--test-coverage-branches=71",
+            "--test-coverage-functions=71",
+            "--test",
+            "--test-concurrency=1",
+            "src/lib/profile-diagram.test.mjs",
+            "src/lib/profile-wire-layout.test.mjs"
           ]
         }
       ]
@@ -174,7 +207,9 @@
       "coverageTasks": [
         {
           "name": "visible-observation-coverage",
-          "tests": ["src/lib/visible-observation.test.mjs"],
+          "tests": [
+            "src/lib/visible-observation.test.mjs"
+          ],
           "arguments": [
             "--experimental-test-coverage",
             "--test-coverage-include=src/lib/visible-observation.ts",
@@ -225,6 +260,7 @@
         "src/lib/game-*.test.mjs",
         "src/lib/game-read-models/*.test.mjs",
         "src/lib/games.test.mjs",
+        "src/lib/games/*.test.mjs",
         "src/lib/custom-games.test.mjs",
         "src/lib/assetto-games.test.mjs",
         "src/lib/runtime-config.test.mjs"
@@ -239,6 +275,7 @@
         "src/lib/game-*.svelte",
         "src/lib/Game*.svelte",
         "src/lib/games.*",
+        "src/lib/games/**",
         "src/lib/custom-games.*",
         "src/lib/assetto-games.*",
         "src/lib/runtime-config.*",
@@ -377,6 +414,7 @@
       "name": "shell-fe",
       "catchAll": true,
       "additionalTests": [
+        "tests/ui/native/connect.test.mjs",
         "scripts/native-gateway-bridge.test.mjs",
         "scripts/observations/bridge.test.mjs"
       ],
@@ -386,6 +424,8 @@
         "src/lib/canvas-navigation.*",
         "src/lib/canvas-styling.*",
         "src/lib/cockpit-history.*",
+        "src/lib/shell/**",
+        "tests/ui/native/**",
         "src/lib/debug-inputs.*",
         "src/lib/gateway-*.ts",
         "src/lib/gateway-*.mjs",
@@ -414,7 +454,6 @@
           "name": "workspace-read-models-coverage",
           "tests": [
             "src/lib/workspace-read-models/shared.test.mjs",
-            "src/lib/workspace-read-models/cutover.test.mjs",
             "src/lib/gateway-workspace.test.mjs"
           ],
           "arguments": [
@@ -426,7 +465,6 @@
             "--test-coverage-functions=71",
             "--test",
             "src/lib/workspace-read-models/shared.test.mjs",
-            "src/lib/workspace-read-models/cutover.test.mjs",
             "src/lib/gateway-workspace.test.mjs"
           ]
         },
@@ -460,6 +498,36 @@
           "tests": [
             "scripts/native-gateway-bridge.test.mjs",
             "scripts/observations/bridge.test.mjs"
+          ]
+        },
+        {
+          "name": "shell-navigation-coverage",
+          "tests": [
+            "src/lib/shell/navigation.test.mjs"
+          ],
+          "arguments": [
+            "--experimental-test-coverage",
+            "--test-coverage-include=src/lib/shell/navigation.ts",
+            "--test-coverage-lines=71",
+            "--test-coverage-branches=71",
+            "--test-coverage-functions=71",
+            "--test",
+            "src/lib/shell/navigation.test.mjs"
+          ]
+        },
+        {
+          "name": "native-connection-coverage",
+          "tests": [
+            "tests/ui/native/connect.test.mjs"
+          ],
+          "arguments": [
+            "--experimental-test-coverage",
+            "--test-coverage-include=tests/ui/native/connect.mjs",
+            "--test-coverage-lines=71",
+            "--test-coverage-branches=71",
+            "--test-coverage-functions=71",
+            "--test",
+            "tests/ui/native/connect.test.mjs"
           ]
         }
       ]

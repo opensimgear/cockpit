@@ -8,12 +8,13 @@ export function createFeedbackView() {
   const snapshot = () => structuredClone(samples);
   return {
     snapshot,
-    accept(expected: SessionIdentity, actual: SessionIdentity, nextRevision: number, values: unknown, ui: PortableUi, now: number): { accepted: boolean; error?: string } {
+    accept(expected: SessionIdentity, actual: SessionIdentity, nextRevision: number, values: unknown, ui: Pick<PortableUi, 'feedbackWidgets'>, now: number): { accepted: boolean; error?: string } {
       if (key(expected) !== key(actual)) return { accepted: false, error: 'Feedback belongs to another controller session.' };
       if (!Number.isSafeInteger(nextRevision) || nextRevision < 0 || !Number.isFinite(now) || now < 0) return { accepted: false, error: 'Invalid feedback revision or clock.' };
       const nextIdentity = key(expected);
       if (identity === nextIdentity && nextRevision <= revision) return { accepted: false };
-      const checked = validateFeedbackValues(values, ui);
+      // Only channel/type bindings participate. Compiled pixels have a different asset schema.
+      const checked = validateFeedbackValues(values, ui as PortableUi);
       if (!checked.ok) return { accepted: false, error: checked.error };
       identity = nextIdentity; revision = nextRevision;
       samples = Object.fromEntries(checked.value.map(sample => [sample.channelId, { ...sample, receivedAtMs: now }]));

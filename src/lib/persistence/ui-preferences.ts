@@ -56,6 +56,40 @@ export function validateUiValue<K extends UiKey>(key: K, value: unknown): UiValu
   if (!valid) throw Error(`Saved ${key} preferences are invalid. Preserve the SQLite record and refresh.`);
   return structuredClone(value) as UiValues[K];
 }
+
+// Validate the full selection before notifying subscribers about any of its rows.
+function snapshotRows(keys: readonly UiKey[], entries: Partial<UiSnapshot['entries']>) {
+  return keys.map(key => {
+    const row: unknown = entries[key];
+    if (!object(row) || !revision(row.revision)) throw Error('The native UI preference revision is invalid.');
+    const value = validateUiValue(key, row.value === null ? defaults[key] : row.value);
+    return { key, revision: row.revision, value };
+  });
+}
+
+function sameSetting(requested: unknown, committed: unknown): boolean {
+  if (!object(requested) || !object(committed)) return requested === committed;
+  return Object.keys(requested).length === Object.keys(committed).length
+    && Object.entries(requested).every(([field, expected]) => Object.hasOwn(committed, field) && committed[field] === expected);
+}
+
+function committedValue<K extends UiKey>(
+  key: K,
+  previousRevision: number,
+  requested: UiValues[K],
+  saved: UiSnapshot['entries'][K],
+): UiValues[K] {
+  if (!revision(saved.revision) || saved.revision !== previousRevision + 1) {
+    throw Error('The native preference commit was not acknowledged.');
+  }
+  const validated = validateUiValue(key, saved.value);
+  // Inventory is a nested document. Only the small settings use field-by-field acknowledgement.
+  if (key !== 'remembered' && !sameSetting(requested, validated)) {
+    throw Error('The native preference commit returned a different value.');
+  }
+  return validated;
+}
+
 export class UiPreferences {
   private transport: UiTransport | null;
   private entries = new Map<UiKey, UiEntry>();
@@ -83,6 +117,12 @@ export class UiPreferences {
       try { listener(this.get(key)); } catch { /* A consumer cannot block the committed state. */ }
     }
   }
+  // Both fresh values and stream errors supersede earlier reads and saves for this key.
+  private publishObservation(key: UiKey, patch: Partial<UiEntry>) {
+    this.observations.set(key, (this.observations.get(key) ?? 0) + 1);
+    this.update(key, patch);
+  }
+
   /** Small values are delivered directly. The inventory stream carries only its revision. */
   applyObservation(key: UiKey, payload: unknown): void {
     if (!OBSERVED_UI_KEYS.includes(key as typeof OBSERVED_UI_KEYS[number])) return;
@@ -100,14 +140,12 @@ export class UiPreferences {
       const nextRevision = Number(payload.revision);
       const value = validateUiValue(key, payload.value);
       if (nextRevision < this.get(key).revision) return;
-      this.observations.set(key, (this.observations.get(key) ?? 0) + 1);
-      this.update(key, { revision: nextRevision, value, ready: true, error: '' });
+      this.publishObservation(key, { revision: nextRevision, value, ready: true, error: '' });
     } catch (reason) { this.observationError(key, String(reason)); }
   }
   observationError(key: UiKey, message: string): void {
     if (!UI_KEYS.includes(key)) return;
-    this.observations.set(key, (this.observations.get(key) ?? 0) + 1);
-    this.update(key, { ready: false, error: message });
+    this.publishObservation(key, { ready: false, error: message });
   }
   hydrate(keys: readonly UiKey[] = UI_KEYS): Promise<boolean> {
     if (!this.transport) return Promise.resolve(true);
@@ -128,12 +166,10 @@ export class UiPreferences {
           if (!object(snapshot) || !exact(snapshot.entries, [...UI_KEYS])) throw Error('The native UI preference snapshot is incomplete.');
           return snapshot.entries;
         });
-      const rows = keys.map(key => {
-        const row: unknown = (entries as Partial<UiSnapshot['entries']>)[key];
-        if (!object(row) || !revision(row.revision)) throw Error('The native UI preference revision is invalid.');
-        return { key, revision: row.revision, value: validateUiValue(key, row.value === null ? defaults[key] : row.value) };
-      });
-      for (const row of rows) if (unchanged(row.key) && row.revision >= this.entries.get(row.key)!.revision) this.update(row.key, { revision: row.revision, value: row.value, ready: true, error: '' });
+      for (const row of snapshotRows(keys, entries)) {
+        if (!unchanged(row.key) || row.revision < this.entries.get(row.key)!.revision) continue;
+        this.update(row.key, { revision: row.revision, value: row.value, ready: true, error: '' });
+      }
       return true;
     } catch (reason) {
       for (const key of keys) if (unchanged(key)) this.update(key, { ready: false, error: `UI preferences could not be loaded: ${String(reason)}` });
@@ -156,14 +192,13 @@ export class UiPreferences {
     const epoch = this.observations.get(key) ?? 0;
     this.update(key, { busy: true, error: '' });
     try {
-      const saved = this.transport ? await this.transport.write(key, current.revision, value) : { revision: current.revision + 1, value };
-      if (!revision(saved.revision) || saved.revision !== current.revision + 1) throw Error('The native preference commit was not acknowledged.');
-      const validated = validateUiValue(key, saved.value);
-      const same = typeof value === 'object' && value !== null && typeof validated === 'object' && validated !== null
-        ? Object.keys(value).length === Object.keys(validated).length && Object.entries(value).every(([field, expected]) => Object.hasOwn(validated, field) && (validated as Record<string, unknown>)[field] === expected)
-        : validated === value;
-      if (key !== 'remembered' && !same) throw Error('The native preference commit returned a different value.');
-      if (epoch === (this.observations.get(key) ?? 0) && saved.revision >= this.get(key).revision) this.update(key, { revision: saved.revision, value: validated, ready: true });
+      const saved = this.transport
+        ? await this.transport.write(key, current.revision, value)
+        : { revision: current.revision + 1, value };
+      const validated = committedValue(key, current.revision, value, saved);
+      if (epoch === (this.observations.get(key) ?? 0) && saved.revision >= this.get(key).revision) {
+        this.update(key, { revision: saved.revision, value: validated, ready: true });
+      }
       return this.get(key);
     } catch (reason) {
       if (epoch === (this.observations.get(key) ?? 0)) {

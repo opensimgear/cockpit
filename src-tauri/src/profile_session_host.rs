@@ -14,7 +14,6 @@ mod publication;
 mod dcs_hid;
 #[path = "profile_session/health_policy.rs"]
 mod health_policy;
-#[path = "profile_session/host_scheduling.rs"]
 mod host_scheduling;
 #[path = "profile_session/admission_diagnostics.rs"]
 mod admission_diagnostics;
@@ -24,12 +23,9 @@ mod activation_heartbeat;
 mod activation_phases;
 #[path = "profile_session/game_publication.rs"]
 mod game_publication;
-#[path = "profile_session/game_resume_schedule.rs"]
 mod game_resume_schedule;
-#[path = "profile_session/desktop_process.rs"]
 mod desktop_process;
 #[cfg(test)]
-#[path = "profile_session/script_scope_tests.rs"]
 mod script_scope_tests;
 
 use crate::profile_session::{
@@ -1503,10 +1499,8 @@ impl Host for NativeProfileHost {
 #[path = "profile_session_output_handoff_tests.rs"]
 mod output_handoff_tests;
 #[cfg(test)]
-#[path = "profile_session_progress_tests.rs"]
 mod progress_tests;
 #[cfg(test)]
-#[path = "profile_session_offline_tests.rs"]
 mod offline_tests;
 
 #[cfg(test)]

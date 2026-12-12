@@ -56,7 +56,7 @@ fn acp_history_keeps_recent_complete_turns_within_the_adapter_budget() {
 async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
     let server = Server::open(Arc::new(GatewayManager::mcp_test_manager()), None);
     let request = Uuid::new_v4();
-    let run = server.begin_fixture_assistant(request).unwrap();
+    let run = server.begin_assistant_generation(request, 1, RunProvider::ManagedAcp).unwrap();
     let operations = Arc::new(Mutex::new(Vec::new()));
     let bridge = open(Handler {
         server: server.clone(),
@@ -119,7 +119,23 @@ async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
             "params":{"name":"profile_create","arguments":{"operationId":operation,"name":"ACP bridge fixture profile"}}
         })).unwrap());
         assert_eq!(created["result"]["structuredContent"]["ok"], true, "{created}");
+        let grant = Uuid::new_v4();
+        let proposed = rpc_body(post(&token, &session, json!({
+            "jsonrpc":"2.0", "id":7, "method":"tools/call",
+            "params":{"name":"mcp_credential_create","arguments":{
+                "operationId":grant, "name":"ACP review", "scope":"write", "expectedSettingsRevision":0
+            }}
+        })).unwrap());
+        let pending = &proposed["result"]["structuredContent"]["data"];
+        assert_eq!(pending["state"], "awaiting-approval", "{proposed}");
+        assert_eq!(pending["operationId"], grant.to_string());
+        assert!(pending.get("token").is_none());
+        assert_eq!(server.status()["settingsRevision"], 0);
         assert!(server.stop_assistant(request, Some(&run)));
+        let receipt = server.assistant_operation_receipt(&run, grant).unwrap();
+        assert_eq!(receipt.phase, crate::mcp_tools::OperationPhase::Cancelled);
+        assert_eq!(receipt.proposal_id.unwrap().to_string(), pending["proposalId"]);
+        assert_eq!(server.status()["credentials"], json!([]));
         let retired = post(&token, &session, call);
         if let Ok(response) = retired {
             let body = rpc_body(response);
@@ -127,7 +143,9 @@ async fn acp_bridge_authenticates_and_retires_scoped_tool_calls() {
         }
     }).await.unwrap();
     let operations = operations.lock().unwrap();
-    assert_eq!(operations.len(), 1);
+    assert_eq!(operations.len(), 2);
+    assert_eq!(operations[1].tool, "mcp_credential_create");
+    assert_eq!(operations[1].state, "awaiting-approval");
     assert_eq!(operations[0].tool, "profile_create");
     assert_eq!(
         operations[0].operation_id.as_deref(),

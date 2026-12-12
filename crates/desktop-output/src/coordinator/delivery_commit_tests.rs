@@ -84,8 +84,7 @@ fn delivery_commit_callback_never_runs_for_invalid_rejected_or_uncertain_ack() {
 
 #[test]
 fn successful_ack_commits_metadata_even_without_a_held_ledger_change() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let mut c = fixture(Fault::None);
     c.journal = Some(path.clone());
@@ -114,9 +113,7 @@ fn successful_ack_commits_metadata_even_without_a_held_ledger_change() {
 #[test]
 fn failed_metadata_commit_fences_acknowledged_delivery_until_recovery() {
     for fail_fault_write in [false, true] {
-        let dir =
-            tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-                .unwrap();
+        let dir = crate::coordinator::test_journal_dir();
         let path = dir.path().join("journal.json");
         let mut c = fixture(Fault::None);
         c.journal = Some(path.clone());
@@ -195,8 +192,7 @@ fn worker_expiry_commits_canceled_owner_projection_with_ack() {
                 .receive(request.clone(), if delayed { 1101 } else { clock() }))
         }
     }
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let expire = Arc::new(Mutex::new(false));
     let seen = Arc::new(Mutex::new(Vec::new()));

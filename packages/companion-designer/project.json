@@ -7,7 +7,8 @@
     "scope:shared"
   ],
   "implicitDependencies": [
-    "companion-contracts"
+    "companion-contracts",
+    "widget-fonts"
   ],
   "targets": {
     "check": {

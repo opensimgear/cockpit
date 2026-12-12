@@ -35,16 +35,34 @@ export function configurationError(config:RuntimeConfig):string {
   if(new Set(config.axes.map(axis=>axis[1])).size!==config.axes.length) return 'Each axis needs a unique HID usage.';
   return '';
 }
-export function resizeMappings(config:RuntimeConfig,kind:MappingKind,count:number):void {
-  if(!Number.isInteger(count)||count<0||count>mappingLimits[kind]) return;
-  config[kind]=config[kind].slice(0,count);
-  const used=new Set((Object.keys(mappingFields) as MappingKind[]).filter(key=>key!=='axes').flatMap(key=>config[key].flatMap(row=>key==='buttons'?[row[0]]:row)));
-  const contact=()=>{let value=0;while(used.has(value))value++;used.add(value);return value;};
-  while(config[kind].length<count) {
-    const index=config[kind].length;
-    const channels=new Set(config.axes.map(row=>row[0]));
-    const usages=new Set(config.axes.map(row=>row[1]));
-    let channel=0,usage=48; while(channels.has(channel))channel++;while(usages.has(usage))usage++;
-    config[kind].push(kind==='axes' ? [channel,usage,0,4095,0,0,0] : kind==='buttons' ? [contact(),0,0] : Array.from({length:mappingFields[kind].length},contact));
+
+function reserveNext(used: Set<number>, start = 0): number {
+  let value = start;
+  while (used.has(value)) value++;
+  used.add(value);
+  return value;
+}
+
+export function resizeMappings(config: RuntimeConfig, kind: MappingKind, count: number): void {
+  if (!Number.isInteger(count) || count < 0 || count > mappingLimits[kind]) return;
+  const rows = config[kind].slice(0, count);
+  config[kind] = rows;
+  if (rows.length === count) return;
+
+  if (kind === 'axes') {
+    const channels = new Set(rows.map(row => row[0]));
+    const usages = new Set(rows.map(row => row[1]));
+    while (rows.length < count) {
+      rows.push([reserveNext(channels), reserveNext(usages, 48), 0, 4095, 0, 0, 0]);
+    }
+    return;
+  }
+
+  const contacts = new Set((Object.keys(mappingFields) as MappingKind[])
+    .filter(key => key !== 'axes')
+    .flatMap(key => config[key].flatMap(row => key === 'buttons' ? [row[0]] : row)));
+  const contact = () => reserveNext(contacts);
+  while (rows.length < count) {
+    rows.push(kind === 'buttons' ? [contact(), 0, 0] : Array.from({ length: mappingFields[kind].length }, contact));
   }
 }

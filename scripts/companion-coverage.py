@@ -23,6 +23,59 @@ def run(arguments, root, environment=None):
     return result.stdout
 
 
+SERVICE_MODULES = (
+    "lib", "sources", "persistence", "publication", "feedback", "hub", "hub_display",
+    "profile", "profile_owned", "hub_feedback", "hub_assignments", "tls", "server", "client",
+    "persistence/sqlite", "hub_retirement", "browser", "profile/feedback", "profile/confirmed",
+    "server/listener", "hub_deadlines", "hub_pairing_approval", "hub_revocation",
+    "hub_assignment_change", "server/pairing_socket", "pairing_subscription", "server/connections",
+    "server/deadline_io", "server/socket_io", "client/io", "client_feedback", "client_presence",
+    "client_cache/mod", "client/cache_validation", "host_content/mod", "host_content/selection",
+    "host_content/prune", "persistence/sqlite_host", "publication/compiled",
+    "publication/compiled/artifact", "publication/compiled/behavior", "publication/compiled/text",
+    "publication/widget_source", "publication/widget_source_text", "publication/widget_design",
+    "publication/widget_design/helpers", "hub_usb_forget", "hub_pairing_offer",
+)
+SERIAL_MODULES = (
+    "boot_wait", "wire", "pairing", "flash_approval", "forget_approval", "provision_approval",
+)
+COMPANION_TOOLS = ("mcp_tools/companion_controls", "mcp_tools/companion_catalogue")
+DESKTOP_MODULES = (
+    "companion/host/mod", "companion/host/commands", "companion/host/presentation",
+    "companion/storage/host_settings", "mcp_tools/host_settings", "companion/storage/panels",
+    "local_firmware", "companion/storage/widgets", "companion/storage/workspace",
+    "companion/storage/workspace_validation", "mcp_tools/workspace", *COMPANION_TOOLS,
+)
+
+
+def module_sources(crate, modules):
+    """Reject duplicate report rows before compiling any test binary."""
+    sources = {}
+    for module in modules:
+        source = crate / "src" / f"{module}.rs"
+        if source in sources:
+            raise ValueError(f"Duplicate companion coverage module: {source}")
+        sources[source] = None
+    return list(sources)
+
+
+def coverage_targets(root, *, service_only=False, desktop_only=False, companion_tools_only=False):
+    desktop = root / "src-tauri"
+    if companion_tools_only:
+        return [("desktop", desktop / "Cargo.toml", "mcp_tools::companion_controls",
+                 module_sources(desktop, COMPANION_TOOLS))]
+    targets = []
+    if not desktop_only:
+        for name, modules in (("service", SERVICE_MODULES), ("serial", SERIAL_MODULES)):
+            crate = root / "crates" / f"companion-{name}"
+            targets.append((name, crate / "Cargo.toml", "", module_sources(crate, modules)))
+    if not service_only:
+        # Profile publication, authoring and lifecycle tests call this host from
+        # other modules. Measure those real integrations as well as its unit tests.
+        targets.append(("desktop", desktop / "Cargo.toml", "", module_sources(desktop, DESKTOP_MODULES)))
+    return targets
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -34,6 +87,12 @@ def main():
     options = parser.parse_args()
     if options.desktop_only and options.service_only:
         parser.error("Choose either desktop-only or service-only")
+    try:
+        targets = coverage_targets(root, service_only=options.service_only,
+                                   desktop_only=options.desktop_only,
+                                   companion_tools_only=options.companion_tools_only)
+    except ValueError as error:
+        parser.error(str(error))
     output = options.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     profiles = Path(tempfile.mkdtemp(prefix="profiles-", dir=output))
@@ -46,26 +105,6 @@ def main():
     for tool in ["llvm-profdata", "llvm-cov"]:
         if not (llvm / f"{tool}{suffix}").exists():
             raise SystemExit("Install llvm-tools-preview for the pinned Rust toolchain.")
-    targets = [("service", root / "crates/companion-service/Cargo.toml", "", [root / f"crates/companion-service/src/{name}.rs" for name in ["lib", "sources", "persistence", "publication", "feedback", "hub", "hub_display", "profile", "profile_owned", "hub_feedback", "hub_assignments", "tls", "server", "client"]])]
-    targets[0][3].extend(root / f"crates/companion-service/src/{name}.rs" for name in ["persistence/sqlite", "hub_retirement", "browser"])
-    targets[0][3].append(root / "crates/companion-service/src/profile/feedback.rs")
-    targets[0][3].append(root / "crates/companion-service/src/profile/confirmed.rs")
-    targets[0][3].extend(root / f"crates/companion-service/src/{name}.rs" for name in ["server/listener", "hub_deadlines", "hub_pairing_approval", "hub_revocation", "hub_assignment_change", "server/pairing_socket", "pairing_subscription"])
-    targets[0][3].extend(root / f"crates/companion-service/src/server/{name}.rs" for name in ["connections", "deadline_io", "socket_io"])
-    targets[0][3].extend(root / f"crates/companion-service/src/{name}.rs" for name in ["client/io", "client_feedback", "client_presence", "client_cache/mod", "client/cache_validation", "host_content/mod", "host_content/selection", "host_content/prune", "persistence/sqlite_host", "pairing_subscription"])
-    targets[0][3].extend(root / f"crates/companion-service/src/publication/{name}.rs"
-                         for name in ["compiled", "compiled/artifact", "compiled/behavior", "compiled/text", "widget_source", "widget_source_text", "widget_design", "widget_design/helpers"])
-    targets[0][3].append(root / "crates/companion-service/src/hub_usb_forget.rs")
-    targets[0][3].append(root / "crates/companion-service/src/hub_pairing_offer.rs")
-    targets.append(("serial", root / "crates/companion-serial/Cargo.toml", "", [root / f"crates/companion-serial/src/{name}.rs" for name in ["boot_wait", "wire", "pairing", "flash_approval", "forget_approval", "provision_approval"]]))
-    if not options.service_only:
-        # Profile publication, authoring and lifecycle tests call this host from
-        # other modules. Measure those real integrations as well as its unit tests.
-        targets.append(("desktop", root / "src-tauri/Cargo.toml", "", [root / "src-tauri/src/companion/host/mod.rs", root / "src-tauri/src/companion/host/commands.rs", root / "src-tauri/src/companion/host/presentation.rs", root / "src-tauri/src/companion/storage/host_settings.rs", root / "src-tauri/src/mcp_tools/host_settings.rs", root / "src-tauri/src/companion/storage/panels.rs", root / "src-tauri/src/local_firmware.rs", root / "src-tauri/src/companion/storage/widgets.rs", root / "src-tauri/src/companion/storage/workspace.rs", root / "src-tauri/src/companion/storage/workspace_validation.rs", root / "src-tauri/src/mcp_tools/workspace.rs", root / "src-tauri/src/mcp_tools/companion_controls.rs", root / "src-tauri/src/mcp_tools/companion_catalogue.rs"]))
-    if options.desktop_only:
-        targets = [target for target in targets if target[0] == "desktop"]
-    if options.companion_tools_only:
-        targets = [("desktop", root / "src-tauri/Cargo.toml", "mcp_tools::companion_controls", [root / f"src-tauri/src/mcp_tools/{name}.rs" for name in ["companion_controls", "companion_catalogue"]])]
     summary = {}
     for name, manifest, selection, sources in targets:
         artifacts = run(["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json", "--manifest-path", manifest], root, environment)

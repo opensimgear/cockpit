@@ -1,5 +1,5 @@
 use super::*;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn native_operator_status_pairing_publication_and_assignment_remain_separate_from_output() {
         let runtime = runtime();
@@ -187,6 +187,15 @@ use super::*;
             json!({"instanceId":"saved-panel","companionId":"test-installation"}),
         )
         .unwrap();
+        let unassigned = call(&runtime, "companion_unassign", json!({"instanceId":"saved-panel"})).unwrap();
+        assert_eq!(unassigned["host"]["instances"], json!([]));
+        assert_eq!(unassigned["host"]["publications"], published["host"]["publications"]);
+        assert!(runtime.assigned_publication("saved-panel").is_err());
+        let reassigned = call(&runtime, "companion_assign", json!({
+            "companionId":"test-installation","instanceId":"saved-panel","publicationHash":fixture["publicationHash"]
+        })).unwrap();
+        assert_eq!(reassigned["host"]["instances"][0]["armed"], false);
+        assert_eq!(runtime.assigned_publication("saved-panel").unwrap().publication_hash, fixture["publicationHash"]);
         let before_revoke = resource_wake.observed();
         call(
             &runtime,

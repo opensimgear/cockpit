@@ -42,6 +42,9 @@ fn behavior_semantics(value: &Value) -> Value {
     }
     value
 }
+pub(crate) fn runtime_capabilities() -> Value {
+    artifact::default_capabilities()
+}
 pub(crate) fn validate_capabilities(value: &Value) -> Result<(), String> {
     artifact::capabilities(value)
 }
@@ -499,7 +502,7 @@ pub(super) fn validate(upload: PublicationUpload, doc: Value) -> Result<Publicat
         "Compiled publication wire budget exceeded.",
     )?;
     let (controls, capability_fingerprint, title) =
-        panel(&doc, &upload.assets, &artifact::default_capabilities())?;
+        panel(&doc, &upload.assets, &runtime_capabilities())?;
     if let Some(expected) = upload.capability_fingerprint {
         ensure(
             expected == capability_fingerprint,

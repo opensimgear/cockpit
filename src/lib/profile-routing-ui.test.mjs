@@ -1,6 +1,6 @@
 import {readModelFixture} from './profile-read-models/test-fixture.mjs';
 import assert from 'node:assert/strict';import test from 'node:test';import{readFile}from'node:fs/promises';import vm from'node:vm';import ts from'typescript';import{compile}from'svelte/compiler';import{render}from'svelte/server';import * as server from'svelte/internal/server';import * as svelte from'svelte';import{loadModules,libModuleName}from'./test-module-loader.mjs';
-const modules=await loadModules(['./hid-inspector/model','./controller-hid','./profile-canvas/device-identity','./profile-game-context','./profile-control-connections','./profile-virtual-slots','./controllers','./controller-inputs','./ui-settings-guard','./profile-runtime','./profile-desktop-runtime','./profile-desktop-preview','./profiles','./runtime-config','./panel-input-metadata','./games','./game-telemetry','./profile-inventory','./profile-game-source','./profile-graph','./profile-companion-authoring','./profile-debug-graph','./profile-graph-history','./profile-processing','./profile-transform-drafts','./profile-canvas-construction','./profile-connection-draft','./profile-chain-edit','./profile-overview-routing','./profile-learning','./profile-learning-controller','./profile-compilation','./profile-editor','./profile-canvas','./profile-palette','./profile-port-browser','./profile-discovery','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview','./profile-inspection-controller','./profile-activity-controller','./profile-retired-recovery']);
+const modules=await loadModules(['./hid-inspector/model','./controller-hid','./profile-canvas/device-identity','./profile-game-context','./profile-control-connections','./profile-virtual-slots','./controllers','./controller-inputs','./ui-settings-guard','./profile-runtime','./profile-desktop-runtime','./profile-desktop-preview','./profiles','./runtime-config','./panel-input-metadata','./games','./game-telemetry','./profile-inventory','./profile-game-source','./profile-graph','./profile-companion-authoring','./profile-debug-graph','./profile-graph-history','./profile-processing','./profile-transform-drafts','./profile-canvas-construction','./profile-connection-draft','./profiles/routing/transform-inputs','./profile-chain-edit','./profile-overview-routing','./profile-learning','./profile-learning-controller','./profile-compilation','./profile-editor','./profile-canvas','./profile-palette','./profile-port-browser','./profile-discovery','./profile-wire-layout','./profile-input-availability','./canvas-styling','./canvas-navigation','./profile-canvas-render','./profile-overview-layout','./profile-route-endpoints','./profile-signal-overview','./profile-inspection-controller','./profile-activity-controller','./profile-retired-recovery']);
 modules.set('./profile-read-models/shared',readModelFixture());
 modules.set('./profile-activation-observation',{observeProfileActivation:()=>()=>{}});
 modules.set('./streams/shared',{SharedObservations:class {
@@ -16,15 +16,26 @@ const port=(id,direction='output',contract=state())=>({id,name:id,direction,cont
 const resource=(id,ports=[],kind='device')=>({id,name:id,kind,required:false,ports});
 const draft=()=>({document:{schemaVersion:2,id:'11111111-1111-4111-8111-111111111111',name:'Authoring',revision:1,eligibility:{gameIds:[]},resources:[resource('third-party-a',[port('button')]),resource('third-party-b',[port('button')]),resource('can-one',[port('button'),port('event','output',event())]),resource('can-two',[port('button')]),resource('physical-usb',[port('led','input',action())]),resource('dcs',[port('command','input',action('one-shot',[])),port('altitude','output',state({type:'number',min:0,max:100000,unit:'ft'}))],'game'),resource('companion',[port('indicator','input',action())],'companion')],bindings:[],processingNodes:[],virtualOutputs:[],visibility:[],overrides:[],companionAssignments:[],editor:{positions:[],viewport:{x:0,y:0,zoom:1}}},assignments:[]});
 async function components(hooks={}){
-  const cache=new Map();async function component(name){if(cache.has(name))return cache.get(name);const filename=new URL(name,import.meta.url);let source=await readFile(filename,'utf8');if(name==='./ProfileCanvas.svelte'&&!hooks.overview)source=source.replace('const overview=true','const overview=false');if(name==='./ProfileCanvas.svelte'&&hooks.overviewPair)source=source.replace("let overviewPair=$state<{from:string;to:string}|null>(null);", `let overviewPair=$state<{from:string;to:string}|null>(null);overviewPair=seedOverviewPair();overviewBundleId=\`overview:\${JSON.stringify([overviewPair.from,overviewPair.to])}\`;activeTransform=${JSON.stringify(hooks.activeTransform??'')};`);
-    if(name==='./ProfileCanvas.svelte'&&hooks.captureCanvas)source=source.replace('</script>',`captureCanvas({connectionKey,layout,begin,beginGroup,move,finish,lostPointer,groupKeyboard,addGroup,renameGroup,deleteGroup,focusGroup,togglePorts,overPalette,leavePalette,dropPalette,clearPalettePreview,keyboard,setStage(value){stage=value;},setView(value){view=value;},setDocument(value){document=value;},get state(){return{layoutError,layoutBusy,palettePreview,view,selectedId,groupPreview,groupBlocked};}});</script>`);
+  const cache = new Map();
+  async function component(name) {
+    if (cache.has(name)) return cache.get(name);
+    const filename = new URL(name, import.meta.url);
+    let source = await readFile(filename, 'utf8');
+    // SSR has no user gestures. Open the same view through the canvas's public API.
+    if (name === './ProfileCanvas.svelte' && hooks.overviewPair) {
+      source = source.replace('</script>', 'showOverview(openConnectionOverview, focusConnectionTransform);</script>');
+    }
+    if(name==='./ProfileCanvas.svelte'&&hooks.captureCanvas)source=source.replace('</script>',`captureCanvas({layout,begin,beginGroup,move,finish,overPalette,leavePalette,dropPalette,clearPalettePreview,keyboard,setStage(value){stage=value;},setView(value){view=value;},setDocument(value){document=value;},get state(){return{layoutError,layoutBusy,palettePreview,view,selectedId,groupPreview,groupBlocked};}});</script>`);
     if(name==='./ProfileProcessingEditor.svelte'&&hooks.captureProcessing)source=source.replace('</script>',`captureProcessing({field,autoSave,get draft(){return draft;}});</script>`);
     // Seed visible state for SSR; browser checks cover opening, typing and selecting.
     if(name==='./ProfilePortCombobox.svelte'&&hooks.portComboboxOpen){const original=source;source=source.replace(/open\s*=\s*\$state\(false\)/,'open=$state(true)');assert.notEqual(source,original,'The combobox open-state seed must match the production component.');}
     if(name==='./ProfilePortCombobox.svelte'&&hooks.portComboboxScroll)source=source.replace('scrollTop=$state(0)',`scrollTop=$state(label==='Find an output'?${hooks.portComboboxScroll}:0)`);
-    if(name==='./ProfileRoutingEditor.svelte'&&hooks.capture){source=source.replace('  const nodes=$derived',`  const seeded=seedRouting();incompleteRows=seeded.incompleteRows??incompleteRows;activeIncompleteRowId=seeded.activeIncompleteRowId??activeIncompleteRowId;clearedSource=seeded.clearedSource??clearedSource;clearedDestination=seeded.clearedDestination??clearedDestination;fromNode=seeded.fromNode??fromNode;fromPort=seeded.fromPort??fromPort;toNode=seeded.toNode??toNode;toPort=seeded.toPort??toPort;preset=seeded.preset??preset;assignmentSource=seeded.assignmentSource??assignmentSource;assignmentPage=seeded.assignmentPage??assignmentPage;selectedMappings=seeded.selectedMappings??selectedMappings;connectionRoute=seeded.connectionRoute??connectionRoute;pendingConnection=seeded.pendingConnection??pendingConnection;routeOpen=seeded.routeOpen??routeOpen;draftRowOpen=seeded.draftRowOpen??draftRowOpen;discoveries=seeded.discoveries??discoveries;sourceSearch=seeded.sourceSearch??sourceSearch;targetSearch=seeded.targetSearch??targetSearch;editingRoute=seeded.editingRoute??editingRoute;highlighted=seeded.highlighted??highlighted;message=seeded.message??message;selectedEdgeId=seeded.selectedEdgeId??selectedEdgeId;autoCommitArmed=seeded.autoCommitArmed??autoCommitArmed;queuedTransforms=seeded.queuedTransforms??queuedTransforms;\n  const nodes=$derived`);source=source.replace('</script>',`captureRouting({activateIncomplete,rememberIncomplete,clearLaneEndpoint,chooseLanePort,chooseTransformInput,chooseLaneTransformInput,removeTransformInput,addTransformInput,routeIssue,removeOverviewTransform,refreshDiscoveries,source,destination,connectBlocks,connect,commitReadyConnection,choosePort,autoConnect,reconnectConnection,selectConnection,disconnectConnection,configureDraft,editRoute,closeRoute,selectPort,selectOverviewTransform,changeOverviewTransform,addVirtual,addDesktop,openConnection,openPendingConnection,insertTransformation,processingInsertion,addConnectionTransform,changeConnectionTransform,removeConnectionTransform,startConnectionDraft,discardConnectionDraft,routeKeyboard,setPreset(value){preset=value;},actionPack,updateProcessing,updateVirtual,publicationPolicy,resourcePolicy,removeNode,chooseMapping,assignResource,browseAssignment,get state(){return{clearedSource,clearedDestination,incompleteRows,activeIncompleteRowId,discoveries,message,routeOpen,draftRowOpen,fromNode,fromPort,toNode,toPort,sourceSearch,targetSearch,editingRoute,highlighted,preset,selectedId,selectedTransformLane,assignmentPage,assignmentError,connectionRoute,pendingConnection,connectionChoices,discoveredChoices,sourcePorts,targetPorts,connectionError,selectedEdgeId,autoCommitArmed,pickerAnchor,sourceOptions,targetOptions,connectionPlan,connectionWarning,transformOptions,queuedTransforms,queuedInputs,inputOptions,queuedInputSpecs};}});</script>`);}
+    if(name==='./ProfileRoutingEditor.svelte'&&hooks.capture){source=source.replace('  const nodes=$derived',`  const seeded=seedRouting();incompleteRows=seeded.incompleteRows??incompleteRows;clearedSource=seeded.clearedSource??clearedSource;clearedDestination=seeded.clearedDestination??clearedDestination;fromNode=seeded.fromNode??fromNode;fromPort=seeded.fromPort??fromPort;toNode=seeded.toNode??toNode;toPort=seeded.toPort??toPort;preset=seeded.preset??preset;assignmentSource=seeded.assignmentSource??assignmentSource;assignmentPage=seeded.assignmentPage??assignmentPage;connectionRoute=seeded.connectionRoute??connectionRoute;pendingConnection=seeded.pendingConnection??pendingConnection;routeOpen=seeded.routeOpen??routeOpen;draftRowOpen=seeded.draftRowOpen??draftRowOpen;discoveries=seeded.discoveries??discoveries;sourceSearch=seeded.sourceSearch??sourceSearch;targetSearch=seeded.targetSearch??targetSearch;editingRoute=seeded.editingRoute??editingRoute;highlighted=seeded.highlighted??highlighted;message=seeded.message??message;selectedEdgeId=seeded.selectedEdgeId??selectedEdgeId;autoCommitArmed=seeded.autoCommitArmed??autoCommitArmed;queuedTransforms=seeded.queuedTransforms??queuedTransforms;\n  const nodes=$derived`);source=source.replace('</script>',`captureRouting({activateIncomplete,chooseLanePort,chooseTransformInput,chooseLaneTransformInput,removeTransformInput,addTransformInput,routeIssue,removeOverviewTransform,refreshDiscoveries,source,destination,connectBlocks,connect,choosePort,autoConnect,reconnectConnection,editRoute,closeRoute,selectPort,selectOverviewTransform,changeOverviewTransform,addVirtual,addDesktop,openConnection,addConnectionTransform,changeConnectionTransform,startConnectionDraft,discardConnectionDraft,routeKeyboard,actionPack,updateProcessing,publicationPolicy,resourcePolicy,removeNode,chooseMapping,assignResource,browseAssignment,get state(){return{clearedSource,clearedDestination,incompleteRows,discoveries,message,routeOpen,draftRowOpen,fromNode,fromPort,toNode,toPort,sourceSearch,targetSearch,editingRoute,highlighted,preset,selectedId,selectedTransformLane,assignmentPage,connectionRoute,pendingConnection,sourcePorts,targetPorts,connectionError,selectedEdgeId,autoCommitArmed,connectionPlan,queuedTransforms,queuedInputs,inputOptions,queuedInputSpecs};}});</script>`);}
     if(name==='./ProfileDebugView.svelte'&&hooks.captureDebug){source=source.replace('  const draft=$derived',`  const seeded=seedRouting();section=seeded.section??section;preview=seeded.preview??preview;signature=seeded.signature??signature;environment=seeded.environment??environment;diagnostics=seeded.diagnostics??diagnostics;\n  const draft=$derived`);source=source.replace('</script>',`captureDebug({compile,page,read,get state(){return{preview,current,diagnostics,offset,busy,error};}});</script>`);}
-    const{js}=compile(source,{filename:filename.pathname,generate:'server'}),dependencies=new Map();for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g))dependencies.set(libModuleName(match[1],filename),{default:await component(libModuleName(match[1],filename))});const exports={};vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,seedRouting:()=>hooks.seed??{},captureRouting:value=>hooks.capture?.(value),captureDebug:value=>hooks.captureDebug?.(value),captureCanvas:value=>hooks.captureCanvas?.(value),seedOverviewPair:()=>hooks.overviewPair??null,captureProcessing:value=>hooks.captureProcessing?.(value),require(name){name=libModuleName(name,filename);if(name==='svelte/internal/server')return server;if(name==='svelte')return hooks.destroyers?{...svelte,onDestroy(callback){hooks.destroyers.push(callback);}}:svelte;if(dependencies.has(name))return dependencies.get(name);const key=name.replace(/\.ts$/,'');if(modules.has(key))return modules.get(key);if(name==='./profile-elk-runtime')return{layoutProfileWithElk:hooks.elkLayout??defaultElkLayout};if(name==='./gateway')return{gatewayRequest:noRequest};throw new Error(`Unexpected UI dependency ${name}`);}},{filename:filename.pathname});cache.set(name,exports.default);return exports.default;}
+    const{js}=compile(source,{filename:filename.pathname,generate:'server'}),dependencies=new Map();for(const match of js.code.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g))dependencies.set(libModuleName(match[1],filename),{default:await component(libModuleName(match[1],filename))});const exports={};vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder,seedRouting:()=>hooks.seed??{},captureRouting:value=>hooks.capture?.(value),captureDebug:value=>hooks.captureDebug?.(value),captureCanvas:value=>hooks.captureCanvas?.(value),showOverview(open, focus) {
+      open(hooks.overviewPair.from, hooks.overviewPair.to);
+      if (hooks.activeTransform) focus(hooks.activeTransform);
+    }, captureProcessing:value=>hooks.captureProcessing?.(value),require(name){name=libModuleName(name,filename);if(name==='svelte/internal/server')return server;if(name==='svelte')return hooks.destroyers?{...svelte,onDestroy(callback){hooks.destroyers.push(callback);}}:svelte;if(dependencies.has(name))return dependencies.get(name);const key=name.replace(/\.ts$/,'');if(modules.has(key))return modules.get(key);if(name==='./profile-elk-runtime')return{layoutProfileWithElk:hooks.elkLayout??defaultElkLayout};if(name==='./gateway')return{gatewayRequest:noRequest};throw new Error(`Unexpected UI dependency ${name}`);}},{filename:filename.pathname});cache.set(name,exports.default);return exports.default;}
   return component;
 }
 const component=await components();const Routing=await component('./ProfileRoutingEditor.svelte'),Processing=await component('./ProfileProcessingEditor.svelte'),Virtual=await component('./ProfileVirtualEditor.svelte'),ResourceSettings=await component('./profile-inspector/ProfileResourceSettings.svelte');
@@ -82,37 +93,75 @@ async function canvasHarness(document,props={},hooks={}){
 const pointer=(x=0,y=0,extra={})=>({button:0,pointerId:7,clientX:x,clientY:y,target:{closest:()=>null},preventDefault(){},stopPropagation(){},...extra});
 function stageFor(h){const captured=new Set();h.handlers.setStage({clientWidth:1000,clientHeight:650,setPointerCapture:id=>captured.add(id),hasPointerCapture:id=>captured.has(id),releasePointerCapture:id=>captured.delete(id)});return captured;}
 
-test('canvas collapses shared physical endpoints while a selected signal retains its own wire and editing affordances',async()=>{
- const document=draft().document;document.resources=document.resources.filter(node=>['can-one','can-two'].includes(node.id));
- document.resources.find(node=>node.id==='can-two').ports.push(port('receive-a','input'),port('receive-b','input'));
- document.bindings=['a','b'].map(id=>({id:`route-${id}`,from:{nodeId:'can-one',portId:'button'},to:{nodeId:'can-two',portId:`receive-${id}`}}));
- document.editor.positions=[{nodeId:'can-one',x:0,y:0},{nodeId:'can-two',x:700,y:100}];
- const before=plain(document);
- const paths=body=>(body.match(/<path[^>]*class="signal-edge(?:\s|")/g)??[]).length;
- const collapsed=await canvasHarness(document,{selectedId:'',selectConnection(){}});assert.equal(paths(collapsed.body),1);assert.match(collapsed.body,/data-bundle-count="2"/);assert.match(collapsed.body,/Choose from 2 connections/);assert.match(collapsed.body,/connection-bundle-badge/);assert.deepEqual(collapsed.edits,[]);
- const selected=await canvasHarness(document,{selectedId:'',selectedEdgeId:'route-b',selectConnection(){},reconnectConnection(){}});assert.equal(paths(selected.body),2);assert.equal((selected.body.match(/data-bundle-count="1"/g)??[]).length,2);assert.match(selected.body,/data-reconnect-binding="route-b"/);assert.doesNotMatch(selected.body,/data-reconnect-binding="route-a"/);
- assert.deepEqual(document,before);
+const Canvas = await component('./ProfileCanvas.svelte');
+function renderCanvas(document, props = {}) {
+  return render(Canvas, { props: {
+    document, assignments: [], inventory: [], inventoryClient: { inspect: noRequest },
+    selectedId: '', change: noRequest, ...props,
+  } }).body;
+}
+
+test('the overview bundles shared endpoints without changing the saved routes', () => {
+  const { document } = draft();
+  document.resources = document.resources.filter(node => ['can-one', 'can-two'].includes(node.id));
+  document.resources[1].ports.push(port('receive-a', 'input'), port('receive-b', 'input'));
+  document.bindings = ['a', 'b'].map(id => ({
+    id: 'route-' + id,
+    from: { nodeId: 'can-one', portId: 'button' },
+    to: { nodeId: 'can-two', portId: 'receive-' + id },
+  }));
+  document.editor.positions = [{ nodeId: 'can-one', x: 0, y: 0 }, { nodeId: 'can-two', x: 700, y: 100 }];
+  const before = plain(document);
+  for (const selectedEdgeId of ['', 'route-b']) {
+    const body = renderCanvas(document, { selectedEdgeId });
+    assert.equal((body.match(/aria-label="Inspect signals from can-one to can-two"/g) ?? []).length, 1);
+    assert.match(body, /data-route-count="2"/);
+  }
+  assert.deepEqual(document, before);
 });
 
-test('canvas exposes empty, named groups without the former membership form and deletion keeps every component',async()=>{
- let document=draft().document,h=await canvasHarness(document);assert.ok(!h.body.includes('Editor groups ·'));assert.ok(!h.body.includes('Group members'));
- assert.equal(h.handlers.addGroup('CAN controls'),'group-1');assert.equal(h.edits.length,1);document=h.edits[0].next;assert.deepEqual(document.editor.groups[0].members,[]);assert.equal(h.edits[0].label,'Create group');assert.equal(h.handlers.state.selectedId,'can-one');
- h=await canvasHarness(document);assert.ok(h.body.includes('Focus group CAN controls'));assert.ok(h.body.includes('Drop components here'));assert.match(h.body,/data-group-id="group-1"/);h.handlers.renameGroup('group-1','Primary CAN');document=h.edits[0].next;assert.equal(document.editor.groups[0].name,'Primary CAN');assert.deepEqual(document.editor.groups[0].bounds,{x:32,y:32,width:440,height:360});
- h=await canvasHarness(document);stageFor(h);h.handlers.focusGroup('group-1');assert.deepEqual(h.edits,[]);assert.ok(h.handlers.state.view.zoom>0);h.handlers.togglePorts('outputs');assert.equal(h.edits.length,1);document=h.edits[0].next;assert.deepEqual(document.editor.collapsedPortGroups,[{nodeId:'can-one',group:'outputs'}]);
- h=await canvasHarness(document);assert.match(h.body,/aria-label="Outputs for can-one \(0 \/ 2\)"/);assert.match(h.body,/aria-label="Inputs for can-one \(0 \/ 0\)"/);h.handlers.togglePorts('outputs');assert.equal(h.edits[0].next.editor.collapsedPortGroups,undefined);h.handlers.deleteGroup('group-1');assert.equal(h.edits[1].next.editor.groups,undefined);assert.deepEqual(h.edits[1].next.resources,document.resources);assert.deepEqual(h.edits[1].next.editor.positions,document.editor.positions);
- h=await canvasHarness(document,{readOnly:true});h.handlers.togglePorts('actions');h.handlers.deleteGroup('group-1');h.handlers.renameGroup('group-1','No');h.handlers.addGroup('No');assert.equal(h.edits.length,0);assert.ok(!h.body.includes('Resize group Primary CAN'));
- h=await canvasHarness(document);h.handlers.renameGroup('group-1','');assert.equal(h.edits.length,0);assert.match(h.handlers.state.layoutError,/name/);
+test('named groups and collapsed ports survive overview rendering and can be removed independently', () => {
+  const { canvasCreateGroup, canvasRenameGroup, canvasDeleteGroup, canvasTogglePorts } = modules.get('./profile-canvas');
+  const { document } = draft();
+  const grouped = canvasCreateGroup(document, 'CAN controls', { x: 32, y: 32 });
+  const [group] = grouped.editor.groups;
+  assert.deepEqual(plain(group.members), []);
+  assert.deepEqual(plain(group.bounds), { x: 32, y: 32, width: 440, height: 360 });
+  assert.throws(() => canvasRenameGroup(grouped, group.id, ''), /name/);
+  const renamed = canvasRenameGroup(grouped, group.id, 'Primary CAN');
+  const collapsed = canvasTogglePorts(renamed, 'can-one', 'outputs');
+  const before = plain(collapsed);
+  const body = renderCanvas(collapsed, { readOnly: true });
+  assert.doesNotMatch(body, /Resize group Primary CAN|Group members/);
+  assert.deepEqual(plain(collapsed), before);
+  assert.equal(collapsed.editor.groups[0].name, 'Primary CAN');
+  assert.deepEqual(plain(collapsed.editor.collapsedPortGroups), [{ nodeId: 'can-one', group: 'outputs' }]);
+  assert.equal(canvasTogglePorts(collapsed, 'can-one', 'outputs').editor.collapsedPortGroups, undefined);
+  const ungrouped = canvasDeleteGroup(collapsed, group.id);
+  assert.equal(ungrouped.editor.groups, undefined);
+  assert.deepEqual(plain(ungrouped.resources), before.resources);
+  assert.deepEqual(plain(ungrouped.editor.positions), before.editor.positions);
+  assert.deepEqual(plain(ungrouped.editor.collapsedPortGroups), before.editor.collapsedPortGroups);
 });
 
-test('canvas renders a selectable common output trunk toward different blocks without changing logical routes',async()=>{
- const document=draft().document;document.resources=document.resources.filter(node=>['can-one','can-two','physical-usb'].includes(node.id));
- document.resources.find(node=>node.id==='can-two').ports.push(port('receive','input'));
- document.bindings=[{id:'branch-a',from:{nodeId:'can-one',portId:'button'},to:{nodeId:'can-two',portId:'receive'}},{id:'branch-b',from:{nodeId:'can-one',portId:'button'},to:{nodeId:'physical-usb',portId:'led'}}];
- document.editor.positions=[{nodeId:'can-one',x:0,y:200},{nodeId:'can-two',x:700,y:0},{nodeId:'physical-usb',x:700,y:450}];
- const before=plain(document),h=await canvasHarness(document,{selectedId:'',selectConnection(){}});
- assert.match(h.body,/class="signal-trunk[\s"]/);assert.match(h.body,/data-trunk-direction="output"/);assert.match(h.body,/class="signal-trunk-hit/);assert.match(h.body,/class="connection-trunk-badge/);assert.match(h.body,/Choose from 2 connections sharing this output/);
- assert.equal((h.body.match(/<path[^>]*class="signal-edge(?:\s|")/g)??[]).length,2);assert.deepEqual(h.edits,[]);assert.deepEqual(document,before);
- const selected=await canvasHarness(document,{selectedId:'',selectedEdgeId:'branch-a',selectConnection(){},reconnectConnection(){}});assert.match(selected.body,/data-reconnect-binding="branch-a"/);assert.doesNotMatch(selected.body,/class="signal-trunk[\s"]/);assert.deepEqual(selected.edits,[]);
+test('the overview offers a separate signal inspector for each destination of a common output', () => {
+  const { document } = draft();
+  document.resources = document.resources.filter(node => ['can-one', 'can-two', 'physical-usb'].includes(node.id));
+  document.resources[1].ports.push(port('receive', 'input'));
+  const from = { nodeId: 'can-one', portId: 'button' };
+  document.bindings = [
+    { id: 'branch-a', from, to: { nodeId: 'can-two', portId: 'receive' } },
+    { id: 'branch-b', from, to: { nodeId: 'physical-usb', portId: 'led' } },
+  ];
+  document.editor.positions = [
+    { nodeId: 'can-one', x: 0, y: 200 }, { nodeId: 'can-two', x: 700, y: 0 },
+    { nodeId: 'physical-usb', x: 700, y: 450 },
+  ];
+  const before = plain(document);
+  const body = renderCanvas(document);
+  assert.match(body, /aria-label="Inspect signals from can-one to can-two"/);
+  assert.match(body, /aria-label="Inspect signals from can-one to physical-usb"/);
+  assert.deepEqual(document, before);
 });
 
 test('canvas pointer drops join and leave fixed groups in one history edit using world coordinates',async()=>{
@@ -138,7 +187,7 @@ test('auto layout keeps fixed frames and reconciles every moved component member
  assert.deepEqual(next.bindings,document.bindings);assert.deepEqual(document.editor.groups[0].members,['can-one']);
 });
 
-test('ELK positions and automatic corridors replace the visible layout in one atomic edit',async()=>{
+test('ELK arranges the overview in one edit and preserves authored wire routes',async()=>{
  const document=draft().document;document.resources.find(node=>node.id==='can-two').ports.push(port('receive','input'));
  document.bindings=[{id:'route-1',from:{nodeId:'can-one',portId:'button'},to:{nodeId:'can-two',portId:'receive'}}];
  document.editor.wireRoutes=[{bindingId:'route-1',points:[{x:0,y:0},{x:100,y:0}]}];
@@ -146,8 +195,10 @@ test('ELK positions and automatic corridors replace the visible layout in one at
  const wireRoutes=[{bindingId:'route-1',points:[{x:1176,y:232},{x:1308,y:232}],automatic:true}];
  const h=await canvasHarness(document,{}, {elkLayout:async(...args)=>{calls.push(plain(args));return{positions,wireRoutes};}});stageFor(h);
  const pending=h.handlers.layout();assert.equal(h.handlers.state.layoutBusy,true);assert.deepEqual(h.edits,[]);
- await pending;assert.equal(calls.length,1);assert.equal(calls[0][0].length,document.resources.length);assert.deepEqual(calls[0][1],document.bindings);
- assert.equal(h.edits.length,1);assert.equal(h.edits[0].label,'Auto-layout');assert.deepEqual(h.edits[0].next.editor.positions,positions);assert.deepEqual(h.edits[0].next.editor.wireRoutes,wireRoutes);
+ await pending;assert.equal(calls.length,1);assert.equal(calls[0][0].length,document.resources.length);assert.equal(calls[0][1].length, 1);
+ assert.equal(calls[0][1][0].from.nodeId, 'can-one');
+ assert.equal(calls[0][1][0].to.nodeId, 'can-two');
+ assert.equal(h.edits.length,1);assert.equal(h.edits[0].label,'Auto-layout');assert.deepEqual(h.edits[0].next.editor.positions,positions);assert.deepEqual(h.edits[0].next.editor.wireRoutes,before.editor.wireRoutes);
  assert.deepEqual(h.edits[0].next.bindings,before.bindings);assert.deepEqual(h.edits[0].next.resources,before.resources);assert.deepEqual(h.edits[0].next.editor.viewport,before.editor.viewport);
  assert.equal(h.handlers.state.layoutBusy,false);assert.equal(h.handlers.state.layoutError,'');assert.deepEqual(document,before);
 });
@@ -296,7 +347,7 @@ test('named draft ports reject the wrong Gate input without substituting a compa
 });
 
 test('discovered ports render in the same overview row and selecting the complete pair auto-commits',async()=>{
-  const{value,sourcePort,seed}=discoveredFixture(state(),state(),260),before=plain(value),h=await harness(value,{...seed,fromPort:'',toPort:'',routeOpen:true,draftRowOpen:true},{},{overview:true,overviewPair:{from:'source',to:'target'},portComboboxOpen:true});
+  const{value,sourcePort,seed}=discoveredFixture(state(),state(),260),before=plain(value),h=await harness(value,{...seed,fromPort:'',toPort:'',routeOpen:true,draftRowOpen:true},{},{overviewPair:{from:'source',to:'target'},portComboboxOpen:true});
   for(const label of ['Source','Destination','Find an output','Find an input','Add transform'])assert.ok(h.body.includes(label),label);
   assert.ok(h.body.includes('pending-connection'),h.body.slice(-1600));assert.ok(!h.body.includes('Choose connection ports'));assert.ok(!h.body.includes('class="canvas-connection-panel'));assert.doesNotMatch(h.body,/>Connect<\/button>|>Cancel<\/button>/);
   assert.equal(h.handlers.state.sourcePorts.length,260);assert.equal(h.handlers.state.targetPorts.length,1);assert.match(h.handlers.state.connectionError,/Choose the ports/);assert.equal(h.edits.length,0);
@@ -313,7 +364,7 @@ test('choosing ports, adding and configuring stages, cancel and Escape leave pro
 
 test('new rows reserve conversion warnings, use a plus picker and can be deleted before completion',async()=>{
   const fixture=discoveredFixture(state(integer(-100,100)),state()),before=plain(fixture.value);
-  const h=await harness(fixture.value,{...fixture.seed,draftRowOpen:true},{},{overview:true,overviewPair:{from:'source',to:'target'}});
+  const h=await harness(fixture.value,{...fixture.seed,draftRowOpen:true},{},{overviewPair:{from:'source',to:'target'}});
   assert.match(h.body,/class="connection-warning-slot/);
   assert.match(h.body,/class="route-error-icon[^\"]*"[^>]*title=/);
   assert.match(h.body,/aria-label="Connection error:/);
@@ -324,7 +375,7 @@ test('new rows reserve conversion warnings, use a plus picker and can be deleted
   assert.ok(h.body.indexOf('aria-label="Find an output"')<h.body.indexOf('aria-label="Add transform"'));
   assert.ok(h.body.indexOf('aria-label="Add transform"')<h.body.indexOf('aria-label="Find an input"'));
   h.handlers.discardConnectionDraft();assert.equal(h.handlers.state.draftRowOpen,false);assert.deepEqual(h.edits,[]);assert.deepEqual(plain(fixture.value),before);
-  const empty=await harness(fixture.value,{...fixture.seed,fromPort:'',toPort:'',draftRowOpen:true},{},{overview:true,overviewPair:{from:'source',to:'target'}});
+  const empty=await harness(fixture.value,{...fixture.seed,fromPort:'',toPort:'',draftRowOpen:true},{},{overviewPair:{from:'source',to:'target'}});
   assert.match(empty.body,/class="connection-warning-slot/);assert.doesNotMatch(empty.body,/Connection error:/);assert.match(empty.body,/Delete new connection row/);
 });
 
@@ -383,7 +434,7 @@ test('queued stage type changes stay local until an armed complete chain becomes
 test('overview transform type changes retain incomplete rows and can be repaired in place',async()=>{
  const {value,seed}=discoveredFixture(state(),state(),2),discovered=modules.get('./profile-discovery'),sourcePorts=discovered.profileDiscoveredPorts(value,'source',seed.discoveries['native:source'].details),sourcePort=sourcePorts.find(port=>port.observed?.descriptor.id==='output:0'),targetPort=discovered.profileDiscoveredPorts(value,'target',seed.discoveries['native:target'].details)[0],identity=processing.processingTemplate('identity','overview-identity',sourcePort.contract),unrelated=processing.processingTemplate('identity','unrelated-dirty-node',state()),endpoint=(nodeId,port)=>({nodeId,port});unrelated.name='Unrelated dirty edit';const withUnrelated=graph.graphSetProcessing(value,unrelated);
  const connected=modules.get('./profile-connection-draft').commitConnectionDraft(withUnrelated,endpoint('source',sourcePort),endpoint('target',targetPort),[identity]);
- const lane=modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0],h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'},activeTransform:identity.id});
+ const lane=modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0],h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'},activeTransform:identity.id});
  assert.match(h.body,/Boolean OR/);assert.match(h.body,/Boolean AND/);
  assert.equal(h.handlers.changeOverviewTransform(identity.id,'any'),true);assert.equal(h.edits.length,1);
  let next=plain(h.edits[0].next);assert.ok(!next.document.bindings.some(binding=>lane.bindingIds.includes(binding.id)),'The incomplete route must not retain authored bindings.');assert.ok(!next.document.processingNodes.some(node=>node.id===identity.id),'The selected OR stage stays in the local pending row until its second input is connected.');assert.ok(next.document.processingNodes.some(node=>node.id===unrelated.id&&node.name==='Unrelated dirty edit'));
@@ -415,7 +466,7 @@ test('repairing an incomplete transform between shared hardware endpoints restor
 test('numeric overview type changes expose every preset and keep incompatible results as unsaved rows',async()=>{
  const numeric=state(integer(-100,100)),{value,sourcePort,targetPort,seed}=discoveredFixture(numeric,state()),compare=processing.processingTemplate('compare','overview-compare',numeric,state()),endpoint=(nodeId,port)=>({nodeId,port});
  const connected=modules.get('./profile-connection-draft').commitConnectionDraft(value,endpoint('source',sourcePort),endpoint('target',targetPort),[compare]);
- const h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'},activeTransform:compare.id}),before=plain(connected);
+ const h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'},activeTransform:compare.id}),before=plain(connected);
  for(const [preset,label] of [['identity','Identity'],['scale','Scale and offset'],['not','Boolean NOT'],['any','Boolean OR'],['all','Boolean AND']])assert.ok(h.body.includes(`<option value="${preset}">${label}</option>`),`Expected ${label} in the saved transform type selector.`);
  assert.equal(h.handlers.changeOverviewTransform(compare.id,'scale'),true);assert.equal(h.edits.length,1);
  const next=plain(h.edits[0].next);assert.ok(!next.document.processingNodes.some(node=>node.id===compare.id));assert.ok(!next.document.bindings.some(binding=>modules.get('./profile-signal-overview').signalOverview(before.document)[0].lanes[0].bindingIds.includes(binding.id)));assert.equal(next.assignments.reduce((count,assignment)=>count+assignment.ports.length,0),0);
@@ -423,14 +474,14 @@ test('numeric overview type changes expose every preset and keep incompatible re
 });
 test('a pending Boolean OR row can select its second source and then commit a valid graph',async()=>{
  const {value,seed}=discoveredFixture(state(),state(),2),discovered=modules.get('./profile-discovery'),sourcePorts=discovered.profileDiscoveredPorts(value,'source',seed.discoveries['native:source'].details),first=sourcePorts.find(port=>port.observed?.descriptor.id==='output:0'),second=sourcePorts.find(port=>port.observed?.descriptor.id==='output:1'),target=discovered.profileDiscoveredPorts(value,'target',seed.discoveries['native:target'].details)[0],identity=processing.processingTemplate('identity','or-row',first.contract),endpoint=(nodeId,port)=>({nodeId,port});
- const connected=modules.get('./profile-connection-draft').commitConnectionDraft(value,endpoint('source',first),endpoint('target',target),[identity]),lane=modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0],h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'},activeTransform:identity.id});
+ const connected=modules.get('./profile-connection-draft').commitConnectionDraft(value,endpoint('source',first),endpoint('target',target),[identity]),lane=modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0],h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'},activeTransform:identity.id});
  h.handlers.changeOverviewTransform(identity.id,'any');const row=plain(h.handlers.state.incompleteRows[0]),orNode=row.transforms[0],pending=plain(h.edits[0].next),editor=await harness(pending,{...seed,incompleteRows:[row],routeOpen:true,draftRowOpen:true,autoCommitArmed:true});editor.handlers.activateIncomplete(row.lane.id);const slot=editor.handlers.state.queuedInputSpecs.find(input=>input.nodeId===orNode.id);
  assert.equal(row.lane.id,modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0].id);assert.equal(slot.port.id,orNode.inputs[1].id);
  const secondChoice=JSON.stringify(['source',second.key]);assert.ok(editor.handlers.state.inputOptions.some(option=>option.value===secondChoice));editor.handlers.chooseTransformInput(orNode.id,slot.port.id,secondChoice);editor.handlers.autoConnect();
  assert.equal(editor.edits.length,1,JSON.stringify({message:editor.handlers.state.message,error:editor.handlers.state.connectionError,queued:editor.handlers.state.queuedInputs}));const saved=plain(editor.edits[0].next);assert.ok(saved.document.processingNodes.some(node=>node.id===identity.id&&node.operation.kind==='any'));assert.equal(editor.handlers.state.incompleteRows.length,0);
  assert.deepEqual(saved.assignments.map(assignment=>assignment.ports.map(pin=>pin.observedPortId)),[['output:0','output:1'],['input:0']]);for(const binding of saved.document.bindings)assert.equal(graph.graphConnectionError(saved.document,binding.from,binding.to,binding.id),'');assert.equal(editor.edits[0].next.assignments.reduce((count,assignment)=>count+assignment.ports.length,0),3);
- const andEditor=await harness(saved,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'},activeTransform:identity.id});andEditor.handlers.changeOverviewTransform(identity.id,'all');assert.equal(andEditor.edits.length,1);const all=plain(andEditor.edits[0].next);assert.equal(all.document.processingNodes.find(node=>node.id===identity.id).operation.kind,'all');assert.deepEqual(plain(all.document.bindings.map(binding=>binding.id)),plain(saved.document.bindings.map(binding=>binding.id)));assert.deepEqual(plain(all.assignments),plain(saved.assignments));for(const binding of all.document.bindings)assert.equal(graph.graphConnectionError(all.document,binding.from,binding.to,binding.id),'');
- const orLane=modules.get('./profile-signal-overview').signalOverview(saved.document)[0].lanes[0],add=await harness(saved,{...seed,routeOpen:true,draftRowOpen:true,autoCommitArmed:true},{},{overview:true,overviewPair:{from:'source',to:'target'}});add.handlers.addTransformInput(orLane.id,identity.id);assert.equal(add.edits.length,1);const extendedRow=plain(add.handlers.state.incompleteRows[0]),extendedNode=extendedRow.transforms[0];assert.equal(extendedRow.lane.id,orLane.id);assert.equal(extendedNode.inputs.length,3);assert.equal(extendedNode.inputs[2].id,'input-3');assert.equal(extendedRow.inputs[`${identity.id}/${extendedNode.inputs[1].id}`].port.observed.descriptor.id,'output:1');assert.equal(extendedRow.inputs[`${identity.id}/input-3`],undefined);
+ const andEditor=await harness(saved,seed,{}, {overviewPair:{from:'source',to:'target'},activeTransform:identity.id});andEditor.handlers.changeOverviewTransform(identity.id,'all');assert.equal(andEditor.edits.length,1);const all=plain(andEditor.edits[0].next);assert.equal(all.document.processingNodes.find(node=>node.id===identity.id).operation.kind,'all');assert.deepEqual(plain(all.document.bindings.map(binding=>binding.id)),plain(saved.document.bindings.map(binding=>binding.id)));assert.deepEqual(plain(all.assignments),plain(saved.assignments));for(const binding of all.document.bindings)assert.equal(graph.graphConnectionError(all.document,binding.from,binding.to,binding.id),'');
+ const orLane=modules.get('./profile-signal-overview').signalOverview(saved.document)[0].lanes[0],add=await harness(saved,{...seed,routeOpen:true,draftRowOpen:true,autoCommitArmed:true},{},{overviewPair:{from:'source',to:'target'}});add.handlers.addTransformInput(orLane.id,identity.id);assert.equal(add.edits.length,1);const extendedRow=plain(add.handlers.state.incompleteRows[0]),extendedNode=extendedRow.transforms[0];assert.equal(extendedRow.lane.id,orLane.id);assert.equal(extendedNode.inputs.length,3);assert.equal(extendedNode.inputs[2].id,'input-3');assert.equal(extendedRow.inputs[`${identity.id}/${extendedNode.inputs[1].id}`].port.observed.descriptor.id,'output:1');assert.equal(extendedRow.inputs[`${identity.id}/input-3`],undefined);
  const extended=plain(add.edits[0].next),editor3=await harness(extended,{...seed,incompleteRows:[extendedRow],routeOpen:true,draftRowOpen:true,autoCommitArmed:true});editor3.handlers.activateIncomplete(orLane.id);const slot3=editor3.handlers.state.queuedInputSpecs.find(input=>input.nodeId===identity.id&&input.port.id==='input-3');assert.ok(slot3);const thirdChoice=JSON.stringify(['source',first.key]);assert.ok(editor3.handlers.state.inputOptions.some(option=>option.value===thirdChoice));editor3.handlers.chooseTransformInput(identity.id,'input-3',thirdChoice);editor3.handlers.autoConnect();assert.equal(editor3.edits.length,1,JSON.stringify({message:editor3.handlers.state.message,error:editor3.handlers.state.connectionError}));const three=plain(editor3.edits[0].next);assert.equal(three.document.processingNodes.find(node=>node.id===identity.id).inputs.length,3);assert.deepEqual(three.assignments.map(assignment=>assignment.ports.map(pin=>pin.observedPortId)),[['output:0','output:1'],['input:0']]);assert.equal(three.document.bindings.filter(binding=>binding.to.nodeId===identity.id).length,3);for(const binding of three.document.bindings)assert.equal(graph.graphConnectionError(three.document,binding.from,binding.to,binding.id),'');
 });
 
@@ -443,7 +494,7 @@ async function committedThreeInputOr(inputCount=3){
 }
 
 test('removing a committed third Boolean OR input preserves the route and releases only its unused provider pin',async()=>{
- const {connected,seed,or,lane}=await committedThreeInputOr(),h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'}});
+ const {connected,seed,or,lane}=await committedThreeInputOr(),h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'}});
  for(const input of or.inputs.slice(0,2))assert.ok(!h.body.includes(`aria-label="Remove ${input.name} input"`),`The fixed ${input.name} selector must not expose an X control.`);
  assert.ok(h.body.includes(`data-input-key="${or.id}/${or.inputs[2].id}"`));assert.ok(h.body.includes(`aria-label="Remove ${or.inputs[2].name} input"`));assert.equal(h.handlers.removeTransformInput(lane.id,or.id,or.inputs[2].id),true);assert.equal(h.edits.length,1);
   const saved=plain(h.edits[0].next),savedOr=saved.document.processingNodes.find(node=>node.id===or.id);assert.equal(savedOr.inputs.length,2);assert.deepEqual(savedOr.inputs.map(input=>input.id),plain(or.inputs.slice(0,2)).map(input=>input.id));assert.equal(saved.document.bindings.filter(binding=>binding.to.nodeId===or.id).length,2);assert.equal(saved.document.bindings.length,3);assert.deepEqual(saved.assignments.map(assignment=>assignment.ports.map(pin=>pin.observedPortId)),[['output:0','output:1'],['input:0']]);assert.ok(!saved.document.bindings.some(binding=>binding.from.nodeId==='source'&&binding.from.portId==='output:2'));
@@ -451,13 +502,13 @@ test('removing a committed third Boolean OR input preserves the route and releas
 });
 
 test('a Boolean OR cannot remove an input when only its minimum two remain',async()=>{
- const {connected:two,seed,or}=await committedThreeInputOr(2),twoLane=modules.get('./profile-signal-overview').signalOverview(two.document)[0].lanes[0],h=await harness(two,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'}}),before=plain(two);
+ const {connected:two,seed,or}=await committedThreeInputOr(2),twoLane=modules.get('./profile-signal-overview').signalOverview(two.document)[0].lanes[0],h=await harness(two,seed,{}, {overviewPair:{from:'source',to:'target'}}),before=plain(two);
  for(const input of or.inputs)assert.ok(!h.body.includes(`aria-label="Remove ${input.name} input"`),`The ${input.name} selector must not expose an X control at the minimum.`);
  assert.equal(h.handlers.removeTransformInput(twoLane.id,or.id,or.inputs[1].id),false);assert.deepEqual(h.edits,[]);assert.deepEqual(plain(two),before);
 });
 
 test('clearing a committed third OR input preserves its slot until the incomplete row removes it',async()=>{
- const {connected,seed,or,lane}=await committedThreeInputOr(),h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'}}),third=or.inputs[2];
+ const {connected,seed,or,lane}=await committedThreeInputOr(),h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'}}),third=or.inputs[2];
  assert.equal(h.handlers.chooseLaneTransformInput(lane.id,or.id,third.id,''),true);assert.equal(h.edits.length,1);
   const pending=plain(h.edits[0].next),row=plain(h.handlers.state.incompleteRows[0]),pendingOr=row.transforms.find(node=>node.id===or.id)??assert.fail(JSON.stringify(row));assert.equal(pending.document.processingNodes.find(node=>node.id===or.id),undefined);assert.ok(!pending.document.bindings.some(binding=>binding.to.nodeId===or.id));assert.equal(row.from.port.observed.descriptor.id,'output:0');assert.equal(row.inputs[`${or.id}/${or.inputs[1].id}`].port.observed.descriptor.id,'output:1');assert.equal(row.inputs[`${or.id}/${third.id}`],undefined);assert.equal(pendingOr.inputs.length,3);
  const repair=await harness(pending,{...seed,incompleteRows:[row],routeOpen:true,draftRowOpen:true,autoCommitArmed:true});repair.handlers.activateIncomplete(lane.id);assert.equal(repair.handlers.removeTransformInput(lane.id,or.id,third.id),true);assert.equal(repair.edits.length,1,JSON.stringify({message:repair.handlers.state.message,error:repair.handlers.state.connectionError}));
@@ -467,7 +518,7 @@ test('clearing a committed third OR input preserves its slot until the incomplet
 test('selecting None for a route endpoint preserves the other endpoint and suppresses automatic reassignment',async()=>{
  const fixture=discoveredFixture(state(),state()),discovery=modules.get('./profile-discovery'),source=discovery.profileDiscoveredPorts(fixture.value,'source',fixture.seed.discoveries['native:source'].details)[0],target=discovery.profileDiscoveredPorts(fixture.value,'target',fixture.seed.discoveries['native:target'].details)[0],identity=processing.processingTemplate('identity','none-endpoint',source.contract),endpoint=(nodeId,port)=>({nodeId,port}),connected=modules.get('./profile-connection-draft').commitConnectionDraft(fixture.value,endpoint('source',source),endpoint('target',target),[identity]),lane=modules.get('./profile-signal-overview').signalOverview(connected.document)[0].lanes[0],seed={...fixture.seed,routeOpen:true,draftRowOpen:true};
  for(const side of ['from','to']){
-  const h=await harness(connected,seed,{}, {overview:true,overviewPair:{from:'source',to:'target'}}),edit={laneId:lane.id,side,endpoint:side==='from'?lane.sources[0]:lane.destination};
+  const h=await harness(connected,seed,{}, {overviewPair:{from:'source',to:'target'}}),edit={laneId:lane.id,side,endpoint:side==='from'?lane.sources[0]:lane.destination};
   h.handlers.chooseLanePort(edit,'');await new Promise(resolve=>setImmediate(resolve));assert.equal(h.edits.length,1,side);assert.equal(h.handlers.state.incompleteRows.length,1,side);assert.equal(h.handlers.state.clearedSource,side==='from',side);assert.equal(h.handlers.state.clearedDestination,side==='to',side);
   if(side==='from'){assert.equal(h.handlers.state.fromPort,'');assert.ok(h.handlers.state.toPort,'Clearing the source must retain the selected destination.');}else{assert.equal(h.handlers.state.toPort,'');assert.ok(h.handlers.state.fromPort,'Clearing the destination must retain the selected source.');}
   const row=h.handlers.state.incompleteRows[0];assert.equal(row.clearedSource,side==='from',side);assert.equal(row.clearedDestination,side==='to',side);assert.equal(row.from.port.observed.descriptor.id,'output:0');assert.equal(row.to.port.observed.descriptor.id,'input:0');
@@ -585,17 +636,16 @@ test('ratio to percentage transform connects in one edit and preserves the exist
   h.handlers.addConnectionTransform('ratio-to-percent');assert.equal(h.edits.length,1);const next=plain(h.edits[0].next),node=next.document.processingNodes[0];assert.deepEqual(node.operation,{kind:'unit-convert',from:'ratio',to:'%',rounding:'none',clamp:true});assert.deepEqual(node.outputs[0].contract.schema,percentage);assert.equal(next.document.bindings.length,3);assert.deepEqual(next.document.bindings.find(binding=>binding.id===speedBinding.id),speedBinding);for(const binding of next.document.bindings)assert.equal(graph.graphConnectionError(next.document,binding.from,binding.to,binding.id),'');assert.deepEqual(plain(saved),before);
 });
 
-test('canvas connections expose keyboard activation without entering pan or drag gestures',async()=>{
-  const initial=draft();initial.document.resources[1].ports[0].direction='input';const value=graph.graphConnect(initial,{nodeId:'third-party-a',portId:'button'},{nodeId:'third-party-b',portId:'button'}),binding=value.document.bindings[0],calls=[];let handlers;
-  const component=await components({captureCanvas:value=>handlers=value}),Canvas=await component('./ProfileCanvas.svelte');const body=render(Canvas,{props:{...value,inventory:[],inventoryClient:{inspect:noRequest},selectConnection:id=>calls.push(id),change:noRequest}}).body;assert.match(body,/class="signal-edge-hit[^\"]*"[^>]*role="button"[^>]*tabindex="0"[^>]*aria-label="Select connection/);assert.ok(body.includes('a wire to manage its connection'));
-  let prevented=0,stopped=0;for(const key of ['Enter',' '])handlers.connectionKey({key,preventDefault(){prevented++;},stopPropagation(){stopped++;}},binding.id);handlers.connectionKey({key:'Escape',preventDefault:noRequest,stopPropagation:noRequest},binding.id);assert.deepEqual(calls,[binding.id,binding.id]);assert.equal(prevented,2);assert.equal(stopped,2);
-  handlers.begin({button:0,target:{closest:selector=>selector.startsWith('.signal-edge-hit')?{}:null},preventDefault:noRequest,pointerId:1});assert.deepEqual(calls,[binding.id,binding.id]);
-});
 test('the actual composer authors third-party A+B and CAN groups into separate exact virtual inputs',async()=>{
   let value=draft();let h=await harness(value);h.handlers.addVirtual();assert.equal(h.edits.length,1);value=plain(h.edits[0].next);const first=value.document.virtualOutputs[0].id;
   value=await connect(value,'third-party-a','button',first,'button-1');value=await connect(value,'third-party-b','button',first,'button-2');h=await harness(value);h.handlers.addVirtual();value=plain(h.edits[0].next);const second=value.document.virtualOutputs[1].id;
   value=await connect(value,'can-one','button',second,'button-1');value=await connect(value,'can-two','button',second,'button-2');assert.equal(value.document.bindings.length,4);assert.notEqual(first,second);assert.equal(value.document.bindings.filter(binding=>binding.to.nodeId===first).length,2);
-  const body=renderRouting(value);for(const binding of value.document.bindings)assert.ok(body.includes(binding.id));assert.equal((body.match(/class="signal-edge(?: |")/g)||[]).length,4);assert.ok(!body.includes('Exact signal bindings'));
+  const body = renderRouting(value);
+  for (const binding of value.document.bindings) {
+    const target = value.document.virtualOutputs.find(node => node.id === binding.to.nodeId);
+    assert.ok(body.includes('Inspect signals from ' + binding.from.nodeId + ' to ' + target.name));
+  }
+  assert.ok(!body.includes('Exact signal bindings'));
 });
 test('actual action composer keeps DCS command, telemetry conversion/hysteresis, companion setter and physical feedback as distinct explicit edges',async()=>{
   let value=draft();value.document.resources.find(resource=>resource.id==='dcs').ports[1].contract=state(integer(0,65535));

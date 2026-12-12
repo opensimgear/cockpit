@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createBrowserFeedback} from './feedback.ts';
 import {exampleUi} from '@opensimgear/companion-contracts';
-import {feedbackPresentation} from '../../../packages/companion-ui/src/presentation.ts';
+import {feedbackPresentation} from '@opensimgear/companion-ui/presentation';
 
 const identity={clientId:'browser',sessionId:'session',generation:'1',controllerInstanceId:'instance',publicationHash:'sha256:'+'a'.repeat(64)};
 const ui={...exampleUi,feedbackWidgets:[...exampleUi.feedbackWidgets,{id:'altitude-lamp',channelId:'altitude',kind:'indicator',label:'Altitude threshold'}]};
@@ -17,6 +17,23 @@ test('full snapshots and deltas reach the shared renderer with exact requested p
  const delta=frame({mode:'delta',sequence:'2',values:[lamp(false)]});delete delta.bindings;assert.equal(view.accept(identity,delta,ui,300),true);assert.equal(view.snapshot().engine.receivedAtMs,100);assert.equal(view.snapshot().altitude.receivedAtMs,300);
  assert.equal(feedbackPresentation(widget,ui,view.snapshot(),310).value,false);const stale=feedbackPresentation(widget,ui,view.snapshot(),1400);assert.equal(stale.available,false);assert.equal(stale.value,null);assert.equal(stale.confirmed,false);
  const detached=view.snapshot();detached.altitude.value=true;assert.equal(view.snapshot().altitude.value,false);
+});
+test('worker queue time ages only delivered channels, including resync, with the native stale threshold',()=>{
+ const view=createBrowserFeedback(),initial=frame();
+ view.accept(identity,initial,ui,1000,false,979);
+ assert.equal(view.snapshot().altitude.status,'fresh');
+ assert.equal(view.snapshot().altitude.sourceAgeMs,999);
+ assert.equal(initial.values[1].sourceAgeMs,20);
+ const delta=frame({mode:'delta',sequence:'2',values:[lamp(false)]});delete delta.bindings;
+ for(const delay of [-1,0.5,NaN,Infinity])assert.throws(()=>view.accept(identity,delta,ui,2000,false,delay),/clock/);
+ assert.equal(view.accept(identity,delta,ui,2000,false,980),true);
+ assert.equal(view.snapshot().altitude.status,'stale');
+ assert.equal(view.snapshot().engine.receivedAtMs,1000);
+ assert.equal(view.snapshot().engine.sourceAgeMs,999);
+ const resync=frame({sequence:'2'});
+ assert.equal(view.accept(identity,resync,ui,90000000,true,86400000),true);
+ assert.equal(view.snapshot().engine.sourceAgeMs,86400000);
+ assert.equal(view.snapshot().engine.status,'stale');
 });
 test('every native identity field and exact unsigned64 counters fence old panels and out-of-order updates',()=>{
  const view=createBrowserFeedback();view.accept(identity,frame({sequence:'18446744073709551614'}),ui,100);

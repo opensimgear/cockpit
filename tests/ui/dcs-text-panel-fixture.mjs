@@ -21,11 +21,12 @@ export function dcsTextSources(){
     scene:[{id:'lamp',kind:'rectangle',x:4,y:4,width:32,height:32,fill:{op:'if',condition:{ref:'warning'},then:{literal:'#ff2020'},else:{literal:'#203040'}}}]}];
 }
 
-export async function compileDcsTextPanel(id){
+export async function compileDcsTextPanel(id,{title='Real DCS formatted altitude',preset,presetLabel}={}){
   const sources=dcsTextSources(),bundles=await Promise.all(sources.map(source=>compileWidget(source,{motion:false,audio:false})));
-  const panel=await createCompiledPanel({id,title:'Real DCS formatted altitude',viewports:[{pageId:'page',title:'Altitude',width:320,height:320}]},[
+  const panel=await createCompiledPanel({id,title,viewports:[{pageId:'page',title:'Altitude',width:320,height:320}]},[
     {id:'altitude',pageId:'page',label:'Reported MSL altitude',bounds:{x:.05,y:.1,width:.75,height:.125},bundle:bundles[0]},
     {id:'warning',pageId:'page',label:'Altitude warning',bounds:{x:.05,y:.3,width:.125,height:.125},bundle:bundles[1]},
+    ...(preset?[{id:'preset',pageId:'page',label:presetLabel,bounds:{x:.05,y:.5,width:preset.artifact.width/320,height:preset.artifact.height/320},bundle:preset}]:[]),
   ]);
   const feedback=Object.fromEntries(panel.document.presentation.widgets.map(widget=>{
     const binding=widget.outputBindings[0],entry=panel.document.ui.feedbackWidgets.find(row=>row.id===binding.feedbackId);

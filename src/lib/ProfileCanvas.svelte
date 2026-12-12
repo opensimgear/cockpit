@@ -15,7 +15,14 @@
   import type { ObservedResourcePort, ProfileInventoryClient, ResourceDetails, ResourceSummary } from './profile-inventory';
   import type { GameId } from './games';
   import { PROFILE_BLOCK_HEIGHT, PROFILE_BLOCK_WIDTH } from './profile-editor';
-  import { canvasControllerEffects, canvasCreateGroup, canvasDeleteGroup, canvasFit, canvasGameId, canvasGroupAt, canvasGroups, canvasFocusNode, canvasFocusConnection, canvasMoveGroup, canvasMoveIntoGroup, canvasNodes, canvasNodeSize, canvasNodeAnchor, canvasPan, canvasPortCollapsed, canvasRenameGroup, canvasResizeGroup, canvasSearch, canvasTogglePorts, canvasZoom, portContractLabel, type CanvasGroup, type CanvasNode, type CanvasPoint, type CanvasViewport } from './profile-canvas';
+  import {
+    arrowDelta, canvasPoint, centeredDrop, clientPoint, draggedPosition, stagePoint,
+    canvasControllerEffects, canvasCreateGroup, canvasDeleteGroup, canvasFit, canvasGameId, canvasGroupAt,
+    canvasGroups, canvasFocusNode, canvasFocusConnection, canvasMoveGroup, canvasMoveIntoGroup, canvasNodes,
+    canvasNodeSize, canvasNodeAnchor, canvasPan, canvasPortCollapsed, canvasRenameGroup, canvasResizeGroup,
+    canvasSearch, canvasTogglePorts, canvasZoom, portContractLabel,
+    type CanvasGroup, type CanvasNode, type CanvasPoint, type CanvasViewport,
+  } from './profile-canvas';
   import { createDiagramRouter, diagramPendingPath, diagramRoutes, diagramSegmentLine } from './profile-diagram';
   import {canvasRouteNodes,canvasOverviewRouteNodes,canvasPreviewRoutes,createOverviewMerger,bundleDiagramRoutes,buildDiagramWireTrunks,type DiagramWireBundle}from'./profile-canvas-render';
   import {profileReshapeWireSegment,profileSetWireRoute,profileInsertWireHandle,profileMoveWireHandle,profileRemoveWireHandle,profileWireHandleOnRoute}from'./profile-wire-layout';
@@ -276,7 +283,7 @@
   }
   function clientAnchor(nodeId:string,direction:'input'|'output',portId?:string):CanvasPoint|undefined {
     const node=renderedNodes.find(node=>node.id===nodeId);if(!node||!stage)return;
-    const anchor=canvasNodeAnchor(node,direction,portId),rect=stage.getBoundingClientRect();return{x:rect.left+view.x+anchor.x*view.zoom,y:rect.top+view.y+anchor.y*view.zoom};
+    return clientPoint(canvasNodeAnchor(node, direction, portId), stage.getBoundingClientRect(), view);
   }
   function clearPalettePreview(){palettePreview=null;}
   function acceptsPaletteDrop(event:DragEvent){
@@ -286,9 +293,8 @@
     const rect=stage.getBoundingClientRect();
     return event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom;
   }
-  function palettePosition(event:DragEvent):CanvasPoint{
-    const rect=stage.getBoundingClientRect(),clamp=(value:number)=>Math.min(1e6,Math.max(-1e6,value));
-    return{x:clamp((event.clientX-rect.left-view.x)/view.zoom-paletteSize.width/2),y:clamp((event.clientY-rect.top-view.y)/view.zoom-paletteSize.height/2)};
+  function palettePosition(event: DragEvent): CanvasPoint {
+    return centeredDrop(canvasPointer(event), paletteSize);
   }
   function overPalette(event:DragEvent){
     if(!acceptsPaletteDrop(event)){clearPalettePreview();return;}
@@ -343,7 +349,9 @@
   }
   function resetWireRoute(bindingId:string){editLayout(()=>profileSetWireRoute({document,assignments:[]},bindingId).document,'Reset wire bends');}
   function validateWireEdit(next:ProfileDocument,bindingId:string){const scoped=next,route=diagramRoutes(routeNodes,scoped.bindings.filter(binding=>binding.id===bindingId),PROFILE_BLOCK_WIDTH,PROFILE_BLOCK_HEIGHT,{style:wireStyle,cornerRadius,wireRoutes:scoped.editor.wireRoutes})[0];if(!route||route.customBlocked)throw new Error('Keep the wire clear of block borders. Release here to cancel this route change.');return next;}
-  function canvasPointer(event:MouseEvent|PointerEvent):CanvasPoint{const rect=stage.getBoundingClientRect();return{x:(event.clientX-rect.left-view.x)/view.zoom,y:(event.clientY-rect.top-view.y)/view.zoom};}
+  function canvasPointer(event: MouseEvent | PointerEvent): CanvasPoint {
+    return canvasPoint(event, stage.getBoundingClientRect(), view);
+  }
   function addWireHandle(event:MouseEvent,bindingId:string){
     if(readOnly)return;clearConnectionClick();event.preventDefault();event.stopPropagation();closeConnectionPanel?.();selectedId='';stage?.focus?.({preventScroll:true});selectConnection?.(bindingId);
     const route=routes.find(route=>route.binding.id===bindingId);if(!route)return;
@@ -356,10 +364,23 @@
     const source=profileSetWireRoute({document,assignments:[]},bindingId,route.points,saved.handles).document;
     segmentDrag={bindingId,index:-1,handleIndex:index,points:route.points.map(point=>({...point})),source,pointer:event.pointerId,start:{x:event.clientX,y:event.clientY},moved:false};stage.setPointerCapture(event.pointerId);
   }
-  function handleKeyboard(event:KeyboardEvent,bindingId:string,index:number){
-    if(readOnly||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Delete','Backspace'].includes(event.key))return;event.preventDefault();event.stopPropagation();const route=document.editor.wireRoutes?.find(route=>route.bindingId===bindingId),point=route?.handles?.[index];if(!point)return;
-    if(event.key==='Delete'||event.key==='Backspace'){editLayout(()=>profileRemoveWireHandle({document,assignments:[]},bindingId,index).document,'Remove reroute point');return;}
-    const step=event.shiftKey?40:10;editLayout(()=>validateWireEdit(profileMoveWireHandle({document,assignments:[]},bindingId,index,{x:point.x+(event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0),y:point.y+(event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0)}).document,bindingId),'Move reroute point');
+  function handleKeyboard(event: KeyboardEvent, bindingId: string, index: number) {
+    if (readOnly) return;
+    const delta = arrowDelta(event.key, event.shiftKey ? 40 : 10);
+    if (!delta && event.key !== 'Delete' && event.key !== 'Backspace') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const route = document.editor.wireRoutes?.find(route => route.bindingId === bindingId);
+    const point = route?.handles?.[index];
+    if (!point) return;
+    if (!delta) {
+      editLayout(() => profileRemoveWireHandle({ document, assignments: [] }, bindingId, index).document, 'Remove reroute point');
+      return;
+    }
+    const position = { x: point.x + delta.x, y: point.y + delta.y };
+    editLayout(() => validateWireEdit(
+      profileMoveWireHandle({ document, assignments: [] }, bindingId, index, position).document, bindingId,
+    ), 'Move reroute point');
   }
   function movedSegment(source:DeepReadonly<ProfileDocument>,bindingId:string,points:CanvasPoint[],index:number,position:CanvasPoint){
     const next=profileReshapeWireSegment({document:source,assignments:[]},bindingId,points,index,position).document,scoped=next;
@@ -370,13 +391,48 @@
     if(readOnly||wireStyle!=='orthogonal'||event.button!==0)return;const route=routes.find(route=>route.binding.id===bindingId);if(!route||!route.points[index+1])return;
     cancelCamera();event.preventDefault();event.stopPropagation();stage?.focus?.({preventScroll:true});layoutError='';segmentBlocked=false;segmentPreview=null;segmentDrag={bindingId,index,points:route.points.map(point=>({...point})),source:document,pointer:event.pointerId,start:{x:event.clientX,y:event.clientY},moved:false};stage.setPointerCapture(event.pointerId);
   }
-  function moveSegment(event:PointerEvent){if(!segmentDrag||segmentDrag.pointer!==event.pointerId)return;const state=segmentDrag,delta={x:event.clientX-state.start.x,y:event.clientY-state.start.y};
-    if(state.handleIndex!==undefined){if(!state.moved&&Math.hypot(delta.x,delta.y)<4)return;state.moved=true;const point=state.source.editor.wireRoutes?.find(route=>route.bindingId===state.bindingId)?.handles?.[state.handleIndex];if(!point)return;try{segmentPreview=validateWireEdit(profileMoveWireHandle({document:state.source,assignments:[]},state.bindingId,state.handleIndex,{x:point.x+delta.x/view.zoom,y:point.y+delta.y/view.zoom}).document,state.bindingId);segmentBlocked=false;layoutError='';}catch(error){segmentBlocked=true;layoutError=error instanceof Error?error.message:String(error);}return;}
-    const a=state.points[state.index],b=state.points[state.index+1];if(!state.moved&&Math.abs(a.y===b.y?delta.y:delta.x)<4)return;state.moved=true;
-    try{segmentPreview=movedSegment(state.source,state.bindingId,state.points,state.index,{x:(a.x+b.x)/2+delta.x/view.zoom,y:(a.y+b.y)/2+delta.y/view.zoom});segmentBlocked=false;layoutError='';}catch(error){segmentBlocked=true;layoutError=error instanceof Error?error.message:String(error);}
+  function moveSegment(event: PointerEvent) {
+    if (!segmentDrag || segmentDrag.pointer !== event.pointerId) return;
+    const state = segmentDrag;
+    const delta = { x: event.clientX - state.start.x, y: event.clientY - state.start.y };
+    try {
+      if (state.handleIndex !== undefined) {
+        if (!state.moved && Math.hypot(delta.x, delta.y) < 4) return;
+        state.moved = true;
+        const point = state.source.editor.wireRoutes?.find(route => route.bindingId === state.bindingId)?.handles?.[state.handleIndex];
+        if (!point) return;
+        const candidate = profileMoveWireHandle(
+          { document: state.source, assignments: [] }, state.bindingId, state.handleIndex, draggedPosition(point, delta, view.zoom),
+        );
+        segmentPreview = validateWireEdit(candidate.document, state.bindingId);
+      } else {
+        const a = state.points[state.index], b = state.points[state.index + 1];
+        if (!state.moved && Math.abs(a.y === b.y ? delta.y : delta.x) < 4) return;
+        state.moved = true;
+        const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        segmentPreview = movedSegment(state.source, state.bindingId, state.points, state.index, draggedPosition(midpoint, delta, view.zoom));
+      }
+      segmentBlocked = false;
+      layoutError = '';
+    } catch (error) {
+      segmentBlocked = true;
+      layoutError = error instanceof Error ? error.message : String(error);
+    }
   }
   function cancelSegment(){clearPendingMove();const pointer=segmentDrag?.pointer;segmentDrag=null;segmentPreview=null;segmentBlocked=false;layoutError='';if(pointer!==undefined&&stage?.hasPointerCapture(pointer))stage.releasePointerCapture(pointer);}
-  function segmentKeyboard(event:KeyboardEvent,bindingId:string,index:number){if(readOnly||wireStyle!=='orthogonal'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;const route=routes.find(route=>route.binding.id===bindingId),a=route?.points[index],b=route?.points[index+1];if(!route||!a||!b)return;event.preventDefault();event.stopPropagation();if((a.y===b.y)!==['ArrowUp','ArrowDown'].includes(event.key))return;const step=event.shiftKey?40:10;editLayout(()=>movedSegment(document,bindingId,route.points,index,{x:(a.x+b.x)/2+(event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0),y:(a.y+b.y)/2+(event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0)}),'Move wire segment');}
+  function segmentKeyboard(event: KeyboardEvent, bindingId: string, index: number) {
+    if (readOnly || wireStyle !== 'orthogonal') return;
+    const delta = arrowDelta(event.key, event.shiftKey ? 40 : 10);
+    if (!delta) return;
+    const route = routes.find(route => route.binding.id === bindingId);
+    const a = route?.points[index], b = route?.points[index + 1];
+    if (!route || !a || !b) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if ((a.y === b.y) !== (delta.y !== 0)) return;
+    const position = { x: (a.x + b.x) / 2 + delta.x, y: (a.y + b.y) / 2 + delta.y };
+    editLayout(() => movedSegment(document, bindingId, route.points, index, position), 'Move wire segment');
+  }
   function beginGroup(event:PointerEvent,frame:CanvasGroup,mode:'move'|'resize'){
     event.stopPropagation();if(readOnly||event.button!==0)return;
     cancelCamera();event.preventDefault();bundlePicker=null;stage.setPointerCapture(event.pointerId);layoutError='';groupBlocked=false;
@@ -384,7 +440,7 @@
   }
   function previewGroup(delta:CanvasPoint){
     if(!drag?.group)return;const{source,id,frame,mode}=drag.group;
-    try{groupPreview=scopedCanvasEdit(source,visible=>mode==='move'?canvasMoveGroup(visible,id,{x:frame.x+delta.x/view.zoom,y:frame.y+delta.y/view.zoom}):canvasResizeGroup(visible,id,{width:frame.width+delta.x/view.zoom,height:frame.height+delta.y/view.zoom}));groupBlocked=false;layoutError='';}
+    try{groupPreview=scopedCanvasEdit(source,visible=>mode==='move'?canvasMoveGroup(visible,id,draggedPosition(frame,delta,view.zoom)):canvasResizeGroup(visible,id,{width:frame.width+delta.x/view.zoom,height:frame.height+delta.y/view.zoom}));groupBlocked=false;layoutError='';}
     catch(error){groupBlocked=true;layoutError=error instanceof Error?error.message:String(error);}
   }
   function beginWire(event:PointerEvent,nodeId:string,direction:'input'|'output',portId?:string){
@@ -401,7 +457,40 @@
   function reconnectKey(event:KeyboardEvent,bindingId:string,side:'from'|'to') {
     if(event.key!=='Enter'&&event.key!==' ')return;event.preventDefault();event.stopPropagation();const binding=document.bindings.find(binding=>binding.id===bindingId);if(binding)reconnectConnection?.(bindingId,side,binding[side].nodeId,clientAnchor(binding[side].nodeId,side==='from'?'output':'input',binding[side].portId));
   }
-  function move(event:PointerEvent) {if(segmentDrag){moveSegment(event);return;}if(wire&&event.pointerId===wire.pointer){const rect=stage.getBoundingClientRect(),hit=window.document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLButtonElement>(wire.direction==='output'?'[data-connection-target]':'[data-connection-source]');const targetId=wire.direction==='output'?hit?.dataset.connectionTarget:hit?.dataset.connectionSource,blocked=wire.direction==='output'&&targetId?inputState(targetId,hit?.dataset.connectionPort):null;wireRejectedId=blocked?.full?targetId??'':'';wireRejectedPort=wireRejectedId?hit?.dataset.connectionPort??'':'';wireRejectedReason=blocked?.full?blocked.reason:'';wireTargetId=hit&&!hit.disabled&&!blocked?.full?targetId??'':'';wireTargetPort=wireTargetId?hit?.dataset.connectionPort??'':'';if(wireTargetId===wire.nodeId){wireTargetId='';wireTargetPort='';}wire={...wire,moved:wire.moved||Math.hypot(event.clientX-wire.start.x,event.clientY-wire.start.y)>=4,end:{x:(event.clientX-rect.left-view.x)/view.zoom,y:(event.clientY-rect.top-view.y)/view.zoom}};return;} if(!drag||event.pointerId!==drag.pointer)return;const delta={x:event.clientX-drag.start.x,y:event.clientY-drag.start.y};if(!drag.moved&&Math.hypot(delta.x,delta.y)<4)return;drag.moved=true;if(drag.group)previewGroup(delta);else if(drag.id&&!readOnly)dragged={id:drag.id,position:{x:drag.origin.x+delta.x/view.zoom,y:drag.origin.y+delta.y/view.zoom}};else if(!drag.id)view=canvasPan(drag.viewport,delta); }
+  function previewWire(event: PointerEvent) {
+    if (!wire) return;
+    const rect = stage.getBoundingClientRect();
+    const fromOutput = wire.direction === 'output';
+    const hit = window.document.elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLButtonElement>(fromOutput ? '[data-connection-target]' : '[data-connection-source]');
+    const targetId = fromOutput ? hit?.dataset.connectionTarget : hit?.dataset.connectionSource;
+    const blocked = fromOutput && targetId ? inputState(targetId, hit?.dataset.connectionPort) : null;
+    wireRejectedId = blocked?.full ? targetId ?? '' : '';
+    wireRejectedPort = wireRejectedId ? hit?.dataset.connectionPort ?? '' : '';
+    wireRejectedReason = blocked?.full ? blocked.reason : '';
+    wireTargetId = hit && !hit.disabled && !blocked?.full ? targetId ?? '' : '';
+    wireTargetPort = wireTargetId ? hit?.dataset.connectionPort ?? '' : '';
+    if (wireTargetId === wire.nodeId) {
+      wireTargetId = '';
+      wireTargetPort = '';
+    }
+    wire = {
+      ...wire,
+      moved: wire.moved || Math.hypot(event.clientX - wire.start.x, event.clientY - wire.start.y) >= 4,
+      end: canvasPoint(event, rect, view),
+    };
+  }
+  function move(event: PointerEvent) {
+    if (segmentDrag) return moveSegment(event);
+    if (wire && event.pointerId === wire.pointer) return previewWire(event);
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const delta = { x: event.clientX - drag.start.x, y: event.clientY - drag.start.y };
+    if (!drag.moved && Math.hypot(delta.x, delta.y) < 4) return;
+    drag.moved = true;
+    if (drag.group) previewGroup(delta);
+    else if (drag.id && !readOnly) dragged = { id: drag.id, position: draggedPosition(drag.origin, delta, view.zoom) };
+    else if (!drag.id) view = canvasPan(drag.viewport, delta);
+  }
   function clearPendingMove(){if(moveFrame)cancelAnimationFrame(moveFrame);moveFrame=0;pendingMove=null;}
   function scheduleMove(event:PointerEvent){if(!drag&&!wire&&!segmentDrag)return;pendingMove=event;if(!moveFrame)moveFrame=requestAnimationFrame(()=>{moveFrame=0;const latest=pendingMove;pendingMove=null;if(latest)move(latest);});}
   function flushMove(){const latest=pendingMove;clearPendingMove();if(latest)move(latest);}
@@ -430,7 +519,10 @@
   function wheel(event:WheelEvent) {
     event.preventDefault();if(segmentDrag)return;cancelCamera();bundlePicker=null;
     const navigation=canvasWheelNavigation($canvasNavigation.wheelAction,event,stage.clientHeight);
-    if(navigation.zoom){if(!navigation.deltaY)return;const rect=stage.getBoundingClientRect();view=canvasZoom(view,navigation.multiplier,{x:event.clientX-rect.left,y:event.clientY-rect.top});}
+    if (navigation.zoom) {
+      if (!navigation.deltaY) return;
+      view = canvasZoom(view, navigation.multiplier, stagePoint(event, stage.getBoundingClientRect()));
+    }
     else view=canvasPan(view,{x:-navigation.deltaX,y:-navigation.deltaY});
   }
   function keyboard(event:KeyboardEvent) {
@@ -445,15 +537,47 @@
     if(!readOnly&&selectedEdgeId&&disconnectConnection&&['Delete','Backspace'].includes(event.key)){event.preventDefault();disconnectConnection(selectedEdgeId);return;}
     if(!readOnly&&(undo||redo)&&(event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase())){event.preventDefault();if(event.shiftKey||event.key.toLowerCase()==='y')redo?.();else undo?.();return;}
     if((event.target as Element).closest('button,a'))return;
-    if(event.key==='+'||event.key==='='){event.preventDefault();zoom(1.2);}else if(event.key==='-'){event.preventDefault();zoom(1/1.2);}else if(event.key==='0'){event.preventDefault();fit();}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();restoringView=null;void transitionView(canvasPan(camera.destination??view,{x:event.key==='ArrowLeft'?40:event.key==='ArrowRight'?-40:0,y:event.key==='ArrowUp'?40:event.key==='ArrowDown'?-40:0}));}
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      zoom(1.2);
+    } else if (event.key === '-') {
+      event.preventDefault();
+      zoom(1 / 1.2);
+    } else if (event.key === '0') {
+      event.preventDefault();
+      fit();
+    } else {
+      const pan = arrowDelta(event.key, -40);
+      if (!pan) return;
+      event.preventDefault();
+      restoringView = null;
+      void transitionView(canvasPan(camera.destination ?? view, pan));
+    }
   }
   function lostPointer(event:PointerEvent){clearPendingMove();if(segmentDrag?.pointer===event.pointerId)cancelSegment();if(wire?.pointer===event.pointerId){wire=null;wireTargetId='';wireTargetPort='';wireRejectedId='';wireRejectedPort='';wireRejectedReason='';suppressWireClick=true;}if(drag?.pointer===event.pointerId){view={...drag.viewport};drag=null;dragged=null;groupPreview=null;groupBlocked=false;}}
   function connectionKey(event:KeyboardEvent,id:string){if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();chooseConnection(id);}else if(!readOnly&&['Delete','Backspace'].includes(event.key)&&disconnectConnection){event.preventDefault();event.stopPropagation();disconnectConnection(id);}}
-  function moveBlock(event:KeyboardEvent,id:string) { if(!event.altKey||readOnly||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();event.stopPropagation();const node=nodes.find(node=>node.id===id)!;const step=event.shiftKey?64:16;editLayout(()=>scopedCanvasEdit(document,source=>canvasMoveIntoGroup(source,id,{x:node.position.x+(event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0),y:node.position.y+(event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0)})),'Move component'); }
-  function groupKeyboard(event:KeyboardEvent,frame:CanvasGroup,mode:'move'|'resize'){
-    if(readOnly||!event.altKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
-    event.preventDefault();event.stopPropagation();const step=event.shiftKey?64:16,x=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,y=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
-    editLayout(()=>scopedCanvasEdit(document,source=>mode==='move'?canvasMoveGroup(source,frame.id,{x:frame.x+x,y:frame.y+y}):canvasResizeGroup(source,frame.id,{width:frame.width+x,height:frame.height+y})),mode==='move'?'Move group':'Resize group');
+  function layoutStep(event: KeyboardEvent) {
+    if (readOnly || !event.altKey) return;
+    const delta = arrowDelta(event.key, event.shiftKey ? 64 : 16);
+    if (!delta) return;
+    event.preventDefault();
+    event.stopPropagation();
+    return delta;
+  }
+  function moveBlock(event: KeyboardEvent, id: string) {
+    const delta = layoutStep(event);
+    if (!delta) return;
+    const node = nodes.find(node => node.id === id)!;
+    const position = { x: node.position.x + delta.x, y: node.position.y + delta.y };
+    editLayout(() => scopedCanvasEdit(document, source => canvasMoveIntoGroup(source, id, position)), 'Move component');
+  }
+  function groupKeyboard(event: KeyboardEvent, frame: CanvasGroup, mode: 'move' | 'resize') {
+    const delta = layoutStep(event);
+    if (!delta) return;
+    editLayout(() => scopedCanvasEdit(document, source => mode === 'move'
+      ? canvasMoveGroup(source, frame.id, { x: frame.x + delta.x, y: frame.y + delta.y })
+      : canvasResizeGroup(source, frame.id, { width: frame.width + delta.x, height: frame.height + delta.y })),
+      mode === 'move' ? 'Move group' : 'Resize group');
   }
   async function loadPorts(operation:'open'|'next'|'previous',resourceId?:string) {
     const epoch=portEpoch;portsBusy=true;portError='';

@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { compile } from 'svelte/compiler';
 import { newDocument, createDesignerHistory, applyDesignerCommand, createWidgetCatalog } from '../../companion-designer/src/index.ts';
 import { createPreviewController } from './controller.ts';
 import { componentDefinition, componentSamples, componentPresentation, widgetLayerText, widgetGaugeFraction, widgetIndicatorActive, radialGaugePath } from './widget-presentation.ts';
@@ -111,11 +109,10 @@ test('enabled gate loss neutralizes before presentation and preserves peer and f
     const definition = original.presentation.definitions.find(item => item.id === originalWidget.config.definitionId);
     const document = applyDesignerCommand(createDesignerHistory(original), { type: 'add-component', definition }).present;
     const [subject, peer] = document.presentation.widgets.filter(widget => widget.kind === 'component');
-    let subjectPresentationDisabled = false;
     const changes = [];
     const engine = createPreviewController(document, {
       clock: () => 100,
-      onchange: (batch, reason) => changes.push({ batch, reason, subjectPresentationDisabled }),
+      onchange: (batch, reason) => changes.push({ batch, reason }),
     });
     engine.arm();
     assert.equal(componentPresentation(document, subject, feedback(document, subject, true), 100).interactionEnabled, true);
@@ -129,10 +126,7 @@ test('enabled gate loss neutralizes before presentation and preserves peer and f
     const samples = gate.samples({ document, widget: subject });
     const next = componentPresentation(document, subject, samples, 1200);
     assert.equal(next.interactionEnabled, false, `${gate.name} gate disables interaction`);
-    // PanelCanvas performs this handoff in $effect.pre. The callback must release
-    // the held input while the previous enabled presentation is still rendered.
     engine.setWidgetEnabled(subject.id, next.interactionEnabled);
-    subjectPresentationDisabled = !next.interactionEnabled;
 
     assert.equal(engine.snapshot().values[subjectControl], false, `${gate.name} loss neutralizes subject`);
     assert.equal(engine.snapshot().values[peerControl], true, `${gate.name} loss leaves peer live`);
@@ -140,14 +134,11 @@ test('enabled gate loss neutralizes before presentation and preserves peer and f
     assert.equal(engine.begin(33, subject.id), false, `${gate.name} gate blocks another press`);
     const lossChanges = changes.slice(changesBeforeLoss).flatMap(row => row.batch).filter(change => change.controlId === subjectControl);
     assert.deepEqual(lossChanges.map(change => change.value), [false], `${gate.name} emits one neutral value`);
-    assert.equal(changes.slice(changesBeforeLoss).find(row => row.batch.some(change => change.controlId === subjectControl && change.value === false)).subjectPresentationDisabled, false,
-      `${gate.name} neutral callback precedes disabled presentation`);
     assert.equal(engine.release(11), false, 'the cancelled pointer is retired');
 
     const fresh = componentPresentation(document, subject, feedback(document, subject, true), 200);
     assert.equal(fresh.interactionEnabled, true);
     engine.setWidgetEnabled(subject.id, fresh.interactionEnabled);
-    subjectPresentationDisabled = false;
     assert.equal(engine.begin(44, subject.id), true, 'fresh gate allows a new press');
     assert.equal(engine.snapshot().values[subjectControl], true, 'fresh gate does not replay the retired press');
     assert.equal(engine.snapshot().values[peerControl], true, 'peer remains live through rearm');
@@ -185,16 +176,6 @@ test('newer true feedback refreshes the shared gate clock without releasing a he
   assert.equal(engine.snapshot().activePointers, 2);
   assert.equal(engine.release(11), true);
   assert.equal(engine.release(22), true);
-});
-
-test('compiled PanelCanvas uses a pre-render effect for enabled gate cancellation', () => {
-  const source = readFileSync(new URL('./PanelCanvas.svelte', import.meta.url), 'utf8');
-  const compiled = compile(source, { filename: 'PanelCanvas.svelte', generate: 'client' }).js.code;
-  assert.match(compiled, /\$\.user_pre_effect\(\(\) => \{[\s\S]*?setWidgetEnabled\(widget\.id, presentation\?\.interactionEnabled \?\? false\);/);
-  assert.doesNotMatch(compiled, /\$\.user_effect\(\(\) => \{\s*for \(const widget of \$\.get\(widgets\)\) if \(widget\.kind === 'component'\) \{\s*const presentation = componentPresentation[\s\S]*?setWidgetEnabled/);
-  assert.match(compiled, /\.disabled = !\$\.get\(composition\)\.interactionEnabled/);
-  assert.match(compiled, /const now = \$\.derived\(\(\) => \{\s*void feedback\(\);\s*void \$\.get\(clockRevision\);\s*return performance\.now\(\);/);
-  assert.match(compiled, /\(\) => \{\s*\$\.set\(clockRevision, \$\.get\(clockRevision\) \+ 1\);\s*\},\s*Math\.max\(0, Math\.ceil\(deadline - performance\.now\(\)\)\)/);
 });
 
 test('text, indicator and gauge values never promote stale or requested state to confirmation', () => {

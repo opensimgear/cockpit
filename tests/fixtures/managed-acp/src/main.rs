@@ -440,6 +440,11 @@ fn main() {
                     }) {
                         destructive_approval::run(bridge, &log_path, marker);
                     }
+                    if let Some(operation) = prompt.lines().last().and_then(|line| {
+                        line.trim_start_matches("User: ").strip_prefix("SYNTHETIC_ACCESS:")
+                    }) {
+                        destructive_approval::review_access(bridge, &log_path, operation);
+                    }
                 }
                 let text = format!(
                     "**SYNTHETIC {provider}:** restricted transport{} verified.",

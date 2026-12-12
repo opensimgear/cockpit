@@ -7,6 +7,35 @@ import unittest
 from native_coverage_sources import expand_includes, measure_module, production_sources, source_stamp
 
 
+class CompanionCoverageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "companion_coverage", Path(__file__).with_name("companion-coverage.py"))
+        cls.gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.gate)
+
+    def test_repeated_module_is_rejected_before_measurement(self):
+        with self.assertRaisesRegex(ValueError, r"Duplicate .*pairing_subscription\.rs"):
+            self.gate.module_sources(Path("service"), ["pairing_subscription", "hub", "./pairing_subscription"])
+
+    def test_scoped_reports_partition_the_default_coverage_rows(self):
+        root = Path(__file__).resolve().parents[1]
+        default = self.gate.coverage_targets(root)
+        service = self.gate.coverage_targets(root, service_only=True)
+        desktop = self.gate.coverage_targets(root, desktop_only=True)
+        tools = self.gate.coverage_targets(root, companion_tools_only=True)
+        self.assertEqual(service + desktop, default)
+        self.assertEqual([name for name, *_ in service], ["service", "serial"])
+        self.assertEqual([name for name, *_ in desktop], ["desktop"])
+        paths = [source for *_, sources in default for source in sources]
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertIn(root / "crates/companion-service/src/pairing_subscription.rs", paths)
+        self.assertEqual(len(tools), 1)
+        self.assertEqual(tools[0][2], "mcp_tools::companion_controls")
+        self.assertLess(set(tools[0][3]), set(desktop[0][3]))
+
+
 class IncludeCoverageTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

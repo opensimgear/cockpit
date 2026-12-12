@@ -1,4 +1,4 @@
-import fonts from '../../companion-ui/assets/fonts/metrics.json' with { type: 'json' };
+import fonts from '@opensimgear/widget-fonts/metrics.json' with { type: 'json' };
 import { canonical, validateDesignerDocument } from './model.ts';
 import { validateRenderProfile } from './render-profiles.ts';
 import { resolveWidgetLayers, WIDGET_STATES, widgetRequiredFeatures } from './widget-model.ts';

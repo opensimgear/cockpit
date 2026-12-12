@@ -71,18 +71,8 @@ impl Server {
                 return self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
             }
         }
-        if approval == ApprovalPolicy::Automatic {
+        if approval == ApprovalPolicy::Automatic && action.permits_automatic_approval(&args) {
             if let Some(prompt) = prompt {
-                let needs_password = matches!(action, ApprovalAction::CompanionUsbProvision)
-                    && args["mode"] == "wifi" && args["keepWifiPassword"] != true;
-                if needs_password {
-                    self.tools.retire_proposal(&client, &prompt.operation, &prompt.proposal, false);
-                    return mcp_tools::failure(
-                        "input_required",
-                        "Provide the Wi-Fi password through Cockpit before provisioning.",
-                        false,
-                    );
-                }
                 drop(active);
                 self.resolve_approval_with_password(
                     caller.clone(), authorization, &prompt.operation, &prompt.proposal, true, None,

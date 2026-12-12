@@ -99,6 +99,80 @@ test('source loss retains stale data, labels errors and blocks every request unt
   f.emit({ status: 'error', error: 'Invalid frame' }); assert.equal(f.workspace.inventoryError, 'Invalid frame');
 });
 
+test('a late command failure cannot poison the replacement session or cancel its retry', async () => {
+  const f = fixture();
+  f.ready();
+  const previous = deferred(), reconnect = deferred();
+  f.intercept = request => request.command === 'connect' ? reconnect.promise : previous.promise;
+  const rejected = assert.rejects(f.workspace.disconnect(first), /old endpoint failed/);
+  await tick();
+  f.emit({ status: 'lost', error: 'Stream disconnected' });
+  await assert.rejects(f.workspace.retry(first), /current gateway workspace/);
+  const replacement = { ...port, path: 'tcp:localhost:5678' };
+  f.ready([row(first, { session: 'replacement', port: replacement })]);
+  const retry = f.workspace.retry(first);
+  assert.equal(f.entry(first).busy, true);
+  assert.deepEqual(f.calls, [{ command: 'disconnect', gatewayId: first }]);
+  const changes = f.changes.length;
+
+  previous.reject(Error('old endpoint failed'));
+  await rejected;
+  await tick();
+  assert.deepEqual(f.calls.slice(1), [
+    { command: 'connect', gatewayId: first, backend: replacement.backend, port: replacement.path },
+  ]);
+  assert.equal(f.entry(first).busy, true);
+  assert.equal(f.entry(first).error, '');
+  assert.ok(f.changes.slice(changes).every(change => change.entries[0].error === ''));
+  reconnect.resolve({ gatewayId: first });
+  await retry;
+  await tick();
+  assert.equal(f.entry(first).busy, false);
+  assert.equal(f.entry(first).state.connected, false);
+  f.workspace.dispose();
+});
+
+test('failed identity lookup cannot expose claims or schedule a renewal', async () => {
+  const f = fixture({ getClientTag: async () => { throw Error('Identity unavailable'); } });
+  f.ready([row(first, { claimOwners: { module: 'sha256:local' } })]);
+  await tick();
+  assert.deepEqual(plain(f.entry(first).state.claimedModules), []);
+  assert.equal(f.timers.size, 0);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.entry(first).stale, false);
+  f.workspace.dispose();
+});
+
+test('observation startup failure reports an inventory error without sending commands', async () => {
+  const f = fixture({ observe: () => { throw Error('Subscription denied'); } });
+  await tick();
+  assert.equal(f.workspace.inventoryError, 'Subscription denied');
+  assert.equal(f.changes.at(-1).error, 'Subscription denied');
+  assert.equal(f.workspace.entries.length, 0);
+  await assert.rejects(f.workspace.request(first, { command: 'config_read' }), /current gateway workspace/);
+  assert.deepEqual(f.calls, []);
+  f.workspace.dispose();
+});
+
+test('disposal during the initial synchronous notification releases the subscription once', async () => {
+  let stops = 0, changes = 0;
+  const workspace = new GatewayWorkspace({
+    observe(listener) {
+      listener({ status: 'connecting' });
+      return () => { stops++; };
+    },
+    onChange() {
+      changes++;
+      workspace.dispose();
+    },
+  });
+  workspace.start();
+  await tick();
+  workspace.dispose();
+  assert.equal(stops, 1);
+  assert.equal(changes, 1);
+});
+
 test('manual retry and disconnect are foreground commands; only native observations change pause or state', async () => {
   const f = fixture(); f.ready([row(first, { autoConnectPaused: true })]);
   await f.workspace.retry(first); await f.workspace.disconnect(first);

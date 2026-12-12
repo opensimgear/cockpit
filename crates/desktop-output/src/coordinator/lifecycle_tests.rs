@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn successful_pointer_updates_leave_recovery_evidence_unchanged() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let mut c = fixture(Fault::None);
     c.journal = Some(path.clone());
@@ -21,7 +21,7 @@ fn successful_pointer_updates_leave_recovery_evidence_unchanged() {
 }
 #[test]
 fn held_key_recovery_evidence_survives_pointer_updates() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let mut c = fixture(Fault::None);
     c.journal = Some(path.clone());
@@ -51,7 +51,7 @@ fn held_key_recovery_evidence_survives_pointer_updates() {
 }
 #[test]
 fn pointer_traffic_and_native_release_precede_a_locked_final_commit() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let events = Arc::new(Mutex::new(vec![]));
     let mut c = Coordinator::with_channel(Box::new(PointerChannel {
@@ -125,7 +125,7 @@ impl Channel for PointerChannel {
 fn failed_pointer_acknowledgements_preserve_holds_and_block_replay() {
     for fault in [PointerFault::Transport, PointerFault::MissingHold,
         PointerFault::ExtraHold, PointerFault::Operation, PointerFault::Uncertain] {
-        let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+        let dir = crate::coordinator::test_journal_dir();
         let path = dir.path().join("journal.json");
         let fault_slot = Arc::new(Mutex::new(PointerFault::None));
         let events = Arc::new(Mutex::new(vec![]));
@@ -169,7 +169,7 @@ fn failed_pointer_acknowledgements_preserve_holds_and_block_replay() {
 }
 #[test]
 fn definitive_pointer_rejection_persists_paused_holds_without_replaying_motion() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("journal.json");
     let fault = Arc::new(Mutex::new(PointerFault::None));
     let events = Arc::new(Mutex::new(vec![]));
@@ -248,7 +248,7 @@ fn expired_pointer_motion_never_reaches_the_adapter() {
 }
 #[test]
 fn lifecycle_final_writes_remain_even_when_owners_are_unchanged() {
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let mut c = fixture(Fault::None);
     c.journal = Some(dir.path().join("journal.json"));
     let operations: [fn(&mut Coordinator) -> Result<(), String>; 6] = [
@@ -277,7 +277,7 @@ fn lifecycle_final_writes_remain_even_when_owners_are_unchanged() {
 #[test]
 fn post_valid_ack_write_failure_preserves_pre_dispatch_journal_and_requires_recovery() {
     for intent in [Intent::Held { controls: vec![key()] }] {
-        let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+        let dir = crate::coordinator::test_journal_dir();
         let path = dir.path().join("journal.json");
         let mut c = fixture(Fault::None);
         c.journal = Some(path.clone());
@@ -407,9 +407,7 @@ fn acknowledged_stop_is_idempotent_and_cannot_reuse_a_dead_worker() {
 }
 #[test]
 fn owned_journal_refuses_other_run_scope_and_missing_or_corrupt_records() {
-    let directory =
-        tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-            .unwrap();
+    let directory = crate::coordinator::test_journal_dir();
     let path = directory.path().join("journal.json");
     let expected = run();
     assert!(Coordinator::inspect_owned_journal(&path, &expected, None)
@@ -485,8 +483,7 @@ fn journal_size_limit_is_enforced_before_native_dispatch() {
             panic!("oversized ledger must fail before native dispatch")
         }
     }
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let mut c = Coordinator::with_channel(Box::new(Never), clock);
     c.journal = Some(dir.path().join("journal.json"));
     c.snapshot.error = Some("x".repeat(MAX_JOURNAL_BYTES));

@@ -11,6 +11,29 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+pub(crate) fn fixture_listener(
+    hub: Hub,
+    directory: std::path::PathBuf,
+    assets: &'static [crate::browser::BrowserAsset],
+) -> Result<ServerRuntime, String> {
+    if cfg!(target_os = "macos") {
+        ServerRuntime::with_ephemeral_browser(hub, directory, assets)
+    } else {
+        ServerRuntime::with_browser(hub, directory, assets)
+    }
+}
+
+fn open_hub(directory: std::path::PathBuf, sink: Arc<dyn SourceSink>) -> Result<Hub, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let store = crate::persistence::test_support::store(directory.join("companion-host-state.dpapi"));
+        Hub::with_storage(Arc::new(store), sink)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Hub::open(directory, sink)
+}
+
 #[derive(Default)]
 struct Recorder {
     events: Mutex<Vec<String>>,
@@ -68,13 +91,40 @@ fn host_ca_pin_is_checked_and_leaf_is_not_accepted_as_a_ca() {
     assert!(tls::ca_spki_pin(&identity.server_cert_der).is_err());
     assert!(tls::verified_ca("not-base64", &identity.pin().unwrap()).is_err());
 }
-#[cfg(windows)]
+#[test]
+fn ephemeral_listener_reuses_its_ca_on_restart_and_forgets_it_when_dropped() {
+    let directory = tempfile::tempdir().unwrap();
+    let hub = Hub::new("loopback".into(), Arc::new(Recorder::default()));
+    let listener = || {
+        ServerRuntime::with_ephemeral_browser(hub.clone(), directory.path().to_owned(), &[]).unwrap()
+    };
+    let config = || ServerConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        advertised_host: "127.0.0.1".into(),
+        discovery: false,
+    };
+    let server = listener();
+    let first = server.start(config()).unwrap().ca_spki_sha256;
+    assert!(!first.is_empty());
+    server.stop();
+    let second = server.start(config()).unwrap().ca_spki_sha256;
+    assert_eq!(first, second);
+    server.stop();
+    drop(server);
+
+    let replacement = listener();
+    assert_ne!(replacement.start(config()).unwrap().ca_spki_sha256, first);
+    replacement.stop();
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn real_wss_pair_approval_publication_input_ui_stall_and_sealed_restart() {
     let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let sink = Arc::new(Recorder::default());
     let hub = Hub::new("host-test".into(), sink.clone());
-    let server = ServerRuntime::new(hub.clone(), directory.path().join("host")).unwrap();
+    let server = fixture_listener(hub.clone(), directory.path().join("host"), &[]).unwrap();
     assert!(!server.status().enabled);
     let status = server
         .start(ServerConfig {
@@ -96,7 +146,7 @@ fn real_wss_pair_approval_publication_input_ui_stall_and_sealed_restart() {
             offer["expiresAtMs"].as_u64().unwrap(),
         )
         .unwrap();
-    let client = ClientRuntime::open(directory.path().join("client")).unwrap();
+    let client = ClientRuntime::open_fixture(directory.path().join("client")).unwrap();
     client
         .command(json!({"type":"pair-start","payload":payload,"name":"Remote desktop"}))
         .unwrap();
@@ -171,7 +221,7 @@ fn real_wss_pair_approval_publication_input_ui_stall_and_sealed_restart() {
         .any(|event| event.contains("false")));
     assert!(client.command(json!({"type":"arm","epoch":epoch})).is_err());
     drop(client);
-    let restored = ClientRuntime::open(directory.path().join("client")).unwrap();
+    let restored = ClientRuntime::open_fixture(directory.path().join("client")).unwrap();
     assert_eq!(restored.status().phase, "paired");
     assert!(restored.status().session.is_none());
     assert!(!serde_json::to_string(&restored.status())
@@ -181,12 +231,12 @@ fn real_wss_pair_approval_publication_input_ui_stall_and_sealed_restart() {
     assert!(!server.status().enabled);
     wait(|| server.status().active_connections == 0);
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn tls_rejects_wrong_authority_and_wss_frame_oversize_without_affecting_another_client() {
     let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let hub = Hub::new("host-test".into(), Arc::new(Recorder::default()));
-    let server = ServerRuntime::new(hub.clone(), directory.path().to_path_buf()).unwrap();
+    let server = fixture_listener(hub.clone(), directory.path().to_path_buf(), &[]).unwrap();
     let status = server
         .start(ServerConfig {
             bind: "127.0.0.1:0".parse().unwrap(),
@@ -263,13 +313,13 @@ fn publication_transfer_chunks_round_trip_without_losing_canonical_bytes() {
     server.join().unwrap();
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn one_real_listener_routes_two_different_ui_and_two_instances_of_one_ui_independently() {
     let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let sink = Arc::new(Recorder::default());
     let hub = Hub::new("multi-host".into(), sink.clone());
-    let server = ServerRuntime::new(hub.clone(), directory.path().join("host")).unwrap();
+    let server = fixture_listener(hub.clone(), directory.path().join("host"), &[]).unwrap();
     server
         .start(ServerConfig {
             bind: "127.0.0.1:0".parse().unwrap(),
@@ -302,7 +352,7 @@ fn one_real_listener_routes_two_different_ui_and_two_instances_of_one_ui_indepen
                 offer["expiresAtMs"].as_u64().unwrap(),
             )
             .unwrap();
-        let client = ClientRuntime::open(directory.path().join(format!("client-{index}"))).unwrap();
+        let client = ClientRuntime::open_fixture(directory.path().join(format!("client-{index}"))).unwrap();
         client
             .command(json!({"type":"pair-start","payload":payload,"name":format!("Panel {index}")}))
             .unwrap();
@@ -375,12 +425,12 @@ fn one_real_listener_routes_two_different_ui_and_two_instances_of_one_ui_indepen
     }
     server.stop();
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn occupied_port_is_reported_and_stalled_handshake_has_an_absolute_shutdown_bound() {
     let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let hub = Hub::new("host".into(), Arc::new(Recorder::default()));
-    let server = ServerRuntime::new(hub, directory.path().to_path_buf()).unwrap();
+    let server = fixture_listener(hub, directory.path().to_path_buf(), &[]).unwrap();
     let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     assert!(server
         .start(ServerConfig {
@@ -411,13 +461,13 @@ fn occupied_port_is_reported_and_stalled_handshake_has_an_absolute_shutdown_boun
 mod feedback_cases;
 
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[test]
 fn short_code_pairing_persists_both_ends_tracks_presence_and_revocation() {
     let directory=tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let sink=Arc::new(Recorder::default());
-    let hub=Hub::open(directory.path().join("host-record"),sink.clone()).unwrap();
-    let server=ServerRuntime::new(hub.clone(),directory.path().join("tls")).unwrap();
+    let hub=open_hub(directory.path().join("host-record"),sink.clone()).unwrap();
+    let server=fixture_listener(hub.clone(),directory.path().join("tls"), &[]).unwrap();
     let discovery=std::env::var_os("OSG_TEST_PAIRING_DISCOVERY").is_some();
     let advertised_host=if discovery{"LOCALHOST"}else{"127.0.0.1"};
     let status=server.start(ServerConfig{bind:"127.0.0.1:0".parse().unwrap(),advertised_host:advertised_host.into(),discovery}).unwrap();
@@ -434,7 +484,7 @@ fn short_code_pairing_persists_both_ends_tracks_presence_and_revocation() {
     let offer=hub.command(&json!({"command":"companion_pair_offer","kind":"desktop","autoApprove":true})).unwrap();
     let payload=server.pairing_payload(offer["secret"].as_str().unwrap(),offer["expiresAtMs"].as_u64().unwrap()).unwrap();
     let code=hub.command(&json!({"command":"companion_pair_code","payload":payload})).unwrap();
-    let client=ClientRuntime::open(directory.path().join("client")).unwrap();
+    let client=ClientRuntime::open_fixture(directory.path().join("client")).unwrap();
     client.command(json!({"type":"pair-code-start","code":code["code"],"endpoint":selected,"name":"Code-paired desktop"})).unwrap();
     wait(|| client.status().phase=="paired" && !client.status().busy);
     let state=hub.command(&json!({"command":"companion_status"})).unwrap();
@@ -455,9 +505,9 @@ fn short_code_pairing_persists_both_ends_tracks_presence_and_revocation() {
     hub.command(&json!({"command":"companion_unassign","instanceId":"native-assignment"})).unwrap();
     wait(||client.status().assignments==json!([]));
     assert!(sink.events.lock().unwrap().is_empty());
-    let reopened=Hub::open(directory.path().join("host-record"),sink.clone()).unwrap();
+    let reopened=open_hub(directory.path().join("host-record"),sink.clone()).unwrap();
     assert_eq!(reopened.command(&json!({"command":"companion_status"})).unwrap()["clients"][0]["companionId"],id);
-    assert!(ClientRuntime::open(directory.path().join("client")).unwrap().status().paired_host.is_some());
+    assert!(ClientRuntime::open_fixture(directory.path().join("client")).unwrap().status().paired_host.is_some());
     hub.command(&json!({"command":"companion_revoke","companionId":id})).unwrap();
     assert!(hub.command(&json!({"command":"companion_status"})).unwrap()["clients"].as_array().unwrap().is_empty());
     drop(client);
@@ -473,7 +523,7 @@ fn browser_https_serving_pairing_live_assignment_input_disconnect_and_revocation
     let sink=Arc::new(Recorder::default());
     let hub=Hub::new("browser-host".into(),sink.clone());
     let directory=tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
-    let server=ServerRuntime::with_browser(hub.clone(),directory.path().to_path_buf(),ASSETS).unwrap();
+    let server=fixture_listener(hub.clone(),directory.path().to_path_buf(),ASSETS).unwrap();
     let status=server.start(ServerConfig{bind:"127.0.0.1:0".parse().unwrap(),advertised_host:"127.0.0.1".into(),discovery:false}).unwrap();
     let origin=server.browser_url().unwrap().trim_end_matches('/').to_owned();
     let endpoint=status.endpoint.unwrap();let address=origin.trim_start_matches("https://");

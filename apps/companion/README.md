@@ -11,6 +11,8 @@ A separate **Tauri 2, Svelte 5 and TypeScript** panel app for Android and iOS. D
 
 Source acknowledgments say `source-accepted` with `submitted: false`. They do not claim successful virtual output or a game action. Existing unqualified host output, provisioning, hiding and script gates are unchanged.
 
+The mobile app accepts compiled v4 panels and legacy v2 panels. For a compiled panel, it verifies the canonical document, capability fingerprint, content hash and widget assets, then prepares the shared widget player's canvas surfaces before enabling **Start panel**. Input stays disarmed while feedback updates the display.
+
 ## Offline content and recovery
 
 The app atomically caches up to **four verified public panels, 24 MiB total, at most 13 MiB per entry**, including raster assets and the last selected page. Every disk read revalidates the document, capability/content hashes and assets. Credentials and input/action queues never enter IndexedDB. Quota/corruption errors leave online use available; **Clear saved panels** explicitly resets the public cache.
@@ -26,7 +28,7 @@ Native credential adapters are distinct from this public cache:
 
 There is no plaintext credential fallback. **Retry protected storage** re-probes a locked store and restores valid saved authority disarmed. Corrupt state remains inspectable; **Forget saved pairing** explicitly deletes only this app's saved credential before allowing a new installation identity. Failed deletion preserves existing authority. Forgetting pairing and clearing public panels are separate actions.
 
-Only the trusted local main window gets two narrow application commands (lifecycle/client request). Remote navigation is denied. The Android native storage plugin grants no JavaScript commands. No JavaScript network/filesystem/shell/controller-driver permissions are added.
+Only the trusted local main window gets the lifecycle, client and public cache commands. Remote navigation is denied. The Android native storage plugin grants no JavaScript commands. No JavaScript network/filesystem/shell/controller-driver permissions are added.
 
 ## Development and native builds
 
@@ -42,6 +44,15 @@ pnpm companion:ui:dev
 ```
 
 Browser preview uses `http://127.0.0.1:1431` and has no native pairing/remote input. Local preview records shared control transitions only; it is separate from offline cached viewing.
+
+To exercise the production mobile UI in headless Chromium, run the following from the repository root with Playwright available. Set `OSG_PLAYWRIGHT_MODULE` and `OSG_CHROMIUM_EXECUTABLE` for installations outside the default locations.
+
+```sh
+pnpm companion:ui:build
+node --test tests/ui/mobile-compiled-panel.mjs
+```
+
+The test simulates Tauri IPC and checks rendered pixels, explicit Start, ordered touch input, lifecycle cancellation, offline reopen and rejection of altered assets. The [automated Android and iOS checks](../../tests/companion-mobile/README.md) exercise native pairing and protected storage with a Linux test host.
 
 The native shell builds only for Android and iOS. Desktop installer builds and native desktop execution are unavailable.
 
@@ -71,6 +82,7 @@ pnpm --filter @opensimgear/companion android:build:dev --features mobile-qualifi
 Run these Android commands from the repository root in a POSIX shell.
 The helper keeps Gradle and the installed SDK package on the same API level.
 It can be rerun after a failed or interrupted build.
+For a repeatable check against an isolated host, follow the [automated Android emulator qualification](../../tests/companion-mobile/README.md).
 
 ```text
 pnpm --filter @opensimgear/companion ios:init

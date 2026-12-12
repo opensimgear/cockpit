@@ -29,6 +29,21 @@ native, mapping, companion = latency.native, latency.mapping, latency.companion
 KEY_A = {"kind": "key", "key": 4}
 
 
+def finish_descendant(kernel, handle):
+    """A pinned WebView or console child can exit as its parent goes away."""
+    state = kernel.WaitForSingleObject(handle, 0)
+    if state == 0:  # WAIT_OBJECT_0
+        return
+    if state != 258:  # WAIT_TIMEOUT
+        raise RuntimeError("Cannot verify pinned descendant state")
+    if not kernel.TerminateProcess(handle, 97):
+        error = ctypes.get_last_error()
+        # ERROR_ACCESS_DENIED also occurs when termination is already in
+        # progress. Only accept that race on this same, now signalled handle.
+        if error != 5 or kernel.WaitForSingleObject(handle, 1000) != 0:
+            raise OSError(error, "Unable to stop owned application descendant")
+
+
 class ProcessEntry(ctypes.Structure):
     _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
         ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
@@ -125,8 +140,8 @@ class Windows(game.Windows):
             assert self.kernel.TerminateProcess(handles[root["pid"]], 97), ctypes.get_last_error()
             parent_terminated = time.perf_counter_ns()
             for pid in reversed(list(owned)):
-                if pid not in (root["pid"], workers[0]["pid"]) and self.kernel.WaitForSingleObject(handles[pid], 0) == 258:
-                    assert self.kernel.TerminateProcess(handles[pid], 97), ctypes.get_last_error()
+                if pid not in (root["pid"], workers[0]["pid"]):
+                    finish_descendant(self.kernel, handles[pid])
             for handle in handles.values():
                 assert self.kernel.WaitForSingleObject(handle, 5000) == 0, "Owned application process survived termination"
             assert not self.matching(executable), "Development native app or input worker survived interruption"

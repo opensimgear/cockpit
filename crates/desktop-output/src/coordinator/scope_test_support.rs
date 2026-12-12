@@ -132,5 +132,5 @@ pub(super) fn down(index: u64, operation: u64) -> Delivery {
     delivery(index, operation, Intent::Held { controls: vec![key(index)] })
 }
 pub(super) fn journal_dir() -> tempfile::TempDir {
-    tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap()
+    crate::coordinator::test_journal_dir()
 }

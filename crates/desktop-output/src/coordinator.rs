@@ -267,6 +267,16 @@ impl Coordinator {
     }
 }
 
+// A clean checkout may build outside the crate. Use a real directory rather
+// than a temporary path alias such as /var on macOS, as required by the store.
+#[cfg(test)]
+fn test_journal_dir() -> tempfile::TempDir {
+    let parent = std::env::temp_dir();
+    #[cfg(unix)]
+    let parent = parent.canonicalize().expect("canonical journal test directory");
+    tempfile::tempdir_in(parent).expect("desktop journal test directory")
+}
+
 #[cfg(test)]
 #[path = "coordinator_tests.rs"]
 mod tests;

@@ -1,6 +1,7 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+  - 'packages/companion-ui/assets/fonts'
 
 allowBuilds:
   nx: true

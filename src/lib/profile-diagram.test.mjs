@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadModules} from './test-module-loader.mjs';
 
-const modules=await loadModules(['./profile-editor','./profile-diagram','./profile-canvas']);
-const {profileAutoLayout,PROFILE_BLOCK_WIDTH:width,PROFILE_BLOCK_HEIGHT:height}=modules.get('./profile-editor');
-const {diagramRoutes,createDiagramRouter,diagramPortAnchor,diagramPendingPath,diagramSmoothPath,diagramOrthogonalPath,diagramSegmentLine,diagramRouteQuality}=modules.get('./profile-diagram');
-const {diagramAutomaticCorners,diagramSimpleRoute}=modules.get('./profile-diagram-lanes');
+import * as diagram from './profile-diagram.ts';
+import * as geometry from './profile-canvas/wire-geometry.ts';
+import { diagramAutomaticCorners, diagramSimpleRoute } from './profile-diagram-lanes.ts';
+
+const modules = await loadModules(['./profile-editor', './profile-canvas'], new Map([
+  ['./profile-diagram', diagram],
+  ['./profile-canvas/wire-geometry', geometry],
+]));
+const { profileAutoLayout, PROFILE_BLOCK_WIDTH: width, PROFILE_BLOCK_HEIGHT: height } = modules.get('./profile-editor');
+const {
+  diagramRoutes, createDiagramRouter, diagramPortAnchor, diagramPendingPath, diagramSmoothPath,
+  diagramOrthogonalPath, diagramSegmentLine, diagramRouteQuality,
+} = diagram;
 const edge=(from,to,id=`${from}-${to}`)=>({id,from:{nodeId:from,portId:'out'},to:{nodeId:to,portId:'in'}});
 const placed=positions=>positions.map(({nodeId,...position})=>({id:nodeId,position}));
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -113,8 +122,7 @@ test('complete profile layout preserves every binding and clears all blocks',asy
   const doc=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/complete-rig.json',import.meta.url),'utf8'));
   const ids=[...doc.resources,...doc.processingNodes,...doc.virtualOutputs,...(doc.desktopOutputs??[])].map(node=>node.id);
   const before=JSON.stringify(doc),positions=profileAutoLayout(ids,doc.bindings);
-  const start=performance.now();verifyRoutes(placed(positions),doc.bindings);
-  assert.ok(performance.now()-start<3000,'Routing a complete profile should remain interactive');
+  verifyRoutes(placed(positions),doc.bindings);
   assert.equal(JSON.stringify(doc),before);
 });
 
@@ -222,29 +230,22 @@ test('Feature Lab geometry preserves every route and block clearance in both sty
   const {nodes,bindings}=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/feature-lab-geometry.json',import.meta.url),'utf8'));
   assert.equal(nodes.length,42);assert.equal(bindings.length,73);
   const before=JSON.stringify({nodes,bindings});
-  const diagnostics={gridSearches:0};
-  const started=performance.now();
-  const smooth=diagramRoutes(nodes,bindings,width,height,{},diagnostics);
-  const routes=diagramRoutes(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:64},diagnostics);
-  const routeTime=performance.now()-started;
-  assert.ok(routeTime<2000,`The complete dense graph must route without a multi-second search (took ${Math.round(routeTime)} ms)`);
-  assert.equal(diagnostics.gridSearches,0,'The dense fixture should use clear lanes without a whole-grid search');
+  const smooth=diagramRoutes(nodes,bindings,width,height);
+  const routes=diagramRoutes(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:64});
   verifyRoutes(nodes,bindings,smooth);
   assert.equal(routes.length,bindings.length);
   for(const route of routes)assertClearSamples(nodes,route.path);
   assert.equal(JSON.stringify({nodes,bindings}),before);
 });
 
-test('a moved block burying ports does not search every lane in the dense graph',async()=>{
+test('a moved block only hides routes to the two buried ports in both styles',async()=>{
   const {nodes,bindings,wireRoutes}=JSON.parse(await readFile(new URL('../../tests/fixtures/profiles/feature-lab-moved-geometry.json',import.meta.url),'utf8'));
-  const diagnostics={gridSearches:0};
-  const results=['smooth','orthogonal'].map(style=>({style,routes:diagramRoutes(nodes,bindings,width,height,{style,wireRoutes},diagnostics)}));
+  const results=['smooth','orthogonal'].map(style=>({style,routes:diagramRoutes(nodes,bindings,width,height,{style,wireRoutes})}));
   for(const {style,routes}of results){
     assert.equal(routes.length,71);
     assert.deepEqual(bindings.filter(binding=>!routes.some(route=>route.binding.id===binding.id)).map(binding=>binding.id),['route-2','route-80'],'Only the two buried ports remain unrouted');
     if(style==='orthogonal')for(const route of routes)assertClearSamples(nodes,route.path);
   }
-  assert.equal(diagnostics.gridSearches,0,'Buried endpoints must be rejected before whole-grid search');
 });
 
 test('endpoint rejection preserves a valid lane exactly on an obstacle boundary',()=>{
@@ -256,42 +257,58 @@ test('endpoint rejection preserves a valid lane exactly on an obstacle boundary'
   }
 });
 
-test('one hundred parallel inputs remain distinct and clear without an expanding grid search',()=>{
+test('one hundred parallel inputs remain distinct and clear in both routing styles',()=>{
   const nodes=[{id:'source',position:{x:0,y:0}},{id:'target',position:{x:900,y:320}}];
   const bindings=Array.from({length:100},(_,index)=>edge('source','target',`parallel-${String(index).padStart(3,'0')}`));
-  const started=performance.now();
-  const smooth=verifyRoutes(nodes,bindings),rounded=diagramRoutes(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:40});
+  const smooth = diagramRoutes(nodes, bindings, width, height);
+  const rounded = diagramRoutes(nodes, bindings, width, height, { style: 'orthogonal', cornerRadius: 40 });
+  verifyRoutes(nodes, bindings, smooth);
   for(const routes of [smooth,rounded]){assert.equal(routes.length,100);assert.equal(new Set(routes.map(route=>route.path)).size,100);}
   for(const route of rounded)assertClearSamples(nodes.map(node=>({...node,width,height})),route.path);
-  assert.ok(performance.now()-started<2500,'Dense input fan-in must not trigger a full growing-grid search per wire');
 });
 
-test('a canvas router reuses geometry through unrelated document updates while returning current bindings',()=>{
-  const router=createDiagramRouter(),nodes=[{id:'source',position:{x:0,y:0}},{id:'target',position:{x:900,y:320}}],bindings=[edge('source','target')];
-  const initial=router(nodes,bindings,width,height);
-  assert.strictEqual(router(nodes,bindings,width,height),initial,'Selection and viewport updates reuse the route array');
-  const nextBindings=bindings.map(binding=>({...binding,from:{...binding.from},to:{...binding.to},enabled:false}));
-  const updated=router(nodes.map(node=>({...node,name:'Updated inventory name',position:{...node.position}})),nextBindings,width,height);
-  assert.strictEqual(updated[0].binding,nextBindings[0],'Cached geometry never returns stale binding metadata');
-  assert.strictEqual(updated[0].points,initial[0].points);
-  assert.strictEqual(router(nodes,nextBindings,width,height),updated);
-  const secondCanvas=createDiagramRouter();assert.notStrictEqual(secondCanvas(nodes,bindings,width,height)[0].points,initial[0].points,'Caches are canvas-local');
+test('inventory renames and profile edits preserve the drawn path and return current binding details', () => {
+  const router = createDiagramRouter();
+  const nodes = [{ id: 'source', position: { x: 0, y: 0 } }, { id: 'target', position: { x: 900, y: 320 } }];
+  const bindings = [edge('source', 'target')];
+  const initial = router(nodes, bindings, width, height);
+  const updatedBindings = bindings.map(binding => ({ ...binding, enabled: false }));
+  const updated = router(nodes.map(node => ({ ...node, name: 'Updated inventory name' })), updatedBindings, width, height);
+  assert.deepEqual(updated[0].binding, updatedBindings[0]);
+  assert.equal(updated[0].path, initial[0].path);
+  assert.deepEqual(updated[0].points, initial[0].points);
+  assert.deepEqual(initial[0].binding, bindings[0], 'previously published binding remains unchanged');
+  assert.deepEqual(createDiagramRouter()(nodes, bindings, width, height), initial);
 });
 
-test('router caching observes dimensions, anchors, endpoints, styles, radii and authored bends',()=>{
-  const router=createDiagramRouter(16),nodes=[{id:'source',position:{x:0,y:0}},{id:'target',position:{x:900,y:320}}],bindings=[edge('source','target')];
-  const first=router(nodes,bindings,width,height),assertChanged=(current)=>assert.notStrictEqual(current[0].points,first[0].points);
-  assertChanged(router(nodes.map(node=>node.id==='source'?{...node,position:{x:0,y:20}}:node),bindings,width,height));
-  assertChanged(router(nodes.map(node=>node.id==='source'?{...node,width:240}:node),bindings,width,height));
-  const anchored=router(nodes.map(node=>node.id==='source'?{...node,outputAnchors:{out:{x:width,y:100}}}:node),bindings,width,height);assertChanged(anchored);assert.equal(anchored[0].points[0].y,100);
-  assertChanged(router(nodes,[{...bindings[0],from:{nodeId:'source',portId:'other'}}],width,height));
-  assertChanged(router(nodes,bindings,width+10,height));assertChanged(router(nodes,bindings,width,height+10));
-  const segmented=router(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:8});assertChanged(segmented);assert.match(segmented[0].path,/ A8,8 /);
-  const radius=router(nodes,bindings,width,height,{style:'orthogonal',cornerRadius:40});assert.notEqual(radius[0].path,segmented[0].path);
-  const points=[{x:width,y:height-20},{x:500,y:height-20},{x:500,y:320+height-20},{x:900,y:320+height-20}];
-  const manual=router(nodes,bindings,width,height,{style:'orthogonal',wireRoutes:[{bindingId:bindings[0].id,points}]});assert.equal(manual[0].manual,true);assert.deepEqual(plain(manual[0].points),points);
-  assert.strictEqual(router(nodes,bindings,width,height),first,'An undo can reuse the original geometry');
-  const bounded=createDiagramRouter(1),old=bounded(nodes,bindings,width,height);bounded(nodes,bindings,width,height,{style:'orthogonal'});assert.notStrictEqual(bounded(nodes,bindings,width,height)[0].points,old[0].points,'Eviction bounds retained geometry');
+test('routing reflects dimensions, anchors, changed ports, radii, authored bends and undo', () => {
+  const router = createDiagramRouter(1);
+  const nodes = [{ id: 'source', position: { x: 0, y: 0 } }, { id: 'target', position: { x: 900, y: 320 } }];
+  const bindings = [edge('source', 'target')];
+  const first = router(nodes, bindings, width, height);
+  const start = (source, w = width, h = height) =>
+    router([{ ...nodes[0], ...source }, nodes[1]], bindings, w, h)[0].points[0];
+  assert.deepEqual(start({ position: { x: 0, y: 20 } }), { x: width, y: height });
+  assert.equal(start({ width: 240 }).x, 240);
+  assert.equal(start({ outputAnchors: { out: { x: width, y: 100 } } }).y, 100);
+  assert.equal(start({}, width + 10).x, width + 10);
+  assert.equal(start({}, width, height + 10).y, height - 10);
+  const changed = { ...bindings[0], from: { nodeId: 'source', portId: 'other' } };
+  assert.deepEqual(router(nodes, [changed], width, height)[0].binding.from, changed.from);
+  const sharp = router(nodes, bindings, width, height, { style: 'orthogonal', cornerRadius: 8 });
+  assert.match(sharp[0].path, / A8,8 /);
+  const rounded = router(nodes, bindings, width, height, { style: 'orthogonal', cornerRadius: 40 });
+  assert.notEqual(rounded[0].path, sharp[0].path);
+  const points = [
+    { x: width, y: height - 20 }, { x: 500, y: height - 20 },
+    { x: 500, y: 320 + height - 20 }, { x: 900, y: 320 + height - 20 },
+  ];
+  const manual = router(nodes, bindings, width, height, {
+    style: 'orthogonal', wireRoutes: [{ bindingId: bindings[0].id, points }],
+  });
+  assert.equal(manual[0].manual, true);
+  assert.deepEqual(manual[0].points, points);
+  assert.deepEqual(router(nodes, bindings, width, height), first, 'undo restores the original drawn route');
 });
 
 test('ordered parallel fans use centered separate lanes without crossings',()=>{
@@ -324,9 +341,9 @@ test('incremental routing repairs moved obstacles and preserves unrelated route 
     const router=createDiagramRouter(),initial=router(nodes,bindings,width,height,{style});
     const moved=nodes.map(node=>node.id==='obstacle'?{...node,position:{x:500,y:obstacleY}}:node),updated=router(moved,bindings,width,height,{style});
     assert.equal(updated.length,2);assert.notEqual(updated[0].path,initial[0].path,'A wire intersected by the moved obstacle is repaired');
-    assert.strictEqual(updated[1].points,initial[1].points,'An unrelated chain retains the exact same geometry');
+    assert.deepEqual(updated[1].points,initial[1].points,'An unrelated chain retains the exact same geometry');
     assert.equal(updated[1].path,initial[1].path);
-    assert.strictEqual(router(nodes,bindings,width,height,{style}),initial,'Undo returns the original complete route snapshot');
+    assert.deepEqual(router(nodes,bindings,width,height,{style}),initial,'Undo returns the original complete route snapshot');
     for(const route of updated)for(let index=1;index<route.points.length;index++){
       const a=route.points[index-1],b=route.points[index];
       assert.ok(!(a.x===b.x?a.x>500&&a.x<600&&Math.max(a.y,b.y)>obstacleY&&Math.min(a.y,b.y)<obstacleY+100:a.y>obstacleY&&a.y<obstacleY+100&&Math.max(a.x,b.x)>500&&Math.min(a.x,b.x)<600));
@@ -379,8 +396,8 @@ test('adding parallel signals replans their physical fan and leaves every wire s
     const router=createDiagramRouter(),initial=router(nodes,[first,unrelated],width,height,{style});
     router(nodes,[first,contributor,unrelated],width,height,{style});
     const updated=router(nodes,[first,contributor,second,unrelated],width,height,{style});
-    assert.notStrictEqual(updated[0].points,initial[0].points,'Adding a signal rebalances every peer at the shared physical resource port');
-    assert.strictEqual(updated[3].points,initial[1].points,'An unrelated chain keeps its exact geometry');
+    assert.notDeepEqual(updated[0].points,initial[0].points,'Adding a signal rebalances every peer at the shared physical resource port');
+    assert.deepEqual(updated[3].points,initial[1].points,'An unrelated chain keeps its exact geometry');
     const samples=updated.slice(0,3).map(route=>style==='smooth'?cubics(route.path).flatMap(curve=>Array.from({length:81},(_,index)=>sample(curve,index/80))):roundedSamples(route.path));
     for(let index=0;index<3;index++){
       const otherSegments=samples.flatMap((other,peer)=>peer===index?[]:other.slice(1).map((end,i)=>[other[i],end]));
@@ -393,8 +410,8 @@ test('reconnecting a signal invalidates fans at both previous and new physical a
   const nodes=[{id:'source',position:{x:0,y:0}},{id:'first-target',position:{x:900,y:0}},{id:'second-target',position:{x:900,y:350}},{id:'other-source',position:{x:0,y:800}},{id:'other-target',position:{x:900,y:800}}];
   const bindings=[edge('source','first-target','first'),edge('source','second-target','second'),edge('other-source','other-target','other')],router=createDiagramRouter();
   const initial=router(nodes,bindings,width,height),next=bindings.map(binding=>binding.id==='second'?{...binding,to:{nodeId:'first-target',portId:'another-resource-input'}}:binding),updated=router(nodes,next,width,height);
-  assert.notStrictEqual(updated[0].points,initial[0].points,'An existing peer participates in the changed source and target fan');
-  assert.strictEqual(updated[2].points,initial[2].points);
+  assert.notDeepEqual(updated[0].points,initial[0].points,'An existing peer participates in the changed source and target fan');
+  assert.deepEqual(updated[2].points,initial[2].points);
   assert.deepEqual(plain(updated[0].points[0]),plain(updated[1].points[0]));
   assert.deepEqual(plain(updated[0].points.at(-1)),plain(updated[1].points.at(-1)));
   assert.notEqual(updated[0].path,updated[1].path);

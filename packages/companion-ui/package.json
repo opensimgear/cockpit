@@ -6,7 +6,11 @@
   "license": "UNLICENSED",
   "exports": {
     ".": "./src/index.ts",
-    "./controller": "./src/controller.ts"
+    "./controller": "./src/controller.ts",
+    "./input-queue": "./src/input-queue.ts",
+    "./compiled-panel": "./src/CompiledPanel.svelte",
+    "./compiled-surface": "./src/compiled-surface.ts",
+    "./presentation": "./src/presentation.ts"
   },
   "scripts": {
     "check": "svelte-check --tsconfig ./tsconfig.json",
@@ -16,7 +20,9 @@
   "dependencies": {
     "@opensimgear/companion-contracts": "workspace:*",
     "@opensimgear/companion-designer": "workspace:*",
-    "svelte": "^5.55.4"
+    "svelte": "^5.55.4",
+    "@opensimgear/widget-fonts": "workspace:*",
+    "@opensimgear/widget-runtime": "workspace:*"
   },
   "devDependencies": {
     "svelte-check": "^4.3.3",

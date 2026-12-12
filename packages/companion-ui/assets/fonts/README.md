@@ -1,5 +1,10 @@
 # Portable widget fonts
 
+The private `@opensimgear/widget-fonts` workspace package owns these assets.
+Import `@opensimgear/widget-fonts/metrics.json` for glyph metadata and
+`@opensimgear/widget-fonts/resources` for the compiler's font URLs. The asset
+directory stays in place for native consumers that embed these files by path.
+
 The `sans` face is unmodified Rajdhani SemiBold from render-package commit
 `f2c9147b863a1aab7de1dd9026bf54e5430b16c4`; its source is Google Fonts Rajdhani.
 The `mono` face is unmodified IBM Plex Mono Regular from Google Fonts commit

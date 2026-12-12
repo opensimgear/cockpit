@@ -104,5 +104,4 @@ pub(super) fn output_deadline(cursor: Counter, recorded: Counter, renewal: Optio
 }
 
 #[cfg(test)]
-#[path = "host_scheduling/tests.rs"]
 mod tests;

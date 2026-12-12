@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { createCompiledPixelDecoder, type CompiledWidgetBundle, type CompiledHitRegion } from '../../widget-runtime/src/artifact.ts';
+  import { createCompiledPixelDecoder, type CompiledWidgetBundle, type CompiledHitRegion } from '@opensimgear/widget-runtime/artifact';
   import {prepareCompiledSurface,type PreparedCompiledSurface} from './compiled-surface.ts';
-  import { CompiledWidgetPlayer, CompiledSoundPlayer, createBrowserAudioDriver, type AudioAvailability, type PlayerUpdate } from '../../widget-runtime/src/player.ts';
-  import type { BehaviorEvent, BehaviorFeedback, BehaviorState, Scalar } from '../../widget-runtime/src/behavior.ts';
-  import { textRunFrames } from '../../widget-runtime/src/text-runs.ts';
+  import { CompiledWidgetPlayer, CompiledSoundPlayer, createBrowserAudioDriver, type AudioAvailability, type PlayerUpdate } from '@opensimgear/widget-runtime/player';
+  import type { BehaviorEvent, BehaviorFeedback, BehaviorState, Scalar } from '@opensimgear/widget-runtime/behavior';
+  import { textRunFrames } from '@opensimgear/widget-runtime/text-runs';
   let { bundle, prepared, name = 'Widget', motion = true, muted = false, interactive = true, showAudioControls = false, onoutput, onstate, onerror, onready, onaudio, ontrace }: {
     bundle: CompiledWidgetBundle; name?: string; motion?: boolean; muted?: boolean; interactive?: boolean; showAudioControls?: boolean;
     prepared?:PreparedCompiledSurface;

@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadModules} from './test-module-loader.mjs';
-const modules=await loadModules(['./profile-wire-layout','./profile-diagram','./profile-vehicle-tabs']);
+import * as diagram from './profile-diagram.ts';
+import * as geometry from './profile-canvas/wire-geometry.ts';
+
+const modules = await loadModules(['./profile-wire-layout', './profile-vehicle-tabs'], new Map([
+  ['./profile-diagram', diagram],
+  ['./profile-canvas/wire-geometry', geometry],
+]));
 const {profileMoveWireSegment:move,profileAnchorWireRoute:anchor,profileSetWireStyle:setStyle,profileSetWireRoute:setRoute}=modules.get('./profile-wire-layout');
 const {profileInsertWireHandle:insertHandle,profileMoveWireHandle:moveHandle,profileRemoveWireHandle:removeHandle,profileWireHandleOnRoute:handleOnRoute,profileReshapeWireSegment:reshapeSegment}=modules.get('./profile-wire-layout');
-const {diagramRoutes,diagramPendingPath}=modules.get('./profile-diagram');
+const { diagramRoutes, diagramPendingPath } = diagram;
 const {profileDocumentError,parseProfileDocument,exportProfileDocument}=modules.get('./profiles');
 const graph=modules.get('./profile-graph');
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -118,4 +124,54 @@ test('vehicle projection and tab removal retain only paths whose connections rem
   const removed=profileRemoveVehicleTab(value.document,value.assignments,'aircraft');
   assert.equal(removed.document.editor.wireRoutes,undefined);assert.equal(profileDocumentError(removed.document),'');
   assert.equal(value.document.editor.wireRoutes.length,1);
+});
+
+test('moving an endpoint keeps aligned wires straight and adds a clear bend when heights diverge', () => {
+  const start = { x: 30, y: 20 };
+  const existing = [{ x: 0, y: 20 }, { x: 100, y: 20 }];
+  const moved = { x: 100, y: 90 };
+  assert.deepEqual(plain(anchor(existing, start, existing[1])), [start, existing[1]]);
+  const bent = anchor(existing, start, moved);
+  assert.deepEqual(plain(bent[0]), start);
+  assert.deepEqual(plain(bent.at(-1)), moved);
+  for (let i = 1; i < bent.length; i++) {
+    assert.notEqual(bent[i].x === bent[i - 1].x, bent[i].y === bent[i - 1].y);
+  }
+  assert.deepEqual(existing, [{ x: 0, y: 20 }, { x: 100, y: 20 }]);
+});
+
+test('reconnecting a reversed wire visits both manual waypoints in travel order without changing the saved route', () => {
+  const saved = [{ x: 400, y: 120 }, { x: 100, y: 120 }];
+  const handles = [{ x: 175, y: 120 }, { x: 330, y: 120 }];
+  const before = structuredClone({ saved, handles });
+  const start = { x: 450, y: 90 };
+  const end = { x: 50, y: 160 };
+  const route = anchor(saved, start, end, handles);
+  orthogonal(route);
+  assert.deepEqual(route[0], start);
+  assert.deepEqual(route.at(-1), end);
+  const visits = route.filter(point => handles.some(handle => point.x === handle.x && point.y === handle.y));
+  assert.deepEqual(visits, [handles[1], handles[0]]);
+  assert.deepEqual({ saved, handles }, before);
+});
+
+test('wire reconnection rejects invalid paths and preserves deliberate reversals on a straight line', () => {
+  const start = { x: 0, y: 0 };
+  const end = { x: 110, y: 0 };
+  assert.deepEqual(anchor([start, { x: 50, y: 50 }], start, end), []);
+  assert.deepEqual(anchor([start, { x: 80, y: 0 }], start, end), [start, end]);
+  const turn = { x: 90, y: 0 };
+  const back = { x: 30, y: 0 };
+  assert.deepEqual(geometry.profileWireCorners([start, { x: 15, y: 0 }, turn, turn, back, end]), [start, turn, back, end]);
+});
+
+test('moving an input past its manual lane keeps the final approach horizontal from the left', () => {
+  const end = { x: 190, y: 440 };
+  const path = anchor(points, points[0], end);
+  orthogonal(path);
+  assert.deepEqual(path[0], points[0]);
+  assert.deepEqual(path.at(-1), end);
+  assert.equal(path.at(-2).y, end.y);
+  assert.ok(path.at(-2).x < end.x);
+  assert.ok(path.some(point => point.x === 250 && point.y === 380), 'the original lane is retained');
 });

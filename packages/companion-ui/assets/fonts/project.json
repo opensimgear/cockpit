@@ -1,0 +1,19 @@
+{
+  "name": "widget-fonts",
+  "projectType": "library",
+  "tags": [
+    "scope:shared"
+  ],
+  "targets": {
+    "check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "python3 scripts/prepare-widget-fonts.py --check"
+      },
+      "inputs": [
+        "default",
+        "{workspaceRoot}/scripts/prepare-widget-fonts.py"
+      ]
+    }
+  }
+}

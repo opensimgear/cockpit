@@ -1,45 +1,14 @@
 import { graphDraft, type ProfileGraphDraft } from './profile-graph';
 import { profileDocumentError, type DeepReadonly, type ProfileWireStyle } from './profiles';
 
-export type WirePoint = { x:number; y:number };
-const equal=(a:WirePoint,b:WirePoint)=>a.x===b.x&&a.y===b.y;
-/** Remove empty segments and redundant corners without altering the drawn path. */
-export function profileWireCorners(points:readonly WirePoint[]):WirePoint[] {
-  const result:WirePoint[]=[];
-  for(const point of points){
-    if(result.length&&equal(result.at(-1)!,point))continue;
-    result.push({...point});
-    while(result.length>=3){
-      const [a,b,c]=result.slice(-3);
-      // Only remove a corner when it lies between its neighbors. A reversal is
-      // intentional geometry and cannot disappear into an unexpected shortcut.
-      if((a.x===b.x&&b.x===c.x&&(b.y-a.y)*(c.y-b.y)>=0)||(a.y===b.y&&b.y===c.y&&(b.x-a.x)*(c.x-b.x)>=0))result.splice(result.length-2,1);else break;
-    }
-  }
-  return result;
-}
-function validPoints(points:readonly WirePoint[]) {
-  return points.length>=2&&points.length<=128&&points.every((point,index)=>Number.isFinite(point.x)&&Number.isFinite(point.y)&&Math.abs(point.x)<=1_000_000&&Math.abs(point.y)<=1_000_000&&(!index||(point.x===points[index-1].x)!==(point.y===points[index-1].y)));
-}
-/** Handles are geometric waypoints on a saved orthogonal route, including straight spans. */
-export function profileWireHandleOnRoute(point:WirePoint,points:readonly WirePoint[]):boolean {
-  return points.some((a,index)=>{const b=points[index+1];return !!b&&(a.x===b.x?point.x===a.x&&point.y>=Math.min(a.y,b.y)&&point.y<=Math.max(a.y,b.y):point.y===a.y&&point.x>=Math.min(a.x,b.x)&&point.x<=Math.max(a.x,b.x));});
-}
-function handleCorners(points:readonly WirePoint[],handles:readonly WirePoint[]):WirePoint[] {
-  const result:WirePoint[]=[];
-  for(const point of points){
-    if(result.length&&equal(result.at(-1)!,point))continue;
-    result.push({...point});
-    while(result.length>=3){const[a,b,c]=result.slice(-3);if(handles.some(handle=>equal(handle,b)))break;if((a.x===b.x&&b.x===c.x&&(b.y-a.y)*(c.y-b.y)>=0)||(a.y===b.y&&b.y===c.y&&(b.x-a.x)*(c.x-b.x)>=0))result.splice(result.length-2,1);else break;}
-  }
-  return result;
-}
-function orthogonalJoin(a:WirePoint,b:WirePoint,axis:'x'|'y'):WirePoint[] {
-  if(equal(a,b))return [a];
-  if(axis==='x'?a.y===b.y:a.x===b.x)return [a,b];
-  const middle=a[axis]===b[axis]?a[axis]+20:(a[axis]+b[axis])/2;
-  return axis==='x'?[a,{x:middle,y:a.y},{x:middle,y:b.y},b]:[a,{x:a.x,y:middle},{x:b.x,y:middle},b];
-}
+import {
+  equal, handleCorners, orthogonalJoin, profileWireCorners, profileWireHandleOnRoute, validPoints, type WirePoint,
+} from './profile-canvas/wire-geometry.ts';
+
+export {
+  profileAnchorWireRoute, profileWireCorners, profileWireHandleOnRoute, type WirePoint,
+} from './profile-canvas/wire-geometry.ts';
+
 /** Add a waypoint at the closest straight span without moving existing bends. */
 export function profileInsertWireHandle(value:DeepReadonly<ProfileGraphDraft>,bindingId:string,points:readonly WirePoint[],position:WirePoint):ProfileGraphDraft {
   if(!validPoints(points))throw new Error('Choose an existing connection to reshape.');
@@ -106,36 +75,6 @@ export function profileReshapeWireSegment(value:DeepReadonly<ProfileGraphDraft>,
   const start=reduced[span],end=reduced[span+1],handles:WirePoint[]=[];
   for(const handle of value.document.editor.wireRoutes?.find(route=>route.bindingId===bindingId)?.handles??[]){const next=profileWireHandleOnRoute(handle,[start,end])?(start.y===end.y?{x:handle.x,y:position.y}:{x:position.x,y:handle.y}):{...handle};if(profileWireHandleOnRoute(next,moved)&&!handles.some(old=>equal(old,next)))handles.push(next);}
   return profileSetWireRoute(value,bindingId,moved,handles);
-}
-/** Re-anchor a saved path after blocks move, retaining its manually chosen lanes. */
-export function profileAnchorWireRoute(points:readonly WirePoint[],start:WirePoint,end:WirePoint,handles:readonly WirePoint[]=[]):WirePoint[] {
-  if(!validPoints(points))return [];
-  if(equal(points[0],start)&&equal(points.at(-1)!,end))return points.map(point=>({...point}));
-  if(handles.length){
-    const expanded:WirePoint[]=[];
-    for(let index=0;index<points.length-1;index++){const a=points[index],b=points[index+1],span=handles.filter(handle=>!equal(handle,a)&&!equal(handle,b)&&profileWireHandleOnRoute(handle,[a,b])).sort((left,right)=>Math.hypot(left.x-a.x,left.y-a.y)-Math.hypot(right.x-a.x,right.y-a.y));expanded.push({...a},...span.map(point=>({...point})));}expanded.push({...points.at(-1)!});
-    const inner=expanded.slice(1,-1);if(!inner.length)return [];
-    const anchored=handleCorners([...orthogonalJoin(start,inner[0],'x'),...inner.slice(1),...orthogonalJoin(inner.at(-1)!,end,'x').slice(1)],handles);
-    return validPoints(anchored)?anchored:[];
-  }
-  if(points.length===2){
-    if(start.y===end.y&&end.x>start.x)return [start,end].map(point=>({...point}));
-    const lane=Math.max(start.x+20,(start.x+end.x)/2);
-    return profileWireCorners([start,{x:lane,y:start.y},{x:lane,y:end.y},end]);
-  }
-  const inner=points.slice(1,-1).map(point=>({...point}));
-  // A single shared bend cannot serve two different endpoint heights. The
-  // complete saved router normally has either zero or at least two bends.
-  if(inner.length===1)return [];
-  inner[0].y=start.y;inner.at(-1)!.y=end.y;
-  // Preserve established bend columns when possible. If a block overtakes one,
-  // add a short horizontal lead and reconnect orthogonally to the saved lane.
-  const departure=inner[0].x>start.x?[]:[{x:start.x+20,y:start.y},{x:start.x+20,y:points[1].y},{x:inner[0].x,y:points[1].y}];
-  if(departure.length)inner[0].y=points[1].y;
-  const arrival=inner.at(-1)!.x<end.x?[]:[{x:inner.at(-1)!.x,y:points.at(-2)!.y},{x:end.x-20,y:points.at(-2)!.y},{x:end.x-20,y:end.y}];
-  if(arrival.length)inner.at(-1)!.y=points.at(-2)!.y;
-  const anchored=profileWireCorners([start,...departure,...inner,...arrival,end]);
-  return validPoints(anchored)?anchored:[];
 }
 export function profileSetWireStyle(value:DeepReadonly<ProfileGraphDraft>,style:ProfileWireStyle):ProfileGraphDraft {
   if(style!=='smooth'&&style!=='orthogonal')throw new Error('Choose smooth or orthogonal arrows.');

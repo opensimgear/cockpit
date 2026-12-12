@@ -7,6 +7,11 @@ keyboard, or an authored fixture does not qualify physical reception.
 
 ## Platform evidence
 
+The [12 December 2026 Pico session](macos-pico.md) adds physical macOS
+controller evidence and Linux VM load results. The native receiver handled
+five USB report IDs, four element transitions and two explicit input GETs.
+The packaged WebView and physical unplug, sleep and access changes remain open.
+
 | Platform | Native software and development runtime | Package | Physical hardware |
 | --- | --- | --- | --- |
 | Windows x64 | The [Windows procedure](../windows-receiver.md) compares selected native collection capabilities and input bytes with independent Raw Input evidence. H9 Windows controller coverage passed all 80 modules at the 71% floor. Running development UI/MCP results are recorded separately from this ledger. | At committed `acd82162`, NSIS and portable ZIP builds passed. The extracted portable app's `tauri.localhost` page served real gateway requests across two launches using isolated SQLite/config: 24 interfaces each time; selected T-Rudder received 64-byte report sequence 1; termination with its generation open; restart rejected that prior generation; fresh open received 64 bytes at sequence 1 and acknowledged close. NSIS was built, not installed. | The H9 portable run establishes selected T-Rudder idle reception and restart fencing. [Archived Windows corpus](../../../tests/hid-device-captures/README.md) additionally covers Gladiator EVO R idle reports. Physical transitions, hardware feature GET, sleep/resume and other hardware classes remain unqualified. |

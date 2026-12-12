@@ -241,11 +241,11 @@ fn pending_pairing_sends_one_subscription_and_no_status_acquisition() {
 
 #[test]
 fn native_pending_pairing_observes_reject_cancel_listener_stop_and_client_suspend() {
-    use crate::{Hub,NullSourceSink,server::{ServerConfig,ServerRuntime}};
+    use crate::{Hub,NullSourceSink,server::ServerConfig};
     for action in ["companion_reject","companion_pair_cancel","listener-stop","client-suspend"] {
         let (client,storage,directory)=fixture();
         let hub=Hub::new("host-test".into(),Arc::new(NullSourceSink));
-        let server=ServerRuntime::new(hub.clone(),directory.path().join("host")).unwrap();
+        let server=crate::transport_tests::fixture_listener(hub.clone(),directory.path().join("host"), &[]).unwrap();
         server.start(ServerConfig{bind:"127.0.0.1:0".parse().unwrap(),advertised_host:"127.0.0.1".into(),discovery:false}).unwrap();
         let offer=hub.command(&json!({"command":"companion_pair_offer"})).unwrap();
         let payload=server.pairing_payload(offer["secret"].as_str().unwrap(),offer["expiresAtMs"].as_u64().unwrap()).unwrap();

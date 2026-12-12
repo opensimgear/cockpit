@@ -271,13 +271,26 @@ fn http_resources_tool_results_and_capacity_remain_bounded_and_authenticated() {
     assert_eq!(busy["result"]["structuredContent"]["error"]["code"], "busy");
     assert!(rpc(&endpoint, token, "resources/read", json!({"uri":"cockpit://status"}))["error"].is_object());
     // Stop/recovery calls retain their reserved admission capacity.
-    let urgent = rpc(&endpoint, token, "tools/call", json!({"name":"profile_stop","arguments":{}}));
-    assert_ne!(urgent["result"]["structuredContent"]["error"]["code"], "busy");
+    let urgent_call = |name, args| {
+        rpc(&endpoint, token, "tools/call", json!({"name":name,"arguments":args}))
+            ["result"]["structuredContent"].clone()
+    };
+    let stop = json!({"operationId":uuid::Uuid::new_v4().to_string()});
+    let stopped = urgent_call("profile_stop", stop.clone());
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["operationId"], stop["operationId"]);
+    assert_eq!(urgent_call("profile_stop", stop.clone()), stopped);
+    let cancelled = urgent_call("operation_cancel", json!({"operationId":operation}));
+    assert_eq!(cancelled["data"]["state"], "cancelled", "{cancelled}");
+    assert_eq!(cancelled["data"]["proposalId"], result["result"]["structuredContent"]["data"]["proposalId"]);
     let no_flash = rpc(&endpoint, token, "tools/call", json!({"name":"companion_usb_flash_cancel",
         "arguments":{"operationId":uuid::Uuid::new_v4().to_string()}}));
     assert!(no_flash["result"]["structuredContent"]["error"]["message"].as_str()
         .is_some_and(|message| message.contains("no update is waiting")), "{no_flash}");
     drop(permits);
+    assert_eq!(urgent_call("operation_status", stop)["data"]["state"], "completed");
+    assert_eq!(urgent_call("operation_status", json!({"operationId":operation}))["data"]["state"], "cancelled");
+    assert_eq!(server.status()["credentials"].as_array().unwrap().len(), 1);
     server.shutdown();
 }
 

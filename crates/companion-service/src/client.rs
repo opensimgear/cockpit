@@ -160,6 +160,31 @@ pub struct ClientRuntime {
     shared: Arc<Shared>,
 }
 impl ClientRuntime {
+    /// Resolve only the OS-provided private application root. Android's
+    /// per-app mount namespace can expose /data/user/0 as a link to /data/data.
+    /// Keep client-controlled descendants subject to the SQLite path checks.
+    pub fn mobile_directory(app_data: PathBuf) -> Result<PathBuf, String> {
+        if !app_data.is_absolute() {
+            return Err("Mobile application storage requires an absolute path.".into());
+        }
+        std::fs::create_dir_all(&app_data)
+            .and_then(|_| app_data.canonicalize())
+            .map(|root| root.join("companion-client"))
+            .map_err(|_| "Cannot resolve the mobile application data directory.".into())
+    }
+
+    // Keep the Keychain out of unit tests, including background availability probes.
+    #[cfg(test)]
+    pub(crate) fn open_fixture(data_dir: PathBuf) -> Result<Self, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let store = persistence::test_support::store(data_dir.join("companion-client.dpapi"));
+            Self::with_storage(data_dir, Arc::new(store))
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::open(data_dir)
+    }
+
     pub fn open(data_dir: PathBuf) -> Result<Self, String> {
         let storage = Arc::new(persistence::SealedSqliteStore::new(
             data_dir.join("companion-client.dpapi"),
@@ -1199,6 +1224,36 @@ fn verify_publication(publication: &Value) -> Result<(Value, BTreeMap<String, Pr
     }
     let document: Value =
         serde_json::from_str(canonical).map_err(|_| "Published document is invalid JSON")?;
+    if document["schemaVersion"] == 4 {
+        // The wire object also contains host display metadata. Trust only
+        // the canonical manifest, verified raster closure and derived controls.
+        let fingerprint = publication["capabilityFingerprint"]
+            .as_str()
+            .ok_or("Missing compiled capability fingerprint")?;
+        let verified = crate::Publication::validate(crate::PublicationUpload {
+            canonical_document: canonical.into(),
+            publication_hash: hash.into(),
+            capability_fingerprint: Some(fingerprint.into()),
+            assets: serde_json::from_value(publication["assets"].clone())
+                .map_err(|_| "Invalid compiled asset payloads")?,
+        })?;
+        let mut primitives = BTreeMap::new();
+        for control in verified.controls {
+            let (kind, fallback) = match control.kind {
+                crate::SourceKind::Button => ("button", json!(false)),
+                crate::SourceKind::Axis { axis_mode: crate::AxisMode::Unipolar, fallback } => {
+                    ("axis", json!(fallback))
+                }
+                _ => return Err("Unsupported compiled input primitive".into()),
+            };
+            primitives.insert(control.id, Primitive { kind: kind.into(), min: 0.0, fallback });
+        }
+        return Ok((
+            json!({"canonicalDocument":canonical,"document":document,"assets":verified.assets,
+                   "publicationHash":hash,"capabilityFingerprint":verified.capability_fingerprint}),
+            primitives,
+        ));
+    }
     if document["schemaVersion"] != 2 || document["ui"]["schemaVersion"] != 1 {
         return Err("Unsupported published document version".into());
     }
@@ -1344,10 +1399,14 @@ fn session_worker(
     }
     let opened = request(
         &mut socket,
-        json!({"type":"open","instanceId":instance,"takeover":takeover}),
+        json!({"type":"open","instanceId":instance,"takeover":takeover,
+               "widgetCapabilities":crate::publication::compiled::runtime_capabilities()}),
         Duration::from_secs(15),
     )?;
-    if opened["hostId"] != credential.host_id || opened["companionId"] != credential.companion_id {
+    if opened["hostId"] != credential.host_id || opened["companionId"] != credential.companion_id
+        || opened["controllerInstanceId"] != instance
+        || opened["publicationHash"] != opened["publication"]["publicationHash"]
+    {
         return Err("Session identity differs from the paired host/device".into());
     }
     let (publication, primitives) = verify_publication(&opened["publication"])?;
@@ -1532,7 +1591,7 @@ mod tests {
     #[test]
     fn status_wake_reports_ack_transitions_and_invalidation_without_heartbeat_noise() {
         let directory = tempfile::tempdir().unwrap();
-        let client = ClientRuntime::open(directory.path().to_path_buf()).unwrap();
+        let client = ClientRuntime::open_fixture(directory.path().to_path_buf()).unwrap();
         let wake = client.status_wake();
         let before = wake.observed();
         apply_worker_ack(&client.shared, 0, json!({"ackStage":"source-accepted","sequence":"1"}), false).unwrap();
@@ -1543,6 +1602,23 @@ mod tests {
         assert_eq!(wake.observed(), before + 2);
         apply_worker_ack(&client.shared, 0, json!({"ackStage":"submitted","sequence":"3"}), false).unwrap();
         assert_eq!(wake.observed(), before + 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mobile_directory_resolves_the_os_alias_but_keeps_client_links_untrusted() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let alias = root.join("user-0");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let client = ClientRuntime::mobile_directory(alias.join("app")).unwrap();
+        assert_eq!(client, root.join("app/companion-client"));
+        let database = client.join("cockpit.sqlite3");
+        osg_persistence::check_path(&database, false).unwrap();
+        std::os::unix::fs::symlink(&root, &client).unwrap();
+        let reopened = ClientRuntime::mobile_directory(alias.join("app")).unwrap();
+        assert!(osg_persistence::check_path(&reopened.join("cockpit.sqlite3"), false).is_err());
+        assert!(ClientRuntime::mobile_directory(PathBuf::from("relative")).is_err());
     }
 
     #[test]
@@ -1720,6 +1796,34 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn compiled_delivery_authenticates_the_manifest_assets_and_input_contract() {
+        let wire: Value = serde_json::from_str(include_str!(
+            "../../../scripts/fixtures/compiled-flight-publication.json"
+        )).unwrap();
+        let capabilities = crate::publication::compiled::runtime_capabilities();
+        assert_eq!(capabilities, serde_json::from_str::<Value>(include_str!(
+            "../../../scripts/fixtures/compiled-widget-capabilities.json"
+        )).unwrap());
+        let (publication, controls) = verify_publication(&wire).unwrap();
+        assert_eq!(publication["document"]["schemaVersion"], 4);
+        assert_eq!(publication["assets"], wire["assets"]);
+        assert_eq!(controls["flight-input-0"].fallback, false);
+        assert_eq!(controls["flight-input-2"].fallback, 0.0);
+        assert!(changes_valid(&json!([{"controlId":"flight-input-2","value":0.5}]), &controls));
+        assert!(!changes_valid(&json!([{"controlId":"flight-input-2","value":-0.1}]), &controls));
+        for (path, replacement) in [
+            ("/capabilityFingerprint", Value::Null),
+            ("/capabilityFingerprint", json!("sha256:wrong")),
+            ("/assets/0/base64", json!("AAAA")),
+            ("/assets", json!([])),
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(path).unwrap() = replacement;
+            assert!(verify_publication(&bad).is_err());
+        }
+    }
+
     #[test]
     fn native_publication_and_input_validation_rejects_shape_hash_asset_and_range_confusion() {
         let publication = fixture();

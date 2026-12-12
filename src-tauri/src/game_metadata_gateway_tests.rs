@@ -1,22 +1,35 @@
+fn isolated_game_gateway(root: &std::path::Path) -> GatewayManager {
+    let provider = MockProvider {
+        ports: Mutex::default(),
+        adapters: Mutex::default(),
+        wrong_identity: AtomicBool::new(false),
+    };
+    GatewayManager::with_options_at(Arc::new(provider), false, Some(root.join("config.json")))
+}
+
 #[test]
 fn tag_taxonomy_commit_rechecks_authorization_and_preserves_empty_persisted_map() {
-    let manager = GatewayManager::mcp_test_manager();
+    let directory = crate::test_directory();
+    let manager = isolated_game_gateway(directory.path());
     let client = crate::mcp_tools::native_client("tag-taxonomy-revocation");
     manager.mcp_authorize_client(&client, true);
     let before = manager.games.status()["tags"].clone();
     let request = json!({"command":"game_tag_definitions_save","clientId":client,
         "tags":{},"expectedTags":before});
-    let authorization = manager.capture_mcp_authorization(&client).unwrap();
-    manager.mcp_authorize_client(&client, false);
-    let denied = manager.game_metadata_request(&request, authorization.as_ref());
-    assert_eq!(denied["ok"], false, "{denied}");
-    assert_eq!(manager.games.status()["tags"], before);
-    manager.mcp_authorize_client(&client, true);
-    assert_eq!(manager.mcp_request(request.clone())["ok"], false);
-    let mut approved = request.clone();
     let authority = manager.mcp_approval_authorization(&client).unwrap();
     let (revision, _, _, _) = manager.mcp_tag_approval_preview(&request, &authority).unwrap().unwrap();
+    let mut approved = request.clone();
     approved["expectedRevision"] = json!(revision);
+    // Both attempts have a valid removal approval and revision. Only the client epoch differs.
+    manager.mcp_authorize_client(&client, false);
+    manager.mcp_authorize_client(&client, true);
+    let denied = manager.mcp_approved_tag_definitions(approved.clone(), authority);
+    assert_eq!(denied["ok"], false, "{denied}");
+    assert!(denied["error"].as_str().unwrap().contains("authorization"), "{denied}");
+    assert_eq!(manager.games.status()["tags"], before);
+    assert_eq!(manager.games.status()["libraryRevision"], revision);
+    assert_eq!(manager.mcp_request(request.clone())["ok"], false);
+    let authority = manager.mcp_approval_authorization(&client).unwrap();
     let accepted = manager.mcp_approved_tag_definitions(approved, authority);
     assert_eq!(accepted["ok"], true, "{accepted}");
     assert_eq!(accepted["state"]["games"]["tags"], json!({}));
@@ -25,6 +38,11 @@ fn tag_taxonomy_commit_rechecks_authorization_and_preserves_empty_persisted_map(
     assert_eq!(stale["ok"], false, "{stale}");
     assert_eq!(manager.games.status()["tags"], json!({}));
     manager.shutdown();
+    drop(manager);
+    let reopened = isolated_game_gateway(directory.path());
+    assert_eq!(reopened.games.status()["tags"], json!({}));
+    assert_eq!(reopened.games.status()["libraryRevision"], revision + 1);
+    reopened.shutdown();
 }
 
 #[test]
@@ -132,6 +150,69 @@ fn discovery_apply_rechecks_captured_mcp_authorization_before_registry_commit() 
         .iter()
         .any(|game| game["id"] == game_id));
     manager.shutdown();
+}
+
+#[test]
+fn game_metadata_gateway_reads_and_saves_local_artwork_without_losing_an_accepted_crop() {
+    use base64::Engine;
+    let directory = crate::test_directory();
+    let manager = isolated_game_gateway(directory.path());
+    let executable = directory.path().join("Fixture.exe");
+    std::fs::write(&executable, b"fixture").unwrap();
+    let added = manager.request(json!({
+        "command":"game_add", "clientId":CLIENT, "name":"Preview fixture",
+        "installPath":directory.path(), "executable":executable,
+    }));
+    assert_eq!(added["ok"], true, "{added}");
+    let id = added["state"]["games"]["addedGameId"].as_str().unwrap();
+    let revision = added["state"]["games"]["libraryRevision"].as_u64().unwrap();
+    let metadata = manager.request(json!({"command":"game_metadata_get","clientId":CLIENT,"gameId":id}));
+    assert_eq!(metadata["state"]["gameMetadata"]["gameId"], id, "{metadata}");
+    let artwork = manager.request(json!({"command":"game_artwork_list","clientId":CLIENT,"gameId":id}));
+    assert_eq!(artwork["state"]["gameArtwork"]["gameId"], id, "{artwork}");
+
+    let file = directory.path().join("fixture.png");
+    image::RgbImage::from_pixel(160, 90, image::Rgb([16, 48, 96])).save(&file).unwrap();
+    let preview = manager.request(json!({"command":"game_background_preview","clientId":CLIENT,"path":file}));
+    assert_eq!(preview["ok"], true, "{preview}");
+    assert_eq!(manager.games.status()["libraryRevision"], revision);
+    let source = preview["state"]["games"]["backgroundPreview"]["image"].as_str().unwrap();
+    let mut jpeg = base64::engine::general_purpose::STANDARD
+        .decode(source.strip_prefix("data:image/jpeg;base64,").unwrap()).unwrap();
+    // One JPEG comment makes a valid image cross the ordinary 64 KiB gateway limit.
+    let padding = 60_000_u16;
+    let mut comment = vec![0xff, 0xfe];
+    comment.extend((padding + 2).to_be_bytes());
+    comment.resize(usize::from(padding) + 4, b'x');
+    jpeg.splice(2..2, comment);
+    let image = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg));
+    let crop = json!({"x":0.0,"y":0.0,"width":1.0,"height":1.0});
+    let mut save = json!({"command":"game_background_save","clientId":CLIENT,"gameId":id,"imageData":image,"crop":crop});
+    assert!(save.to_string().len() > 65_536);
+    let mut invalid_crop = save.clone();
+    invalid_crop["crop"]["height"] = json!(0.5);
+    let rejected = manager.request(invalid_crop);
+    assert_eq!(rejected["ok"], false);
+    assert!(rejected["error"].as_str().unwrap().contains("16:9"));
+    assert_eq!(manager.games.status()["libraryRevision"], revision);
+    let saved = manager.request(save.clone());
+    assert_eq!(saved["ok"], true, "{}", saved["error"]);
+    assert_eq!(saved["state"]["games"]["libraryRevision"], revision + 1);
+
+    save["imageData"] = json!("x".repeat(GAME_METADATA_REQUEST_LIMIT));
+    let denied = manager.request(save);
+    assert_eq!(denied["ok"], false);
+    assert_eq!(denied["error"], "Invalid game metadata client or request.");
+    manager.shutdown();
+    drop(manager);
+    let paths = crate::games::Paths::in_directory(directory.path());
+    let persisted = crate::game_installations::Store::new(paths.installations).load().unwrap().unwrap();
+    assert_eq!(persisted.revision, revision + 1);
+    let background = &persisted.backgrounds[id];
+    assert_eq!(json!(background.crop), crop);
+    let asset = directory.path().join("game-artwork").join(background.image.strip_prefix("artwork:").unwrap());
+    assert!(image::open(asset).is_ok());
+    assert_eq!(std::fs::read(executable).unwrap(), b"fixture");
 }
 
 #[test]

@@ -51,3 +51,25 @@ test('retired leases never send and errors only reach the current owner', async 
   assert.deepEqual(errors, [reason]);
   stopCurrent();
 });
+
+test('a failed in-flight renewal cannot affect a replacement lease', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'now', () => 0);
+  let rejectRenewal;
+  const failures = [];
+  const stop = startLeaseHeartbeat(
+    () => new Promise((_, reject) => { rejectRenewal = reject; }),
+    () => true,
+    reason => failures.push(reason),
+  );
+  t.mock.timers.tick(100);
+  stop();
+  let renewed = 0;
+  const stopNext = startLeaseHeartbeat(async () => { renewed++; }, () => true, assert.fail);
+  rejectRenewal(new Error('old renewal failed'));
+  await Promise.resolve();
+  t.mock.timers.tick(100);
+  assert.equal(renewed, 1);
+  assert.deepEqual(failures, []);
+  stopNext();
+});

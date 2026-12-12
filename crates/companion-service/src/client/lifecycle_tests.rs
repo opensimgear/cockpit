@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn delayed_invalidation_cannot_clear_a_newer_operation_or_regress_its_epoch() {
     let directory=tempfile::tempdir().unwrap();
-    let client=ClientRuntime::open(directory.path().to_owned()).unwrap();
+    let client=ClientRuntime::open_fixture(directory.path().to_owned()).unwrap();
     client.shared.epoch.store(2,Ordering::SeqCst);
     {
         let mut state=client.shared.state.lock().unwrap();
@@ -23,7 +23,7 @@ fn delayed_invalidation_cannot_clear_a_newer_operation_or_regress_its_epoch() {
 #[test]
 fn epoch_exhaustion_rejects_new_work_and_still_retires_existing_io() {
     let directory=tempfile::tempdir().unwrap();
-    let client=ClientRuntime::open(directory.path().to_owned()).unwrap();
+    let client=ClientRuntime::open_fixture(directory.path().to_owned()).unwrap();
     client.shared.epoch.store(u64::MAX,Ordering::SeqCst);
     let old=io_scope(&client.shared,u64::MAX).unwrap();
     assert!(client.start_worker("connecting",u64::MAX,&||true,|_,_|panic!("Exhausted work must never start")).is_err());

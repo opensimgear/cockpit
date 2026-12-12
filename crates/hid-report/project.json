@@ -1,0 +1,35 @@
+{
+  "name": "native-hid-report",
+  "projectType": "library",
+  "root": "crates/hid-report",
+  "sourceRoot": "crates/hid-report/src",
+  "tags": ["native"],
+  "metadata": {
+    "description": "Portable HID report parser, decoder and offline qualification adapter"
+  },
+  "namedInputs": {
+    "default": [
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/**/*",
+      "{workspaceRoot}/tests/hid-contract/**/*",
+      "{workspaceRoot}/scripts/hid-report-coverage.py",
+      "{workspaceRoot}/scripts/native_coverage_sources.py",
+      "{workspaceRoot}/scripts/desktop-output-coverage.py",
+      "{workspaceRoot}/.github/workflows/**/*",
+      "{workspaceRoot}/tools/ci/**/*",
+      "sharedGlobals"
+    ]
+  },
+  "targets": {
+    "native": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "parallelism": false,
+      "inputs": ["default"],
+      "options": {
+        "command": "python scripts/hid-report-coverage.py && cargo test --locked --manifest-path crates/hid-report/Cargo.toml --target-dir .research/hid-report-coverage/target --example qualify"
+      }
+    }
+  }
+}

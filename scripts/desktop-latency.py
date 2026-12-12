@@ -262,6 +262,8 @@ def add_journal_stages(stages, writes, issued, parent_queue, worker_events, bind
 
 
 def analyze(directory, phases, key_actions=(), key_ports=(), expected_key_sources=2, parent_report=None):
+    phases = list(phases)
+    require(phases, "at least one workload phase is required")
     parent, workers = load_traces(directory)
     require(parent_report is not None, "external returned parent checkpoint report is required")
     if isinstance(parent_report, (str, Path)):
@@ -503,17 +505,21 @@ def analyze(directory, phases, key_actions=(), key_ports=(), expected_key_source
         measured = latency(samples, parent.frequency) if not phase_errors else None
         first = latency([source[0][2] - source[0][1] for source in ordered], parent.frequency) if measured else None
         counts_match = len(target) == len(samples) == phase.expected_edges and len(source_set) == expected_key_sources
+        # A selected key can meet its budget even while another output in the
+        # same workload is lost. Keep the timings, but fail that workload.
+        dropped = sum(event.kind == "DeliveryDropped" for event in phase_events)
         phase_results.append(dict(name=phase.name, expectedKeyEdges=phase.expected_edges,
             admittedBatches=len(phase_captures), admittedChanges=sum(event.f[7] for event in phase_captures),
             selectedKeyChanges=len(target), successfulKeyEdges=len(samples), keySources=len(source_set),
-            excluded=dict(excluded), droppedDeliveries=sum(event.kind == "DeliveryDropped" for event in phase_events),
+            excluded=dict(excluded), droppedDeliveries=dropped,
             nativeGaps=sum(event.kind == "NativeGap" for event in phase_events), queueFaults=sum(event.kind == "QueueFault" for event in phase_events + worker_phase_events),
             queues=dict(nativeQueuedFramesMax=max((event.f[11] for event in phase_events if event.kind == "NativeEnqueue"), default=0),
                 parentOutstandingReservationsMax=max((event.f[2] for event in phase_events if event.kind == "RequestQueued"), default=0),
                 workerOutstandingReservationsMax=max((event.f[2] for worker in workers.values() for event in worker.events if event.kind == "RequestQueued" and begin.qpc < event.qpc < end.qpc), default=0)),
             latency=measured, firstDispatchBySource=first, errors=sorted(set(phase_errors)), expectedCountsMatch=counts_match,
             stages={name: stage_summary(values, parent.frequency) for name, values in stages.items()} if measured else None,
-            passed=bool(measured and measured["strictP95Below5ms"] and measured["strictP99Below10ms"] and counts_match and not any(excluded[key] for key in ("noop", "collision", "skipped", "cleanup", "unacked", "fault", "unresolved")))))
+            passed=bool(measured and measured["strictP95Below5ms"] and measured["strictP99Below10ms"] and counts_match and not dropped
+                and not any(excluded[key] for key in ("noop", "collision", "skipped", "cleanup", "unacked", "fault", "unresolved")))))
     # Each exact worker must have a successfully acknowledged Stop, independent
     # of latency endpoints. A footer alone never proves native ownership cleanup.
     for channel, worker in workers.items():

@@ -7,6 +7,26 @@ fn content()->Value{
 }
 fn empty()->String{json!({"entries":[],"selectedKey":""}).to_string()}
 #[test]
+fn compiled_cache_reopens_exact_assets_and_rejects_another_valid_digest() {
+    let mut cached = content();
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../scripts/fixtures/compiled-flight-publication.json"
+    )).unwrap();
+    let document: Value = serde_json::from_str(source["canonicalDocument"].as_str().unwrap()).unwrap();
+    let entry = &mut cached["entries"][0];
+    entry["pageId"] = document["ui"]["pages"][0]["id"].clone();
+    entry["publication"] = json!({"document":document,"assets":source["assets"],
+        "publicationHash":source["publicationHash"],"capabilityFingerprint":source["capabilityFingerprint"]});
+    let payload = cached.to_string();
+    let dir = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let cache = ClientCache::open(dir.path()).unwrap();
+    cache.write(0, &payload).unwrap();
+    cached["entries"][0]["publication"]["capabilityFingerprint"] = source["publicationHash"].clone();
+    assert!(cache.write(1, &cached.to_string()).is_err());
+    let reopened = ClientCache::open(dir.path()).unwrap().read().unwrap();
+    assert_eq!(reopened.payload.unwrap(), payload);
+}
+#[test]
 fn native_cache_reopens_exact_public_content_and_preserves_selected_panel_and_page(){
     let dir=tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();let cache=ClientCache::open(dir.path()).unwrap();let initial=cache.execute(CacheRequest::Read{}).unwrap();assert_eq!(initial.revision,0);assert!(initial.payload.is_none());
     let payload=content().to_string();let written=cache.execute(CacheRequest::Write{expected_revision:0,payload:payload.clone()}).unwrap();assert_eq!(written.revision,1);

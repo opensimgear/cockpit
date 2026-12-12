@@ -145,7 +145,8 @@ impl Runtime {
             if let Some(metadata) = metadata { self.roster_firmware.lock().unwrap_or_else(|p|p.into_inner()).ensure(&metadata.directory); }
         });
         *self.roster_error.lock().unwrap_or_else(|p|p.into_inner()) = result.as_ref().err().cloned();
-        self.retained_metadata_ready.store(true, Ordering::SeqCst);
+        // A failed read is unavailable, even if a prior read saw an empty roster.
+        self.retained_metadata_ready.store(result.is_ok(), Ordering::SeqCst);
         self.notify_activity();
         self.wake_pairing_intent();
         result

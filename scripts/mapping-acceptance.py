@@ -19,7 +19,8 @@ DEFAULT = "00000000-0000-4000-8000-000000000001"
 
 class Service:
     def __init__(self, executable, directory):
-        env = dict(os.environ, OSG_DCS_BIOS_CONFIG=str(directory / 'dcs-bios.json'),
+        env = dict(os.environ, OSG_SQLITE_DATABASE=str(directory / 'cockpit.sqlite3'),
+                   OSG_DCS_BIOS_CONFIG=str(directory / 'dcs-bios.json'),
                    OSG_GAMES_CONFIG=str(directory / 'games.json'))
         self.client = str(uuid.uuid4())
         self.process = subprocess.Popen([str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -67,6 +68,16 @@ class Service:
                 self.process.kill()
                 self.process.wait(timeout=5)
 
+    def interrupt(self):
+        # Kill this fixture's process while the profile is active. Closing stdin
+        # first would exercise the normal service shutdown path instead.
+        assert self.process.poll() is None, "service exited before interruption"
+        self.process.kill()
+        try:
+            assert self.process.wait(timeout=10) != 0, "service exited normally"
+        finally:
+            self.process.stdin.close()
+
 def state(service, command, key, **fields):
     result = service.request(command, **fields)
     assert result['ok'], result
@@ -106,6 +117,42 @@ def inspect(service, owner, node=None):
     fields = dict(owner=owner, offset=0, limit=64)
     if node is not None: fields['nodeId'] = node
     return state(service, 'profile_runtime_inspect', 'profileInspection', **fields)
+
+
+def verify_interrupted_session(executable, directory, document):
+    service = Service(executable, directory)
+    try:
+        owner = apply(service, document)
+        assert inspect(service, owner)['appliedSnapshot']['revision'] == document['revision']
+        service.interrupt()
+    finally:
+        if service.process.poll() is None:
+            service.close()
+
+    reopened = Service(executable, directory)
+    try:
+        for command in [None, 'profile_stop', 'profile_apply']:
+            if command:
+                args = dict(id=document['id'], expectedRevision=document['revision']) if command == 'profile_apply' else {}
+                assert not reopened.request(command, **args)['ok'], command
+            session = reopened.profiles('profile_status')['profileSession']
+            assert session['state'] == 'recovery-needed', session
+            assert session['owner'] is None and session['appliedSnapshot'] is None, session
+            assert not reopened.request('profile_runtime_inspect', owner=owner)['ok']
+        recovered = reopened.profiles('profile_recover')['profileSession']
+        assert recovered['state'] == 'stopped' and recovered['owner'] is None, recovered
+    finally:
+        reopened.close()
+
+    clean = Service(executable, directory)
+    try:
+        session = clean.profiles('profile_status')['profileSession']
+        assert session['state'] == 'stopped' and session['owner'] is None, session
+        assert not clean.request('profile_runtime_inspect', owner=owner)['ok']
+        assert apply(clean, document) != owner
+        clean.profiles('profile_stop')
+    finally:
+        clean.close()
 
 
 def wait_for(predicate, message, seconds=6):
@@ -245,6 +292,9 @@ def main():
             assert_preserved(obsolete)
             evidence['checks'].append('fresh native restart retains portable schema2 document without resuming its old owner')
         finally:restarted.close()
+        verify_interrupted_session(args.service.resolve(), directory, renamed)
+        assert_preserved(obsolete)
+        evidence['checks'].append('killed native service with an active output-free graph; Stop and Apply blocked until explicit recovery; clean restart rejects stale owner')
     text=json.dumps(evidence,indent=2)
     print(text)
     if args.output:

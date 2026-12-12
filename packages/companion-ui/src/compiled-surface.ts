@@ -1,7 +1,7 @@
-import {createCompiledPixelDecoder,verifyCompiledBundle,type CompiledWidgetBundle} from '../../widget-runtime/src/artifact.ts';
-import {CompiledWidgetPlayer} from '../../widget-runtime/src/player.ts';
-import {bundleForWidget,type CompiledPanelPublication} from '../../widget-runtime/src/panel.ts';
-import {textRunFrames} from '../../widget-runtime/src/text-runs.ts';
+import {createCompiledPixelDecoder,verifyCompiledBundle,type CompiledWidgetBundle} from '@opensimgear/widget-runtime/artifact';
+import {CompiledWidgetPlayer} from '@opensimgear/widget-runtime/player';
+import {bundleForWidget,type CompiledPanelPublication} from '@opensimgear/widget-runtime/panel';
+import {textRunFrames} from '@opensimgear/widget-runtime/text-runs';
 
 export interface PreparedCompiledSurface {
   artifactHash:string;canvas:HTMLCanvasElement;player:CompiledWidgetPlayer;

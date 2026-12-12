@@ -743,17 +743,20 @@ fn cleanup_receipts_are_strict_bounded_and_owner_pinned_and_bad_pages_never_rele
     assert_eq!(io.calls("action_release"), 0);
 }
 #[test]
-fn native_dpapi_receipt_roundtrip_is_cleanup_only() {
-    #[cfg(windows)]
-    {
-        let (sink, io, owner) = fixture(false, false);
-        let lease = Lease::prepare_io(&sink, &owner, io.clone(), &NativeProtector).unwrap();
-        let receipt = lease.receipt();
-        let recovered = Lease::recover_io(&receipt, &owner, io, &NativeProtector).unwrap();
-        assert!(recovered.revoked);
-        assert!(recovered.preparation.is_none());
-        assert!(recovered.token.is_none());
-    }
+fn protected_receipt_roundtrip_is_cleanup_only_and_rejects_tampering() {
+    let (sink, io, owner) = fixture(false, false);
+    let lease = Lease::prepare_io(&sink, &owner, io.clone(), &NativeProtector).unwrap();
+    let mut receipt = lease.receipt();
+    let recovered = Lease::recover_io(&receipt, &owner, io.clone(), &NativeProtector).unwrap();
+    assert!(recovered.revoked);
+    assert!(recovered.preparation.is_none());
+    assert!(recovered.token.is_none());
+
+    let mut bytes = unhex(receipt.state["sealedHex"].as_str().unwrap()).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    receipt.state["sealedHex"] = json!(hex(&bytes));
+    assert!(Lease::recover_io(&receipt, &owner, io.clone(), &NativeProtector).is_err());
+    assert_eq!(io.calls("action_release"), 0);
 }
 
 #[test]

@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 
 test('desktop restore retires MCP reviews and allows a new restart review', {
   skip: process.env.OSG_MCP_RESTORE_FENCE !== '1',

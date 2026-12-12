@@ -1,5 +1,6 @@
 // Real native Cockpit IPC and a disposable production browser companion.
 // No mocked providers, fabricated input frames, direct configuration-file edits or native restart.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -14,38 +15,7 @@ const artifacts = resolve('.research/profile-inventory-native');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const redact = value => String(value).replace(/[A-Za-z0-9_-]{43}/g, '[redacted]');
 
-async function connectNative() {
-  let endpoint = process.env.OSG_NATIVE_PAGE_WS;
-  if (!endpoint) {
-    const response = await fetch(`${process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222'}/json/list`, { signal: AbortSignal.timeout(5000) });
-    endpoint = (await response.json()).find(target => target.type === 'page' && /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url))?.webSocketDebuggerUrl;
-  }
-  assert.ok(endpoint, 'The already-running native dev Cockpit must expose its page debugging target.');
-  const socket = new RawSocket(endpoint, { handshakeTimeout: 8000 });
-  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', () => reject(new Error('Native page debugging connection failed.'))); });
-  let sequence = 0; const pending = new Map();
-  socket.on('error', () => {});
-  socket.on('message', bytes => {
-    const message = JSON.parse(bytes.toString()), operation = pending.get(message.id);
-    if (!operation) return;
-    clearTimeout(operation.timer); pending.delete(message.id);
-    if (message.error) operation.reject(new Error(redact(message.error.message))); else operation.resolve(message.result);
-  });
-  socket.on('close', () => { for (const operation of pending.values()) { clearTimeout(operation.timer); operation.reject(new Error('Native page debugging connection closed.')); } pending.clear(); });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(new Error(`Native CDP ${method} timed out.`)); }, 12000);
-    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
-  });
-  return {
-    send,
-    async evaluate(expression) {
-      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(redact(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text));
-      return result.result.value;
-    },
-    close() { socket.close(); },
-  };
-}
+const connectNative = nativeConnector(nativePages.profile, { RawSocket, redact });
 async function until(operation, description, timeout = 15000) {
   const end = Date.now() + timeout; let last;
   while (Date.now() < end) { try { const value = await operation(); if (value) return value; } catch (error) { last = error; } await sleep(150); }

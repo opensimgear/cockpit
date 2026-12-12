@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {readNativeCompanionState} from './companion-startup.ts';
 
 test('native retained state is observed without replaying any frontend archive or head',async()=>{
@@ -14,7 +13,4 @@ test('missing content is left with its native owner instead of reconstructed imp
 test('native read failures propagate without falling back to a designer or browser cache',async()=>{
   await assert.rejects(readNativeCompanionState(async()=>{throw Error('SQLite unavailable');}),/SQLite unavailable/);
   await assert.rejects(readNativeCompanionState(async()=>({})),/native Cockpit/);
-});
-test('mounting the frontend leaves native startup trust and publications with their native owner',async()=>{
-  const source=await readFile(new URL('../App.svelte',import.meta.url),'utf8');assert.equal(source.includes('restoreCompanionPanels'),false);assert.equal(source.includes("'companion_status'"),false);
 });

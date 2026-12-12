@@ -14,7 +14,8 @@
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@jsquash/webp": "1.5.0",
-    "@resvg/resvg-wasm": "2.6.2"
+    "@resvg/resvg-wasm": "2.6.2",
+    "@opensimgear/widget-fonts": "workspace:*"
   },
   "nx": {
     "includedScripts": []

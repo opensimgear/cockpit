@@ -5,7 +5,7 @@ import {createServer} from 'node:net';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 import {verifyExternalMcpReadWhileAssistantOff, verifyExternalMcpRequiresApprovalUnderYolo} from './mcp-yolo-external-approval.mjs';
 
 test('external MCP retains human approval while the controlled Assistant uses Yolo', {
@@ -13,7 +13,8 @@ test('external MCP retains human approval while the controlled Assistant uses Yo
 }, async () => {
   assert.ok(process.env.OSG_SQLITE_DATABASE,'Use an isolated native database.');
   const fixtureRoot = resolve(process.env.OSG_ACP_NATIVE_FIXTURE_DIR??'.tmp/acp-native');
-  assert.ok(existsSync(join(fixtureRoot,'claude-agent-acp.exe')),'Build the controlled ACP fixtures first.');
+  const executable = process.platform === 'win32' ? 'claude-agent-acp.exe' : 'claude-agent-acp';
+  assert.ok(existsSync(join(fixtureRoot,executable)),'Build the controlled ACP fixtures first.');
   const executables = ['claude-agent-acp','codex-acp','gemini','opencode','openma-pi-acp'];
   const records = executable => {
     const path = join(fixtureRoot,`${executable}.jsonl`);
@@ -59,6 +60,45 @@ test('external MCP retains human approval while the controlled Assistant uses Yo
     await until(()=>invoke('mcp_assistant_settings_get'),value=>value.provider==='acpClaude'&&value.ready);
     await mode('yolo');
     assert.equal((await invoke('persistence_ui_read')).entries['assistant-permission-mode'].value,'yolo');
+
+    // The real ACP child uses its authenticated private bridge. Even in Yolo
+    // the native reviewer owns access grants and a rejection survives replay.
+    const requestId = crypto.randomUUID();
+    const operationId = crypto.randomUUID();
+    const settings = await invoke('mcp_assistant_settings_get');
+    const beforeAccess = await invoke('mcp_settings_get');
+    const turn = {
+      requestId, selectionRevision: settings.selectionRevision,
+      expectedRevision: settings.connectionRevision, modelRevision: settings.modelRevision,
+      permissionMode: 'yolo', prompt: `SYNTHETIC_ACCESS:${operationId}`,
+    };
+    const recorded = event => records('claude-agent-acp')
+      .find(entry => entry.event === event && entry.operationId === operationId);
+    const key = `access-${requestId}`;
+    try {
+      await page.evaluate(`(() => {
+        window[${JSON.stringify(key)}] = window.__TAURI_INTERNALS__.invoke(
+          'mcp_assistant_ask', ${JSON.stringify(turn)}
+        ).catch(error => ({error:String(error)}));
+      })()`);
+      const pending = await until(() => recorded('accessPending'));
+      const review = await invoke('mcp_approval_review');
+      assert.equal(review.proposalId,pending.proposalId);
+      assert.equal((await invoke('mcp_settings_get')).settingsRevision,beforeAccess.settingsRevision);
+      await until(() => page.evaluate("!!document.querySelector('.approval-review[open] button[value=decline]')"));
+      await page.evaluate("document.querySelector('.approval-review[open] button[value=decline]').click()");
+      const answer = await page.evaluate(`window[${JSON.stringify(key)}]`);
+      assert.ok(!answer.error,answer.error);
+      assert.doesNotMatch(JSON.stringify(answer),/osg_mcp_/);
+      assert.ok(recorded('accessRejected'));
+      const afterAccess = await invoke('mcp_settings_get');
+      assert.equal(afterAccess.settingsRevision,beforeAccess.settingsRevision);
+      assert.deepEqual(afterAccess.credentials,beforeAccess.credentials);
+      assert.equal(await invoke('mcp_approval_review'),null);
+    } finally {
+      await invoke('mcp_assistant_stop',{requestId});
+      await page.evaluate(`delete window[${JSON.stringify(key)}]`);
+    }
 
     const credential = await invoke('mcp_credential_create',{
       name:'Focused external Yolo approval acceptance',scope:'write',

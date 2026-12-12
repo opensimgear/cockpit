@@ -1,6 +1,7 @@
 // Actual native Cockpit plus a disposable production browser companion. Input
 // baselines come from that browser; this test never fabricates provider frames,
 // edits configuration files, restarts Cockpit, or qualifies a real simulator.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -12,17 +13,7 @@ const artifacts=resolve('.research/profile-offline-peripherals-native');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const redact=value=>String(value).replace(/[A-Za-z0-9_-]{43}/g,'[redacted]');
 async function until(read,label,timeout=30_000){const end=Date.now()+timeout;let last;while(Date.now()<end){try{const value=await read();if(value)return value;}catch(error){if(error.code==='ERR_ASSERTION')throw error;last=redact(error.message);}await delay(150);}throw Error(`${label}${last?`: ${last}`:''}`);}
-async function connectNative(){
- const targets=await(await fetch(`${process.env.OSG_NATIVE_CDP_URL??'http://127.0.0.1:9222'}/json/list`,{signal:AbortSignal.timeout(5000)})).json();
- const target=targets.find(target=>target.type==='page'&&/127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url)&&!target.url.includes('profile-activation-window'));
- assert.ok(target,'Start the actual native dev Cockpit with CDP enabled.');
- const socket=new WebSocket(target.webSocketDebuggerUrl),pending=new Map();let sequence=0;
- try{await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});}catch(error){socket.close();throw error;}
- socket.addEventListener('message',event=>{const message=JSON.parse(event.data),entry=pending.get(message.id);if(!entry)return;clearTimeout(entry.timer);pending.delete(message.id);message.error?entry.reject(Error(redact(message.error.message))):entry.resolve(message.result);});
- socket.addEventListener('close',()=>{for(const entry of pending.values()){clearTimeout(entry.timer);entry.reject(Error('Native Cockpit window closed.'));}pending.clear();});
- const send=(method,params={})=>new Promise((resolve,reject)=>{if(socket.readyState!==1){reject(Error('Native Cockpit window is closed.'));return;}const id=++sequence,timer=setTimeout(()=>{pending.delete(id);reject(Error(`CDP ${method} timed out`));},20_000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));});
- return{send,async evaluate(expression){const reply=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(reply.exceptionDetails)throw Error(redact(reply.exceptionDetails.exception?.description??reply.exceptionDetails.text));return reply.result.value;},close(){socket.close();}};
-}
+const connectNative = nativeConnector(nativePages.offline, { redact });
 const port=(id,direction,contract)=>({id,name:id,direction,contract});
 const identity=(id,contract)=>({id,name:id,operation:{kind:'identity'},inputs:[port('in','input',contract)],outputs:[port('out','output',contract)]});
 const base=()=>({id:'base-marker',name:'Independent Base marker',operation:{kind:'constant',value:100},inputs:[],outputs:[port('out','output',{delivery:'state',schema:{type:'integer',min:0,max:10000,unit:null},freshnessMs:1000,fallback:null})]});

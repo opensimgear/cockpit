@@ -5,6 +5,20 @@ from unittest.mock import Mock, call
 spec=importlib.util.spec_from_file_location('unified_native_acceptance',Path(__file__).with_name('mapping-acceptance.py'))
 acceptance=importlib.util.module_from_spec(spec);spec.loader.exec_module(acceptance)
 class ProfileAcceptance(unittest.TestCase):
+    def test_interruption_kills_only_a_running_fixture_before_closing_stdin(self):
+        service = acceptance.Service.__new__(acceptance.Service)
+        service.process = Mock()
+        service.process.poll.return_value = None
+        service.process.wait.return_value = -9
+        service.interrupt()
+        self.assertEqual(service.process.mock_calls,
+                         [call.poll(), call.kill(), call.wait(timeout=10), call.stdin.close()])
+        service.process.reset_mock()
+        service.process.poll.return_value = 1
+        with self.assertRaises(AssertionError):
+            service.interrupt()
+        service.process.kill.assert_not_called()
+
     def test_service_exit_allows_the_existing_native_shutdown_grace(self):
         service = acceptance.Service.__new__(acceptance.Service)
         service.process = Mock()

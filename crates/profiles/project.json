@@ -18,6 +18,9 @@
       "{workspaceRoot}/src-tauri/Cargo.lock",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/scripts/profiles-coverage.py",
+      "{workspaceRoot}/scripts/test_profiles_coverage.py",
+      "{workspaceRoot}/scripts/native_coverage_sources.py",
+      "{workspaceRoot}/scripts/desktop-output-coverage.py",
       "sharedGlobals",
       "{workspaceRoot}/.github/workflows/**/*",
       "{workspaceRoot}/tools/ci/**/*",
@@ -42,7 +45,7 @@
         "rustGlobals"
       ],
       "options": {
-        "command": "python scripts/profiles-coverage.py"
+        "command": "python scripts/test_profiles_coverage.py && python scripts/profiles-coverage.py"
       }
     }
   },

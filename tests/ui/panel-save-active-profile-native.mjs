@@ -1,4 +1,5 @@
 // Real native Cockpit, persisted panel library, UI Save, and a physical screen.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -10,19 +11,7 @@ const require=createRequire(import.meta.url);
 const {ws:RawSocket}=createRequire(require.resolve(process.env.OSG_PLAYWRIGHT_MODULE??'playwright'))('playwright-core/lib/utilsBundle');
 const artifacts=resolve('.research/panel-save-active-profile-native');
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function connectNative(){
-  const targets=await(await fetch(`${process.env.OSG_NATIVE_CDP_URL??'http://127.0.0.1:9222'}/json/list`,{signal:AbortSignal.timeout(5000)})).json();
-  const endpoint=targets.find(target=>target.type==='page'&&/127\.0\.0\.1:1420|localhost:1420/.test(target.url)&&!target.url.includes('profile-activation-window'))?.webSocketDebuggerUrl;
-  assert.ok(endpoint,'Start the real native dev Cockpit with CDP enabled.');
-  const socket=new RawSocket(endpoint,{handshakeTimeout:8000});
-  await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
-  let sequence=0;const pending=new Map();
-  socket.on('error',()=>{});
-  socket.on('message',bytes=>{const message=JSON.parse(bytes.toString()),item=pending.get(message.id);if(!item)return;clearTimeout(item.timer);pending.delete(message.id);if(message.error)item.reject(new Error(message.error.message));else item.resolve(message.result);});
-  socket.on('close',()=>{for(const item of pending.values()){clearTimeout(item.timer);item.reject(new Error('Native Cockpit disconnected.'));}pending.clear();});
-  const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence,timer=setTimeout(()=>{pending.delete(id);reject(new Error(`${method} timed out.`));},120000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));});
-  return{send,async evaluate(expression){const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description??result.exceptionDetails.text);return result.result.value;},close(){socket.close();}};
-}
+const connectNative = nativeConnector(nativePages.panelSave, { RawSocket });
 async function until(operation,label,timeout=20000){const end=Date.now()+timeout;let last;while(Date.now()<end){try{const value=await operation();if(value)return value;}catch(error){if(error.code==='ERR_ASSERTION')throw error;last=error;}await sleep(120);}throw new Error(`${label}${last?`: ${last.message}`:''}`);}
 
 test('saved panels have one current choice and UI Save refreshes an active profile on the actual USB screen',{timeout:300000},async()=>{

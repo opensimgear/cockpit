@@ -287,9 +287,14 @@ struct Inner {
     status: ServerStatus,
     running: Option<Running>,
 }
+enum IdentityStore {
+    Persistent(PathBuf),
+    #[cfg(any(test, feature = "legacy-test-fixtures"))]
+    Ephemeral,
+}
 pub struct ServerRuntime {
     hub: Hub,
-    path: PathBuf,
+    identity_store: IdentityStore,
     inner: Mutex<Inner>,
     active: Arc<AtomicUsize>,
     browser_assets: &'static [crate::browser::BrowserAsset],
@@ -306,6 +311,31 @@ impl ServerRuntime {
             &hub.host_id(),
             vec!["localhost".into(), "127.0.0.1".into()],
         )?;
+        Self::from_identity(hub, browser_assets, IdentityStore::Persistent(path), identity)
+    }
+
+    /// Fixture listeners keep a private CA for this runtime only. Neither
+    /// construction nor listener restarts access the platform credential store.
+    #[cfg(any(test, feature = "legacy-test-fixtures"))]
+    pub fn with_ephemeral_browser(
+        hub: Hub,
+        data_dir: PathBuf,
+        browser_assets: &'static [crate::browser::BrowserAsset],
+    ) -> Result<Self, String> {
+        std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+        let identity = NativeIdentity::generate(
+            &hub.host_id(),
+            vec!["localhost".into(), "127.0.0.1".into()],
+        )?;
+        Self::from_identity(hub, browser_assets, IdentityStore::Ephemeral, identity)
+    }
+
+    fn from_identity(
+        hub: Hub,
+        browser_assets: &'static [crate::browser::BrowserAsset],
+        identity_store: IdentityStore,
+        identity: NativeIdentity,
+    ) -> Result<Self, String> {
         let status = ServerStatus {
             ca_spki_sha256: identity.pin()?,
             discovery: "disabled".into(),
@@ -313,7 +343,7 @@ impl ServerRuntime {
         };
         Ok(Self {
             hub,
-            path,
+            identity_store,
             browser_assets,
             inner: Mutex::new(Inner {
                 identity,
@@ -342,11 +372,14 @@ impl ServerRuntime {
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
-        inner.identity = NativeIdentity::load_or_create(
-            &self.path,
-            &self.hub.host_id(),
-            vec![host.into(), "localhost".into(), "127.0.0.1".into()],
-        )?;
+        let names = vec![host.into(), "localhost".into(), "127.0.0.1".into()];
+        match &self.identity_store {
+            IdentityStore::Persistent(path) => {
+                inner.identity = NativeIdentity::load_or_create(path, &self.hub.host_id(), names)?;
+            }
+            #[cfg(any(test, feature = "legacy-test-fixtures"))]
+            IdentityStore::Ephemeral => inner.identity.renew_leaf(names)?,
+        }
         let tls = inner.identity.server_config()?;
         let readiness = listener::Readiness::new(listener, &self.hub)?;
         let wake = readiness.wake();

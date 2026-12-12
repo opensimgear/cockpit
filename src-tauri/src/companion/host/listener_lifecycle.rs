@@ -14,7 +14,15 @@ impl Runtime {
                 let metadata = self.metadata(true)?;
                 let hub = metadata.hub.clone();
                 let directory = metadata.directory.clone();
-                let server = Arc::new(ServerRuntime::with_browser(hub.clone(), directory.clone(), BROWSER_ASSETS)?);
+                let build_server = ServerRuntime::with_browser;
+                #[cfg(test)]
+                let build_server = if self.path.is_none() {
+                    // Anonymous unit-test hosts own no persistent credentials.
+                    ServerRuntime::with_ephemeral_browser
+                } else {
+                    build_server
+                };
+                let server = Arc::new(build_server(hub.clone(), directory.clone(), BROWSER_ASSETS)?);
                 let saved_listener=crate::companion_settings::Listener::open(&directory)?;
                 let firmware_observation = self.firmware_observation.clone();
                 let usb_hub = hub.clone();

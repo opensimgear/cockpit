@@ -1,11 +1,12 @@
+import { widgetFontUrls } from '@opensimgear/widget-fonts/resources';
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
-import { widgetDigest } from '../../widget-runtime/src/artifact.ts';
+import { widgetDigest } from '@opensimgear/widget-runtime/artifact';
 import { loadCompilerResource } from './resources.ts';
 import { assertSource } from './source.ts';
 
 const fonts = [
-  { url: new URL('../../companion-ui/assets/fonts/osg-sans.ttf', import.meta.url), hash: '94bbd25a18ca665999feb05a537de9fd2b860dcfb78bbe9ca00270825bf235da' },
-  { url: new URL('../../companion-ui/assets/fonts/osg-mono.ttf', import.meta.url), hash: '6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46' },
+  { url: widgetFontUrls.sans, hash: '94bbd25a18ca665999feb05a537de9fd2b860dcfb78bbe9ca00270825bf235da' },
+  { url: widgetFontUrls.mono, hash: '6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46' },
 ];
 const wasmUrl = new URL('../node_modules/@resvg/resvg-wasm/index_bg.wasm', import.meta.url);
 // Vite can replace this module without replacing the underlying resvg module.

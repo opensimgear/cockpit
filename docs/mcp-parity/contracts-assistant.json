@@ -25,6 +25,10 @@
       {
         "path": "tests/ui/mcp-acp-assistant-native.mjs",
         "anchor": "all supported installed ACP agents negotiate restricted sessions and use authenticated Cockpit tools"
+      },
+      {
+        "path": "tests/ui/mcp-adapter-decisions-native.mjs",
+        "anchor": "native ACP adapters preserve Ask and Auto decisions and retire switched turns"
       }
     ],
     "actions": [
@@ -92,6 +96,14 @@
       {
         "path": "src-tauri/src/persistence/ui/commands.rs",
         "anchor": "only_the_local_main_window_can_persist_assistant_mode"
+      },
+      {
+        "path": "src-tauri/src/mcp/server/provider_tests.rs",
+        "anchor": "desktop_yolo_cannot_grant_pairing_or_credentials_even_on_replay"
+      },
+      {
+        "path": "tests/ui/mcp-yolo-external-approval-native.mjs",
+        "anchor": "assert.ok(recorded('accessRejected'))"
       }
     ],
     "actions": [

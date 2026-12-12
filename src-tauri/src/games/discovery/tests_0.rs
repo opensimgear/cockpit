@@ -177,25 +177,22 @@
         assert_eq!(game["installations"].as_array().unwrap().len(), 2);
         assert_eq!(launch_request(&game).unwrap().executable, copy);
     }
-    struct Scratch(PathBuf);
+    struct Scratch(tempfile::TempDir);
     impl Scratch {
         fn new() -> Self {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.research/game-discovery-tests")
-                .join(uuid::Uuid::new_v4().to_string());
-            fs::create_dir_all(&root).unwrap();
-            Self(fs::canonicalize(root).unwrap())
+            let parent = std::env::temp_dir();
+            #[cfg(unix)]
+            let parent = parent.canonicalize().unwrap();
+            Self(tempfile::tempdir_in(parent).unwrap())
+        }
+        fn path(&self) -> &std::path::Path {
+            self.0.path()
         }
         fn write(&self, path: &str, text: &str) -> PathBuf {
-            let path = self.0.join(path);
+            let path = self.path().join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, text).unwrap();
             path
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
     fn process() -> ProcessIdentity {
@@ -262,7 +259,7 @@
         assert!(parse_vdf(&"x".repeat(1_048_577)).is_err());
         assert!(parse_vdf(&format!("{}{}", "key { ".repeat(18), "}".repeat(18))).is_err());
         let scratch = Scratch::new();
-        assert!(read_vdf(&scratch.0.join("missing")).is_none());
+        assert!(read_vdf(&scratch.path().join("missing")).is_none());
         assert!(read_vdf(&scratch.write("large.vdf", &"x".repeat(1_048_577))).is_none());
     }
     fn vdf_path(path: &Path) -> String {
@@ -271,8 +268,8 @@
     #[test]
     fn discovers_steam_from_root_and_secondary_library_manifests() {
         let scratch = Scratch::new();
-        let steam = scratch.0.join("Steam");
-        let secondary = scratch.0.join("Rally library");
+        let steam = scratch.path().join("Steam");
+        let secondary = scratch.path().join("Rally library");
         scratch.write("Steam/steam.exe", "");
         scratch.write("Steam/steamapps/libraryfolders.vdf",&format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} \"metadata\" \"ignore\" \"2\" {{\"path\" \"relative\"}} }}",vdf_path(&steam),vdf_path(&secondary)));
         scratch.write(

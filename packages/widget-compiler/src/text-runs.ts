@@ -1,4 +1,4 @@
-import type { CompiledTextRun } from '../../widget-runtime/src/text-runs.ts';
+import type { CompiledTextRun } from '@opensimgear/widget-runtime/text-runs';
 import { assertSource, expressionRefs } from './source.ts';
 import type { VisualNode, WidgetSource } from './types.ts';
 

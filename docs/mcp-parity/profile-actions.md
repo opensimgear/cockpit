@@ -59,6 +59,12 @@ caller chooses `save-only` or `replace-own-active`. The latter follows desktop
 Save when the profile owns the active run. The same mounted editor adopts the
 committed base, and the receipt reports persistence and application separately.
 
+The [Linux native follow-up](../verification/2026-12-12-linux-mcp-approvals.md#mounted-save-and-offline-inventory-follow-up)
+confirmed that a prepared save leaves the active revision running. A mounted
+Save with a missing mandatory input committed the document, preserved the
+previous run and reported the failed application. Saving the repaired draft
+then replaced the active run.
+
 `profile_editor_discard` closes the exact editor revision and releases its
 session. Dirty drafts require approval in the Cockpit review dialog. Read
 `operation_status` with the original operation ID to recover the decision

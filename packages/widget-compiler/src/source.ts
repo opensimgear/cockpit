@@ -1,7 +1,7 @@
 import { extractTextRuns } from './text-runs.ts';
 import { lowerWidgetDesign } from './design.ts';
-import { BEHAVIOR_LIMITS, evaluateExpression, validateBehaviorDefinition, type Expression, type Scalar } from '../../widget-runtime/src/behavior.ts';
-import { canonicalWidget, decodeWidgetBase64, validatePcmWave } from '../../widget-runtime/src/artifact.ts';
+import { BEHAVIOR_LIMITS, evaluateExpression, validateBehaviorDefinition, type Expression, type Scalar } from '@opensimgear/widget-runtime/behavior';
+import { canonicalWidget, decodeWidgetBase64, validatePcmWave } from '@opensimgear/widget-runtime/artifact';
 import type { CompileOptions, VisualNode, VisualValue, WidgetParameter, WidgetSource } from './types.ts';
 
 export const SOURCE_LIMITS = Object.freeze({ bytes: 1024 * 1024, nodes: 128, depth: 8, parameters: 32, domains: 16, combinations: 4096, motionFrames: 600 });

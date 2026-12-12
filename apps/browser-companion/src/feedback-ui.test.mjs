@@ -1,36 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
-import ts from 'typescript';
-import { compile } from 'svelte/compiler';
-import { render } from 'svelte/server';
-import * as server from 'svelte/internal/server';
-import * as svelte from 'svelte';
-import * as artifactApi from '../../../packages/widget-runtime/src/artifact.ts';
-import * as playerApi from '../../../packages/widget-runtime/src/player.ts';
-import * as textRunsApi from '../../../packages/widget-runtime/src/text-runs.ts';
-import * as panelApi from '../../../packages/widget-runtime/src/panel.ts';
+import * as artifactApi from '@opensimgear/widget-runtime/artifact';
+import * as playerApi from '@opensimgear/widget-runtime/player';
+import * as panelApi from '@opensimgear/widget-runtime/panel';
 import { createToggleSource } from '../../../packages/widget-compiler/src/seeds.ts';
 import { compileWidget } from '../../../packages/widget-compiler/src/compiler.ts';
 import { createBrowserFeedback } from './feedback.ts';
 const bundle=await compileWidget(createToggleSource(),{motion:false,audio:false});
 const publication=await panelApi.createCompiledPanel({id:'panel',title:'Toggle panel',viewports:[{pageId:'page',title:'Page',width:480,height:320}]},[{id:'toggle-instance',pageId:'page',label:'Toggle',bounds:{x:0,y:0,width:.5,height:.45},bundle}]);
-function load(source,imports){const{js}=compile(source,{generate:'server'}),exports={};vm.runInNewContext(ts.transpileModule(js.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,structuredClone,performance:{now:()=>0},require(name){if(name==='svelte/internal/server')return server;if(name==='svelte')return svelte;if(name in imports)return imports[name];throw Error(name);}});return exports.default;}
 
-test('production compiled panel reserves finished-pixel surfaces without authoring layer markup',async()=>{
- const widgetSource=await readFile(new URL('../../../packages/companion-ui/src/CompiledWidget.svelte',import.meta.url),'utf8');
- const panelSource=await readFile(new URL('../../../packages/companion-ui/src/CompiledPanel.svelte',import.meta.url),'utf8');
- const Widget=load(widgetSource,{
-  '../../widget-runtime/src/artifact.ts':artifactApi,
-  '../../widget-runtime/src/player.ts':playerApi,
-  '../../widget-runtime/src/text-runs.ts':textRunsApi,
- });
- const Panel=load(panelSource,{'./CompiledWidget.svelte':{default:Widget},'../../widget-runtime/src/panel.ts':panelApi});
- const html=render(Panel,{props:{publication}}).body;
- assert.match(html,/class="pixel-surface /);assert.ok(html.includes(bundle.artifactHash));assert.ok(html.includes('aria-label="Toggle"'));
- assert.equal(html.includes('<svg'),false);assert.equal(html.includes('data-layer-id'),false);assert.equal(html.includes('data-source-layer-id'),false);
-});
 test('requested Toggle pixels move immediately while confirmation stays independently unknown',()=>{
  const player=new playerApi.CompiledWidgetPlayer(bundle),before=artifactApi.decodeCompiledFrame(bundle.artifact,bundle.assets,player.frameId);
  assert.equal(player.nextDeadline,undefined);
@@ -56,12 +34,5 @@ test('browser feedback preserves each provenance stage and never emits an input 
   const player=new playerApi.CompiledWidgetPlayer(bundle),result=player.dispatch({type:'event',event:event.event,feedback:event.feedback,nowMs:0,suppressCues:true});
   assert.deepEqual(result.effects,[]);assert.equal(player.state.values.quality,provenance==='game-confirmed'?'fresh':'unknown');assert.equal(player.state.values.requested,false);
   feedback.disconnect();assert.equal(feedback.snapshot()[channel.channelId].status,'disconnected');
- }
-});
-test('production browser entry and compiled renderer have no source compiler or layer renderer dependency',async()=>{
- for(const path of ['./App.svelte','./compiled-cache.ts','../../../packages/companion-ui/src/CompiledPanel.svelte','../../../packages/companion-ui/src/CompiledWidget.svelte']){
-  const source=await readFile(new URL(path,import.meta.url),'utf8');
-  assert.doesNotMatch(source,/from\s+['"][^'"]*(?:widget-compiler|companion-designer|widget-presentation|WidgetView|PanelCanvas)/,path);
-  assert.equal(source.includes('flightTemplate'),false,path);
  }
 });

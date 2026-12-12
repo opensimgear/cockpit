@@ -1,0 +1,27 @@
+    preBuildScripts:
+      - script: |
+          set -eu
+          mkdir -p "$SRCROOT/Externals/arm64/$CONFIGURATION"
+          cp "$SRCROOT/../../target/aarch64-apple-ios-sim/debug/libosg_companion_lib.a" "$SRCROOT/Externals/arm64/$CONFIGURATION/libapp.a"
+        name: Link simulator-only static library
+        basedOnDependencyAnalysis: false
+  Lifecycle:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [__TEST_DIRECTORY__]
+    dependencies:
+      - target: osg-companion_iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.opensimgear.companion.lifecycle
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: osg-companion_iOS
+        SWIFT_VERSION: "5.0"
+schemes:
+  Lifecycle:
+    build:
+      targets:
+        osg-companion_iOS: all
+        Lifecycle: [test]
+    test:
+      targets: [Lifecycle]

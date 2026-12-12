@@ -2,6 +2,30 @@
 use serde::Serialize;
 use serde_json::Value;
 
+/// Native dispatch, provider callbacks and operation receipts must all
+/// reserve capacity for the same set of stop and cancellation requests.
+pub(crate) fn is_urgent(name: &str) -> bool {
+    matches!(
+        name,
+        "profile_stop"
+            | "activation_cancel"
+            | "profile_recover"
+            | "operation_cancel"
+            | "companion_usb_flash_cancel"
+            | "companion_pair_cancel"
+            | "companion_publish_abort"
+            | "controller_hid_replay_upload_cancel"
+            | "game_process_monitor_cancel"
+            | "game_integration_cancel"
+            | "profile_input_learn_cancel"
+            | "profile_retired_recovery_provision_cancel"
+            | "storage_cancel_create"
+            | "designer_compile_cancel"
+            | "designer_workspace_abort"
+            | "designer_try_end"
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Effect {

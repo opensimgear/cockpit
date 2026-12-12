@@ -9,15 +9,16 @@ document edit, native admission and readback.
 | Workflow area | Inventory | Implementation contract |
 | --- | --- | --- |
 | Profiles, working copies, graph editing, learning, game library and integrations, devices, calibration, debug and installers | [Core workflows](inventory-core.json) | [Editor, game, device and installer proposals](core-contracts.md) |
-| Companion identity, listener, designer, publication, firmware, local preferences, activity, backups, MCP administration and planned AI controls | [Companion, settings and assistant workflows](inventory-other.json) | [Authoring, provider, settings and chat proposals](other-contracts.md) |
+| Companion identity, listener, designer, publication, firmware, local preferences, activity, backups and MCP administration | [Companion and settings workflows](inventory-other.json) | [Authoring and settings contracts](other-contracts.md) |
+| Assistant settings, ACP adapters, chat and approval | [Assistant workflows](inventory-assistant.json) | [Assistant contracts and tests](contracts-assistant.json) |
 | Cross-cutting authority, approval, providers and progress | [Shared native contracts](execution.md) | [Development and CI check](GUARD.md) |
 
 **Supported** means the current typed path can produce the workflow's specified outcome, subject to the
 same platform and device restrictions. **Partial** identifies a difference in inputs, state visible to
-the editor, effects or lifecycle. **Missing** means the corresponding typed operation is absent. Planned
-AI controls and the two native profile operations without a confirmed visible control are labelled in
-their rows. They count as design obligations and must be distinguished from existing portal controls.
-The scenarios specify what to observe. See the [live verification record](verification.md) for executed checks.
+the editor, effects or lifecycle. **Missing** means the corresponding typed operation is absent.
+The scenarios specify what to observe. See the [Windows verification record](verification.md)
+and [automated Linux approval checks](../verification/2026-12-12-linux-mcp-approvals.md)
+for executed checks.
 
 ## Where behavior differs today
 
@@ -30,12 +31,12 @@ The scenarios specify what to observe. See the [live verification record](verifi
   Local Try uses the shared behavior reducer with a private simulated clock. Unsaved editor state
   remains separate. A workspace commit and later host selection
   have separate outcomes.
-* Game launch, parts of inventory cleanup, gateway controller
-  layout publication, standalone device actions and simulated gateway controls
-  need typed adapters. Driver inspection, bundled setup, and fixed configuration utility launch
-  are exposed through MCP. Protected driver actions preserve the Windows elevation step.
-* The MCP administration panel manages external access today. Provider setup, authentication,
-  conversation state and trusted approval for the embedded assistant are planned.
+* Game launch, inventory cleanup, gateway controller layout, standalone device actions
+  and simulated inputs have typed tools. Cleanup and simulated-device qualification
+  remain partial. Protected driver actions preserve the Windows elevation step.
+* The MCP administration panel manages external access. Desktop controls own Assistant
+  conversations, permission mode, connection testing and protected access decisions.
+  An adapter handles its own sign-in. Direct external MCP works with the Assistant off.
 
 ## Reading a workflow
 

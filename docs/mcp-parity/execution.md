@@ -26,8 +26,11 @@ credential replacement enter the same policy boundary as gateway-backed mutation
 Classify each concrete request by its most consequential effect. Inspecting device input is a read.
 Saving a portable draft is routine configuration. Applying it can drive live output. Saving an automatic
 rule can grant future activation. Installer/file writes and OS registration use native preflight and
-elevation. Deletion, reset, restore, destructive replacement and changes to access require trusted human
-confirmation in automated execution. An operation that changes credentials also rechecks its listener
+elevation. Deletion, reset, restore and destructive replacement require a one-shot approval.
+The embedded Assistant's Yolo mode can approve an exact proposal for the current turn.
+External MCP always requires desktop review of protected changes. Neither path can automatically
+approve a protected access change, including pairing, credential administration, listener exposure
+and desktop output authority. An operation that changes credentials also rechecks its listener
 generation and scope at commit. Pairing decisions, consent and elevation use their native human surfaces.
 An external caller can initiate a request, observe its state and cancel while pending.
 Cockpit displays the current proposal in the trusted main window. Cancellation,
@@ -52,8 +55,11 @@ within the running Cockpit process.
 The ledger reserves 16 urgent operation receipts per requester for up to 64
 external clients and the active assistant run. Ordinary operations use their
 own 128 receipts per requester and 16 external client slots. Both quotas use
-the same operation identity for replay and `operation_status`. An urgent Stop
-can reserve its receipt even when the ordinary ledger is full.
+the same operation identity for replay and `operation_status`. Stop and cancellation
+can reserve their receipts even when the ordinary ledger is full. This includes
+aborting incomplete uploads, cancelling backup creation and interrupting learning,
+recovery and integration jobs. Each native target still checks its own job or
+owner identity and commit boundary.
 
 For protected operations, Cockpit also keeps a bounded approval journal in
 the local security database. It records operation and proposal IDs, the

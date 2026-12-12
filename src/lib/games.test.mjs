@@ -1,7 +1,6 @@
 import {discoveredGames} from './game-test-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {loadModules} from './test-module-loader.mjs';
 const modules=await loadModules(['./games']);
 modules.get('./games').updateGameCatalogue(discoveredGames);
@@ -77,13 +76,6 @@ test('relative executable edits resolve to the selected installation while absol
  ])assert.equal(games.resolveGameExecutablePath(path,root),expected);
 });
 
-test('game catalogue exposes every registered game without constructing a profile or activation request',async()=>{
- assert.deepEqual(plain(catalogueGames.map(game=>game.id)),['dcs','assetto-corsa-rally','x-plane-11','x-plane-12','assetto-corsa','assetto-corsa-competizione','assetto-corsa-evo']);
- const catalogue=plain(catalogueGames);catalogue[0].installed=true;assert.equal(catalogue.length,7);assert.equal(catalogueGames[0].installed,false);
- for(const name of ['newGameProfile','cloneGameProfile','captureGameCompanions','gameProfileError','defaultGameProfile'])assert.equal(games[name],undefined);
- const source=await readFile(new URL('./games.ts',import.meta.url),'utf8');for(const retired of ['game_profile_save','game_activate','game_launch','game_deactivate','CapturedMapping','IntegrationConfig','GameSession'])assert.ok(!source.includes(retired),retired);
-});
-
 test('provider setup, native verification and telemetry freshness remain separate facts',()=>{
  const game=dcs();delete game.integrationSetup;assert.equal(gameIntegrationLabel(game),'Integration not checked');assert.equal(gameIntegrationReady(game),false);
  for(const state of ['checking','unavailable','not-installed','setup-required','setting-up','ready','needs-attention','unsupported-platform'])assert.ok(gameIntegrationLabel({...game,integrationSetup:{state}}).length>5);
@@ -156,4 +148,55 @@ test('uncaptured or unavailable setup metadata does not imply native readiness o
  assert.equal(gameIntegrationReady(unavailable),false);
  assert.equal(gameIntegrationLabel(unavailable),'Integration status unavailable');
  assert.equal(gameIntegrationSetupBlockedReason(unavailable,''),'Cannot display this setup snapshot.');
+});
+
+test('the last catalogue owner releases command updates without stale receipts overriding observations', async () => {
+  const catalogue = (await loadModules(['./games'])).get('./games');
+  const seen = [];
+  const stop = catalogue.gameCatalogue.subscribe(items => seen.push(items.map(item => item.name).join(',')));
+  const releaseA = catalogue.claimObservedGameCatalogue();
+  const releaseB = catalogue.claimObservedGameCatalogue();
+  const native = [{ id: 'sim', name: 'Simulator' }];
+  const receipt = [{ id: 'local', name: 'Local' }];
+  try {
+    catalogue.updateGameCatalogue(native);
+    native.push({ id: 'other', name: 'Later edit' });
+    releaseA();
+    releaseA();
+    catalogue.updateCommandGameCatalogue(receipt);
+    assert.deepEqual(seen, ['', 'Simulator']);
+    assert.equal(catalogue.isRegisteredGameId('sim'), true);
+    assert.equal(catalogue.isRegisteredGameId('other'), false);
+
+    releaseB();
+    catalogue.updateCommandGameCatalogue(receipt);
+    assert.deepEqual(seen, ['', 'Simulator', 'Local']);
+    assert.equal(catalogue.isRegisteredGameId('sim'), false);
+    assert.equal(catalogue.gameName('sim'), 'Simulator', 'A removed title still labels old records');
+    stop();
+    catalogue.updateGameCatalogue([]);
+    assert.deepEqual(seen, ['', 'Simulator', 'Local']);
+  } finally {
+    releaseA();
+    releaseB();
+    stop();
+  }
+});
+
+test('manual installation changes keep the selected installation identity and unrelated data out of the request', () => {
+  const game = Object.freeze({ id: 'custom-game', selectedInstallationId: 'drive-b', name: 'Desktop game' });
+  assert.deepEqual(plain(games.gameInstallationRequest(game, null)), {
+    command: 'game_save', gameId: 'custom-game', installationId: 'drive-b', executable: null,
+  });
+  assert.equal(games.gameMetadataError('🏎'.repeat(80), '/Applications/Simulator'), '');
+  assert.ok(games.gameMetadataError('🏎'.repeat(81), '/Applications/Simulator'));
+  assert.ok(games.gameMetadataError('Game', '/tmp/invalid\nname'));
+});
+
+test('game IDs can reach the length limit and must remain plain route segments', async () => {
+  const { isGameId } = await import('./games/model.ts');
+  assert.equal(isGameId('x' + '-'.repeat(95)), true);
+  for (const value of ['x'.repeat(97), '-first', 'A', 'path/part', '', null, 2]) {
+    assert.equal(isGameId(value), false);
+  }
 });

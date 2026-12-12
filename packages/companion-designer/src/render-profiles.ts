@@ -1,5 +1,5 @@
 import manifest from '../assets/widget-profiles.json' with { type: 'json' };
-import type { Validation } from '../../companion-contracts/src/index.ts';
+import type { Validation } from '@opensimgear/companion-contracts';
 
 export interface RenderProfile {
   formatVersion: 1; engine: string; engineVersion: 1; fontSet: string;

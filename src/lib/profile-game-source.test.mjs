@@ -36,3 +36,25 @@ test('game source choices require a provider and match the exact native integrat
   assert.deepEqual(matchingGameIntegrationSources(games[1], [source(), exact]), [exact]);
   assert.equal(matchingGameIntegrationSources(games[2], [exact]).length, 0);
 });
+
+test('a base context uses only common data while a vehicle also matches declared aliases', () => {
+  const { profileDcsResourceMatchesVehicle: matches } = modules.get('./profile-game-source');
+  const common = source({ aircraftModule: 'CommonData' });
+  assert.equal(matches(common, ''), true);
+  assert.equal(matches(common, 'trainer'), false);
+  const aircraft = source({ aircraftModule: 'module', vehicleId: 'trainer', vehicleAliases: '["training"]' });
+  assert.equal(matches(aircraft, ''), false);
+  for (const name of ['module', 'trainer', 'training']) assert.equal(matches(aircraft, name), true);
+  assert.equal(matches(aircraft, 'Training'), false);
+  assert.equal(matches({ ...aircraft, resourceType: 'device' }, 'trainer'), false);
+  assert.equal(matches(source({ gameId: 'other', aircraftModule: 'module' }), 'module'), false);
+  for (const vehicleAliases of [undefined, '{', '"alias"', '[]']) {
+    assert.equal(matches(source({ vehicleAliases }), 'alias'), false);
+  }
+});
+
+test('without a selected game, status reflects the first integration and ignores other devices', () => {
+  const unrelated = { resourceType: 'device', attributes: {} };
+  assert.equal(gameIntegrationSourceStatus(undefined, [unrelated]), 'Configuration needed');
+  assert.equal(gameIntegrationSourceStatus(undefined, [unrelated, source({ processVerified: 'true' })]), 'Running');
+});

@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import test from 'node:test';import {createOrderedInputQueue}from './input-queue.ts';
+import assert from 'node:assert/strict';import test from 'node:test';import {createOrderedInputQueue}from '@opensimgear/companion-ui/input-queue';
 const change=value=>[{controlId:'trigger',value}];
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 test('press/release IPC waits for acceptance and cannot reorder promises',async()=>{const sent=[],releases=[],errors=[];const queue=createOrderedInputQueue((epoch,changes)=>{sent.push({epoch,changes});return new Promise(resolve=>releases.push(resolve));},error=>errors.push(error));assert.equal(queue.enqueue(1,change(true)),false);queue.start();queue.enqueue(1,change(true));queue.enqueue(1,change(false));assert.equal(sent.length,1);releases.shift()();await turn();assert.equal(sent.length,2);assert.deepEqual(sent.map(item=>item.changes[0].value),[true,false]);releases.shift()();await turn();assert.deepEqual(errors,[]);assert.equal(queue.snapshot().pending,0);});

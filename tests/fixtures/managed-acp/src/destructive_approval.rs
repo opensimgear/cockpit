@@ -6,6 +6,36 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) fn review_access(bridge: &mut Bridge, log_path: &PathBuf, operation_id: &str) {
+    let settings = bridge.call(30, "mcp_settings_get", json!({}));
+    let arguments = json!({
+        "operationId":operation_id, "scope":"write", "name":"Synthetic ACP writer",
+        "expectedSettingsRevision":settings["data"]["settingsRevision"],
+    });
+    let request = bridge.call_result(31, "mcp_credential_create", arguments.clone());
+    assert_eq!(request["data"]["state"], "awaiting-approval");
+    assert!(request["data"].get("token").is_none());
+    log(log_path, json!({
+        "event":"accessPending", "operationId":operation_id,
+        "proposalId":request["data"]["proposalId"]
+    }));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(Instant::now() < deadline, "Missing desktop access decision");
+        thread::sleep(Duration::from_millis(150));
+        let receipt = bridge.call(32, "operation_status", json!({"operationId":operation_id}));
+        assert_eq!(receipt["data"]["proposalId"], request["data"]["proposalId"]);
+        if receipt["data"]["state"] == "rejected" {
+            break;
+        }
+        assert_eq!(receipt["data"]["state"], "awaiting-approval");
+    }
+    let replay = bridge.call_result(33, "mcp_credential_create", arguments);
+    assert_eq!(replay["ok"], false);
+    assert!(replay["data"].get("token").is_none());
+    log(log_path, json!({"event":"accessRejected","operationId":operation_id}));
+}
+
 pub(super) fn run(bridge: &mut Bridge, log_path: &PathBuf, marker: &str) {
     let fields: Vec<_> = marker.split(':').collect();
     assert_eq!(fields.len(), 3, "Malformed synthetic delete marker");

@@ -1,5 +1,6 @@
 // Real mouse drags and native IPC against the already-running dev Cockpit.
 // Discovery is read-only; creating a route atomically pins its chosen contract.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -20,42 +21,7 @@ async function until(operation, description, timeout = 15000) {
   throw new Error(`${description}${last ? ': ' + redact(last.message) : ''}`);
 }
 
-async function connectNative() {
-  let endpoint = process.env.OSG_NATIVE_PAGE_WS;
-  if (!endpoint) {
-    const response = await fetch(`${process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222'}/json/list`, { signal: AbortSignal.timeout(5000) });
-    endpoint = (await response.json()).find(target => target.type === 'page' && !target.url.includes('profile-activation-window') && /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url))?.webSocketDebuggerUrl;
-  }
-  assert.ok(endpoint, 'Start the actual native dev Cockpit with its page debugging target enabled.');
-  const socket = new WebSocket(endpoint), pending = new Map(), listeners = new Map(); let sequence = 0;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Native page connection timed out.')), 8000);
-    socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
-    socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Native page connection failed.')); }, { once: true });
-  });
-  socket.addEventListener('message', event => {
-    const message = JSON.parse(event.data);
-    if (message.method) { for (const listener of listeners.get(message.method) ?? []) listener(message.params); return; }
-    const operation = pending.get(message.id); if (!operation) return;
-    clearTimeout(operation.timer); pending.delete(message.id);
-    if (message.error) operation.reject(new Error(redact(message.error.message))); else operation.resolve(message.result);
-  });
-  socket.addEventListener('close', () => { for (const operation of pending.values()) { clearTimeout(operation.timer); operation.reject(new Error('Native page connection closed.')); } pending.clear(); });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(new Error(`Native CDP ${method} timed out.`)); }, 12000);
-    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
-  });
-  return {
-    send,
-    on(method, listener) { listeners.set(method, [...(listeners.get(method) ?? []), listener]); },
-    async evaluate(expression) {
-      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(redact(result.exceptionDetails.exception?.description ?? result.exceptionDetails.exception?.value ?? result.exceptionDetails.text));
-      return result.result.value;
-    },
-    close() { socket.close(); },
-  };
-}
+const connectNative = nativeConnector(nativePages.wiring, { redact });
 
 test('native canvas constructs graphs and applies global Bezier or rounded orthogonal styling from tabbed Settings', { timeout: 300000 }, async () => {
   await mkdir(artifacts, { recursive: true });

@@ -7,7 +7,8 @@
     "scope:shared"
   ],
   "implicitDependencies": [
-    "widget-runtime"
+    "widget-runtime",
+    "widget-fonts"
   ],
   "targets": {
     "check": {

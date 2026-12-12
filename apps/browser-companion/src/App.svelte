@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { devicePixelRatio } from 'svelte/reactivity/window';
-  import CompiledPanel from '../../../packages/companion-ui/src/CompiledPanel.svelte';
+  import CompiledPanel from '@opensimgear/companion-ui/compiled-panel';
   import FeedbackProvenance from './FeedbackProvenance.svelte';
-  import { nextFeedbackDeadline } from '../../../packages/companion-ui/src/presentation.ts';
-  import {prepareCompiledSurfaces,disposeCompiledSurfaces,type PreparedCompiledSurfaces} from '../../../packages/companion-ui/src/compiled-surface.ts';
-  import { BROWSER_WIDGET_CAPABILITIES } from '../../../packages/widget-runtime/src/artifact.ts';
-  import type { CompiledPanelPublication } from '../../../packages/widget-runtime/src/panel.ts';
-  import type { AudioAvailability } from '../../../packages/widget-runtime/src/player.ts';
+  import { nextFeedbackDeadline } from '@opensimgear/companion-ui/presentation';
+  import {prepareCompiledSurfaces,disposeCompiledSurfaces,type PreparedCompiledSurfaces} from '@opensimgear/companion-ui/compiled-surface';
+  import { BROWSER_WIDGET_CAPABILITIES } from '@opensimgear/widget-runtime/artifact';
+  import type { CompiledPanelPublication } from '@opensimgear/widget-runtime/panel';
+  import type { AudioAvailability } from '@opensimgear/widget-runtime/player';
   import { createCompiledAssetCache, browserCompiledCacheStore } from './compiled-cache';
-  import { createOrderedInputQueue } from '../../companion/src/lib/input-queue';
+  import { createOrderedInputQueue } from '@opensimgear/companion-ui/input-queue';
   import { BrowserTransport, readCredential, saveCredential, clearCredential, type Credential } from './transport';
   import { createBrowserFeedback, type FeedbackIdentity, type FeedbackSamples } from './feedback';
   import { panelResolutionWarning, panelDisplayReport } from './panel-resolution';
@@ -123,7 +123,7 @@
     try{stop('Compiled player error · controls released',2000);}
     finally{handlingRuntimeError=false;}
   }
-  function consume(reply:Record<string,any>,version:number){
+  function consume(reply:Record<string,any>,version:number,queueMs=0){
     if(version!==epoch||disposed)return;
     if(reply.type==='assignments-event'){
       if(JSON.stringify(reply.assignments)!==JSON.stringify(assignments))stop('Panel assignment updated',0);
@@ -132,7 +132,7 @@
     // The dedicated subscription owns the initial visual snapshot. Primary
     // operation replies can carry deltas from a separate, already advanced cursor.
     if(!session||!panel||!reply.feedback||(reply.type!=='feedback-event'&&reply.type!=='feedback-resync'))return;
-    if(feedbackView.accept(session as FeedbackIdentity,reply.feedback,panel.document.ui,performance.now(),reply.type==='feedback-resync')){suppressFeedbackCues=reply.feedback.mode==='snapshot'||reply.type==='feedback-resync';feedback=feedbackView.snapshot();}
+    if(feedbackView.accept(session as FeedbackIdentity,reply.feedback,panel.document.ui,performance.now(),reply.type==='feedback-resync',queueMs)){suppressFeedbackCues=reply.feedback.mode==='snapshot'||reply.type==='feedback-resync';feedback=feedbackView.snapshot();}
   }
   function resetFeedback(){feedbackView.reset();feedback={};suppressFeedbackCues=true;feedbackNotice='Visual state cleared locally. Controls are unchanged.';}
   async function resyncFeedback(){
@@ -199,7 +199,7 @@
     if(!owner || connecting || connection || !credential || disposed || pageHidden || nextAttempt===null || performance.now()<nextAttempt)return;
     cancelRetry();
     connecting=true;const savedCredential=credential;const version=epoch,socket=new BrowserTransport();connection=socket;
-    socket.onreply=reply=>consume(reply,version);
+    socket.onreply=(reply,queueMs)=>consume(reply,version,queueMs);
     socket.onfeedbackclose=()=>{recoverObsoleteSession(Error('Session is obsolete: feedback stream ended'),socket,version);};
     socket.onclose=()=>{if(connection===socket)stop('Offline · reconnecting to Cockpit',connecting?2000:0);};
     try {
@@ -385,8 +385,8 @@
     </section>
   {:else}
     <div class="toolbar"><span class:active={active||panelError}>{status}</span>
-      {#if assignments.length>1}<label>Panel<select value={selected} onchange={e=>{selected=e.currentTarget.value;stop('Switching panel',0);}}>{#each assignments as a}<option value={a.instanceId}>{a.name}</option>{/each}</select></label>{/if}
-      {#if panel && panel.document.ui.pages.length>1}<label>Page<select value={pageId} onchange={e=>changedPage(e.currentTarget.value)}>{#each panel.document.ui.pages as page}<option value={page.id}>{page.title}</option>{/each}</select></label>{/if}
+      {#if assignments.length>1}<label>Panel<select value={selected} onchange={e=>{selected=e.currentTarget.value;stop('Switching panel',0);}}>{#each assignments as a (a.instanceId)}<option value={a.instanceId}>{a.name}</option>{/each}</select></label>{/if}
+      {#if panel && panel.document.ui.pages.length>1}<label>Page<select value={pageId} onchange={e=>changedPage(e.currentTarget.value)}>{#each panel.document.ui.pages as page (page.id)}<option value={page.id}>{page.title}</option>{/each}</select></label>{/if}
     </div>
     {#if panel}<main class:inactive={!active} bind:clientWidth={displayWidth} bind:clientHeight={displayHeight}>{#key viewRevision}<CompiledPanel bind:this={panelView} publication={panel} prepared={panelSurfaces} {pageId} {feedback} {suppressFeedbackCues} {muted} interactive={active&&inputReady&&focused()} onoutput={emitOutput} onerror={runtimeError} onaudio={value=>audioAvailability=value}/>{/key}</main>
       <div class="toolbar">{#if panel.document.ui.feedbackWidgets.length}<FeedbackProvenance bind:open={feedbackProvenanceOpen} channels={panel.document.ui.feedbackWidgets} samples={feedback} now={feedbackProvenanceNow} visible={feedbackProvenanceVisible}/>{/if}<button onclick={resetFeedback}>↻ Clear visual state</button>{#if panel.document.presentation.artifacts.some(entry=>entry.artifact.sounds.length>0)}<label><input type="checkbox" bind:checked={muted}/>Mute</label><button onclick={()=>void panelView?.enableAudio()} disabled={audioAvailability==="unsupported"||audioAvailability==="muted"}>♪ Enable sound</button><span role="status">Audio: {audioAvailability}</span>{/if}<button onclick={resyncFeedback} disabled={!active}>↻ Resync visuals</button>{#if feedbackNotice}<span role="status">{feedbackNotice}</span>{/if}</div>

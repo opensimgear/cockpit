@@ -175,13 +175,6 @@ test('telemetry-only game forms expose no simulator command or synthetic/process
     if(id.startsWith('x-plane')){assert.ok(html.includes('Simulator UDP port'));assert.ok(html.includes(`X-Plane ${id.slice(-2)}`));}
   }
 });
-test('App exposes one profile authoring path and retains only a previously opened Profiles editor during game settings',async()=>{
-  const source=await readFile(new URL('../App.svelte',import.meta.url),'utf8');
-  for(const retired of ['DcsBiosPanel','MappingsPanel',"id: 'mappings'","command: 'dcs_start'","command: 'integration_start'"])assert.ok(!source.includes(retired),retired);
-  assert.match(source,/view === 'profiles' \|\| settingsVisit\?\.origin.view === 'profiles'/);
-  assert.match(source,/<ProfilesPanel[^\n]* active=\{view\s*===\s*'profiles'\}/);
-});
-
 const plain=value=>JSON.parse(JSON.stringify(value)),rev=n=>`sha256:${String(n).repeat(64)}`;
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const settle=()=>new Promise(resolve=>setImmediate(resolve));

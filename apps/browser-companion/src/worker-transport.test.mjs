@@ -45,6 +45,22 @@ test('shared-worker transport correlates requests and forwards autonomous feedba
  }finally{transport.close();h.restore();}
 });
 
+test('delivery reports elapsed worker-to-window time on events and explicit resync replies',async t=>{
+ const h=workerHarness(),transport=new BrowserTransport(),delays=[];
+ t.mock.method(performance,'now',()=>5000);
+ try{
+  transport.onreply=(_,delay)=>delays.push(delay);
+  const connected=transport.connect(),worker=h.instances[0];worker.deliver({type:'connected'});await connected;
+  worker.deliver({type:'feedback',id:1,sentAt:performance.timeOrigin+3750,reply:{type:'feedback-event'}});
+  assert.deepEqual(worker.sent.at(-1),{type:'feedback-ack',id:1});
+  const request=transport.request({type:'feedback-resync'});
+  worker.deliver({type:'result',id:worker.sent.at(-1).id,sentAt:performance.timeOrigin+4000,reply:{type:'feedback-resync'}});
+  await request;
+  worker.deliver({type:'feedback',id:2,sentAt:performance.timeOrigin+5000.5,reply:{type:'feedback-event'}});
+  assert.deepEqual(delays,[1250,1000,0]);
+ }finally{transport.close();h.restore();}
+});
+
 test('worker disconnect rejects queued input, closes its port, and notifies the page once without replay',async()=>{
  const h=workerHarness(),transport=new BrowserTransport();let closes=0;
  try{
@@ -119,4 +135,77 @@ test('closing during worker startup clears the watchdog and prevents direct fall
   assert.equal(watchdog.cleared(),true);assert.equal(worker.portClosed,true);watchdog.fire();
   assert.equal(s.instances.length,0);
  }finally{transport.close();watchdog.restore();s.restore();h.restore();}
+});
+
+test('a direct connection error after a stalled worker rejects startup without retrying commands', async () => {
+  const workers = workerHarness(), sockets = socketHarness(), watchdog = startupWatchdog();
+  const transport = new BrowserTransport();
+  try {
+    const startup = assert.rejects(transport.connect(), /unavailable/);
+    watchdog.fire();
+    sockets.instances[0].onerror();
+    await startup;
+    workers.instances[0].deliver({ type: 'connected' });
+    assert.equal(workers.instances[0].portClosed, true);
+    assert.deepEqual(sockets.instances[0].sent, []);
+    assert.equal(sockets.instances.length, 1);
+  } finally {
+    transport.close();
+    watchdog.restore();
+    sockets.restore();
+    workers.restore();
+  }
+});
+
+test('assignment updates and feedback disconnects do not interrupt primary worker requests', async () => {
+  const workers = workerHarness(), transport = new BrowserTransport();
+  const replies = [];
+  let disconnects = 0;
+  try {
+    transport.onreply = reply => replies.push(reply);
+    transport.onfeedbackclose = () => disconnects++;
+    const connected = transport.connect(), worker = workers.instances[0];
+    worker.deliver({ type: 'connected' });
+    await connected;
+    const frame = { type: 'assignments-subscribe' };
+    const subscribe = transport.subscribeFeedback(frame);
+    const subscription = worker.sent.at(-1);
+    assert.equal(subscription.type, 'subscribe-feedback');
+    assert.deepEqual(subscription.frame, frame);
+    worker.deliver({ type: 'result', id: subscription.id, reply: { ok: true } });
+    await subscribe;
+
+    const pending = transport.request({ type: 'presence' });
+    const request = worker.sent.at(-1);
+    const update = { type: 'assignments-event', assignments: [] };
+    worker.deliver({ type: 'assignments', reply: update });
+    assert.deepEqual(replies.at(-1), update);
+    worker.deliver({ type: 'feedback-closed' });
+    assert.equal(disconnects, 1);
+    worker.deliver({ type: 'result', id: request.id, reply: { ok: true } });
+    assert.deepEqual(await pending, { ok: true });
+
+    transport.close();
+    await assert.rejects(transport.subscribeFeedback(frame), /stopped/);
+  } finally {
+    transport.close();
+    workers.restore();
+  }
+});
+
+test('overflow rejects the whole outstanding worker queue and sends no extra requests', async () => {
+  const workers = workerHarness(), transport = new BrowserTransport();
+  try {
+    const connected = transport.connect(), worker = workers.instances[0];
+    worker.deliver({ type: 'connected' });
+    await connected;
+    const results = await Promise.allSettled(Array.from({ length: 33 }, () => transport.request({ type: 'presence' })));
+    assert.equal(worker.sent.filter(message => message.type === 'request').length, 32);
+    assert.equal(worker.portClosed, true);
+    for (const result of results) assert.equal(result.status, 'rejected');
+    assert.match(results.at(-1).reason.message, /queue exhausted/);
+  } finally {
+    transport.close();
+    workers.restore();
+  }
 });

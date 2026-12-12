@@ -8,7 +8,7 @@
     "input": "Desktop request UUID, provider and connection revisions, prompt, bounded conversation history, current permission mode, and a snapshot of the visible page and selected entity.",
     "output": "Live response text, native tool progress with owned operation IDs, final response, and native operation summaries. Verified profile saves carry the saved profile ID for desktop navigation or MCP inspection.",
     "effect": "Run a bounded local chat turn that can request native Cockpit tools; stop future tool effects from that turn",
-    "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask confirms every modification. Auto allows ordinary changes and assesses potentially destructive calls in a tool-free session. Native approval and required input still apply. Yolo skips Cockpit confirmations for the exact prepared operation. Page context carries no authority.",
+    "guard": "Exact desktop request, configured adapter revision, and model settings revision. Ask confirms every modification. Auto allows ordinary changes and assesses potentially destructive calls in a tool-free session. Native approval and required input still apply. Yolo grants one-shot approval for the exact prepared operation except protected access decisions, including pairing and credentials. OS consent remains with the user. Page context carries no authority.",
     "lifecycle": "Ordinary turns keep waiting after ACP startup, and active-session progress updates do not consume the control message budget. Hiding the panel leaves the stream and tool receipts active. Cancelling a turn retires its MCP connection and pending native authority.",
     "scenario": "The native ACP desktop fixture sends through the compact composer, observes the current page in both adapters’ prompts, and exercises scoped tool calls and cancellation."
   },
@@ -36,7 +36,7 @@
     "effect": "Determines the approval policy for subsequent built-in Assistant turns.",
     "guard": "The dedicated native command requires the trusted main Cockpit window.",
     "lifecycle": "Defaults to Ask and restores the committed setting across restarts. Active turns retain their admitted mode.",
-    "scenario": "The native persistence test reopens the database, and the live fixture verifies the saved mode after reloading the Cockpit UI."
+    "scenario": "The native persistence test reopens the database. Live fixtures verify the saved mode after reloading the Cockpit UI, reject a credential grant from a controlled Yolo turn, and confirm that external MCP still requires desktop approval."
   },
   {
     "workflow": "Select the active assistant provider",

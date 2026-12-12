@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 import {verifyApprovalAudit} from './mcp-approval-audit-native.mjs';
 
 test('running Cockpit asks for desktop permission before saving output settings', {
@@ -56,9 +56,19 @@ test('running Cockpit asks for desktop permission before saving output settings'
 
     const before = await read();
     assert.equal(before.settings.enabled,false);
+    const outputAvailable = process.platform === 'win32';
     const args = {scope:'desktop',operationId:randomUUID(),expectedSettingsRevision:before.revision,
       expectedActiveOwner:before.profileSession.owner??null,
-      settings:{enabled:true,scope:{kind:'desktop-wide'}}};
+      settings:{enabled:outputAvailable,scope:{kind:'desktop-wide'}}};
+    if (!outputAvailable) {
+      const unsupported = await call('local_settings_save',{
+        ...args,operationId:randomUUID(),settings:{...args.settings,enabled:true},
+      });
+      assert.equal(unsupported.error.code,'native_rejected');
+      assert.match(unsupported.error.message,/available on Windows only/);
+      assert.equal(await invoke('mcp_approval_review'),null);
+      assert.equal((await read()).revision,before.revision);
+    }
     assert.equal((await call('local_settings_save',{...args,confirmed:true})).error.code,'invalid_arguments');
     const rejected = await call('local_settings_save',{
       ...args,operationId:randomUUID(),expectedSettingsRevision:`sha256:${'0'.repeat(64)}`,
@@ -71,7 +81,7 @@ test('running Cockpit asks for desktop permission before saving output settings'
     const waiting = await call('operation_status',operation);
     assert.equal(waiting.data.state,'awaiting-approval');
     assert.equal(waiting.data.proposalId,pending.data.proposalId);
-    assert.equal((await call('local_settings_save',{...args,settings:{...args.settings,enabled:false}})).error.code,
+    assert.equal((await call('local_settings_save',{...args,settings:{enabled:false,scope:{kind:'application'}}})).error.code,
       'operation_conflict');
     for (const command of ['operation_status','operation_cancel']) {
       assert.equal((await call(command,operation,independent)).error.code,'operation_unknown');

@@ -1,0 +1,23 @@
+{
+  "name": "native-cargo-projects",
+  "projectType": "library",
+  "root": "tools/native/cargo-projects",
+  "tags": ["native"],
+  "targets": {
+    "native": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/crates/*/Cargo.toml",
+        "{workspaceRoot}/crates/*/project.json",
+        "{workspaceRoot}/src-tauri/Cargo.toml",
+        "{workspaceRoot}/src-tauri/project.json"
+      ],
+      "options": {
+        "command": "python tools/native/cargo-projects/test_projects.py"
+      }
+    }
+  }
+}

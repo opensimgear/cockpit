@@ -1,4 +1,4 @@
-import { COMPANION_LIMITS, validatePortableUi } from "../../companion-contracts/src/index.ts";
+import { COMPANION_LIMITS, validatePortableUi } from "@opensimgear/companion-contracts";
 import { DESIGNER_LIMITS } from "./types.ts";
 import type { AssetPayload, DesignerDocument, PortableBundle, Publication, WidgetLibraryBundle } from "./types.ts";
 import { assert, canonical, checked, clone, digest, exact, newId, validateDesignerDocument } from "./model.ts";

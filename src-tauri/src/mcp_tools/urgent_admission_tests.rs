@@ -1,6 +1,17 @@
 use super::*;
 
 #[test]
+fn all_cancellation_tools_have_reserved_admission() {
+    for tool in catalogue() {
+        let name = tool["name"].as_str().unwrap();
+        if name.split('_').any(|part| matches!(part, "cancel" | "abort")) {
+            assert!(is_urgent(name), "{name} cannot wait behind ordinary work");
+            assert!(is_mutation(name), "{name} still needs a write credential");
+        }
+    }
+}
+
+#[test]
 fn profile_stop_retains_a_receipt_when_regular_clients_and_operations_are_full() {
     let manager = Arc::new(GatewayManager::mcp_test_manager());
     let tools = Tools::new(manager.clone());

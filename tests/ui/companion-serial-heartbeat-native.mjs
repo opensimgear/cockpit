@@ -1,5 +1,6 @@
 // Exercises the real native USB worker's unsolicited status probes during live heartbeats.
 // Requires a paired Sunton with an assigned panel; changes no assignments or settings.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -11,34 +12,7 @@ const { ws: RawSocket } = createRequire(require.resolve(process.env.OSG_PLAYWRIG
 const artifacts = resolve('.research/companion-serial-heartbeat-native');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function connectNative() {
-  const targets = await (await fetch(`${process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222'}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-  const endpoint = process.env.OSG_NATIVE_PAGE_WS ?? targets.find(target => target.type === 'page' && /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url) && !target.url.includes('profile-progress'))?.webSocketDebuggerUrl;
-  assert.ok(endpoint, 'Start the actual native dev Cockpit with CDP enabled.');
-  const socket = new RawSocket(endpoint, { handshakeTimeout: 8000 });
-  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-  let sequence = 0; const pending = new Map();
-  socket.on('error', () => {});
-  socket.on('message', bytes => {
-    const message = JSON.parse(bytes.toString()), operation = pending.get(message.id);
-    if (!operation) return;
-    clearTimeout(operation.timer); pending.delete(message.id);
-    if (message.error) operation.reject(new Error(message.error.message)); else operation.resolve(message.result);
-  });
-  socket.on('close', () => { for (const operation of pending.values()) { clearTimeout(operation.timer); operation.reject(new Error('Dev Cockpit disconnected.')); } pending.clear(); });
-  return {
-    async evaluate(expression) {
-      const result = await new Promise((resolve, reject) => {
-        const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(new Error('Native status request timed out.')); }, 10000);
-        pending.set(id, { resolve, reject, timer });
-        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-      });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-      return result.result.value;
-    },
-    close() { socket.close(); },
-  };
-}
+const connectNative = nativeConnector(nativePages.serialHeartbeat, { RawSocket });
 
 test('physical Sunton retains one healthy USB session through ninety seconds of status probes and heartbeats', { skip: !!process.env.OSG_HEARTBEAT_PROFILE_ID, timeout: 170000 }, async () => {
   await mkdir(artifacts, { recursive: true });

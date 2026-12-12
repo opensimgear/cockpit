@@ -292,8 +292,7 @@ fn scope_rejection_is_definitive_and_has_no_pointer_submission() {
 #[test]
 fn batch_preserves_hold_recovery_evidence_and_checks_it_before_dispatch() {
     let (mut parent, record, _) = setup();
-    let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
-        .unwrap();
+    let dir = crate::coordinator::test_journal_dir();
     let path = dir.path().join("batch-journal.json");
     parent.journal = Some(path.clone());
     let mut hold = batch(1).remove(0);

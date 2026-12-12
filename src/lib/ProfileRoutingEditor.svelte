@@ -33,7 +33,8 @@
   import {profileDiscoverResource,profileDiscoverCompanion,ProfileDiscoveredPortCache,profilePhysicalPortPresentation,type ProfileDiscoveredPort,type ProfileDiscoveredEndpoint}from'./profile-discovery';
   import {PROFILE_BLOCK_HEIGHT,PROFILE_BLOCK_WIDTH}from'./profile-editor';
   import {canvasPortWriter,canvasConnectionPlan,canvasPortReason,canvasInsertionPosition}from'./profile-canvas-construction';
-  import {connectionDraftPlan,commitConnectionDraft,createConnectionTransform,connectionTransformInput,discardCommittedConnection}from'./profile-connection-draft';
+  import {connectionDraftPlan,commitConnectionDraft,createConnectionTransform,discardCommittedConnection}from'./profile-connection-draft';
+  import { currentInputPort, laneInputs, revisedInputs, selectedSource, transformInputSpecs } from './profiles/routing/transform-inputs';
   import {createProcessingDraft,isProcessingDraft,graphUpdateProcessing,processingDerivedNode,updateProcessingDraft}from'./profile-transform-drafts';
   import ProfileTransformSettings from './ProfileTransformSettings.svelte';
   import {gatewayRequest}from'./gateway';
@@ -196,24 +197,51 @@
   function selectOverviewTransform(laneId:string,id:string){if(incompleteRows.some(row=>row.lane.id===laneId))activateIncomplete(laneId);else if(activeIncompleteRowId){rememberIncomplete();activeIncompleteRowId='';draftRowOpen=false;queuedTransforms=[];}selectedTransformLane=laneId;return id;}
   function transformRow(id:string,laneId=selectedTransformLane){const rows=signalOverview(document).flatMap(bundle=>bundle.lanes).filter(lane=>lane.transforms.includes(id));return rows.find(lane=>lane.id===laneId)??rows[0];}
   function instanceContext(id:string,laneId=selectedTransformLane){const lane=transformRow(id,laneId);return lane?instanceRowTransforms(graph,lane.id,laneScope(lane.id),id):{draft:graph,nodeIds:{} as Record<string,string>,bindingIds:{} as Record<string,string>};}
-  function incompletePort(endpoint:ProfileDiscoveredEndpoint){const ports=discoveredChoices[endpoint.nodeId]??[];return endpoint.port.observed?ports.find(port=>port.observed?.descriptor.id===endpoint.port.observed!.descriptor.id&&port.observed.contractHash===endpoint.port.observed!.contractHash):ports.find(port=>port.profilePortId===endpoint.port.profilePortId&&!!port.profilePortId);}
+  function incompletePort(endpoint: ProfileDiscoveredEndpoint) {
+    return currentInputPort(discoveredChoices, endpoint);
+  }
   function rememberIncomplete(){if(!activeIncompleteRowId)return;const previous=incompleteRows.find(row=>row.lane.id===activeIncompleteRowId);if(!previous)return;const from=fromChoice?{nodeId:fromNode,port:fromChoice}:previous.from,to=toChoice?{nodeId:toNode,port:toChoice}:previous.to;const plan=connectionDraftPlan(graph,from,to,queuedTransforms,undefined,previous.scope??routeScope(from.nodeId,to.nodeId),selectedTransformInputs());incompleteRows=incompleteRows.map(row=>row.lane.id===activeIncompleteRowId?{...row,from,to,transforms:copy(queuedTransforms),inputs:copy(queuedInputs),lane:{...row.lane,transforms:queuedTransforms.map(node=>node.id),sources:[{nodeId:from.nodeId,portId:from.port.profilePortId??from.port.key},...Object.values(queuedInputs).map(endpoint=>({nodeId:endpoint.nodeId,portId:endpoint.port.profilePortId??endpoint.port.key}))]},error:clearedSource?'Choose an output source.':clearedDestination?'Choose a destination input.':plan.error,clearedSource,clearedDestination}:row);}
   function activateIncomplete(id:string){if(activeIncompleteRowId===id)return;rememberIncomplete();const row=incompleteRows.find(row=>row.lane.id===id);if(!row)return;activeIncompleteRowId=id;routeOpen=true;draftRowOpen=true;editingRoute='';fromNode=row.from.nodeId;toNode=row.to.nodeId;clearedSource=!!row.clearedSource;clearedDestination=!!row.clearedDestination;fromPort=clearedSource?'':incompletePort(row.from)?.key??'';toPort=clearedDestination?'':incompletePort(row.to)?.key??'';queuedTransforms=copy(row.transforms);queuedInputs=copy(row.inputs??{});autoCommitArmed=true;}
 
   const inputOptions=$derived(document.resources.flatMap(node=>(discoveredChoices[node.id]??[]).filter(port=>port.direction==='output').map(port=>({value:JSON.stringify([node.id,port.key]),label:portPresentation(port).label,description:node.name+' · '+portContractLabel(port.contract),searchText:node.name+' '+portPresentation(port).searchText}))));
-  function transformInputSpecs(transforms:readonly DeepReadonly<ProfileProcessingNode>[],contract?:DeepReadonly<ProfilePortContract>){let tail=contract;return transforms.flatMap(node=>{const primary=tail?connectionTransformInput(node,tail):node.inputs.find(port=>port.id==='value')??node.inputs[0];tail=node.outputs[0]?.contract;const extras=node.inputs.filter(port=>port.id!==(primary?.id??node.inputs[0]?.id)),variadic=['any','all','priority'].includes(node.operation.kind);return extras.map((port,index)=>({nodeId:node.id,port,label:'Source for '+node.name+' '+port.name,key:node.id+'/'+port.id,addAfter:index===extras.length-1&&variadic,canAdd:node.inputs.length<8,canRemove:variadic&&node.inputs.length>2&&node.inputs.indexOf(port)>=2,nodeName:node.name}));});}
   const queuedInputSpecs=$derived(transformInputSpecs(queuedTransforms,sourceContract));
-  function rowEndpoint(endpoint:DeepReadonly<ProfileDocument['bindings'][number]['from']>){const port=(discoveredChoices[endpoint.nodeId]??[]).find(port=>port.profilePortId===endpoint.portId);return port?{nodeId:endpoint.nodeId,port}:undefined;}
-  function rowInputFields(lane:SignalLane){const retained=incompleteRows.find(row=>row.lane.id===lane.id),from=retained?.from??(lane.sources[0]?rowEndpoint(lane.sources[0]):undefined);if(!from)return[];const nodes=retained?.transforms??lane.transforms.flatMap(id=>{const node=document.processingNodes.find(node=>node.id===id);return node?[node]:[];});return[{key:'primary',primary:true,endpoint:from,nodeId:'',portId:'',portName:'',label:'Filter source signals',canRemove:false},...transformInputSpecs(nodes,from.port.contract).map(slot=>{const binding=document.bindings.find(binding=>binding.to.nodeId===slot.nodeId&&binding.to.portId===slot.port.id);return{key:slot.key,primary:false,endpoint:retained?retained.inputs?.[slot.key]:binding?rowEndpoint(binding.from):undefined,nodeId:slot.nodeId,portId:slot.port.id,portName:slot.port.name,label:slot.label,canRemove:slot.canRemove};})];}
-  function rowInputGroups(lane:SignalLane){const retained=incompleteRows.find(row=>row.lane.id===lane.id);return(retained?.transforms??lane.transforms.flatMap(id=>{const node=document.processingNodes.find(node=>node.id===id);return node?[node]:[];})).filter(node=>['any','all','priority'].includes(node.operation.kind));}
   function inputSelection(endpoint?:ProfileDiscoveredEndpoint){if(!endpoint)return '';const port=incompletePort(endpoint)??endpoint.port;return JSON.stringify([endpoint.nodeId,port.key]);}
   function inputOptionsFor(destinationId:string){return inputOptions.map(option=>namedSourceOption(option,JSON.parse(option.value)[0],destinationId));}
   function optionsForInput(endpoint?:ProfileDiscoveredEndpoint,destinationId=''){const options=inputOptionsFor(destinationId),value=inputSelection(endpoint);if(!endpoint||!value||options.some(option=>option.value===value))return options;const port=incompletePort(endpoint)??endpoint.port;return[namedSourceOption({value,label:portPresentation(port).label,description:portContractLabel(port.contract),searchText:portPresentation(port).searchText},endpoint.nodeId,destinationId),...options];}
   function selectedTransformInputs(){return Object.fromEntries(Object.entries(queuedInputs).map(([key,endpoint])=>[key,{nodeId:endpoint.nodeId,port:incompletePort(endpoint)??(endpoint.port.observed?{...endpoint.port,profilePortId:null}:endpoint.port)}]));}
   function addTransformInput(laneId:string,nodeId:string){if(readOnly)return false;const retained=incompleteRows.find(row=>row.lane.id===laneId&&row.transforms.some(node=>node.id===nodeId));if(retained)activateIncomplete(laneId);const queued=queuedTransforms.find(node=>node.id===nodeId);if(queued){try{const next=addChainInput(queued);queuedTransforms=queuedTransforms.map(node=>node.id===nodeId?next:node);autoConnect();return true;}catch(issue){message=issue instanceof Error?issue.message:String(issue);return false;}}const row=transformRow(nodeId,laneId);if(!row)return false;const local=instanceContext(nodeId,row.id),id=local.nodeIds[nodeId]??nodeId;return reviseLaneTransforms(local.draft,row.id,nodes=>nodes.map(node=>node.id===id?addChainInput(node):node),'Add input',id);}
   function removeTransformInput(laneId:string,nodeId:string,portId:string){if(readOnly)return false;const retained=incompleteRows.find(row=>row.lane.id===laneId&&row.transforms.some(node=>node.id===nodeId));if(retained)activateIncomplete(laneId);const queued=queuedTransforms.find(node=>node.id===nodeId);if(queued){if(queued.inputs.length<=2)return false;try{const next=removeChainInput(queued,portId);queuedTransforms=queuedTransforms.map(node=>node.id===nodeId?next:node);const inputs={...queuedInputs};delete inputs[nodeId+'/'+portId];queuedInputs=inputs;autoConnect();return true;}catch(issue){message=issue instanceof Error?issue.message:String(issue);return false;}}const row=transformRow(nodeId,laneId),node=document.processingNodes.find(node=>node.id===nodeId);if(!row||!node||node.inputs.length<=2)return false;const local=instanceContext(nodeId,row.id),id=local.nodeIds[nodeId]??nodeId;return reviseLaneTransforms(local.draft,row.id,nodes=>nodes.map(node=>node.id===id?removeChainInput(node,portId):node),'Remove input',id);}
-  function chooseLaneTransformInput(laneId:string,nodeId:string,portId:string,key:string){if(readOnly)return false;const retained=incompleteRows.find(row=>row.lane.id===laneId);if(retained){activateIncomplete(laneId);chooseTransformInput(nodeId,portId,key);return true;}let endpoint:ProfileDiscoveredEndpoint|null=null;if(key){let choice:string[];try{choice=JSON.parse(key);}catch{return false;}const port=(discoveredChoices[choice[0]]??[]).find(port=>port.key===choice[1]&&port.direction==='output');if(!port)return false;endpoint={nodeId:choice[0],port};}const row=transformRow(nodeId,laneId);if(!row)return false;const local=instanceContext(nodeId,row.id),id=local.nodeIds[nodeId]??nodeId;return reviseLaneTransforms(local.draft,row.id,nodes=>nodes,key?'Change input source':'Clear input source',id,{[id+'/'+portId]:endpoint});}
-  function chooseTransformInput(nodeId:string,portId:string,key:string){if(readOnly)return;const next={...queuedInputs},id=nodeId+'/'+portId;if(!key)delete next[id];else{let selected:string[];try{selected=JSON.parse(key);}catch{return;}const port=(discoveredChoices[selected[0]]??[]).find(port=>port.key===selected[1]&&port.direction==='output');if(!port)return;next[id]={nodeId:selected[0],port};}queuedInputs=next;message='';autoConnect();}
+  function chooseLaneTransformInput(laneId: string, nodeId: string, portId: string, key: string) {
+    if (readOnly) return false;
+    if (incompleteRows.some(row => row.lane.id === laneId)) {
+      activateIncomplete(laneId);
+      chooseTransformInput(nodeId, portId, key);
+      return true;
+    }
+    const endpoint = key ? selectedSource(discoveredChoices, key) : null;
+    if (endpoint === undefined) return false;
+    const row = transformRow(nodeId, laneId);
+    if (!row) return false;
+    const local = instanceContext(nodeId, row.id);
+    const id = local.nodeIds[nodeId] ?? nodeId;
+    return reviseLaneTransforms(local.draft, row.id, nodes => nodes,
+      key ? 'Change input source' : 'Clear input source', id, { [id + '/' + portId]: endpoint });
+  }
+
+  function chooseTransformInput(nodeId: string, portId: string, key: string) {
+    if (readOnly) return;
+    const next = { ...queuedInputs };
+    const id = nodeId + '/' + portId;
+    if (!key) delete next[id];
+    else {
+      const endpoint = selectedSource(discoveredChoices, key);
+      if (!endpoint) return;
+      next[id] = endpoint;
+    }
+    queuedInputs = next;
+    message = '';
+    autoConnect();
+  }
   function removeOverviewTransform(id:string,laneId?:string){
     if(readOnly)return;const retained=incompleteRows.find(row=>row.lane.id===laneId&&row.transforms.some(node=>node.id===id));if(retained)activateIncomplete(retained.lane.id);if(queuedTransforms.some(node=>node.id===id)){removeConnectionTransform(id);return;}
     const row=transformRow(id,laneId);if(!row){apply(()=>graphRemoveNode(graph,id),'Remove transformation');return;}const context=instanceContext(id,laneId),mappedId=context.nodeIds[id]??id;if(context.draft.document.processingNodes.find(node=>node.id===mappedId)?.inputs.length!==1){reviseLaneTransforms(context.draft,row.id,nodes=>nodes.filter(node=>node.id!==mappedId),'Remove transformation','');return;}let pending:IncompleteConnection|undefined;
@@ -235,7 +263,22 @@
     let pending:IncompleteConnection|undefined;
     const accepted=apply(()=>{const lane=signalOverview(local.document).flatMap(bundle=>bundle.lanes).find(row=>row.id===laneId);if(!lane?.sources.length)throw Error('Choose a current signal row.');
       const source=lane.sources[0],from=(discoveredChoices[source.nodeId]??[]).find(port=>port.profilePortId===source.portId),to=(discoveredChoices[lane.destination.nodeId]??[]).find(port=>port.profilePortId===lane.destination.portId);if(!from||!to)throw Error('Refresh the ports before editing this row.');
-      const transforms=revise(lane.transforms.map(id=>copy(local.document.processingNodes.find(node=>node.id===id)!) as ProfileProcessingNode),from.contract,to.contract),inputs:Record<string,ProfileDiscoveredEndpoint>={};let tail=from.contract;for(const node of transforms){const primary=connectionTransformInput(node,tail);for(const port of node.inputs.filter(port=>port.id!==primary?.id)){const binding=local.document.bindings.find(binding=>binding.to.nodeId===node.id&&binding.to.portId===port.id),chosen=binding?(discoveredChoices[binding.from.nodeId]??[]).find(port=>port.profilePortId===binding.from.portId):undefined;if(binding&&chosen)inputs[node.id+'/'+port.id]={nodeId:binding.from.nodeId,port:chosen};}tail=node.outputs[0]?.contract??tail;}for(const [key,value]of Object.entries(inputChanges)){if(value)inputs[key]=value;else delete inputs[key];}const cleared=discardCommittedConnection(local,lane.id),endpoint=(nodeId:string,port:ProfileDiscoveredPort):ProfileDiscoveredEndpoint=>({nodeId,port:port.observed?{...port,profilePortId:null}:port}),fromEndpoint=endpoint(source.nodeId,from),toEndpoint=endpoint(lane.destination.nodeId,to),plan=clearSide?{draft:cleared,error:clearSide==='from'?'Choose an output source.':'Choose a destination input.'}:connectionDraftPlan(cleared,fromEndpoint,toEndpoint,transforms,undefined,laneScope(lane.id),Object.fromEntries(Object.entries(inputs).map(([key,value])=>[key,endpoint(value.nodeId,value.port)]))),bundle=destinationOverview(signalOverview(document)).find(bundle=>bundle.lanes.some(row=>row.id===lane.id));
+      const transforms = revise(
+        lane.transforms.map(id => copy(local.document.processingNodes.find(node => node.id === id)!) as ProfileProcessingNode),
+        from.contract, to.contract,
+      );
+      const inputs = revisedInputs(transforms, from.contract, local.document.bindings, discoveredChoices, inputChanges);
+      const cleared = discardCommittedConnection(local, lane.id);
+      const endpoint = (nodeId: string, port: ProfileDiscoveredPort): ProfileDiscoveredEndpoint => ({
+        nodeId, port: port.observed ? { ...port, profilePortId: null } : port,
+      });
+      const fromEndpoint = endpoint(source.nodeId, from);
+      const toEndpoint = endpoint(lane.destination.nodeId, to);
+      const plan = clearSide
+        ? { draft: cleared, error: clearSide === 'from' ? 'Choose an output source.' : 'Choose a destination input.' }
+        : connectionDraftPlan(cleared, fromEndpoint, toEndpoint, transforms, undefined, laneScope(lane.id),
+          Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, endpoint(value.nodeId, value.port)])));
+      const bundle = destinationOverview(signalOverview(document)).find(bundle => bundle.lanes.some(row => row.id === lane.id));
       if(plan.error){pending={scope:laneScope(lane.id),lane:{...lane,transforms:transforms.map(node=>node.id),sources:[source,...Object.values(inputs).map(endpoint=>({nodeId:endpoint.nodeId,portId:endpoint.port.profilePortId??endpoint.port.key}))]},inputs,index:bundle?.lanes.findIndex(row=>row.id===lane.id)??0,from:{nodeId:source.nodeId,port:from},to:{nodeId:lane.destination.nodeId,port:to},transforms,error:plan.error,clearedSource:clearSide==='from',clearedDestination:clearSide==='to'};return cleared;}
       const next=plan.draft,target=canvasConnectionPlan(next,fromEndpoint,toEndpoint).to,terminal=next.document.bindings.find(binding=>binding.to.nodeId===target.nodeId&&binding.to.portId===target.portId&&!cleared.document.bindings.some(previous=>previous.id===binding.id));
       if(terminal){preserveLaneId(next,terminal,lane.id);const order=bundle?.lanes.findIndex(row=>row.id===lane.id)??0,others=destinationOverview(signalOverview(next.document)).find(item=>item.binding.to.nodeId===lane.destination.nodeId)?.lanes.filter(row=>row.id!==terminal.id)??[],before=others[order]?.id;next.document.bindings=next.document.bindings.filter(binding=>binding!==terminal);const index=before?next.document.bindings.findIndex(binding=>binding.id===before):-1;if(index>=0)next.document.bindings.splice(index,0,terminal);else next.document.bindings.push(terminal);}
@@ -349,11 +392,12 @@
   {/snippet}
   <ProfileCanvas {inventoryLoaded} removeNode={removeNode} bind:this={canvas} {addTransformInput} {routeIssue} companionAuthoring simpleControllerInspector connectionDraft={draftRowOpen?draftConnection:undefined} draftTransforms={[...new Map([...queuedTransforms,...incompleteRows.flatMap(row=>row.transforms)].map(node=>[node.id,node])).values()]} incompleteRows={incompleteRows.map(row=>({lane:row.lane,index:row.index,sourceNodeId:row.from.nodeId,targetNodeId:row.to.nodeId}))} {activeIncompleteRowId} addOverviewConnection={startConnectionDraft} removeOverviewTransform={removeOverviewTransform} selectOverviewTransform={selectOverviewTransform} {document} {activeVehicleId} {assignments} {inventory} {inventoryClient} {readOnly} bind:selectedId {openGameSettings} {paletteDrag} {canDropComponent} {dropComponent} {endPaletteDrag} change={(next,label)=>change({document:next,assignments:copy(assignments) as ProfileLocalAssignment[]},label??'Edit canvas layout')} {connectBlocks} connectionFrom={source} connectionTo={destination} {selectedEdgeId} {selectConnection} {reconnectConnection} {disconnectConnection} connectionSourceId={routeOpen?fromNode:''} connectionTargetId={routeOpen?toNode:''} connectionSourcePort={routeOpen?fromPort:''} connectionTargetPort={routeOpen?toPort:''} reconnectingBindingId={routeOpen?editingRoute:''} selectProviderPort={selectPort} removeProviderPort={(nodeId,portId)=>apply(()=>graphRemovePort(graph,nodeId,portId),'Remove selected port and routes')} highlightedEdges={highlighted} diagnostics={[]} {undo} {redo} {discoveredPorts} {discoveryBusy} {discoveryErrors} connectionOpen={routeOpen} closeConnectionPanel={closeRoute} insertTransform={openConnection} transferTransform={(sourceLane,nodeId,targetLane,before)=>apply(()=>graphTransferProcessing(graph,sourceLane,nodeId,targetLane,before),sourceLane===targetLane?'Move transformation in chain':'Copy transformation to chain',targetLane)}>
     {#snippet sourceInputs(lane)}
-      {#each rowInputFields(lane) as field (field.key)}
+      {@const inputs = laneInputs(document, lane, discoveredChoices, incompleteRows.find(row => row.lane.id === lane.id))}
+      {#each inputs.fields as field (field.key)}
         {#if field.primary&&field.endpoint}{@render routeEndpoint!(lane.id,'from',{nodeId:field.endpoint.nodeId,portId:field.endpoint.port.profilePortId??field.endpoint.port.key})}
         {:else}<div class="source-input-row" data-input-key={field.key}><ProfilePortCombobox compact allowEmpty label={field.label} placeholder={'Choose '+field.portName+' input'} options={optionsForInput(field.endpoint,lane.destination.nodeId)} value={inputSelection(field.endpoint)} onselect={key=>chooseLaneTransformInput(lane.id,field.nodeId,field.portId,key)} showClearWhenEmpty onclear={field.canRemove?()=>removeTransformInput(lane.id,field.nodeId,field.portId):undefined} clearLabel={'Remove '+field.portName+' input'} disabled={readOnly}/></div>{/if}
       {/each}
-      {#each rowInputGroups(lane) as node (node.id)}<Button compact icon="plus" iconSize={13} class="add-input" aria-label={'Add input to '+node.name} disabled={readOnly||node.inputs.length>=8} onclick={()=>addTransformInput(lane.id,node.id)}>Add</Button>{/each}
+      {#each inputs.groups as node (node.id)}<Button compact icon="plus" iconSize={13} class="add-input" aria-label={'Add input to '+node.name} disabled={readOnly||node.inputs.length>=8} onclick={()=>addTransformInput(lane.id,node.id)}>Add</Button>{/each}
     {/snippet}
     {#snippet routeEndpoint(laneId,side,endpoint)}
       {@const incomplete=incompleteRows.find(row=>row.lane.id===laneId)}

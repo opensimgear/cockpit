@@ -63,6 +63,39 @@ fn batch(revision: u64, generation: &str, desired: bool) -> ProviderBatch {
     }
 }
 #[test]
+fn delivery_identity_requires_the_observed_route_and_current_publication_owner() {
+    let mut registry = Registry::new();
+    registry.reconcile(batch(1, "first", true)).unwrap();
+    let id = registry.list(0, 1).unwrap().resources[0].id.clone();
+    let prepared = registry
+        .prepare_companion_port(
+            &id,
+            "panel-one",
+            &digest('b'),
+            &digest('c'),
+            descriptor("pressed", Direction::Output),
+            Access::Read,
+        )
+        .unwrap();
+    let held = registry.token(&id, "pressed", Access::Read).unwrap();
+    let observed = registry.validate_token(&held, "pressed", Access::Read).unwrap();
+    assert!(prepared.matches_delivery_identity(&held, &observed.route));
+
+    // The prospective route intentionally lacks the live baseline and write authority.
+    assert!(!prepared.matches_delivery_identity(&held, &prepared.resolved().route));
+    let feedback = registry.token(&id, "indicator", Access::Write).unwrap();
+    assert!(!prepared.matches_delivery_identity(&feedback, &observed.route));
+
+    // A reconnect can expose exactly the same controls under a new provider generation.
+    registry.reconcile(batch(2, "replacement", true)).unwrap();
+    assert!(registry.validate_token(&held, "pressed", Access::Read).is_err());
+    let replacement = registry.token(&id, "pressed", Access::Read).unwrap();
+    let current = registry.validate_token(&replacement, "pressed", Access::Read).unwrap();
+    assert!(!prepared.matches_delivery_identity(&replacement, &current.route));
+    assert!(!prepared.matches_delivery_identity(&replacement, &observed.route));
+}
+
+#[test]
 fn paired_component_can_prepare_explicit_panel_contracts_without_claiming_live_delivery() {
     let mut registry=Registry::new();
     let mut metadata=batch(1,"paired-metadata",false);metadata.scope="paired-companions".into();

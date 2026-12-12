@@ -1,6 +1,7 @@
 // Real-device recovery acceptance. The only mutation is a bounded external pause
 // of the exact native dev process, which makes the physical USB peer miss its
 // heartbeat. No Cockpit reconnect, profile, assignment or panel command is sent.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -15,38 +16,7 @@ const run = promisify(execFile);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const artifacts = resolve('.research/companion-usb-recovery-native');
 
-async function connectNative() {
-  const targets = await (await fetch(`${process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222'}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-  const endpoint = process.env.OSG_NATIVE_PAGE_WS ?? targets.find(target => target.type === 'page' && /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url) && !/profile-(?:progress|activation-window)/.test(target.url))?.webSocketDebuggerUrl;
-  assert.ok(endpoint, 'Start the actual native dev Cockpit with CDP enabled.');
-  const socket = new RawSocket(endpoint, { handshakeTimeout: 8000 });
-  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-  let sequence = 0;
-  const pending = new Map();
-  socket.on('error', () => {});
-  socket.on('message', bytes => {
-    const message = JSON.parse(bytes.toString()), operation = pending.get(message.id);
-    if (!operation) return;
-    clearTimeout(operation.timer); pending.delete(message.id);
-    if (message.error) operation.reject(new Error(message.error.message)); else operation.resolve(message.result);
-  });
-  socket.on('close', () => {
-    for (const operation of pending.values()) { clearTimeout(operation.timer); operation.reject(new Error('Dev Cockpit disconnected.')); }
-    pending.clear();
-  });
-  return {
-    async evaluate(expression) {
-      const result = await new Promise((resolve, reject) => {
-        const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(new Error('Native request timed out.')); }, 10000);
-        pending.set(id, { resolve, reject, timer });
-        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-      });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-      return result.result.value;
-    },
-    close() { socket.close(); }
-  };
-}
+const connectNative = nativeConnector(nativePages.usbRecovery, { RawSocket });
 
 async function missPhysicalHeartbeats() {
   // The child process owns the complete suspend/resume transaction. Its finally

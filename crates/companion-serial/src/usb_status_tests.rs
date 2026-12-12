@@ -159,7 +159,12 @@ fn usb_watch_tracks_provisioning_identity_and_arm_challenge() {
     assert_eq!(watch["command"], "status-watch");
     status["type"] = json!("status-event");
     status["requestId"] = watch["requestId"].clone();
-    fixture.send(status.clone());
+    // The control channel and the emulated port are independent. Wait for
+    // this event to commit before Arm, or it can overwrite the rejection.
+    let mut first_event = status.clone();
+    first_event["statusMessage"] = json!("Watch established");
+    fixture.send(first_event);
+    fixture.wait_field("stage", json!("Watch established"));
 
     fixture.command(Action::Arm);
     fixture.wait_field(

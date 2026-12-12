@@ -1,0 +1,13 @@
+{
+  "name": "@opensimgear/widget-fonts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./metrics.json": "./metrics.json",
+    "./resources": "./resources.ts"
+  },
+  "nx": {
+    "includedScripts": []
+  }
+}

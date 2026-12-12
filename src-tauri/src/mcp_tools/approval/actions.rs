@@ -116,6 +116,14 @@ impl ApprovalAction {
         matches!(self, Self::DiscoveryApply | Self::TagDefinitions | Self::ActivityRetention | Self::DesignerDiscard | Self::ProfileEditorDiscard)
     }
 
+    /// Yolo delegates individual changes, never the authority to grant access.
+    /// Use the resolved native policy because the same tool can change either
+    /// ordinary settings or access (for example desktop output authority).
+    pub(crate) fn permits_automatic_approval(self, args: &Value) -> bool {
+        use crate::mcp_tools::effects::{policy, Effect};
+        policy(self.tool()).is_some_and(|policy| policy.resolve(args) != Effect::Access)
+    }
+
     pub(crate) fn tool(self) -> &'static str {
         match self {
             Self::ProfileDelete => "profile_delete",

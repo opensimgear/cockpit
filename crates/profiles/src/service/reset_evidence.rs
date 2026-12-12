@@ -48,6 +48,27 @@ mod tests {
     }
 
     #[test]
+    fn stale_reset_review_cannot_authorize_overwriting_a_newer_library() {
+        let directory = crate::test_directory();
+        let root = directory.path().join("profiles");
+        let mut writer = Service::new(Some(root.clone()));
+        let mut reviewer = Service::new(Some(root.clone()));
+        let before = reviewer.reset_evidence().unwrap();
+
+        writer.request(&json!({"command":"profile_create","name":"Keep this"})).unwrap();
+        let committed = writer.reset_evidence().unwrap();
+        assert_ne!(before["expectedLibraryHash"], committed["expectedLibraryHash"]);
+        assert!(reviewer.reset_evidence().unwrap_err().contains("changed"));
+
+        // A passive review must not refresh the stale writer's compare-and-swap revision.
+        assert!(reviewer.request(&json!({"command":"profile_create","name":"Stale"})).is_err());
+        drop((writer, reviewer));
+        let reopened = Service::new(Some(root));
+        assert_eq!(reopened.reset_evidence().unwrap(), committed);
+        assert!(reopened.saved_documents().iter().any(|profile| profile.name == "Keep this"));
+    }
+
+    #[test]
     fn corrupt_storage_never_hashes_the_default_fallback() {
         let root = crate::test_directory();
         crate::fixture_record(&root.path().join("library.json"),"profiles","library",b"invalid library");

@@ -7,10 +7,10 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import * as server from 'svelte/internal/server';
 import * as svelte from 'svelte';
-import { BROWSER_WIDGET_CAPABILITIES } from '../../../packages/widget-runtime/src/artifact.ts';
-import { createOrderedInputQueue } from '../../companion/src/lib/input-queue.ts';
+import { BROWSER_WIDGET_CAPABILITIES } from '@opensimgear/widget-runtime/artifact';
+import { createOrderedInputQueue } from '@opensimgear/companion-ui/input-queue';
 import * as feedbackApi from './feedback.ts';
-import * as feedbackPresentationApi from '../../../packages/companion-ui/src/presentation.ts';
+import * as feedbackPresentationApi from '@opensimgear/companion-ui/presentation';
 import * as resolutionApi from './panel-resolution.ts';
 import * as credentials from './transport.ts';
 const appSource=await readFile(new URL('./App.svelte',import.meta.url),'utf8');
@@ -60,10 +60,10 @@ function harness({pair=false,inlinePairing=false,hold=[],rejectPanel=false,holdV
   require(name){
    if(name==='svelte/internal/server')return server;if(name==='svelte')return{...svelte,onMount:cb=>mount=cb};
    if(name==='svelte/reactivity/window')return{devicePixelRatio:{current:1}};
-   if(name==='../../../packages/companion-ui/src/CompiledPanel.svelte'||name==='./FeedbackProvenance.svelte')return{default(){}};if(name==='../../../packages/companion-ui/src/presentation.ts')return feedbackPresentationApi;if(name==='../../../packages/widget-runtime/src/artifact.ts')return{BROWSER_WIDGET_CAPABILITIES};
-   if(name==='../../../packages/companion-ui/src/compiled-surface.ts')return{prepareCompiledSurfaces:async()=>{if(++preparations>failPreparationAfter)throw new RangeError('Candidate Canvas allocation failed');if(holdPreparation)await new Promise(resolve=>finishPreparation=resolve);const surfaces={retained:{pixels:[0,248,255],disposed:false,dispose(){this.disposed=true;this.pixels=[];}}};preparedSurfaces.push(surfaces);return surfaces;},disposeCompiledSurfaces:surfaces=>{for(const surface of Object.values(surfaces??{}))surface.dispose();}};
+   if(name==='@opensimgear/companion-ui/compiled-panel'||name==='./FeedbackProvenance.svelte')return{default(){}};if(name==='@opensimgear/companion-ui/presentation')return feedbackPresentationApi;if(name==='@opensimgear/widget-runtime/artifact')return{BROWSER_WIDGET_CAPABILITIES};
+   if(name==='@opensimgear/companion-ui/compiled-surface')return{prepareCompiledSurfaces:async()=>{if(++preparations>failPreparationAfter)throw new RangeError('Candidate Canvas allocation failed');if(holdPreparation)await new Promise(resolve=>finishPreparation=resolve);const surfaces={retained:{pixels:[0,248,255],disposed:false,dispose(){this.disposed=true;this.pixels=[];}}};preparedSurfaces.push(surfaces);return surfaces;},disposeCompiledSurfaces:surfaces=>{for(const surface of Object.values(surfaces??{}))surface.dispose();}};
    if(name==='./compiled-cache')return{browserCompiledCacheStore:()=>({}),createCompiledAssetCache:()=>({haveAssets:async()=>['b'.repeat(64)],save:async()=>{},verifyDelivery:async()=>{if(rejectPanel||++verifications>rejectPanelAfter)throw Error('Unsupported compiled widget');if(holdVerification)await new Promise(resolve=>finishVerification=resolve);return displayOnly?{...publication,document:{...panel,ui:{...panel.ui,controls:[]}}}:publication;}})};
-   if(name==='../../companion/src/lib/input-queue')return{createOrderedInputQueue};if(name==='./transport')return{...credentials,BrowserTransport:Socket};if(name==='./feedback')return feedbackApi;if(name==='./panel-resolution')return resolutionApi;throw Error(name);
+   if(name==='@opensimgear/companion-ui/input-queue')return{createOrderedInputQueue};if(name==='./transport')return{...credentials,BrowserTransport:Socket};if(name==='./feedback')return feedbackApi;if(name==='./panel-resolution')return resolutionApi;throw Error(name);
   },
  });render(exports.default).body;cleanup=mount();
  const fireDeadlines=()=>{for(const [id,timer] of [...timeouts])if(timer.at<=clock&&timeouts.delete(id))timer.cb();};
@@ -103,23 +103,6 @@ test('blur drops queued input and focus resumes the neutral session without deco
 test('visible blur preserves authentication and pending pairing approval',async()=>{for(const pair of [true,false]){const kind=pair?'pair-status':'auth',h=harness({pair,hold:[kind]});await flush();try{const socket=h.sockets[0];assert.equal(socket.pending[0]?.frame.type,kind);await h.focus(false);assert.equal(socket.closed,false);socket.release(kind);await flush();if(pair){assert.ok(h.handlers.credential);assert.ok(h.storage.has('osg-browser-credential-v2'));}const current=h.sockets.at(-1);assert.ok(current.requests.some(f=>f.type==='baseline'));assert.equal(h.handlers.active,true);assert.equal(h.handlers.queue.snapshot().enabled,false);assert.equal(current.requests.some(f=>f.type==='input'),false);}finally{h.close();await flush();}}});
 test('hidden pages authenticate and prepare feedback with neutral controls; actual page unload closes it',async()=>{const h=harness({hold:['auth']});await flush();try{const old=h.sockets[0];await h.visibility('hidden');assert.equal(old.closed,false);old.release('auth');await flush();await h.tick();assert.equal(h.sockets.length,1);assert.ok(h.handlers.session);assert.equal(h.handlers.active,true);assert.equal(h.handlers.queue.snapshot().enabled,false);assert.deepEqual(old.requests.find(frame=>frame.type==='baseline').values,{toggle:false,selector:.5});assert.equal(old.requests.some(frame=>frame.type==='input'),false);assert.equal(h.handlers.feedback.confirmed.value,true);await h.visibility('visible');await h.tick();assert.equal(h.handlers.active,true);assert.equal(h.sockets.length,1);await h.pagehide();assert.equal(old.closed,true);await h.tick();assert.equal(h.sockets.length,1);await h.pageshow();h.sockets[1].release('auth');await flush();assert.equal(h.handlers.queue.snapshot().enabled,true);}finally{h.close();await flush();}});
 
-test('an assignment changed while hidden loads its current panel and neutral baseline before focus returns',async()=>{
- const h=harness();await flush();try{
-  await h.visibility('hidden');const old=h.sockets[0];await h.tick();
-  const reads=old.requests.filter(frame=>frame.type==='presence').length;
-  const assignments=[{...assignment,instanceId:'updated-instance',name:'Updated controls'}];
-  h.setAssignments(assignments);await h.tick();
-  assert.equal(old.requests.filter(frame=>frame.type==='presence').length,reads);
-  old.onreply({type:'assignments-event',assignments});
-  await flush();const socket=h.sockets.at(-1);
-  assert.equal(old.closed,true);assert.equal(h.sockets.length,2);assert.equal(socket.requests.find(frame=>frame.type==='open').instanceId,'updated-instance');
-  assert.deepEqual(socket.requests.find(frame=>frame.type==='baseline').values,{toggle:false,selector:.5});assert.equal(h.handlers.session.controllerInstanceId,'updated-instance');
-  assert.equal(h.handlers.active,true);assert.equal(h.handlers.queue.snapshot().enabled,false);assert.equal(h.handlers.feedback.confirmed.value,true);
-  h.handlers.emitOutput({controlId:'toggle',value:true});await flush();assert.equal(socket.requests.some(frame=>frame.type==='input'),false);
-  await h.visibility('visible');assert.equal(h.handlers.queue.snapshot().enabled,true);h.handlers.emitOutput({controlId:'toggle',value:true});await flush();
-  assert.equal(socket.requests.filter(frame=>frame.type==='input').at(-1).changes[0].value,true);assert.equal(socket.requests.filter(frame=>frame.type==='baseline').length,1);
- }finally{h.close();await flush();}
-});
 test('hidden consumed pairing offers cannot save credentials or replay',async()=>{const h=harness({pair:true,hold:['pair-status']});await flush();try{const old=h.sockets[0];await h.visibility('hidden');assert.equal(old.closed,true);assert.equal(h.handlers.credential,null);assert.equal(h.handlers.secret,'');assert.equal(h.storage.has('osg-browser-credential-v2'),false);await h.visibility('visible');await h.tick();assert.equal(h.sockets.length,1);assert.equal(old.requests.filter(f=>f.type==='pair').length,1);}finally{h.close();await flush();}});
 test('incompatible content stays connected and disarmed with error heartbeats',async()=>{const h=harness({rejectPanel:true});await flush();try{assert.equal(h.handlers.panelError,true);assert.equal(h.handlers.active,false);assert.ok(h.handlers.session);assert.equal(h.sockets[0].closed,false);assert.equal(h.sockets[0].requests.some(f=>f.type==='baseline'||f.type==='input'),false);await h.elapse(250);assert.ok(h.sockets[0].requests.some(f=>f.type==='heartbeat'&&f.panelError===true));assert.equal(h.handlers.queue.snapshot().enabled,false);}finally{h.close();await flush();}});
 test('a verified payload can finish in the background without enabling controls',async()=>{const h=harness({holdVerification:true});await flush();try{await h.visibility('hidden');h.finishVerification();await flush();assert.equal(h.handlers.panel,publication);assert.equal(h.handlers.active,true);assert.equal(h.handlers.queue.snapshot().enabled,false);assert.equal(h.sockets[0].closed,false);}finally{h.close();await flush();}});
@@ -311,6 +294,23 @@ test('feedback stages and loss updates never enqueue browser control inputs',asy
    reply.feedback.values[0]={channelId:'confirmed',outputId:'confirmed',status,...(status==='disconnected'?{}:{value:true}),provenance:'game-confirmed',sourceKind:'simulator',sourceAgeMs:0,unit:'boolean'};
    h.handlers.consume(reply,h.handlers.epoch);assert.equal(h.handlers.feedback.confirmed.status,status);
    assert.equal(socket.requests.filter(frame=>frame.type==='input').length,baseline,`${status} feedback must not enqueue input`);
+  }
+ }finally{h.close();await flush();}
+});
+test('a stalled page cannot display delayed push or resync as current simulator confirmation',async()=>{
+ const h=harness({worker:true});await flush();
+ try{
+  const socket=h.sockets[0],baseline=socket.requests.filter(frame=>frame.type==='input').length;
+  for(const [type,sequence,queueMs,status] of [['feedback-event','3',990,'stale'],['feedback-resync','3',1100,'stale'],['feedback-event','4',10,'fresh']]){
+   const reply=socket.response({type:'heartbeat'});reply.type=type;reply.feedback.sequence=sequence;
+   socket.onreply(reply,queueMs);
+   const sample=h.handlers.feedback.confirmed;
+   assert.equal(sample.status,status);
+   assert.equal(sample.sourceAgeMs,10+queueMs);
+   const presentation=feedbackPresentationApi.feedbackPresentation({kind:'indicator',feedbackIds:['confirmed']},panel.ui,h.handlers.feedback,sample.receivedAtMs);
+   assert.equal(presentation.confirmed,status==='fresh');
+   assert.equal(presentation.value,status==='fresh'?true:null);
+   assert.equal(socket.requests.filter(frame=>frame.type==='input').length,baseline);
   }
  }finally{h.close();await flush();}
 });

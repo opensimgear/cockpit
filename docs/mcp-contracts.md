@@ -177,7 +177,7 @@ The presence of a test file does not itself establish that a run passed.
 | --- | --- |
 | M0 schemas, typed arguments, catalogue completeness, bounded errors | `src-tauri/src/mcp_tools/catalogue.rs`, `schema.rs`, `tests.rs`; `tests/ui/mcp-software-scenarios.mjs` exercises actual operation schemas and paged game/vehicle discovery. |
 | M1 one running service, authentication/scopes, host/origin rejection, lifecycle | `src-tauri/src/mcp/server/tests.rs`, `mcp/storage/credential_tests.rs` native tests; `tests/ui/mcp-native.mjs` uses the official SDK and actual native WebView IPC. |
-| M1 connection UI and one-time credentials | `src/lib/mcp.test.mjs`, `mcp-ui.test.mjs`; native UI acceptance verifies visible listener/credential state without displaying stored tokens. |
+| M1 connection UI and one-time credentials | `src/lib/mcp.test.mjs`, `tests/ui/mounted/mcp.mjs`; native UI acceptance verifies visible listener/credential state without displaying stored tokens. |
 | M2–M3 discovery, explicit transformation/wiring, read-only preparation and diff | `mcp_tools/tests.rs`, `mcp_tools/authoring.rs` tests; live software scenarios save a constant → NOT → NOT graph and compare native compiler traces and rendered nodes/routes. |
 | M4 atomic draft-only persistence and concurrent writers | `crates/profiles/src/service_editor_tests.rs`, `src-tauri/src/profile_editor_save_tests.rs`, `mcp_tools/tests.rs`; live helper races independently authenticated writers at one revision and verifies exactly one commit. |
 | M5 explicit activation/Stop/cancel/owner and revision fencing | Native coordinator/activation tests and `tests/ui/mcp-native.mjs`; compare applied native owner with the real UI, and keep durable save separate from applied revision. |

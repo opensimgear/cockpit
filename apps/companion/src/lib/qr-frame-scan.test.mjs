@@ -73,3 +73,29 @@ test('a decode error ends the scan and reports the original error', async () => 
   assert.deepEqual(errors, [failure]);
   assert.equal(pending.size, 0);
 });
+
+test('a retired camera cannot report errors or decode a frame delivered after cancellation', async () => {
+  const { video, frame } = camera();
+  const errors = [];
+  let rejectDecode;
+  const stop = scanQrFrames(video, () => new Promise((_, reject) => {
+    rejectDecode = reject;
+  }), assert.fail, reason => errors.push(reason));
+  await frame(10);
+  stop();
+  rejectDecode(new Error('retired camera'));
+  await Promise.resolve();
+  assert.deepEqual(errors, []);
+
+  // A queued callback can already have been handed off by the video element.
+  let queued;
+  const lateVideo = {
+    requestVideoFrameCallback(callback) { queued = callback; return 0; },
+    cancelVideoFrameCallback() {},
+  };
+  let reads = 0;
+  const cancel = scanQrFrames(lateVideo, async () => { reads++; }, assert.fail, assert.fail);
+  cancel();
+  queued(500);
+  assert.equal(reads, 0);
+});

@@ -532,3 +532,91 @@ test('portable action contracts retain atomic fallback advertisement separately 
  const contract={delivery:'action',parameters:[],semantics:'setter',endpoint:'lamp',readable:true,display:null,ownership:{scope:'endpoint',maxLeaseMs:5000,restorePolicy:'if-unchanged',fallbackPolicy:'capture-at-claim'}};
  assert.equal(profileContractError(contract,'input'),'');for(const fallbackPolicy of [null,undefined,'always',true])assert.match(profileContractError({...contract,ownership:{...contract.ownership,fallbackPolicy}},'input'),/ownership/);const ownership={...contract.ownership};delete ownership.restorePolicy;assert.match(profileContractError({...contract,ownership},'input'),/ownership/);
 });
+
+test('vehicle-specific nodes survive import and export with one owner in a single game', async () => {
+  const tab = { id: 'tab', gameId: 'dcs', vehicleId: 'training', vehicleName: 'Trainer', nodeIds: ['wheel'] };
+  const doc = { ...blank(), resources: [resource()], eligibility: { gameIds: ['dcs'] }, vehicleTabs: [tab] };
+  assert.deepEqual(parseProfileDocument(exportProfileDocument(doc)), doc);
+  const sends = [];
+  const client = new ProfilesClient(async request => { sends.push(request); });
+  for (const changes of [
+    { eligibility: { gameIds: ['dcs', 'another'] } },
+    { vehicleTabs: [{ ...tab, vehicleId: ' training' }] },
+    { vehicleTabs: [{ ...tab, gameId: 'another' }] },
+    { vehicleTabs: [tab, { ...tab, id: 'other', nodeIds: [] }] },
+    { vehicleTabs: [tab, { ...tab, id: 'other', vehicleId: 'alternate' }] },
+    { vehicleTabs: [{ ...tab, nodeIds: ['missing'] }] },
+  ]) {
+    const source = JSON.stringify({ ...doc, ...changes });
+    await assert.rejects(client.import(source), /vehicle/i);
+  }
+  assert.deepEqual(sends, []);
+});
+
+test('vehicle-specific keyboards can coexist only when they are never active together', async () => {
+  const profile = parseProfileDocument(await readFile(
+    new URL('../../tests/fixtures/profiles/desktop-only.json', import.meta.url), 'utf8',
+  ));
+  profile.eligibility.gameIds = ['dcs'];
+  const keyboard = profile.desktopOutputs[0];
+  profile.desktopOutputs.push({ ...clone(keyboard), id: 'alternate' });
+  const tabs = profile.desktopOutputs.map(({ id }) => ({
+    id: 'tab-' + id, gameId: 'dcs', vehicleId: id, vehicleName: id, nodeIds: [id],
+  }));
+  const separate = { ...profile, vehicleTabs: tabs };
+  assert.deepEqual(parseProfileDocument(exportProfileDocument(separate)), separate);
+
+  const writes = [];
+  const client = new ProfilesClient(async message => { writes.push(message); });
+  for (const vehicleTabs of [[], [tabs[0]], [{ ...tabs[0], nodeIds: ['desktop', 'alternate'] }]]) {
+    const source = JSON.stringify({ ...profile, vehicleTabs });
+    await assert.rejects(client.import(source), /active vehicle combination/i);
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('exported routes preserve bends and handles and refuse ambiguous paths before saving', async () => {
+  const binding = { id: 'wire', from: { nodeId: 'wheel', portId: 'button' }, to: { nodeId: 'panel', portId: 'lamp' } };
+  const lamp = { ...port('lamp'), direction: 'input' };
+  const document = { ...blank(), resources: [resource(), { ...resource(), id: 'panel', ports: [lamp] }], bindings: [binding] };
+  const start = { x: 0, y: 0 }, end = { x: 10, y: 10 };
+  const route = { bindingId: 'wire', points: [start, { x: 10, y: 0 }, end] };
+  const handles = [{ x: 3, y: 0 }, { x: 10, y: 8 }];
+  const profile = (...wireRoutes) => ({ ...document, editor: { ...document.editor, wireRoutes } });
+  for (const path of [
+    route,
+    { ...route, handles },
+    { ...route, automatic: true, handles: [] },
+    { ...route, points: [...route.points].reverse(), handles: [start, ...handles, end] },
+  ]) {
+    const value = profile(path);
+    assert.deepEqual(parseProfileDocument(exportProfileDocument(value)), value);
+  }
+  const writes = [];
+  const client = new ProfilesClient(async request => { writes.push(request); });
+  for (const invalid of [
+    profile(route, route),
+    profile({ ...route, bindingId: 'unknown' }),
+    profile({ ...route, points: [start, end] }),
+    profile({ ...route, points: [start, start] }),
+    profile({ ...route, handles: [start, start] }),
+    profile({ ...route, handles: [{ x: 3, y: 8 }] }),
+    profile({ ...route, handles: [{ x: 11, y: 0 }] }),
+    profile({ ...route, handles: [{ x: 10, y: -1 }] }),
+    profile({ ...route, automatic: 'yes' }),
+    profile({ ...route, points: [start, { x: 1_000_001, y: 0 }] }),
+    profile({ ...route, handles, automatic: true }),
+    profile({ ...route, handles: [{ x: 3 }] }),
+  ]) {
+    await assert.rejects(client.save(invalid), /paths|reroute/);
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('text port alphabets accept distinct UTF-8 characters and respect the selected encoding', () => {
+  const text = { type: 'text', encoding: 'utf8', maxBytes: 32, characters: 'ñ🚗' };
+  assert.equal(profileScalarValid(text), true);
+  assert.equal(profileScalarValid({ ...text, encoding: 'ascii' }), false);
+  assert.equal(profileScalarValid({ ...text, characters: 'aa' }), false);
+  assert.equal(profileScalarValid({ ...text, characters: 'x\ny' }), false);
+});

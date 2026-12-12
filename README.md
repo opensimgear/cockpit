@@ -17,7 +17,9 @@ ESP32 companions and Raspberry Pi Pico Debug hardware are not priorities for the
 current desktop release. Board-specific firmware and physical qualification are
 paused; neither target is a prerequisite for the desktop release. Existing
 support and guides remain available for future work. See the
-[Windows preview notes](docs/windows-release-notes.md) for what the package includes.
+[Windows preview notes](docs/windows-release-notes.md) for what the package includes
+and the [12 December readiness review](docs/verification/2026-12-12-go-live.md)
+for automated results and outstanding qualification.
 
 ## Current behavior
 
@@ -95,7 +97,7 @@ changed their inputs since its last successful run. See
 [test selection and CI](docs/nx-testing.md) for local commands, cache setup, and
 the daily baseline behavior.
 
-Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/), Node.js 20.19+ or 22.12+, and the pnpm version declared in `package.json`. Rust 1.90.0 is pinned in `rust-toolchain.toml`.
+Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/), Node.js 24 for the test suite, and the pnpm version declared in `package.json`. Rust 1.90.0 is pinned in `rust-toolchain.toml`.
 
 From this repository:
 
@@ -103,6 +105,11 @@ From this repository:
 pnpm install
 pnpm dev
 ```
+
+The mounted interaction suite runs in headless Chrome with local fixtures.
+See [browser setup and focused tests](docs/nx-testing.md#mounted-desktop-and-companion-tests)
+for the Chromium option and [native verification](docs/nx-testing.md#native-checks-by-affected-area)
+for the Rust coverage commands.
 
 The desktop uses Rust IPC and its own frontend assets. Development serves the UI on `127.0.0.1:1420`. The installed application needs no Node runtime, Swift compiler, firmware checkout or simulation executable.
 
@@ -120,9 +127,9 @@ release qualification.
 ```sh
 pnpm check
 pnpm transport:test
-pnpm dcs:coverage
-pnpm dcs-profile:coverage
-pnpm integration:coverage
+pnpm test:mounted
+pnpm game-provider:coverage
+pnpm profile-integrations:coverage
 pnpm games:coverage
 pnpm native:test
 pnpm build
@@ -130,7 +137,12 @@ pnpm build
 
 `pnpm build` packages the application under `src-tauri/target/release/bundle/`. Local macOS desktop builds can use ad-hoc signing; that does not authorize the separately gated virtual-HID helper.
 
-GitHub Actions runs frontend type checks, transport tests and the UI build on every push and pull request. Native Windows, Linux and macOS jobs compile/test the desktop and mapping libraries, gate per-module coverage, and run native service startup and unified profile lifecycle checks without optional output dependencies. The Linux job also checks dependency bootstrap and independent gateway/device acceptance with sanitizers. Coverage, startup and integration evidence is uploaded as CI artifacts; physical hardware/game qualification remains separate.
+While release pipelines are paused, follow the [local verification instructions](AGENTS.md#local-verification-during-development).
+The workflow definitions cover frontend checks, the UI build, per-module native
+coverage, native startup and profile lifecycle tests without optional output
+dependencies. Linux also checks dependency bootstrap and independent gateway and
+device simulations with sanitizers. Physical hardware and game qualification
+require separate evidence.
 
 For browser development through the same normal Rust adapters:
 

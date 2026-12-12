@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::Write,
-    path::{Path, PathBuf},
+    path::Path,
 };
 use zeroize::Zeroize;
 
@@ -142,11 +142,11 @@ fn protect(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
     Ok(value)
 }
 /// AES-GCM envelope version, authenticated as associated data. Keys never enter files.
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[cfg(any(test, feature = "legacy-test-fixtures", target_os = "linux", target_os = "macos", target_os = "ios"))]
 const KEYRING_MAGIC: &[u8; 8] = b"OSGSEC01";
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[cfg(any(test, feature = "legacy-test-fixtures", target_os = "linux", target_os = "macos", target_os = "ios"))]
 const OVERHEAD: usize = 8 + 12 + 16;
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[cfg(any(test, feature = "legacy-test-fixtures", target_os = "linux", target_os = "macos", target_os = "ios"))]
 fn encrypt_with_key(bytes: &[u8], key: &[u8], nonce: [u8; 12]) -> Result<Vec<u8>, String> {
     use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
     if bytes.is_empty() || bytes.len() > STATE_BYTES - OVERHEAD {
@@ -169,7 +169,7 @@ fn encrypt_with_key(bytes: &[u8], key: &[u8], nonce: [u8; 12]) -> Result<Vec<u8>
     encrypted.zeroize();
     Ok(envelope)
 }
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[cfg(any(test, feature = "legacy-test-fixtures", target_os = "linux", target_os = "macos", target_os = "ios"))]
 fn decrypt_with_key(bytes: &[u8], key: &[u8]) -> Result<Vec<u8>, String> {
     use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
     if bytes.len() <= OVERHEAD || bytes.len() > STATE_BYTES || &bytes[..8] != KEYRING_MAGIC {
@@ -208,6 +208,11 @@ fn native_key(create: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
     let _process = key_creation_lock()?;
     let entry = keyring::Entry::new("org.opensimgear.companion.native-state", "aes256-gcm-v1")
         .map_err(|_| "Cannot initialize native Keychain/Secret Service entry.")?;
+    read_native_key(&entry, create)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+fn read_native_key(entry: &keyring::Entry, create: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
     let key = match entry.get_secret() {
         Ok(key) => key,
         Err(keyring::Error::NoEntry) if create => {
@@ -229,7 +234,7 @@ fn native_key(create: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
 }
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn key_creation_lock() -> Result<fs::File, String> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::path::PathBuf;
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or("Native protected storage needs the current user's home directory.")?;
@@ -240,6 +245,12 @@ fn key_creation_lock() -> Result<fs::File, String> {
         .unwrap_or_else(|| home.join(".local/share"));
     #[cfg(target_os = "macos")]
     let root = home.join("Library/Application Support");
+    key_creation_lock_at(&root)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn key_creation_lock_at(root: &Path) -> Result<fs::File, String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let directory = root.join("org.opensimgear.companion-native-state");
     fs::create_dir_all(&directory)
         .map_err(|_| "Cannot prepare the per-user protected-store lock directory.")?;
@@ -440,5 +451,11 @@ mod tests {
     }
 }
 
+#[cfg(any(test, feature = "legacy-test-fixtures"))]
+pub mod test_support;
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod native_key_tests;
+
 #[cfg(test)]
-pub(crate) mod test_support;
+mod admission_tests;

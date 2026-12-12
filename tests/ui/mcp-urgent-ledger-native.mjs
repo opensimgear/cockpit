@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 
 test('running Cockpit accepts urgent Stop after the ordinary MCP ledger fills', {
   skip: process.env.OSG_MCP_URGENT_LEDGER !== '1',
@@ -37,17 +37,30 @@ test('running Cockpit accepts urgent Stop after the ordinary MCP ledger fills', 
       requestInit:{headers:{Authorization:`Bearer ${credential.token}`}},
     }));
 
+    const upload = await call('companion_publish_begin',{operationId:randomUUID(),size:1});
+    assert.equal(upload.ok,true,JSON.stringify(upload));
     const absent = randomUUID();
     const rename = () => call('profile_rename',{
       id:absent,name:'Unwritten fixture',expectedRevision:1,operationId:randomUUID(),
     });
-    for (let index=0; index<128; index++) {
+    // One upload and 127 terminal failures fill the ordinary receipt quota.
+    for (let index=0; index<127; index++) {
       const failed = await rename();
       assert.equal(failed.ok,false,JSON.stringify(failed));
       assert.ok(failed.operationId,JSON.stringify(failed));
       assert.notEqual(failed.error.code,'capacity',JSON.stringify(failed));
     }
     assert.equal((await rename()).error.code,'capacity');
+
+    const abort = {operationId:randomUUID(),uploadId:upload.data.uploadId};
+    const aborted = await call('companion_publish_abort',abort);
+    assert.equal(aborted.ok,true,JSON.stringify(aborted));
+    assert.deepEqual(await call('companion_publish_abort',abort),aborted);
+    const cancel = {operationId:randomUUID(),createId:randomUUID()};
+    const absentBackup = await call('storage_cancel_create',cancel);
+    assert.equal(absentBackup.ok,false);
+    assert.match(absentBackup.error.message,/backup creation is no longer active/);
+    assert.deepEqual(await call('storage_cancel_create',cancel),absentBackup);
 
     const args = {operationId:randomUUID()};
     const stop = await call('profile_stop',args);

@@ -379,6 +379,24 @@ class LatencyTests(unittest.TestCase):
         with self.assertRaises(audit.AuditError):
             fixture.run()
 
+    def test_empty_workload_cannot_qualify(self):
+        with self.assertRaisesRegex(audit.AuditError, "workload phase"):
+            Fixture().run(phases=[])
+
+    def test_delivery_loss_fails_only_the_measured_workload_and_keeps_success_timings(self):
+        fixture = Fixture()
+        baseline = fixture.run()["phases"][0]
+        fixture.parent.append(event("DeliveryDropped", [7, 10, 4, 99, 4], 2100))
+        report = fixture.run()
+        phase = report["phases"][0]
+        self.assertTrue(report["traceValid"])
+        self.assertFalse(report["passed"])
+        self.assertFalse(phase["passed"])
+        self.assertEqual(phase["droppedDeliveries"], 1)
+        self.assertEqual(phase["latency"], baseline["latency"])
+        fixture.parent[-1] = event("DeliveryDropped", [7, 10, 4, 99, 4], 500)
+        self.assertTrue(fixture.run()["passed"])
+
     def test_missing_selected_key_change_and_worker_queue_fault_cannot_pass(self):
         fixture = Fixture(count=6)
         fixture.parent = [row for row in fixture.parent if not (row["kind"] == "DeliveryBound" and row["fields"][0] == "40000")]

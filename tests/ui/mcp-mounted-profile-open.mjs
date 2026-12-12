@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {until} from '../../scripts/reactive/cdp.mjs';
+import {verifyMountedActiveSave} from './mcp-mounted-active-save.mjs';
 
 async function closeNew(page) {
   await page.evaluate(`document.querySelector('section.profiles-workspace .editor-save-actions .destructive-button').click()`);
@@ -110,6 +111,7 @@ export async function verifyMountedProfileOpen({page, writer, reader, outsider, 
   });
   assert.equal(closedCopy.ok, true, JSON.stringify(closedCopy));
   assert.equal(closedCopy.data.discarded, true);
+  await verifyMountedActiveSave({writer, reader, call, id:copy.data.document.id, revision:copy.data.document.revision});
   const workspace = await call(writer, 'designer_workspace_read', {});
   const panel = await call(writer, 'designer_editor_open', {
     operationId:randomUUID(), kind:'panel', source:{kind:'blank'},

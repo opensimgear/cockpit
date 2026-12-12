@@ -20,6 +20,8 @@ use std::sync::{
 
 #[path = "desktop/async_integration_tests.rs"]
 mod async_integration_tests;
+#[path = "desktop/source_lifecycle_tests.rs"]
+mod source_lifecycle_tests;
 
 struct Recording {
     focused: Arc<AtomicBool>,

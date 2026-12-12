@@ -1,4 +1,8 @@
 use super::*;
+#[path = "profile_session_restart_qualification_tests.rs"]
+mod restart_qualification_tests;
+#[path = "profile_session_handoff_failure_tests.rs"]
+mod handoff_failure_tests;
 use osg_profiles::compiler_models::{BackendCapabilities, CompileSnapshot};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -7,7 +11,10 @@ use std::sync::{Arc, Mutex};
 struct Probe {
     calls: Vec<String>,
     discarded: Vec<RunOwner>,
+    neutralized: Vec<RunOwner>,
     fail: Option<String>,
+    next_failure: Option<String>,
+    on_checkpoint: Option<fn(&str)>,
     owner: Option<RunOwner>,
     value: u32,
     hidden: bool,
@@ -19,9 +26,10 @@ struct Probe {
 }
 struct Fake(Arc<Mutex<Probe>>);
 fn checkpoint(probe: &mut Probe, name: String) -> Result<(), String> {
+    if let Some(observe) = probe.on_checkpoint { observe(&name); }
     probe.calls.push(name.clone());
     if probe.fail.as_ref() == Some(&name) {
-        probe.fail = None;
+        probe.fail = probe.next_failure.take();
         Err(format!("uncertain {name}"))
     } else {
         Ok(())
@@ -94,10 +102,14 @@ impl Host for Fake {
             .into(),
         )
     }
-    fn neutralize(&mut self, _: &OwnedRun) -> Result<(), String> {
+    fn neutralize(&mut self, run: &OwnedRun) -> Result<(), String> {
         let mut probe = self.0.lock().unwrap();
+        probe.neutralized.push(run.owner.clone());
         probe.hidden = false;
         checkpoint(&mut probe, "neutralize".into())
+    }
+    fn prepare_recovery(&mut self, _: &OwnedRun) -> Result<(), String> {
+        checkpoint(&mut self.0.lock().unwrap(), "prepare-recovery".into())
     }
     fn enter(&mut self, phase: ApplyPhase, _: &Prepared, run: &OwnedRun) -> Result<(), String> {
         let mut probe = self.0.lock().unwrap();
@@ -370,6 +382,54 @@ fn provider_loss_degrades_without_guessing_a_replacement_and_game_exit_stops_aut
     assert!(!runtime.validates(&owner));
     assert!(probe.lock().unwrap().owner.is_none());
 }
+#[test]
+fn rejected_cleanup_keeps_exact_receipts_and_never_implicitly_retries() {
+    for (recover, failure) in [
+        (false, "revoke"),
+        (false, "neutralize"),
+        (true, "revoke"),
+        (true, "prepare-recovery"),
+        (true, "neutralize"),
+    ] {
+        let folder = temp();
+        let path = folder.path().join("session.json");
+        let (mut runtime, probe) = coordinator(Some(path.clone()));
+        runtime.apply(candidate()).unwrap();
+        let owner = runtime.status().owner.clone().unwrap();
+        let durable = sql_read(&path).unwrap();
+        if recover {
+            drop(runtime);
+            runtime = Coordinator::new(Fake(probe.clone()), Some(path.clone()));
+        }
+        {
+            let mut observed = probe.lock().unwrap();
+            observed.calls.clear();
+            observed.fail = Some(failure.into());
+        }
+        let result = if recover { runtime.recover() } else { runtime.stop() };
+        assert_eq!(result.unwrap_err(), format!("uncertain {failure}"));
+        assert_eq!(runtime.status().state, State::RecoveryNeeded);
+        assert!(!runtime.validates(&owner));
+        assert_eq!(sql_read(&path).unwrap(), durable, "{failure} lost its receipts");
+        assert!(runtime.stop().is_err(), "ordinary Stop bypassed explicit recovery");
+        assert!(runtime.apply(candidate()).is_err());
+        assert_eq!(sql_read(&path).unwrap(), durable);
+        {
+            let observed = probe.lock().unwrap();
+            assert!(observed.calls.iter().any(|c| c == "neutralize"));
+            assert!(!observed.calls.iter().any(|c| c.starts_with("restore:")));
+            assert!(!observed.hidden);
+        }
+        drop(runtime);
+        let mut retry = Coordinator::new(Fake(probe.clone()), Some(path.clone()));
+        assert_eq!(retry.status().state, State::RecoveryNeeded);
+        retry.recover().unwrap();
+        assert_eq!(probe.lock().unwrap().value, 42);
+        drop(retry);
+        assert_eq!(coordinator(Some(path)).0.status().state, State::Stopped);
+    }
+}
+
 #[test]
 fn restoration_failure_retains_receipts_until_explicit_recovery() {
     let folder = temp();

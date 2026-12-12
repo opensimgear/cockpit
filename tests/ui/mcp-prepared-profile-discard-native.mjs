@@ -4,7 +4,7 @@ import {createServer} from 'node:net';
 import test from 'node:test';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {nativePage, until} from '../../scripts/reactive/cdp.mjs';
+import {nativePage, until} from './mcp-approval-page.mjs';
 import {verifyMountedProfileSession} from './mcp-mounted-profile-session.mjs';
 import {verifyFirstProfileOpen} from './mcp-mounted-profile-open.mjs';
 
@@ -17,9 +17,9 @@ async function unusedPort() {
 }
 
 const mountedSession = process.env.OSG_MCP_MOUNTED_PROFILE_NATIVE === '1';
-test(mountedSession ? 'native MCP reads a private session for the mounted Profiles editor'
+test(mountedSession ? 'native MCP edits mounted profiles and distinguishes Save, failed reapply and recovery'
   : 'native MCP discards only the caller’s prepared profile without saving or activating', {
-  skip: !mountedSession && process.env.OSG_MCP_PREPARED_PROFILE_DISCARD_NATIVE !== '1', timeout: 45_000,
+  skip: !mountedSession && process.env.OSG_MCP_PREPARED_PROFILE_DISCARD_NATIVE !== '1', timeout: mountedSession ? 75_000 : 45_000,
 }, async () => {
   const page = await nativePage();
   const invoke = (name, args = {}) => page.evaluate(

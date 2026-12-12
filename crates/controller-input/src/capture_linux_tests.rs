@@ -225,10 +225,10 @@ fn topology_descriptor_loss_stops_capture_and_withdraws_its_inventory() {
 #[test]
 fn native_probe_starts_and_stops_when_the_udev_service_is_present() {
     if !Path::new("/run/udev/control").exists() {
-        assert!(monitor()
-            .err()
-            .unwrap()
-            .contains("requires a running udev service"));
+        assert_eq!(
+            monitor().err().unwrap(),
+            "Linux controller hotplug notifications require a running udev service."
+        );
         return;
     }
     let monitor = monitor().unwrap();

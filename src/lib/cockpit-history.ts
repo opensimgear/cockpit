@@ -1,4 +1,5 @@
-export type CockpitView = 'overview' | 'devices' | 'device' | 'profiles' | 'companions' | 'games' | 'activity' | 'debug' | 'preferences';
+const cockpitViews = ['overview', 'devices', 'device', 'profiles', 'companions', 'games', 'activity', 'debug', 'preferences'] as const;
+export type CockpitView = typeof cockpitViews[number];
 export type CompanionPage = { kind: 'main' } | { kind: 'companion' | 'panel' | 'widget'; id: string };
 export interface CockpitRoute {
   view: CockpitView;
@@ -11,7 +12,7 @@ export interface CockpitRoute {
 }
 type Entry = { index: number; route: CockpitRoute };
 type HistoryHost = Pick<Window, 'history' | 'location' | 'addEventListener' | 'removeEventListener'>;
-const views = new Set(['overview', 'devices', 'device', 'profiles', 'companions', 'games', 'activity', 'debug', 'preferences']);
+const views = new Set<string>(cockpitViews);
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024;
 
 export function cockpitRoute(value: unknown): CockpitRoute | null {
@@ -20,7 +21,9 @@ export function cockpitRoute(value: unknown): CockpitRoute | null {
   if (!views.has(String(input.view))) return null;
   const route: CockpitRoute = { view: input.view as CockpitView };
   for (const field of ['componentId', 'deviceId', 'profileId', 'gameId', 'settingsKey'] as const) {
-    if (input[field] !== undefined) { if (!id(input[field])) return null; route[field] = input[field]; }
+    if (input[field] === undefined) continue;
+    if (!id(input[field])) return null;
+    route[field] = input[field];
   }
   if (input.companion !== undefined) {
     const page = input.companion as CompanionPage;
@@ -48,10 +51,24 @@ export function createCockpitHistory(initialRoute: CockpitRoute, options: {
   const host = options.host ?? window;
   let current = entry(host.history.state) ?? { index: 0, route: cockpitRoute(initialRoute)! };
   let browserIndex = current.index;
-  let restoring = false, disposed = false;
+  let restoring = false;
+  let disposed = false;
   let correctingTo: number | undefined;
-  function replace() { host.history.replaceState({ ...host.history.state, osgCockpit: current }, '', options.urlFor(current.route)); }
+  function replace() {
+    host.history.replaceState({ ...host.history.state, osgCockpit: current }, '', options.urlFor(current.route));
+  }
   replace();
+
+  // The browser may have moved again while the user was answering a navigation prompt.
+  function reconcileBrowserPosition() {
+    if (disposed) return;
+    if (browserIndex === current.index) {
+      replace();
+      return;
+    }
+    correctingTo = current.index;
+    host.history.go(current.index - browserIndex);
+  }
 
   async function pop(event: PopStateEvent) {
     const target = entry(event.state);
@@ -66,25 +83,25 @@ export function createCockpitHistory(initialRoute: CockpitRoute, options: {
     try {
       const restored = await options.restore(target.route);
       if (!disposed && restored !== false) current = { index: target.index, route: cockpitRoute(restored)! };
-    } catch(error) { options.onError?.(error); }
-    finally {
+    } catch (error) {
+      options.onError?.(error);
+    } finally {
       restoring = false;
-      if (!disposed) {
-        if (browserIndex !== current.index) { correctingTo = current.index; host.history.go(current.index - browserIndex); }
-        else replace();
-      }
+      reconcileBrowserPosition();
     }
   }
+  function isNavigating() { return restoring || correctingTo !== undefined; }
+
   function record(route: CockpitRoute, replaceEntry = false) {
     const next = cockpitRoute(route);
-    if (!next || disposed || restoring || correctingTo !== undefined || equal(current.route, next)) return;
+    if (!next || disposed || isNavigating() || equal(current.route, next)) return;
     current = { index: current.index + (replaceEntry ? 0 : 1), route: next };
     browserIndex = current.index;
     if (replaceEntry) replace();
     else host.history.pushState({ osgCockpit: current }, '', options.urlFor(next));
   }
-  function back() { if (!restoring && correctingTo === undefined && current.index > 0) host.history.back(); }
-  function forward() { if (!restoring && correctingTo === undefined) host.history.forward(); }
+  function back() { if (!isNavigating() && current.index > 0) host.history.back(); }
+  function forward() { if (!isNavigating()) host.history.forward(); }
   function mouse(event: MouseEvent) {
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
@@ -95,26 +112,28 @@ export function createCockpitHistory(initialRoute: CockpitRoute, options: {
     event.preventDefault();
     if (event.key === 'ArrowLeft') back(); else forward();
   }
-  const onPop = ((event: Event) => { void pop(event as PopStateEvent); }) as EventListener;
-  const onMouse = mouse as EventListener, onKeyboard = keyboard as EventListener;
+  const onPop = (event: PopStateEvent) => { void pop(event); };
+  const mouseEvents = ['mousedown', 'mouseup', 'auxclick'] as const;
   host.addEventListener('popstate', onPop);
-  for (const name of ['mousedown', 'mouseup', 'auxclick']) host.addEventListener(name, onMouse, { capture: true });
-  host.addEventListener('keydown', onKeyboard, { capture: true });
+  for (const name of mouseEvents) host.addEventListener(name, mouse, { capture: true });
+  host.addEventListener('keydown', keyboard, { capture: true });
   return {
     get route() { return current.route; },
-    get navigating() { return restoring || correctingTo !== undefined; },
+    get navigating() { return isNavigating(); },
     record, back, forward,
-    adopt(route:CockpitRoute) {
-      const next=cockpitRoute(route);
-      if(!next||disposed||restoring)return;
-      current={index:current.index+1,route:next};browserIndex=current.index;replace();
+    adopt(route: CockpitRoute) {
+      const next = cockpitRoute(route);
+      if (!next || disposed || restoring) return;
+      current = { index: current.index + 1, route: next };
+      browserIndex = current.index;
+      replace();
     },
     ownsLocation() { return !!entry(host.history.state) && options.urlFor(current.route) === `${host.location.pathname}${host.location.search}${host.location.hash}`; },
     dispose() {
       disposed = true;
       host.removeEventListener('popstate', onPop);
-      for (const name of ['mousedown', 'mouseup', 'auxclick']) host.removeEventListener(name, onMouse, { capture: true });
-      host.removeEventListener('keydown', onKeyboard, { capture: true });
+      for (const name of mouseEvents) host.removeEventListener(name, mouse, { capture: true });
+      host.removeEventListener('keydown', keyboard, { capture: true });
     },
   };
 }

@@ -1,8 +1,8 @@
     #[test]
     fn legacy_library_file_and_manifest_validation_prevent_false_discovery() {
         let scratch = Scratch::new();
-        let steam = scratch.0.join("Steam");
-        let library = scratch.0.join("Library");
+        let steam = scratch.path().join("Steam");
+        let library = scratch.path().join("Library");
         scratch.write(
             "Steam/config/libraryfolders.vdf",
             &format!(
@@ -40,7 +40,7 @@
     fn standalone_manual_roots_executables_and_missing_paths() {
         let scratch = Scratch::new();
         let executable = scratch.write("DCS/bin-mt/DCS.exe", "");
-        let root = scratch.0.join("DCS");
+        let root = scratch.path().join("DCS");
         let roots = Roots {
             dcs: vec![root.clone()],
             launch_supported: true,
@@ -61,7 +61,7 @@
         }
         let manual = BTreeMap::from([(
             "dcs".into(),
-            scratch.0.join("missing").display().to_string(),
+            scratch.path().join("missing").display().to_string(),
         )]);
         assert!(discover(&roots, &manual).is_empty());
         let manual = BTreeMap::from([("dcs".into(), " ".into())]);
@@ -71,7 +71,7 @@
         let custom = scratch.write("custom/DCS.exe", "");
         assert_eq!(
             installation(&INTEGRATIONS[0], &custom).unwrap().2,
-            scratch.0.join("custom")
+            scratch.path().join("custom")
         );
     }
     #[test]
@@ -91,7 +91,7 @@
         assert_eq!(game["launchSupported"], false);
         assert_eq!(
             game["installPath"],
-            scratch.0.join("Rally").display().to_string()
+            scratch.path().join("Rally").display().to_string()
         );
         assert!(launch_request(&game).is_err());
         game["steamExecutable"] = json!(scratch.write("Steam/steam.exe", "").display().to_string());
@@ -112,7 +112,7 @@
         let root_executable = scratch.write("RallyRoot/acr.exe", "");
         assert_eq!(
             installation(&INTEGRATIONS[1], &root_executable).unwrap().2,
-            scratch.0.join("RallyRoot")
+            scratch.path().join("RallyRoot")
         );
         assert_eq!(
             process_paths(&json!({"id":"assetto-corsa-rally","executable":root_executable}))
@@ -227,7 +227,7 @@
             assert_eq!(process.len(), 1);
             assert!(Path::new(&process[0]).ends_with(runtime));
             let manual_path = scratch
-                .0
+                .path()
                 .join(format!("Steam/steamapps/common/{folder}/{runtime}"));
             let manual = discover(
                 &roots,

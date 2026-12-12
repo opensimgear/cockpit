@@ -45,6 +45,7 @@
     }
   },
   "implicitDependencies": [
-    "native-companion-service"
+    "native-companion-service",
+    "native-streams"
   ]
 }

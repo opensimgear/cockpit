@@ -59,7 +59,7 @@ impl Channel for GuardChannel {
 struct Harness { c: Coordinator, state: Arc<State>, path: PathBuf, _dir: tempfile::TempDir }
 impl Harness {
     fn new() -> Self {
-        let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+        let dir = crate::coordinator::test_journal_dir();
         let path = dir.path().join("journal.json");
         let state = State::new();
         let mut c = Coordinator::with_channel(Box::new(GuardChannel {

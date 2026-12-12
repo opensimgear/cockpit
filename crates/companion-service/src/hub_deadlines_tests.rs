@@ -192,7 +192,7 @@ fn the_parked_listener_expires_a_shortened_lease_without_status_or_tick_reads() 
     let directory = tempfile::tempdir().unwrap();
     let (lost, receipt) = std::sync::mpsc::channel();
     let hub = Hub::new("deadline-owner".into(), Arc::new(Loss(lost)));
-    let server = crate::server::ServerRuntime::new(hub.clone(), directory.path().to_owned()).unwrap();
+    let server = crate::transport_tests::fixture_listener(hub.clone(), directory.path().to_owned(), &[]).unwrap();
     server.start(crate::server::ServerConfig {
         bind:"127.0.0.1:0".parse().unwrap(), advertised_host:"127.0.0.1".into(), discovery:false,
     }).unwrap();

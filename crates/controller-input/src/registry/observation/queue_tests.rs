@@ -65,89 +65,131 @@ fn native_reports_reuse_immutable_descriptor_and_replace_it_at_generation_bounda
     slot.unpin();
 }
 
-#[test]
-fn recovery_and_fifo_sources_get_fair_service_under_repeated_overflow() {
-    let shared = shared();
-    let mut source = source();
-    let broker = Broker::new("fair-recovery".into()).unwrap();
-    let mut slots = Vec::new();
-    for index in 0..3 {
-        source.saved.id = format!("source{index}");
-        slots.push(
-            shared
-                .prepare(&broker, &source.saved.id, "session", &source, 1)
-                .unwrap(),
-        );
-        shared.next().unwrap();
-    }
-    let work = |slot: &Arc<Slot>, epoch| {
+fn capture(queue: &Shared, source: &Source, epoch: u64) {
+    queue.capture(&source.saved.id, "change", |slot| {
         Update::new(
-            &slot.id,
+            &source.saved.id,
             "session",
-            Some(&source),
+            Some(source),
             "change",
             epoch,
             false,
             slot,
         )
-    };
-    {
-        let mut state = shared.state.lock().unwrap();
-        state.overflow(slots[0].clone(), work(&slots[0], 2));
-        state.overflow(slots[1].clone(), work(&slots[1], 2));
-        state.enqueue(slots[2].clone(), work(&slots[2], 2));
+    });
+}
+
+#[test]
+fn recovery_and_fifo_sources_get_fair_service_under_repeated_overflow() {
+    let queue = shared();
+    let broker = Broker::new("fair-recovery".into()).unwrap();
+    let sources = [source(), source(), source()];
+    let mut slots = Vec::new();
+    for source in &sources {
+        slots.push(
+            queue
+                .prepare(&broker, &source.saved.id, "session", source, 1)
+                .unwrap(),
+        );
+        queue.next().unwrap();
     }
-    assert_eq!(shared.next().unwrap().slot.token, slots[0].token);
-    shared
-        .state
-        .lock()
-        .unwrap()
-        .overflow(slots[0].clone(), work(&slots[0], 3));
-    assert_eq!(
-        shared.next().unwrap().slot.token,
-        slots[2].token,
-        "ordered FIFO must not starve"
-    );
-    assert_eq!(
-        shared.next().unwrap().slot.token,
-        slots[1].token,
-        "older recovery must not starve"
-    );
-    assert_eq!(shared.next().unwrap().slot.token, slots[0].token);
+    let flood = |source: &Source, start: u64| {
+        let last = start + MAX_PENDING as u64;
+        for epoch in start..=last {
+            capture(&queue, source, epoch);
+        }
+        last
+    };
+    let receive = |source: &Source, epoch, resync| {
+        let work = queue.next().unwrap();
+        assert_eq!(work.update.id, source.saved.id);
+        assert_eq!(work.update.epoch, epoch);
+        assert_eq!(work.resync, resync);
+    };
+
+    let first = flood(&sources[0], 2);
+    let second = flood(&sources[1], 2);
+    capture(&queue, &sources[2], 2);
+    receive(&sources[0], first, true);
+    // A new overflow must not starve the unrelated ordered report or older recovery.
+    let repeated = flood(&sources[0], first + 1);
+    receive(&sources[2], 2, false);
+    receive(&sources[1], second, true);
+    receive(&sources[0], repeated, true);
     for slot in slots {
         slot.unpin();
     }
 }
 
 #[test]
-fn overflow_keeps_one_bounded_typed_recovery_and_no_covered_ordered_updates() {
-    let shared = shared();
+fn repeated_overflow_publishes_the_latest_snapshot_then_resumes_ordered_input() {
+    use super::super::test_support::{block_publication, wait_processed};
+    use super::super::tests::{baseline, setup};
+
+    let (mut registry, _broker, id, mut reader) = setup();
+    reader.recv().unwrap();
+    baseline(&mut registry, &id);
+    reader.recv().unwrap();
+    reader.recv().unwrap();
+    for start in [1, 1000] {
+        let gate = block_publication(&id);
+        registry
+            .report(&id, 1, &BTreeMap::from([(1, start)]))
+            .unwrap();
+        gate.entered();
+        let latest = start + 500;
+        for value in (start + 1)..=latest {
+            registry
+                .report(&id, 1, &BTreeMap::from([(1, value)]))
+                .unwrap();
+        }
+        gate.release();
+        wait_processed(&registry, &id);
+        let loss = reader.try_recv().unwrap().expect("overflow loss");
+        assert_eq!(loss.kind, "loss");
+        assert_eq!(loss.reason.as_deref(), Some("baseline-reset"));
+        let restored = reader.try_recv().unwrap().expect("fresh baseline");
+        assert_eq!(restored.kind, "snapshot");
+        assert_eq!(
+            restored.payload.unwrap()["controls"][1]["value"]["native"],
+            latest
+        );
+        assert!(reader.try_recv().unwrap().is_none());
+
+        // Deliver distinct subsequent values without replaying covered reports or another loss.
+        for value in [latest + 1, latest + 2] {
+            registry
+                .report(&id, 1, &BTreeMap::from([(1, value)]))
+                .unwrap();
+            wait_processed(&registry, &id);
+            let frame = reader.try_recv().unwrap().expect("post-recovery report");
+            assert_eq!(frame.kind, "snapshot");
+            assert_eq!(
+                frame.payload.unwrap()["controls"][1]["value"]["native"],
+                value
+            );
+            assert!(reader.try_recv().unwrap().is_none());
+        }
+    }
+}
+
+#[test]
+fn stalled_consumer_respects_pending_and_per_source_recovery_budgets() {
+    let queue = shared();
     let source = source();
     let broker = Broker::new("queue-bound".into()).unwrap();
-    let slot = shared
+    let slot = queue
         .prepare(&broker, &source.saved.id, "session", &source, 1)
         .unwrap();
-    shared.next().unwrap();
+    queue.next().unwrap();
     for epoch in 2..1000 {
-        shared.capture(&source.saved.id, "change", |slot| {
-            Update::new(
-                &source.saved.id,
-                "session",
-                Some(&source),
-                "change",
-                epoch,
-                false,
-                slot,
-            )
-        });
+        capture(&queue, &source, epoch);
+        let state = queue.state.lock().unwrap();
+        assert!(state.pending.len() <= MAX_PENDING);
+        assert!(state.pending_bytes <= MAX_PENDING_BYTES);
+        assert!(state.recovery.len() <= 1);
+        assert!(state.recovery_order.len() <= 1);
     }
-    let state = shared.state.lock().unwrap();
-    assert!(state.pending.len() <= MAX_PENDING && state.pending_bytes <= MAX_PENDING_BYTES);
-    assert_eq!(state.recovery.len(), 1);
-    assert_eq!(state.recovery_order.len(), 1);
-    assert!(state.pending.is_empty());
-    assert_eq!(state.recovery[&slot.token].update.epoch, 999);
-    assert!(state.recovery[&slot.token].resync);
     slot.unpin();
 }
 

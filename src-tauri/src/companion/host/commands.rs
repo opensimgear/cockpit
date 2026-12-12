@@ -75,6 +75,18 @@ impl Runtime {
                 return Ok(state);
             }
             "companion_enable" | "companion_disable" => return self.listener_change_native(request),
+            "companion_usb_flash_cancel" => {
+                // Only an initialized manager can own a pending update. An idle
+                // cancellation must not start a listener or open the OS secret store.
+                if self.stopped.load(Ordering::SeqCst) {
+                    return Err("Companion service is stopped.".into());
+                }
+                let services = self.services.get()
+                    .ok_or("Firmware is already being written or no update is waiting.")?
+                    .as_ref().map_err(Clone::clone)?;
+                services.usb.cancel_firmware_wait()?;
+                return Ok(json!({"usb":services.usb.status()}));
+            }
             "companion_publish_begin" => {
                 let expected = payload["size"]
                     .as_u64()
@@ -202,10 +214,6 @@ impl Runtime {
                 if !matches!(metadata[id]["profile"].as_str(),Some("sunton-3248s035r"|"waveshare-lcd7-s3")){return Err("This legacy companion has no saved board profile. Identify its board before updating firmware.".into());}
                 services.usb.release_port(ports[0]["port"].as_str().ok_or("USB port is unavailable.")?);
                 Ok(json!({"usbPorts":ports,"usb":services.usb.status()}))
-            }
-            "companion_usb_flash_cancel" => {
-                services.usb.cancel_firmware_wait()?;
-                Ok(json!({"usb":services.usb.status()}))
             }
             "companion_usb_flash" => {
                 let _setup = services.usb_setup.lock().unwrap_or_else(|p| p.into_inner());

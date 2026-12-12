@@ -130,11 +130,11 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let path = app
+            let app_data = app
                 .path()
                 .app_data_dir()
-                .map_err(|error| error.to_string())?
-                .join("companion-client");
+                .map_err(|error| error.to_string())?;
+            let path = ClientRuntime::mobile_directory(app_data)?;
             app.manage(CacheDirectory(path.clone()));
             let bridge = ClientBridge::default();
             app.manage(bridge.clone());

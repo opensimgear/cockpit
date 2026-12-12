@@ -62,9 +62,122 @@ test('an event overtaking an old in-flight read triggers another read and never 
  const disk=native(),store=new UiPreferences(disk);await store.hydrate();let release;const read=disk.read;disk.read=async()=>{const snapshot=await read();await new Promise(resolve=>release=resolve);return snapshot;};
  const pending=store.hydrate();while(!release)await new Promise(resolve=>setImmediate(resolve));assert.equal(store.hydrate(),pending);disk.entries.theme={revision:1,value:true};disk.read=read;const changed=store.changed('theme',1);release();await Promise.all([pending,changed]);assert.equal(store.get('theme').value,true);
 });
-test('a delayed successful save cannot overwrite a newer observed native edit',async()=>{
- const disk=native(),store=new UiPreferences(disk);await store.hydrate();let release;const write=disk.write;disk.write=async(...args)=>{const result=await write(...args);await new Promise(resolve=>release=resolve);return result;};
- const pending=store.save('theme',true);while(!release)await new Promise(resolve=>setImmediate(resolve));disk.entries.theme={revision:2,value:false};await store.changed('theme',2);release();await pending;assert.equal(store.get('theme').value,false);assert.equal(store.get('theme').revision,2);
+test('a delayed successful save never publishes an older value after a newer native edit', async () => {
+  const disk = native();
+  const store = new UiPreferences(disk);
+  await store.hydrate();
+  const reply = Promise.withResolvers();
+  disk.write = () => reply.promise;
+  const pending = store.save('theme', true);
+  disk.entries.theme = { revision: 2, value: false };
+  await store.changed('theme', 2);
+
+  const seen = [];
+  const unsubscribe = store.subscribe('theme', entry => seen.push(entry));
+  reply.resolve({ revision: 1, value: true });
+  const result = await pending;
+  unsubscribe();
+  assert.equal(result.revision, 2);
+  assert.equal(result.value, false);
+  assert.equal(seen[0].busy, true);
+  assert.equal(seen.at(-1).busy, false);
+  for (const entry of seen) {
+    assert.equal(entry.revision, 2);
+    assert.equal(entry.value, false);
+    assert.equal(entry.ready, true);
+  }
+});
+
+test('inventory invalidations share the pending read and retry only for a newer revision', async () => {
+  const disk = native();
+  const pending = Promise.withResolvers();
+  const latest = { revision: 2, value: { components: [{ id: 'stick' }], forgotten: {} } };
+  let inventoryReads = 0, fullReads = 0;
+  disk.readRemembered = async () => ++inventoryReads === 1 ? pending.promise : latest;
+  disk.read = async () => { fullReads++; throw Error('Unexpected full snapshot'); };
+  const store = new UiPreferences(disk);
+  const announce = revision => store.applyObservation('remembered', { ready: true, revision });
+
+  announce('1');
+  announce('2');
+  assert.equal(inventoryReads, 1);
+  pending.resolve({ revision: 1, value: null });
+  await new Promise(setImmediate);
+  assert.equal(store.get('remembered').revision, 2);
+  assert.deepEqual(store.get('remembered').value, latest.value);
+  assert.equal(store.get('remembered').ready, true);
+  announce('2');
+  announce('1');
+  await new Promise(setImmediate);
+  assert.equal(inventoryReads, 2);
+  assert.equal(fullReads, 0);
+  assert.equal(disk.writes.length, 0);
+});
+
+test('stream loss cancels a stale inventory retry until the next live notification', async () => {
+  const disk = native();
+  const pending = Promise.withResolvers();
+  let reads = 0;
+  disk.readRemembered = async () => ++reads === 1 ? pending.promise : { revision: 2, value: null };
+  const store = new UiPreferences(disk);
+  const event = { ready: true, revision: '2' };
+  store.applyObservation('remembered', event);
+  store.observationError('remembered', 'offline');
+  pending.resolve({ revision: 1, value: null });
+  await new Promise(setImmediate);
+  assert.equal(reads, 1);
+  assert.equal(store.get('remembered').ready, false);
+  assert.equal(store.get('remembered').error, 'offline');
+
+  store.applyObservation('remembered', event);
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+  assert.equal(store.get('remembered').ready, true);
+  assert.equal(store.get('remembered').revision, 2);
+  assert.equal(store.get('remembered').error, '');
+});
+
+test('one subscriber cannot corrupt the next subscriber’s settings or block commit notifications', async () => {
+  const disk = native();
+  const store = new UiPreferences(disk);
+  await store.hydrate();
+  const seen = [];
+  const stopBroken = store.subscribe('tray', entry => {
+    if (!entry.revision) return;
+    entry.value.closeToTray = false;
+    throw Error('Failed to redraw');
+  });
+  const stopHealthy = store.subscribe('tray', entry => seen.push(entry));
+  const value = { closeToTray: true, minimizeToTray: true };
+  await store.save('tray', value);
+  assert.deepEqual(seen.at(-1).value, value);
+  assert.equal(seen.at(-1).busy, false);
+  assert.deepEqual(store.get('tray').value, value);
+  stopHealthy();
+  stopBroken();
+  const count = seen.length;
+  await store.save('tray', { ...value, closeToTray: false });
+  assert.equal(seen.length, count);
+  assert.equal(disk.writes.length, 2);
+});
+
+test('a mismatched structured acknowledgement requires refresh before a safe retry', async () => {
+  const disk = native();
+  const store = new UiPreferences(disk);
+  await store.hydrate();
+  const write = disk.write;
+  const key = 'canvas-navigation';
+  disk.write = async () => ({ revision: 1, value: { wheelAction: 'pan' } });
+  await assert.rejects(store.save(key, { wheelAction: 'zoom' }), /different value/);
+  assert.equal(store.get(key).value.wheelAction, 'pan');
+  assert.equal(store.get(key).ready, false);
+  disk.write = write;
+  await assert.rejects(store.save(key, { wheelAction: 'zoom' }), /Refresh/);
+  assert.equal(disk.writes.length, 0);
+  await store.hydrate([key]);
+  await store.save(key, { wheelAction: 'zoom' });
+  assert.equal(disk.writes.length, 1);
+  assert.equal(store.get(key).value.wheelAction, 'zoom');
 });
 test('preview storage is session memory and cannot silently switch authority after an edit',async()=>{
  const preview=new UiPreferences();assert.equal(await preview.hydrate(),true);await preview.save('theme',true);assert.throws(()=>preview.connect(native()),/already initialized/);assert.equal(new UiPreferences().get('theme').value,false);

@@ -1,7 +1,6 @@
 use super::*;
 use crate::resources::{Registry, SavedRegistry};
 use serde_json::json;
-use std::path::Component;
 
 #[test]
 fn sqlite_inventory_is_atomic_and_independent_of_profile_library() {
@@ -148,6 +147,7 @@ fn a_saved_resource_round_trips_offline_and_tampered_port_metadata_is_preserved_
 #[cfg(windows)]
 #[test]
 fn canonical_windows_root_preserves_saved_identity_and_offline_ports_after_reopen() {
+    use std::path::Component;
     use crate::resources::{
         Access, Availability, ResourceType, SavedCatalogue, SavedResource, SavedSighting,
     };

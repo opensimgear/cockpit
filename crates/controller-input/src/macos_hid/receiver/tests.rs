@@ -191,3 +191,50 @@ fn native_callback_order_preserves_repeated_relative_changes_and_button_edges() 
         std::thread::yield_now();
     }
 }
+
+#[test]
+fn one_listen_check_covers_only_the_callbacks_already_queued() {
+    let start = Instant::now();
+    let mut access = ListenAccess {
+        granted: false,
+        checked: start,
+    };
+    let queued = start + Duration::from_micros(1);
+    let checked = queued + Duration::from_millis(10);
+    access.verify(Some(queued), checked, || true).unwrap();
+    // An IPC round trip for every packet cannot keep up with the Pico at 500 Hz.
+    for index in 1..=4 {
+        let incoming = queued + Duration::from_millis(2 * index);
+        access
+            .verify(Some(incoming), checked, || panic!("duplicate IPC"))
+            .unwrap();
+    }
+    // A packet arriving during or after the check cannot inherit the result.
+    let later = checked + Duration::from_millis(1);
+    assert_eq!(
+        access.verify(Some(checked), later, || false).unwrap_err()["kind"],
+        "permission-denied"
+    );
+}
+
+#[test]
+fn listen_revocation_is_checked_during_idle_and_before_serving_old_backlogs() {
+    let start = Instant::now();
+    let before = start + Duration::from_millis(99);
+    let expired = start + Duration::from_millis(100);
+    for queued in [None, Some(start)] {
+        let mut access = ListenAccess {
+            granted: true,
+            checked: start + Duration::from_millis(1),
+        };
+        access
+            .verify(queued, before, || panic!("early IPC"))
+            .unwrap();
+        assert_eq!(
+            access
+                .verify(queued, expired + Duration::from_millis(1), || false)
+                .unwrap_err()["kind"],
+            "permission-denied"
+        );
+    }
+}

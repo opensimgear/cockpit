@@ -5,8 +5,8 @@ import {
   type CompiledAssetDescriptor, type CompiledAssetPayload, type CompiledDomain,
   type CompiledFrame, type CompiledMotion, type CompiledSelector, type CompiledTile,
   type CompiledWidgetArtifact, type CompiledWidgetBundle,
-} from '../../widget-runtime/src/artifact.ts';
-import type { Scalar } from '../../widget-runtime/src/behavior.ts';
+} from '@opensimgear/widget-runtime/artifact';
+import type { Scalar } from '@opensimgear/widget-runtime/behavior';
 import { SOURCE_LIMITS, assertSource, checkedSource, expressionRefs, resolvedParameters, sourceNumber, sourceToSvg } from './source.ts';
 import type { CompileOptions, MotionTrack, WidgetMotion, WidgetSource, VisualNode } from './types.ts';
 import {prepareRasterImages,IMAGE_COMPILER_ID} from './images.ts';

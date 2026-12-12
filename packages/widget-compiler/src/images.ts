@@ -1,5 +1,5 @@
 /// <reference path="../node_modules/@jsquash/jpeg/emscripten-types.d.ts" />
-import {decodeWidgetBase64,encodeWidgetBase64,widgetDigest} from '../../widget-runtime/src/artifact.ts';
+import {decodeWidgetBase64,encodeWidgetBase64,widgetDigest} from '@opensimgear/widget-runtime/artifact';
 import {assertSource,imageDimensions} from './source.ts';
 import {loadCompilerResource} from './resources.ts';
 import type {WidgetSource} from './types.ts';

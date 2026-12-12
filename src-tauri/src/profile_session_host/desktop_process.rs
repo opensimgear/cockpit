@@ -35,5 +35,4 @@ impl ProcessPin {
 }
 
 #[cfg(test)]
-#[path = "desktop_process_tests.rs"]
 mod tests;

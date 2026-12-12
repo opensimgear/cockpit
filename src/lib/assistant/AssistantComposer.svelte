@@ -25,7 +25,7 @@
   const permissions = {
     ask: { icon: 'lock', description: 'Ask for approval before every change.' },
     auto: { icon: 'wand', description: 'Allow ordinary changes and use the Auto model to flag potentially destructive actions.' },
-    yolo: { icon: 'rocket', description: 'Run Cockpit actions without confirmation, including protected changes.' },
+    yolo: { icon: 'rocket', description: 'Allow changes, including deletions, automatically. Pairing, access changes and system permissions still need your approval.' },
   };
   const permission = $derived(permissions[permissionMode]);
 

@@ -1,4 +1,4 @@
-import bank from '../assets/fonts/metrics.json' with { type: 'json' };
+import bank from '@opensimgear/widget-fonts/metrics.json' with { type: 'json' };
 
 export type WidgetFont = 'sans' | 'mono';
 const advances = Object.fromEntries(Object.entries(bank.fonts).map(([name, font]) => [name, new Map(font.advances as [number, number][])])) as Record<WidgetFont, Map<number, number>>;

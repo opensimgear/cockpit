@@ -1,5 +1,21 @@
 use super::*;
     #[test]
+    fn idle_update_cancellation_never_initializes_companion_services() {
+        let runtime = runtime();
+        let request = json!({"command":"companion_usb_flash_cancel","clientId":"operator-one"});
+        for result in [runtime.request(&request), runtime.request_external(&request)] {
+            assert!(result.unwrap_err().contains("no update is waiting"));
+            assert!(runtime.services.get().is_none());
+            assert!(runtime.metadata.get().is_none());
+        }
+        assert!(runtime.services.set(Err("Retained startup failure".into())).is_ok());
+        assert_eq!(runtime.request_external(&request).unwrap_err(), "Retained startup failure");
+        assert!(runtime.metadata.get().is_none());
+        runtime.shutdown();
+        assert_eq!(runtime.request(&request).unwrap_err(), "Companion service is stopped.");
+    }
+
+    #[test]
     fn uploads_are_bounded_ordered_and_owned_without_initializing_the_listener() {
         let runtime = runtime();
         assert!(call(&runtime, "companion_publish_begin", json!({"size":0})).is_err());
@@ -84,12 +100,28 @@ use super::*;
             assert!(runtime.metadata.get().is_none());
         }
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn usb_operator_requests_require_a_current_selection_and_ready_device() {
         let runtime = runtime();
         let before = call(&runtime, "companion_status", json!({})).unwrap();
         assert!(call(&runtime,"companion_usb_flash_cancel",json!({})).unwrap_err().contains("no update is waiting"));
+        let cancelled = runtime.request_external(&json!({
+            "command":"companion_usb_flash_cancel", "clientId":"mcp-operator"
+        })).unwrap_err();
+        assert!(cancelled.contains("no update is waiting"));
+        let unchanged = call(&runtime,"companion_usb_status",json!({})).unwrap();
+        assert_eq!(unchanged["usb"], before["usb"]);
+        // The development catalogue is local. Never query a release server
+        // or initialize an installation for a detached-device assertion.
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(before["firmwareSource"], "development");
+            let observed = call(&runtime, "companion_firmware_check", json!({})).unwrap();
+            assert_eq!(observed["firmwareChecked"], true);
+            assert_eq!(observed["firmwareProfiles"], before["firmwareProfiles"]);
+            assert_eq!(observed["usb"], before["usb"]);
+        }
         // With no paired clients this only enumerates ports; it cannot probe a UART.
         let ports = call(&runtime, "companion_usb_ports", json!({})).unwrap();
         assert!(ports["usbPorts"].is_array());

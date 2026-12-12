@@ -7,9 +7,9 @@
 | `apps/browser-companion/src/App.svelte:109` | Reconnect | Retry a disconnected browser companion after its selected backoff. |
 | `apps/browser-companion/src/App.svelte:165` | Lease deadline | Renew the exact preparing panel session 500 ms after its preceding heartbeat until preparation ends. |
 | `apps/browser-companion/src/App.svelte:282` | Session deadlines | Schedule the next connected heartbeat, idle ping or feedback expiry while visible. |
-| `apps/browser-companion/src/connection-worker.ts:8,9` | Declaration | Handles for the worker's next deadline and reconnect cancellation. |
-| `apps/browser-companion/src/connection-worker.ts:20` | Session deadline | Wake the socket worker for the next local or caller-owned maintenance deadline. |
-| `apps/browser-companion/src/connection-worker.ts:38` | Reconnect | Retry a failed worker WebSocket after one second while the worker still owns the connection. |
+| `apps/browser-companion/src/worker-session.ts:14,17` | Declaration | Handles for the worker's next deadline and reconnect cancellation. |
+| `apps/browser-companion/src/worker-session.ts:69` | Session deadline | Wake the socket worker for the next local or caller-owned maintenance deadline. |
+| `apps/browser-companion/src/worker-session.ts:98` | Reconnect | Retry a failed worker WebSocket after one second while the worker still owns the connection. |
 | `apps/browser-companion/src/socket-transport.ts:31` | Declaration | A pending request owns one reply and its timeout. |
 | `apps/browser-companion/src/socket-transport.ts:41` | Operation deadline | Close the candidate WebSocket if connection establishment exceeds three seconds. |
 | `apps/browser-companion/src/socket-transport.ts:65` | Operation deadline | Fail the pending request and close the socket after a four-second reply timeout. |

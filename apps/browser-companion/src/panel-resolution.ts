@@ -1,4 +1,4 @@
-export {panelResolutionWarning} from '../../../packages/widget-runtime/src/panel-resolution.ts';
+export {panelResolutionWarning} from '@opensimgear/widget-runtime/panel-resolution';
 
 /** Presentational telemetry only; it never establishes input or render authority. */
 export function panelDisplayReport(publicationHash: string | undefined, pageId: string | undefined, cssWidth: number, cssHeight: number, pixelRatio: number) {

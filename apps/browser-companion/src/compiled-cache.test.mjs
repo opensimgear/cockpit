@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileWidget } from '../../../packages/widget-compiler/src/compiler.ts';
-import { createCompiledPanel } from '../../../packages/widget-runtime/src/panel.ts';
-import { canonicalWidget } from '../../../packages/widget-runtime/src/artifact.ts';
+import { createCompiledPanel } from '@opensimgear/widget-runtime/panel';
+import { canonicalWidget } from '@opensimgear/widget-runtime/artifact';
 import { createCompiledAssetCache, browserCompiledCacheStore } from './compiled-cache.ts';
 
 export async function fixture(color='#48ae7e') {

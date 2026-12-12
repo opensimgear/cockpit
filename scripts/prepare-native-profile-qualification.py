@@ -22,10 +22,10 @@ ROOT_FILES = {
 }
 PREFIXES = ('src-tauri/', 'crates/', 'packages/', 'apps/browser-companion/', 'scripts/')
 FIRMWARE_HEADER = 'apps/companion-esp32/network/firmware.h'
-EXTRA_BROWSER_SOURCES = {
-    'apps/companion/src/lib/companion-cache.ts',
-    'apps/companion/src/lib/input-queue.ts',
-}
+MOBILE_CACHE = 'apps/companion/src/lib/companion-cache.ts'
+BROWSER_STORE = 'apps/companion/src/lib/persistence/browser-cache-store.ts'
+LEGACY_QUEUE = 'apps/companion/src/lib/input-queue.ts'
+SHARED_QUEUE = 'packages/companion-ui/src/input-queue.ts'
 HARNESS = 'tests/manual/native-profile-qualification.rs'
 MODULE = 'src-tauri/src/native_profile_qualification.rs'
 OVERRIDES = (
@@ -96,10 +96,24 @@ def checked_target(repository, target):
     return target
 
 
+def browser_sources(paths):
+    # Old reviewed commits imported the queue directly from the mobile app.
+    # Shared queues are already included in the packages/ tree.
+    sources = {MOBILE_CACHE}
+    if SHARED_QUEUE not in paths:
+        sources.add(LEGACY_QUEUE)
+    if BROWSER_STORE in paths:
+        sources.add(BROWSER_STORE)
+    return sources
+
+
 def archive_sources(repository, commit):
+    paths = git(repository, 'ls-tree', '-r', '--name-only', commit, '--',
+                SHARED_QUEUE, BROWSER_STORE).decode().splitlines()
+    extra_sources = browser_sources(paths)
     payload = git(repository, 'archive', '--format=tar', commit, '--',
                   'src-tauri', 'crates', 'packages', 'apps/browser-companion',
-                  'scripts', FIRMWARE_HEADER, *sorted(EXTRA_BROWSER_SOURCES), *sorted(ROOT_FILES))
+                  'scripts', FIRMWARE_HEADER, *sorted(extra_sources), *sorted(ROOT_FILES))
     files = {}
     with tarfile.open(fileobj=io.BytesIO(payload), mode='r:') as archive:
         for member in archive:
@@ -109,7 +123,7 @@ def archive_sources(repository, commit):
             name = path.as_posix()
             if (not member.isfile() or path.is_absolute() or '..' in path.parts
                     or '.git' in path.parts
-                    or not (name in ROOT_FILES or name in EXTRA_BROWSER_SOURCES or name == FIRMWARE_HEADER
+                    or not (name in ROOT_FILES or name in extra_sources or name == FIRMWARE_HEADER
                             or name.startswith(PREFIXES))):
                 raise ValueError(f'Unexpected archived object: {name}')
             if any(part in {'node_modules', 'target', '.research', '.e2e'} for part in path.parts):
@@ -117,7 +131,7 @@ def archive_sources(repository, commit):
             files[name] = archive.extractfile(member).read()
     for needed in ['src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs',
                    'src-tauri/src/main.rs', 'src-tauri/src/lib.rs', FIRMWARE_HEADER,
-                   'apps/browser-companion/vite.config.ts', *sorted(EXTRA_BROWSER_SOURCES)]:
+                   'apps/browser-companion/vite.config.ts', *sorted(extra_sources)]:
         if needed not in files:
             raise ValueError(f'Reviewed commit is missing required build input: {needed}')
     return files
@@ -256,6 +270,9 @@ def self_check():
 
     assert sha(b'abc') == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     checks.append('sha256')
+    assert browser_sources([]) == {MOBILE_CACHE, LEGACY_QUEUE}
+    assert browser_sources([SHARED_QUEUE, BROWSER_STORE]) == {MOBILE_CACHE, BROWSER_STORE}
+    checks.append('reviewed browser dependencies before and after the shared queue move')
     files = {'one': b'false'}
     patch_once(files, 'one', b'false', b'true')
     assert files['one'] == b'true'

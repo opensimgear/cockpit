@@ -48,12 +48,17 @@ fn activity_watch_registers_lazily_and_preserves_inventory_watch() {
 fn cached_roster_does_not_initialize_or_read_invalid_retained_state() {
     let root = crate::test_directory();
     let anchor = root.path().join("companion-host-state.dpapi");
-    crate::persistence::test_support::record(&anchor, "secrets", "companion-host", b"bad cipher");
     let runtime = Runtime::new(Some(root.path().into()), Arc::new(CompanionProvider::new(Arc::new(|| 1))));
     assert!(runtime.cached_resource_companions().is_none());
+    runtime.hydrate_retained_metadata().unwrap();
+    assert!(runtime.cached_resource_companions().unwrap().is_empty());
+    crate::persistence::test_support::record(&anchor, "secrets", "companion-host", b"bad cipher");
+    // Reading the old snapshot must not load the newly corrupt record.
+    assert!(runtime.cached_resource_companions().unwrap().is_empty());
     assert!(runtime.metadata.get().is_none());
     assert!(runtime.services.get().is_none());
-    assert!(runtime.hydrate_retained_metadata().is_err());
+    let error = runtime.hydrate_retained_metadata().unwrap_err();
+    assert_eq!(runtime.roster_error.lock().unwrap().as_ref(), Some(&error));
     assert!(runtime.cached_resource_companions().is_none());
     assert!(!runtime.retained_metadata_ready.load(Ordering::SeqCst));
     assert!(runtime.metadata.get().is_none());

@@ -1,4 +1,4 @@
-import type { Validation } from "../../companion-contracts/src/index.ts";
+import type { Validation } from "@opensimgear/companion-contracts";
 import { DESIGNER_LIMITS } from "./types.ts";
 import type { DesignerLibrary, DraftEntry } from "./types.ts";
 import { assert, checked, clone, exact, label, newId, normalizeToPortableUi, stableId } from "./model.ts";

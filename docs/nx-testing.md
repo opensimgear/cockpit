@@ -17,7 +17,71 @@ be affected by more than one feature. File tests run serially within each group
 to keep the geometry performance assertions reliable while Nx runs groups in
 parallel.
 
-`pnpm native:affected` runs affected native targets locally. A running development
+### Mounted desktop and companion tests
+
+Run `pnpm test:mounted` for the `cockpit-ui:test` target. Use Node 24 and install the
+workspace with `pnpm install --frozen-lockfile`. By default Playwright launches
+the installed Google Chrome in headless mode. To use the Chromium build supplied
+by Playwright instead, run these commands from the repository root.
+
+```sh
+pnpm exec playwright install chromium
+OSG_BROWSER_CHANNEL=chromium pnpm test:mounted
+```
+
+The runner starts and closes its own loopback Vite server. Each test gets a
+fresh browser context. Native commands, preferences and device observations
+use local fixtures. There is no need to run an instance of Cockpit or attach
+devices. The target runs without Nx result caching so a change of browser is
+tested on the current machine.
+
+Use a focused run during development, for example
+`node --test tests/ui/mounted/port-combobox.mjs`. For a new interaction,
+import the case in `tests/ui/mounted/suite.test.mjs`. Set up public inputs
+and drive the control through a pointer, keyboard, navigation or lifecycle
+event. Check what the user sees, payloads leaving the component, and effects
+that must be absent. Keep source inspection for separate architecture checks
+such as dependencies in a production bundle. The mounted runner does not
+rewrite Svelte source or expose component-local methods.
+
+Node coverage reports describe only the source modules selected by each
+command. Chrome-run Svelte interactions have their own pass and failure
+results. To collect representative reports locally, run `pnpm games:coverage`,
+`pnpm profiles:coverage`, `pnpm profile-canvas:coverage` and
+`pnpm exec nx run profiles-fe:test`. The latter also checks wire routing and
+layout. Preserve a single instance of each measured module when a fixture
+combines native TypeScript imports with a VM loader, since Node merges both
+instances by source path.
+
+### Native checks by affected area
+
+List native projects with
+`pnpm exec nx show projects --affected --withTarget=native --base=origin/main`.
+Choose the corresponding local commands for the current host and release scope.
+The shared Cargo graph and HID report projects have their own targets,
+`pnpm exec nx run native-cargo-projects:native` and
+`pnpm exec nx run native-hid-report:native`. Rust coverage requires the
+`llvm-tools-preview` component for the toolchain pinned in `rust-toolchain.toml`.
+For the DCS-BIOS and integration areas, the native scripts are
+`python3 scripts/dcs-bios-coverage.py` and `python3 scripts/integration-coverage.py`.
+Both may run a broad host suite. Check the current release scope in
+[AGENTS.md](../AGENTS.md) before choosing tests.
+
+The mobile shell requires an Android or iOS target. To type-check the
+shell and its Rust tests on an Apple Silicon Mac with Xcode and the
+simulator target installed, run
+`cargo check --locked --tests --target aarch64-apple-ios-sim --manifest-path apps/companion/src-tauri/Cargo.toml`.
+To run them without booting a simulator, choose an installed iPhone simulator
+from `xcrun simctl list devices available` and set `IOS_SIMULATOR_UDID` to its UDID.
+With Xcode versions that support standalone simulator processes, run
+
+```sh
+CARGO_BUILD_TARGET=aarch64-apple-ios-sim \
+CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn --standalone $IOS_SIMULATOR_UDID" \
+pnpm exec nx run native-mobile:native
+```
+
+`pnpm native:affected` invokes the selected native targets locally. A running development
 Cockpit with CDP enabled is required for `pnpm nx run native-host:native-smoke`
 and `pnpm nx run native-host:native-ui`. These targets always execute and never
 reuse cached results. Set `OSG_PLAYWRIGHT_MODULE` to an installed Playwright

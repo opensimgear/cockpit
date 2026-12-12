@@ -1,7 +1,7 @@
 use super::*;
 
 fn pair_fixture() -> (tempfile::TempDir, Coordinator, Arc<Mutex<Vec<Snapshot>>>, Delivery) {
-    let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let directory = crate::coordinator::test_journal_dir();
     let path = directory.path().join("journal.json");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut coordinator = Coordinator::with_channel(

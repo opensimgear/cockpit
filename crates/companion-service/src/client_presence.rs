@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn idle_presence_requires_authentication_and_yields_to_the_session_owner() {
         let directory = tempfile::tempdir().unwrap();
-        let client = ClientRuntime::open(directory.path().to_path_buf()).unwrap();
+        let client = ClientRuntime::open_fixture(directory.path().to_path_buf()).unwrap();
         let mut state = client.shared.state.lock().unwrap();
         state.credential = Some(SavedCredential {
             companion_id: "fixture".into(), name: "Fixture".into(), token: "fixture".into(),

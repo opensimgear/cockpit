@@ -59,6 +59,12 @@ seconds, use the direct transport and its native lease protection. This fallback
 only applies during startup; an established connection never replays commands
 through another transport.
 
+The worker timestamps visual updates before posting them to the page. A slow
+page counts time in the delivery queue toward each sample's age, including
+resync snapshots. A simulator confirmation that is already one second old
+appears as historical on delivery. Updating one channel leaves the ages of
+quiet channels unchanged.
+
 Unloading the page, changing page/panel or a connection failure clears queued
 input and closes the old connection. Cockpit neutralizes on disconnect and its
 lease still bounds recovery if the browser or worker stops. One same-origin tab owns the companion
@@ -76,6 +82,26 @@ status remains visible in runtime inspection.
 Run pnpm browser:check and pnpm browser:test. The pnpm ui:build command builds both browser companion and Cockpit. Build Cockpit native after the UI so its build script embeds apps/browser-companion/dist.
 
 The companion-service HTTPS browser transport test covers static assets, Host/Origin admission, native protocol compatibility, one-use pairing, live assignment, input, disconnect neutralization, reconnection and revocation.
+
+To check a stalled page against the real loopback Hub, run these commands
+from the repository root with an unlocked test keyring and Playwright Chromium.
+Set `OSG_PLAYWRIGHT_MODULE` for a separate Playwright installation and
+`OSG_CHROMIUM_EXECUTABLE` for a system Chromium binary.
+
+```sh
+pnpm browser:build
+cargo test --locked --manifest-path crates/companion-service/Cargo.toml --test browser_feedback -- --ignored
+```
+
+The automated test pairs a new browser, presses a compiled toggle, pauses the
+page, and checks that the worker releases held input while the page is paused.
+It then checks that delayed feedback never appears current, a new sample can
+confirm the state, and the sample expires. The simulator samples come from
+the fixture. The test trusts only the disposable listener's verified key.
+
+The [Linux companion verification record](verification/2026-12-12-companion-feedback-linux.md)
+also covers the compiled profile and DCS-BIOS loopback proofs, including
+independent panel input and worker-to-canvas timing.
 
 With the native development Cockpit running, `node --test
 tests/ui/browser-worker-startup-native.mjs` verifies real browser pairing both

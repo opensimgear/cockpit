@@ -1,5 +1,6 @@
 // Acceptance against the already-running native dev Cockpit, using a disposable
 // copy of the real Feature Lab profile. No mock gateway or browser preview.
+import { nativeConnector, nativePages } from './native/connect.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -192,41 +193,7 @@ async function until(operation, message, timeout = 20000) {
   throw new Error(`${message}${last ? `: ${last.message}` : ''}`);
 }
 
-async function connectNative() {
-  let endpoint = process.env.OSG_NATIVE_PAGE_WS;
-  if (!endpoint) {
-    const response = await fetch(`${process.env.OSG_NATIVE_CDP_URL ?? 'http://127.0.0.1:9222'}/json/list`, { signal: AbortSignal.timeout(5000) });
-    endpoint = (await response.json()).find(target => target.type === 'page' && !target.url.includes('profile-activation-window') && /127\.0\.0\.1:1420|localhost:1420|tauri\.localhost/.test(target.url))?.webSocketDebuggerUrl;
-  }
-  assert.ok(endpoint, 'The running native dev Cockpit must expose its WebView CDP page.');
-  const socket = new WebSocket(endpoint), pending = new Map(), errors = []; let sequence = 0;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Native page connection timed out')), 8000);
-    socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
-    socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Native page connection failed')); }, { once: true });
-  });
-  socket.addEventListener('message', event => {
-    const reply = JSON.parse(event.data);
-    if(reply.method === 'Runtime.exceptionThrown') errors.push(reply.params.exceptionDetails);
-    const operation = pending.get(reply.id); if (!operation) return;
-    clearTimeout(operation.timer); pending.delete(reply.id);
-    reply.error ? operation.reject(new Error(reply.error.message)) : operation.resolve(reply.result);
-  });
-  socket.addEventListener('close', () => { for (const operation of pending.values()) { clearTimeout(operation.timer); operation.reject(new Error('Native page closed')); } pending.clear(); });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, 20000);
-    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
-  });
-  return {
-    send, errors,
-    async evaluate(fn, ...args) {
-      const reply = await send('Runtime.evaluate', { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
-      if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
-      return reply.result.value;
-    },
-    close() { socket.close(); },
-  };
-}
+const connectNative = nativeConnector(nativePages.routing);
 
 test('Feature Lab routes both styles around blocks and keeps real native dragging responsive', { timeout: 240000 }, async () => {
   await mkdir(artifacts, { recursive: true });

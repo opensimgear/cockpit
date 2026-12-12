@@ -12,7 +12,7 @@ use std::{
 };
 mod request;
 fn enqueue(
-    tx: &mpsc::SyncSender<(Event, usize)>,
+    tx: &mpsc::SyncSender<(Event, usize, Instant)>,
     budget: &AtomicUsize,
     lost: &AtomicBool,
     event: Event,
@@ -28,7 +28,7 @@ fn enqueue(
         lost.store(true, Ordering::Release);
         return;
     }
-    if tx.try_send((event, size)).is_err() {
+    if tx.try_send((event, size, Instant::now())).is_err() {
         budget.fetch_sub(size, Ordering::Release);
         lost.store(true, Ordering::Release);
     }
@@ -140,6 +140,8 @@ pub(super) fn open(id: &str) -> Result<Box<dyn Reader>, String> {
         Err(e) if report.is_some() && error(e.clone())["kind"] == "unsupported" => None,
         Err(e) => return Err(error(e).to_string()),
     };
+    let checked = Instant::now();
+    let granted = request::access_granted();
     let handle = Handle {
         device,
         registry,
@@ -150,7 +152,7 @@ pub(super) fn open(id: &str) -> Result<Box<dyn Reader>, String> {
         removed,
         overflow,
         budget,
-        permission_granted: Cell::new(request::access_granted()),
+        access: ListenAccess { granted, checked },
         last_verified: Cell::new(Instant::now()),
         report,
         value,
@@ -165,11 +167,11 @@ struct Handle {
     id: String,
     row: Value,
     descriptor: Option<Vec<u8>>,
-    rx: mpsc::Receiver<(Event, usize)>,
+    rx: mpsc::Receiver<(Event, usize, Instant)>,
     removed: Arc<AtomicBool>,
     overflow: Arc<AtomicBool>,
     budget: Arc<AtomicUsize>,
-    permission_granted: Cell<bool>,
+    access: ListenAccess,
     last_verified: Cell<Instant>,
     report: Option<TimestampedReportSubscription>,
     value: Option<ValueSubscription>,
@@ -186,18 +188,8 @@ impl Transport for Handle {
                 "IOHID callback queue exceeded capacity; generation ended",
             ));
         }
-        let granted = request::access_granted();
-        if self.permission_granted.get() && !granted {
-            return Err(failure(
-                "permission-denied",
-                "Input Monitoring access was revoked",
-            ));
-        }
-        if granted {
-            self.permission_granted.set(true);
-        }
         // Cheap held-device evidence is checked for every delivery and GET;
-        // namespace enumeration is throttled only while idle.
+        // namespace enumeration is throttled independently.
         if self.device.id().map_err(error)?.0 != self.registry
             || super::super::inventory::descriptor(&self.device)
                 .map_err(|e| failure("stale-generation", e))?
@@ -233,18 +225,34 @@ impl Transport for Handle {
     }
     fn poll(&mut self, timeout: Duration) -> Result<Option<Event>, Value> {
         match self.rx.recv_timeout(timeout) {
-            Ok((event, size)) => {
+            Ok((event, size, queued)) => {
                 self.budget.fetch_sub(size, Ordering::Release);
+                self.access
+                    .verify(Some(queued), Instant::now(), request::access_granted)?;
                 Ok(Some(event))
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.access
+                    .verify(None, Instant::now(), request::access_granted)?;
+                Ok(None)
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 Err(failure("offline", "IOHID callback subscription ended"))
             }
         }
     }
     fn get(&mut self, req: &Get, length: usize, timeout: Duration) -> Result<Vec<u8>, Value> {
-        request::get(&self.device, &self.id, req, length, timeout)
+        let started = Instant::now();
+        self.access
+            .verify(Some(started), started, request::access_granted)?;
+        let remaining = timeout
+            .checked_sub(started.elapsed())
+            .ok_or_else(|| failure("timeout", "GET deadline expired before native access"))?;
+        let result = request::get(&self.device, &self.id, req, length, remaining);
+        let completed = Instant::now();
+        self.access
+            .verify(Some(completed), completed, request::access_granted)?;
+        result
     }
 }
 impl Drop for Handle {

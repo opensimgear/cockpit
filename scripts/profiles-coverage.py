@@ -8,7 +8,26 @@ import re
 import subprocess
 import sys
 import tempfile
-from native_coverage_sources import measure_module
+from native_coverage_sources import measure_module, production_sources
+
+
+def coverage_modules(source_dir):
+    """Discover ordinary Rust modules, counting include! fragments with their owner."""
+    source_dir = source_dir.resolve()
+    modules = set()
+    fragments = set()
+    for path in source_dir.rglob('*.rs'):
+        relative = path.relative_to(source_dir)
+        if 'tests' in relative.parts or path.name == 'tests.rs' or path.stem.endswith('_tests'):
+            continue
+        sources = production_sources(path)
+        if path in sources:
+            modules.add(path)
+        fragments.update(child for child in sources if child != path)
+    roots = sorted(modules - fragments)
+    if not roots:
+        raise RuntimeError(f'No production profiles modules found in {source_dir}')
+    return roots
 
 
 def run(args, root, env=None, log=None):
@@ -49,7 +68,7 @@ def main():
     llvm = sysroot / 'lib/rustlib' / host / 'bin'
     profile = output / 'coverage.profdata'
     run([llvm / f'llvm-profdata{suffix}', 'merge', '-sparse', *profiles.glob('*.profraw'), '-o', profile], root)
-    sources = [root / f'crates/profiles/src/{module}.rs' for module in ['debug_controller', 'lib', 'activation', 'model', 'validation', 'session', 'store', 'service', 'service/read_model', 'virtual_slots', 'resources', 'resources/games', 'resources_companion', 'resources_ports', 'resources_store', 'compiler', 'compiler_models', 'compiler_capture', 'compiler_conflicts', 'compiler_hid_policy', 'compiler_resource_policy']]
+    sources = coverage_modules(root / 'crates/profiles/src')
     summary = {}
     for source in sources:
         result, annotated = measure_module(source, lambda path: run([
