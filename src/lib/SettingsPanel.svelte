@@ -151,7 +151,7 @@
 <style>
   .settings-tabs{display:flex;gap:6px;max-width:900px;border-bottom:1px solid var(--line);margin-bottom:var(--ui-section-gap);overflow-x:auto}
   .settings-tabs :global(.tab-button) { padding: 12px clamp(10px, 2vw, 18px); outline-offset: -4px; }
-  .settings-content{max-width:900px}
+  .settings-content{max-width:900px;padding-bottom:var(--ui-section-gap)}
   .settings-content > :global(section:first-child){margin-top:0}
   .settings-content:focus{outline:none}
   .arrows-settings,.canvas-settings{margin-top:var(--ui-section-gap)}

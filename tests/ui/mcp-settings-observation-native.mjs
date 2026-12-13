@@ -93,6 +93,16 @@ test('AI settings observes committed edits without idle status polling', {
     await ready();
     assert.equal(await page.evaluate(`${section}.innerText.includes(${JSON.stringify(name)})`), false);
     assert.deepEqual((await trace()).events, [...visible.events, 'open']);
+    const padding = await page.evaluate(`(() => {
+      const style = getComputedStyle(${section}.querySelector('.settings-result'));
+      return [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
+    })()`);
+    assert.ok(padding[0] > 0 && padding[0] === padding[1], 'Refresh status needs equal vertical padding');
+    const bottomGap = await page.evaluate(`(() => {
+      const card = ${section};
+      return card.closest('[role="tabpanel"]').getBoundingClientRect().bottom - card.getBoundingClientRect().bottom;
+    })()`);
+    assert.ok(bottomGap > 0, 'Leave space below the last AI settings card');
     await page.evaluate(`[...${section}.querySelectorAll('button')].find(button=>button.textContent.trim()==='Refresh status').click()`);
     await until(trace,state=>state.events.filter(event=>event==='read').length===1);
     await ready();

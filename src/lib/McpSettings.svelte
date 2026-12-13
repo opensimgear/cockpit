@@ -134,6 +134,6 @@
   .credential-row { gap: 12px; flex-wrap: wrap; }
   .credential-row > div:first-child { min-width: 0; flex: 1 1 200px; }
   .client-config-row > :global(button) { flex-shrink: 0; }
-  .settings-result { padding: 0 var(--ui-panel-padding) var(--ui-panel-padding); }
+  .settings-result { padding: var(--ui-panel-padding); }
   @media(max-width:520px) { .connection-copy,.connection-controls,.credential-form form,.secret-copy,.client-config { flex-basis: 100%; } .credential-form form { grid-template-columns: 1fr; } .credential-form form :global(button) { grid-column: auto; } }
 </style>
